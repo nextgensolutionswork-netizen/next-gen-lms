@@ -201,13 +201,51 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
             }
             if (pgCode === '23505') {
-              if (pgMsg.includes('transaction_reference')) {
-                throw new Error('Conflict: This transaction reference is already associated with another payment.');
+              const pgError = response.error as {
+                code?: string;
+                message?: string;
+                details?: string;
+                hint?: string;
+                constraint?: string;
+              };
+              const constraint = pgError.constraint || '';
+              console.error('[paymentTransaction] Unique constraint violation:', {
+                constraint,
+                message: pgError.message,
+                details: pgError.details,
+                tenant,
+                expectedRevision: revision,
+              });
+
+              if (
+                constraint === 'payments_transaction_reference_key' ||
+                pgMsg.includes('payments_transaction_reference_key')
+              ) {
+                throw new Error(
+                  'Conflict: This transaction reference is already associated with another payment.'
+                );
               }
-              if (pgMsg.includes('receipt_number') || pgMsg.includes('payment_id')) {
-                throw new Error('Conflict: This payment has already been verified. View the existing receipt.');
+              if (
+                constraint === 'payments_receipt_number_key' ||
+                constraint === 'receipts_receipt_number_key' ||
+                pgMsg.includes('payments_receipt_number_key') ||
+                pgMsg.includes('receipts_receipt_number_key')
+              ) {
+                throw new Error(
+                  'Conflict: Receipt number already exists. No payment was verified. Contact Accounts support.'
+                );
               }
-              throw new Error('Conflict: Duplicate financial record prevented commit. Refresh and check payment status.');
+              if (
+                constraint === 'receipts_payment_id_key' ||
+                pgMsg.includes('receipts_payment_id_key')
+              ) {
+                throw new Error(
+                  'Conflict: This payment already has an issued receipt. Refresh and review the payment.'
+                );
+              }
+              throw new Error(
+                'Conflict: A duplicate database record prevented approval. No payment was verified.'
+              );
             }
             throw new Error('Database failure: Payment verification could not be completed. Please try again after checking the transaction status.');
           }

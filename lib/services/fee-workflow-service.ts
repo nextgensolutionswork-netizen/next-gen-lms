@@ -1550,18 +1550,37 @@ export class FeeWorkflowService {
     // 2. Generate Official Receipt with monotonic collision-proof sequence (B10)
     const receiptYear = new Date().getFullYear();
     const receiptPrefix = `REC-${receiptYear}-`;
-    let maxReceiptSeq = 0;
+    // The live workflow snapshot may not contain historical official receipts.
+    // Include receipt numbers held by both payment representations as well.
+    // The database unique constraints and transaction CAS remain final safeguards.
+    const allocatedReceiptNumbers = new Set<string>();
+    const addReceiptNumber = (number: string | null | undefined) => {
+      if (number && /^REC-\d{4}-\d{6,}$/.test(number)) {
+        allocatedReceiptNumbers.add(number);
+      }
+    };
+
     for (const r of store.receipts || []) {
-      if (tenantId(r) === tenantId(fee) && r.receipt_number?.startsWith(receiptPrefix)) {
-        const numPart = parseInt(r.receipt_number.slice(receiptPrefix.length), 10);
-        if (!Number.isNaN(numPart) && numPart > maxReceiptSeq) {
-          maxReceiptSeq = numPart;
-        }
+      if (tenantId(r) === tenantId(fee)) addReceiptNumber(r.receipt_number);
+    }
+    for (const p of store.payments || []) {
+      if (tenantId(p) === tenantId(fee)) addReceiptNumber(p.receipt_number);
+    }
+    for (const p of store.studentPayments || []) {
+      if (tenantId(p) === tenantId(fee)) addReceiptNumber(p.receipt_number);
+    }
+
+    let maxReceiptSeq = 0;
+    for (const number of allocatedReceiptNumbers) {
+      if (!number.startsWith(receiptPrefix)) continue;
+      const seq = Number(number.slice(receiptPrefix.length));
+      if (Number.isSafeInteger(seq) && seq > maxReceiptSeq) {
+        maxReceiptSeq = seq;
       }
     }
     let nextSeq = maxReceiptSeq + 1;
     let receiptNumber = `${receiptPrefix}${String(nextSeq).padStart(6, '0')}`;
-    while ((store.receipts || []).some((r) => r.receipt_number === receiptNumber && tenantId(r) === tenantId(fee))) {
+    while (allocatedReceiptNumbers.has(receiptNumber)) {
       nextSeq++;
       receiptNumber = `${receiptPrefix}${String(nextSeq).padStart(6, '0')}`;
     }
