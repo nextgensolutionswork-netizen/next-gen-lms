@@ -118,7 +118,11 @@ export default function CoursesPage() {
 
   // Modals state
   const [isAddCourseModal, setIsAddCourseModal] = React.useState(false);
+  const [isSubmittingCourse, setIsSubmittingCourse] = React.useState(false);
+  const [courseFormError, setCourseFormError] = React.useState<string | null>(null);
   const [isEditCourseModal, setIsEditCourseModal] = React.useState(false);
+  const [isSubmittingEditCourse, setIsSubmittingEditCourse] = React.useState(false);
+  const [editCourseFormError, setEditCourseFormError] = React.useState<string | null>(null);
   const [isDeleteCourseModal, setIsDeleteCourseModal] = React.useState(false);
 
   const [isAddModuleModal, setIsAddModuleModal] = React.useState(false);
@@ -200,8 +204,15 @@ export default function CoursesPage() {
   }, [selectedCourse]);
 
   const refreshData = () => {
+    void fetchCourses();
     setCourses([...store.courses]);
     refreshCurriculum();
+  };
+
+  const openAddCourseModal = () => {
+    setCourseFormError(null);
+    setIsSubmittingCourse(false);
+    setIsAddCourseModal(true);
   };
 
   // refreshCurriculum is called upon data reload or curriculum edit actions
@@ -234,6 +245,8 @@ export default function CoursesPage() {
   // Open Edit Course Modal
   const openEditCourseModal = () => {
     if (!selectedCourse) return;
+    setEditCourseFormError(null);
+    setIsSubmittingEditCourse(false);
     setEditCourseName(selectedCourse.course_name);
     setEditCourseCode(selectedCourse.course_code);
     setEditCategory(selectedCourse.category);
@@ -267,43 +280,61 @@ export default function CoursesPage() {
   // Create Course Handler
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!courseName || !courseCode || !canCreateCourse) return;
-    const initialStatus = canPublishCourse ? 'Published' : 'Draft';
-    const newCourse = await createCourse({
-      course_name: courseName,
-      course_code: courseCode,
-      description,
-      duration_weeks: durationWeeks,
-      category,
-      price,
-      status: initialStatus,
-      syllabus_url: syllabusUrl || undefined,
-    });
-    setSelectedCourseId(newCourse.id);
-    setIsAddCourseModal(false);
-    setCourseName('');
-    setCourseCode('');
-    setDescription('');
-    setSyllabusUrl('');
-    refreshData();
+    if (!courseName.trim() || !courseCode.trim() || !canCreateCourse || isSubmittingCourse) return;
+    setIsSubmittingCourse(true);
+    setCourseFormError(null);
+    try {
+      const initialStatus = canPublishCourse ? 'Published' : 'Draft';
+      const newCourse = await createCourse({
+        course_name: courseName.trim(),
+        course_code: courseCode.trim(),
+        description: description.trim(),
+        duration_weeks: durationWeeks,
+        category,
+        price,
+        status: initialStatus,
+        syllabus_url: syllabusUrl || undefined,
+      });
+      setSelectedCourseId(newCourse.id);
+      setIsAddCourseModal(false);
+      setCourseName('');
+      setCourseCode('');
+      setDescription('');
+      setSyllabusUrl('');
+      refreshData();
+    } catch (err: any) {
+      console.error('Failed to create course:', err);
+      setCourseFormError(err?.message || 'Failed to create course. Please try again.');
+    } finally {
+      setIsSubmittingCourse(false);
+    }
   };
 
   // Update Course Handler
   const handleUpdateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCourse || !canEditCourse) return;
-    await updateCourse(selectedCourse.id, {
-      course_name: editCourseName,
-      course_code: editCourseCode,
-      category: editCategory,
-      duration_weeks: editDurationWeeks,
-      price: editPrice,
-      description: editDescription,
-      status: editStatus,
-      syllabus_url: editSyllabusUrl || undefined,
-    });
-    setIsEditCourseModal(false);
-    refreshData();
+    if (!selectedCourse || !canEditCourse || isSubmittingEditCourse) return;
+    setIsSubmittingEditCourse(true);
+    setEditCourseFormError(null);
+    try {
+      await updateCourse(selectedCourse.id, {
+        course_name: editCourseName.trim(),
+        course_code: editCourseCode.trim(),
+        category: editCategory,
+        duration_weeks: editDurationWeeks,
+        price: editPrice,
+        description: editDescription.trim(),
+        status: editStatus,
+        syllabus_url: editSyllabusUrl || undefined,
+      });
+      setIsEditCourseModal(false);
+      refreshData();
+    } catch (err: any) {
+      console.error('Failed to update course:', err);
+      setEditCourseFormError(err?.message || 'Failed to update course. Please try again.');
+    } finally {
+      setIsSubmittingEditCourse(false);
+    }
   };
 
   // Delete Course Handler
@@ -452,7 +483,7 @@ export default function CoursesPage() {
           <Button
             variant="sap"
             size="sm"
-            onClick={() => setIsAddCourseModal(true)}
+            onClick={openAddCourseModal}
             className="flex items-center space-x-1 text-xs"
           >
             <Plus className="h-4 w-4" />
@@ -520,7 +551,7 @@ export default function CoursesPage() {
                   No courses found in the system. Click below to add the first enterprise SAP curriculum.
                 </p>
                 {canCreateCourse && (
-                  <Button variant="sap" size="sm" onClick={() => setIsAddCourseModal(true)}>
+                  <Button variant="sap" size="sm" onClick={openAddCourseModal}>
                     <Plus className="h-4 w-4 mr-1" />
                     <span>Create First Course</span>
                   </Button>
@@ -1004,6 +1035,12 @@ export default function CoursesPage() {
         description="Create enterprise curriculum structure for SAP modules."
       >
         <form onSubmit={handleCreateCourse} className="space-y-4 text-xs">
+          {courseFormError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{courseFormError}</span>
+            </div>
+          )}
           <Input
             label="Course Name *"
             placeholder="e.g. SAP S/4HANA Finance (FICO)"
@@ -1108,8 +1145,8 @@ export default function CoursesPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="sap" size="sm">
-              Save Course
+            <Button type="submit" variant="sap" size="sm" disabled={isSubmittingCourse}>
+              {isSubmittingCourse ? 'Saving Course...' : 'Save Course'}
             </Button>
           </div>
         </form>
@@ -1123,6 +1160,12 @@ export default function CoursesPage() {
         description={`Modify settings and syllabus details for ${selectedCourse?.course_name || 'Course'}`}
       >
         <form onSubmit={handleUpdateCourse} className="space-y-4 text-xs">
+          {editCourseFormError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{editCourseFormError}</span>
+            </div>
+          )}
           <Input
             label="Course Name *"
             value={editCourseName}
@@ -1245,8 +1288,8 @@ export default function CoursesPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="sap" size="sm">
-              Save Changes
+            <Button type="submit" variant="sap" size="sm" disabled={isSubmittingEditCourse}>
+              {isSubmittingEditCourse ? 'Saving Changes...' : 'Save Changes'}
             </Button>
           </div>
         </form>

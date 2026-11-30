@@ -169,6 +169,8 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
   private bypassRls: boolean;
   private liveClient?: SupabaseClient;
   private action: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
+  private hasExplicitAction: boolean = false;
+  private hasSelectAfterMutation: boolean = false;
   private selectColumns: string = '*';
   private payload: any = null;
   private upsertOptions?: { onConflict?: string; ignoreDuplicates?: boolean };
@@ -195,25 +197,35 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
   }
 
   select(columns: string = '*'): this {
-    this.action = 'select';
-    this.selectColumns = columns;
+    if (!this.hasExplicitAction) {
+      this.action = 'select';
+      this.hasExplicitAction = true;
+      this.selectColumns = columns;
+    } else {
+      // Called after mutation (insert, update, upsert, delete) to request representation
+      this.hasSelectAfterMutation = true;
+      this.selectColumns = columns;
+    }
     return this;
   }
 
   insert(values: any): this {
     this.action = 'insert';
+    this.hasExplicitAction = true;
     this.payload = values;
     return this;
   }
 
   update(values: any): this {
     this.action = 'update';
+    this.hasExplicitAction = true;
     this.payload = values;
     return this;
   }
 
   upsert(values: any, options?: { onConflict?: string; ignoreDuplicates?: boolean }): this {
     this.action = 'upsert';
+    this.hasExplicitAction = true;
     this.payload = values;
     this.upsertOptions = options;
     return this;
@@ -221,6 +233,7 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
 
   delete(): this {
     this.action = 'delete';
+    this.hasExplicitAction = true;
     return this;
   }
 
@@ -339,12 +352,24 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
           liveQuery = liveQuery.select(this.selectColumns);
         } else if (this.action === 'insert') {
           liveQuery = liveQuery.insert(this.payload);
+          if (this.hasSelectAfterMutation) {
+            liveQuery = liveQuery.select(this.selectColumns);
+          }
         } else if (this.action === 'update') {
           liveQuery = liveQuery.update(this.payload);
+          if (this.hasSelectAfterMutation) {
+            liveQuery = liveQuery.select(this.selectColumns);
+          }
         } else if (this.action === 'upsert') {
           liveQuery = liveQuery.upsert(this.payload, this.upsertOptions);
+          if (this.hasSelectAfterMutation) {
+            liveQuery = liveQuery.select(this.selectColumns);
+          }
         } else if (this.action === 'delete') {
           liveQuery = liveQuery.delete();
+          if (this.hasSelectAfterMutation) {
+            liveQuery = liveQuery.select(this.selectColumns);
+          }
         }
 
         // Replay all query operations (eq, order, limit, etc.) on the PostgREST query
@@ -365,9 +390,9 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
           return res;
         }
 
-        // If single() row wasn't found (PGRST116), return expected standard error
+        // If single() error occurred (PGRST116), preserve real error details
         if (res.error.code === 'PGRST116') {
-          return { data: null, error: { message: 'Row not found', code: 'PGRST116' } };
+          return { data: null, error: res.error };
         }
 
         // In live Supabase mode or production, never fall back to mock/seed store records
@@ -431,10 +456,30 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
         if (filtered.length === 0) {
           return { data: null, error: { message: 'Row not found', code: 'PGRST116' } };
         }
+        if (filtered.length > 1) {
+          return {
+            data: null,
+            error: {
+              message: 'JSON object requested, multiple (or no) rows returned',
+              details: `The result contains ${filtered.length} rows`,
+              code: 'PGRST116',
+            },
+          };
+        }
         return { data: filtered[0], error: null };
       }
 
       if (this.isMaybeSingle) {
+        if (filtered.length > 1) {
+          return {
+            data: null,
+            error: {
+              message: 'JSON object requested, multiple (or no) rows returned',
+              details: `The result contains ${filtered.length} rows`,
+              code: 'PGRST116',
+            },
+          };
+        }
         return { data: filtered[0] || null, error: null };
       }
 
@@ -465,8 +510,19 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
       }
       store.persist();
 
+      let returnData: any;
+      if (Array.isArray(this.payload)) {
+        returnData = recordsToInsert;
+      } else if (this.isSingle || this.isMaybeSingle) {
+        returnData = recordsToInsert[0];
+      } else if (this.hasSelectAfterMutation) {
+        returnData = recordsToInsert;
+      } else {
+        returnData = recordsToInsert[0];
+      }
+
       return {
-        data: Array.isArray(this.payload) ? recordsToInsert : recordsToInsert[0],
+        data: returnData,
         error: null,
       };
     }
@@ -497,6 +553,36 @@ class RlsQueryBuilder<T = any> implements PromiseLike<{ data: T | null; error: a
         Object.assign(existing, this.payload, { updated_at: new Date().toISOString() });
       }
       store.persist();
+
+      if (this.isSingle) {
+        if (matching.length === 0) {
+          return { data: null, error: { message: 'Row not found', code: 'PGRST116' } };
+        }
+        if (matching.length > 1) {
+          return {
+            data: null,
+            error: {
+              message: 'JSON object requested, multiple (or no) rows returned',
+              details: `The result contains ${matching.length} rows`,
+              code: 'PGRST116',
+            },
+          };
+        }
+        return { data: matching[0], error: null };
+      }
+      if (this.isMaybeSingle) {
+        if (matching.length > 1) {
+          return {
+            data: null,
+            error: {
+              message: 'JSON object requested, multiple (or no) rows returned',
+              details: `The result contains ${matching.length} rows`,
+              code: 'PGRST116',
+            },
+          };
+        }
+        return { data: matching[0] || null, error: null };
+      }
 
       return { data: matching, error: null };
     }

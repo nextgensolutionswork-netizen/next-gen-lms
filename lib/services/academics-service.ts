@@ -148,6 +148,9 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
     (c) => c.course_code.trim().toLowerCase() === codeNorm || c.course_name.trim().toLowerCase() === nameNorm
   );
   if (existing) {
+    if (data.id && existing.id === data.id) {
+      return existing;
+    }
     throw new Error(`A course with code "${data.course_code}" or name "${data.course_name}" already exists.`);
   }
 
@@ -160,6 +163,32 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
+
+      // Check whether a record with this course_code already exists before attempting insert (Requirement 6)
+      const { data: existingDbCourse, error: checkError } = await supabase
+        .from('courses')
+        .select('*')
+        .eq('course_code', data.course_code.trim())
+        .maybeSingle();
+
+      if (!checkError && existingDbCourse) {
+        // If an earlier attempt already created the record with this ID, recover gracefully without duplicate insert
+        if (existingDbCourse.id === courseId) {
+          const recoveredCourse: Course = {
+            ...existingDbCourse,
+            modules_count: 0,
+            lessons_count: 0,
+          };
+          if (!store.courses.some((c) => c.id === recoveredCourse.id)) {
+            store.courses.unshift(recoveredCourse);
+            store.persist();
+          }
+          return recoveredCourse;
+        }
+        throw new Error(`A course with code "${data.course_code}" already exists in the database.`);
+      }
+
+      // Verify that the insert payload contains exactly one course object (Requirement 4)
       const insertPayload = {
         id: courseId,
         course_name: data.course_name.trim(),
@@ -219,6 +248,9 @@ export async function updateCourse(
   const course = store.courses.find((c) => c.id === courseId || matchesCourseId(c.id, courseId));
   if (!course) throw new Error(`Course not found: ${courseId}`);
 
+  // Resolve unique canonical course ID (Requirement 5)
+  const canonicalId = resolveCanonicalCourseUuid(course.id) || course.id;
+
   // Validation: if course_name or course_code is updated, check duplicates
   if (data.course_code && data.course_code.trim().toLowerCase() !== course.course_code.trim().toLowerCase()) {
     const codeNorm = data.course_code.trim().toLowerCase();
@@ -260,7 +292,7 @@ export async function updateCourse(
           status: updatedPayload.status ?? course.status,
           updated_at: updatedPayload.updated_at,
         })
-        .eq('id', course.id)
+        .eq('id', canonicalId)
         .select('*')
         .single();
 
