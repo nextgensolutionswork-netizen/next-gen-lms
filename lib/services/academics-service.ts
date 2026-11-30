@@ -77,9 +77,27 @@ export function matchesCourseId(
 // --- Courses, Modules & Lessons ---
 export async function getCourses(): Promise<Course[]> {
   store.reconcileAuthoritativeCourses();
+
+  // Browser context: fetch from authenticated server API route
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/academics/courses', { credentials: 'same-origin' });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (json?.success && Array.isArray(json.courses)) {
+          store.courses = json.courses;
+          return json.courses;
+        }
+      }
+    } catch {
+      // Fallback to store
+    }
+  }
+
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
       const { data, error } = await supabase
         .from('courses')
         .select('*')
@@ -115,10 +133,29 @@ export async function getCourses(): Promise<Course[]> {
 
 export async function getCourseById(id: string): Promise<Course | undefined> {
   store.reconcileAuthoritativeCourses();
+  const canonicalId = resolveCanonicalCourseUuid(id) || id;
+
+  // Browser context: fetch from authenticated server API route
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch(`/api/academics/courses/${encodeURIComponent(canonicalId)}`, {
+        credentials: 'same-origin',
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (json?.success && json.course) {
+          return json.course as Course;
+        }
+      }
+    } catch {
+      // Fallback to store
+    }
+  }
+
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
-      const canonicalId = resolveCanonicalCourseUuid(id) || id;
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
       const { data, error } = await supabase
         .from('courses')
         .select('*')
@@ -140,6 +177,30 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
   if (!data.course_name?.trim()) throw new Error('Course name is required.');
   if (!data.course_code?.trim()) throw new Error('Course code is required.');
 
+  // Browser context: delegate to authenticated Next.js API route with session cookies
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/academics/courses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      credentials: 'same-origin',
+    });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result?.success) {
+      throw new Error(result?.error || `Failed to persist course to database (HTTP ${res.status}).`);
+    }
+    const createdCourse = result.course as Course;
+    const existingIdx = store.courses.findIndex((c) => c.id === createdCourse.id);
+    if (existingIdx >= 0) {
+      store.courses[existingIdx] = createdCourse;
+    } else {
+      store.courses.unshift(createdCourse);
+    }
+    store.persist();
+    return createdCourse;
+  }
+
+  // Server context (Node.js / Route Handler / Vitest)
   const codeNorm = data.course_code.trim().toLowerCase();
   const nameNorm = data.course_name.trim().toLowerCase();
 
@@ -162,7 +223,8 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
 
       // Check whether a record with this course_code already exists before attempting insert (Requirement 6)
       const { data: existingDbCourse, error: checkError } = await supabase
@@ -251,6 +313,25 @@ export async function updateCourse(
   // Resolve unique canonical course ID (Requirement 5)
   const canonicalId = resolveCanonicalCourseUuid(course.id) || course.id;
 
+  // Browser context: delegate to authenticated Next.js API route
+  if (typeof window !== 'undefined') {
+    const res = await fetch(`/api/academics/courses/${encodeURIComponent(canonicalId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      credentials: 'same-origin',
+    });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result?.success) {
+      throw new Error(result?.error || `Failed to update course in database (HTTP ${res.status}).`);
+    }
+    const updated = result.course as Course;
+    Object.assign(course, updated);
+    store.persist();
+    return course;
+  }
+
+  // Server context
   // Validation: if course_name or course_code is updated, check duplicates
   if (data.course_code && data.course_code.trim().toLowerCase() !== course.course_code.trim().toLowerCase()) {
     const codeNorm = data.course_code.trim().toLowerCase();
@@ -276,7 +357,8 @@ export async function updateCourse(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
       const { data: updatedRecord, error } = await supabase
         .from('courses')
         .update({
@@ -318,6 +400,24 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
   if (index === -1) return false;
 
   const targetCourse = store.courses[index];
+  const canonicalId = resolveCanonicalCourseUuid(targetCourse.id) || targetCourse.id;
+
+  // Browser context: delegate to authenticated Next.js API route
+  if (typeof window !== 'undefined') {
+    const res = await fetch(`/api/academics/courses/${encodeURIComponent(canonicalId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result?.success) {
+      throw new Error(result?.error || `Failed to delete course from database (HTTP ${res.status}).`);
+    }
+    store.courses.splice(index, 1);
+    store.modules = store.modules.filter((m) => !matchesCourseId(m.course_id, targetCourse.id));
+    store.lessons = store.lessons.filter((l) => !matchesCourseId(l.course_id, targetCourse.id));
+    store.persist();
+    return true;
+  }
 
   // Preserve production data and existing course relationships (Requirement 8):
   // Do not delete historical courses with student, admission, batch, or financial references
@@ -334,7 +434,8 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const { createAdminClient } = await import('@/lib/supabase/admin');
+      const supabase = createAdminClient();
       const { error } = await supabase.from('courses').delete().eq('id', targetCourse.id);
       if (error) {
         throw new Error(`Failed to delete course from database: ${error.message}`);

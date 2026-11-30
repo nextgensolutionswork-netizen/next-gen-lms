@@ -124,6 +124,8 @@ export default function CoursesPage() {
   const [isSubmittingEditCourse, setIsSubmittingEditCourse] = React.useState(false);
   const [editCourseFormError, setEditCourseFormError] = React.useState<string | null>(null);
   const [isDeleteCourseModal, setIsDeleteCourseModal] = React.useState(false);
+  const [deleteCourseError, setDeleteCourseError] = React.useState<string | null>(null);
+  const [isDeletingCourse, setIsDeletingCourse] = React.useState(false);
 
   const [isAddModuleModal, setIsAddModuleModal] = React.useState(false);
   const [isEditModuleModal, setIsEditModuleModal] = React.useState(false);
@@ -339,13 +341,22 @@ export default function CoursesPage() {
 
   // Delete Course Handler
   const handleDeleteCourse = async () => {
-    if (!selectedCourse || !canDeleteCourse) return;
-    const deletedId = selectedCourse.id;
-    await deleteCourse(deletedId);
-    setIsDeleteCourseModal(false);
-    const remaining = allowedCourses.filter((c) => c.id !== deletedId);
-    setSelectedCourseId(remaining.length > 0 ? remaining[0].id : null);
-    refreshData();
+    if (!selectedCourse || !canDeleteCourse || isDeletingCourse) return;
+    setIsDeletingCourse(true);
+    setDeleteCourseError(null);
+    try {
+      const deletedId = selectedCourse.id;
+      await deleteCourse(deletedId);
+      setIsDeleteCourseModal(false);
+      const remaining = allowedCourses.filter((c) => c.id !== deletedId);
+      setSelectedCourseId(remaining.length > 0 ? remaining[0].id : null);
+      refreshData();
+    } catch (err: any) {
+      console.error('Failed to delete course:', err);
+      setDeleteCourseError(err?.message || 'Failed to delete course. Please try again.');
+    } finally {
+      setIsDeletingCourse(false);
+    }
   };
 
   // Create Module Handler
@@ -1303,6 +1314,12 @@ export default function CoursesPage() {
         description="Are you sure you want to permanently delete this course?"
       >
         <div className="space-y-4 text-xs">
+          {deleteCourseError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{deleteCourseError}</span>
+            </div>
+          )}
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start space-x-2.5 text-rose-900">
             <AlertTriangle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
             <div>
@@ -1317,7 +1334,11 @@ export default function CoursesPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsDeleteCourseModal(false)}
+              disabled={isDeletingCourse}
+              onClick={() => {
+                setDeleteCourseError(null);
+                setIsDeleteCourseModal(false);
+              }}
             >
               Cancel
             </Button>
@@ -1325,9 +1346,10 @@ export default function CoursesPage() {
               type="button"
               variant="destructive"
               size="sm"
+              disabled={isDeletingCourse}
               onClick={handleDeleteCourse}
             >
-              Confirm Delete
+              {isDeletingCourse ? 'Deleting...' : 'Confirm Delete'}
             </Button>
           </div>
         </div>
