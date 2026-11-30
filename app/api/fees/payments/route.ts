@@ -17,7 +17,10 @@ import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 import { idempotencyService, IdempotencyConflictError } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
-import { sendPaymentConfirmationEmail } from '@/lib/services/notification-service';
+import {
+  dispatchPaymentConfirmationEmail,
+  listPaymentEmailDeliveries,
+} from '@/lib/services/payment-email-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -78,7 +81,10 @@ export async function GET(request: NextRequest) {
     const actor = await authenticatePaymentRequest(request);
     if (!['student', 'counsellor', 'accountant', 'admin', 'super_admin', 'onboarding_team'].includes(actor.role)) throw new Error('Forbidden: Payment access required.');
     const snapshot = await paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true);
-    return NextResponse.json({ success: true, snapshot }, { headers: { 'Cache-Control': 'no-store' } });
+    const emailDeliveries = ['accountant', 'admin', 'super_admin'].includes(actor.role)
+      ? await listPaymentEmailDeliveries(actor.tenant_id || 'default').catch(() => [])
+      : [];
+    return NextResponse.json({ success: true, snapshot, emailDeliveries }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return failure(error); }
 }
 
@@ -214,9 +220,29 @@ export async function POST(request: NextRequest) {
         tenant_id: targetTenant,
         actor_id: actor.id,
       });
-      await sendPaymentConfirmationEmail(result.payment).catch((emailErr) =>
-        console.warn('[FeesPaymentsAPI] Payment confirmation email dispatch failed:', emailErr)
-      );
+      try {
+        const emailOutcome = await dispatchPaymentConfirmationEmail(result.payment || body.paymentId, {
+          triggerType: 'auto',
+          triggeredBy: actor.id,
+          tenantId: targetTenant,
+        });
+        if (emailOutcome.delivery) {
+          (responsePayload as any).emailDelivery = emailOutcome.delivery;
+        } else if (emailOutcome.skipped || emailOutcome.error) {
+          (responsePayload as any).emailDelivery = {
+            payment_id: result.payment?.id,
+            status: emailOutcome.skipped ? 'skipped' : 'failed',
+            error_message: emailOutcome.error || emailOutcome.skipped,
+          };
+        }
+      } catch (emailErr: any) {
+        console.warn('[FeesPaymentsAPI] Payment confirmation email dispatch failed:', emailErr);
+        (responsePayload as any).emailDelivery = {
+          payment_id: result.payment?.id,
+          status: 'failed',
+          error_message: emailErr?.message || 'Email dispatch failed',
+        };
+      }
     } else if (body.action === 'reject') {
       if (body.idempotency_key) {
         await idempotencyService.completeAsync(body.idempotency_key, actor.id, targetTenant, responsePayload, 'payment_reject');

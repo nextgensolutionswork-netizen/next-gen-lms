@@ -38,6 +38,8 @@ import {
   ExternalLink,
   CheckCircle,
   Phone,
+  Mail,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -198,6 +200,9 @@ export default function FeeApprovalsPage() {
   const [correctionNotes, setCorrectionNotes] = React.useState('');
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = React.useState<string | null>(null);
+  const [emailStatusNotice, setEmailStatusNotice] = React.useState<{ type: 'warning' | 'info' | 'success'; message: string } | null>(null);
+  const [emailDeliveriesByPaymentId, setEmailDeliveriesByPaymentId] = React.useState<Record<string, any>>({});
+  const [resendingEmailPaymentId, setResendingEmailPaymentId] = React.useState<string | null>(null);
 
   // New Proposal Form
   const [selectedStudentId, setSelectedStudentId] = React.useState<string>(() => store.students[0]?.id || '');
@@ -227,6 +232,17 @@ export default function FeeApprovalsPage() {
 
   const loadData = React.useCallback(async () => {
     try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); return; }
+    if (canApproveFees) {
+      paymentWorkflowClient.fetchPaymentEmailDeliveries()
+        .then((deliveries) => {
+          const map: Record<string, any> = {};
+          for (const d of deliveries) {
+            if (d?.payment_id) map[d.payment_id] = d;
+          }
+          setEmailDeliveriesByPaymentId(map);
+        })
+        .catch(() => {});
+    }
     store.reconcileDualLedgers();
     setFees([...(store.studentFees || [])]);
     setCategories([...(store.feeCategories || [])]);
@@ -492,7 +508,7 @@ export default function FeeApprovalsPage() {
     }
 
     try {
-      await paymentWorkflowClient.verifyPayment(
+      const verifiedPayment = await paymentWorkflowClient.verifyPayment(
         selectedPayment.id,
         user.id,
         paymentVerificationNotes,
@@ -505,7 +521,19 @@ export default function FeeApprovalsPage() {
       );
       store.reconcileDualLedgers();
       store.persist();
-      setActionSuccess(`Payment of ${formatINR(selectedPayment.amount_paid)} for ${selectedPayment.student_name} verified & credited! Official payment receipt generated.`);
+      const emailDelivery = verifiedPayment?.email_delivery;
+      if (emailDelivery?.status === 'sent') {
+        setActionSuccess('Payment verified & credited successfully. Official receipt generated and confirmation email sent to the student.');
+        setEmailStatusNotice(null);
+      } else {
+        setActionSuccess('Payment verified & credited successfully. Official receipt generated.');
+        const statusLabel = emailDelivery?.status || 'pending';
+        const detail = emailDelivery?.error_message ? ` (${emailDelivery.error_message})` : '';
+        setEmailStatusNotice({
+          type: 'warning',
+          message: `Confirmation email status: ${statusLabel}${detail}. The payment remains verified and you can retry from Approved & Cleared.`,
+        });
+      }
       setPaymentVerifyModalOpen(false);
       setSelectedPayment(null);
       setPaymentVerificationNotes('');
@@ -521,6 +549,37 @@ export default function FeeApprovalsPage() {
       setActionError(err.message || 'Failed to verify payment.');
     } finally {
       setVerificationBusy(false);
+    }
+  };
+
+  const handleResendPaymentEmail = async (paymentId: string) => {
+    if (!canApproveFees || resendingEmailPaymentId) return;
+    setResendingEmailPaymentId(paymentId);
+    setEmailStatusNotice(null);
+    setActionError(null);
+    try {
+      const res = await paymentWorkflowClient.resendPaymentEmail(paymentId);
+      if (res.delivery) {
+        setEmailDeliveriesByPaymentId((prev) => ({ ...prev, [paymentId]: res.delivery }));
+      }
+      if (res.success) {
+        setEmailStatusNotice({
+          type: 'success',
+          message: 'Payment confirmation email with official PDF receipt resent to the student.',
+        });
+      } else {
+        setEmailStatusNotice({
+          type: 'warning',
+          message: `Resend status: ${res.delivery?.status || 'failed'}${res.error ? ` (${res.error})` : ''}.`,
+        });
+      }
+    } catch (err: any) {
+      setEmailStatusNotice({
+        type: 'warning',
+        message: err?.message || 'Failed to resend payment confirmation email.',
+      });
+    } finally {
+      setResendingEmailPaymentId(null);
     }
   };
 
@@ -1142,6 +1201,26 @@ export default function FeeApprovalsPage() {
         </div>
       )}
 
+      {emailStatusNotice && (
+        <div
+          className={`p-3 rounded-lg text-xs flex items-center justify-between border ${
+            emailStatusNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : emailStatusNotice.type === 'warning'
+              ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : 'bg-blue-50 border-blue-200 text-blue-800'
+          }`}
+        >
+          <div className="flex items-center space-x-2">
+            <Mail className="h-4 w-4 flex-shrink-0" />
+            <span>{emailStatusNotice.message}</span>
+          </div>
+          <button onClick={() => setEmailStatusNotice(null)} className="font-bold ml-4">
+            ×
+          </button>
+        </div>
+      )}
+
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
       {activeDesk === 'fee_proposals' && (
         <div className="space-y-6">
@@ -1668,13 +1747,19 @@ export default function FeeApprovalsPage() {
                       <th className="px-4 py-3">Payment Date</th>
                       <th className="px-4 py-3">Account Holder Name</th>
                       <th className="px-4 py-3">Counsellor Name</th>
+                      {activePaymentTab === 'Verified' && (
+                        <>
+                          <th className="px-4 py-3">Email Status</th>
+                          <th className="px-4 py-3">Email Sent At</th>
+                        </>
+                      )}
                       <th className="px-4 py-3 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredPayments.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
+                        <td colSpan={activePaymentTab === 'Verified' ? 9 : 7} className="px-4 py-12 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center space-y-2">
                             <CreditCard className="h-8 w-8 text-slate-300" />
                             <p className="font-medium text-slate-500">No payment records found in this category.</p>
@@ -1914,6 +1999,56 @@ export default function FeeApprovalsPage() {
                               </div>
                             </td>
 
+                            {activePaymentTab === 'Verified' && (() => {
+                              const emailRec = emailDeliveriesByPaymentId[p.id];
+                              const emailStatus = emailRec?.status || 'pending';
+                              const sentAtFormatted = emailRec?.sent_at
+                                ? `${new Intl.DateTimeFormat('en-IN', {
+                                    timeZone: 'Asia/Kolkata',
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  }).format(new Date(emailRec.sent_at))} IST`
+                                : '—';
+                              const badgeVariant =
+                                emailStatus === 'sent'
+                                  ? 'success'
+                                  : emailStatus === 'failed'
+                                  ? 'destructive'
+                                  : emailStatus === 'retrying' || emailStatus === 'pending'
+                                  ? 'warning'
+                                  : 'secondary';
+                              const badgeLabel =
+                                emailStatus === 'sent'
+                                  ? 'Sent'
+                                  : emailStatus === 'retrying'
+                                  ? 'Retrying'
+                                  : emailStatus === 'failed'
+                                  ? 'Failed'
+                                  : emailStatus === 'skipped'
+                                  ? 'Skipped'
+                                  : 'Pending';
+                              return (
+                                <>
+                                  <td className="px-4 py-3 whitespace-nowrap">
+                                    <Badge
+                                      variant={badgeVariant as any}
+                                      className="text-[10px]"
+                                      title={emailRec?.error_message || emailRec?.provider_message_id || 'Payment confirmation email status'}
+                                    >
+                                      {badgeLabel}
+                                    </Badge>
+                                  </td>
+                                  <td className="px-4 py-3 text-slate-600 font-mono text-[11px] whitespace-nowrap">
+                                    {sentAtFormatted}
+                                  </td>
+                                </>
+                              );
+                            })()}
+
                             {/* Column 7: Actions — Update & Approve */}
                             <td className="px-4 py-3 text-center whitespace-nowrap">
                               <div className="flex items-center justify-center space-x-1.5">
@@ -1934,6 +2069,19 @@ export default function FeeApprovalsPage() {
                                           <span>Receipt</span>
                                         </Button>
                                       </Link>
+                                    )}
+                                    {canApproveFees && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={resendingEmailPaymentId === p.id}
+                                        onClick={() => handleResendPaymentEmail(p.id)}
+                                        className="text-xs px-2 py-1 h-7 text-blue-700 border-blue-300 hover:bg-blue-50 flex items-center space-x-1"
+                                        title="Resend payment confirmation email with official PDF receipt"
+                                      >
+                                        <RefreshCw className={`h-3 w-3 ${resendingEmailPaymentId === p.id ? 'animate-spin' : ''}`} />
+                                        <span>{resendingEmailPaymentId === p.id ? 'Sending...' : 'Resend Email'}</span>
+                                      </Button>
                                     )}
                                   </div>
                                 ) : (

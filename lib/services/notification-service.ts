@@ -501,72 +501,16 @@ export async function sendPaymentConfirmationEmail(payment?: {
   student_name: string;
   receipt_number?: string;
   amount_paid: number;
-}): Promise<{ success: boolean; skipped?: string; error?: string; simulated?: boolean; id?: string }> {
+}): Promise<{ success: boolean; skipped?: string; error?: string; simulated?: boolean; id?: string; alreadySent?: boolean; delivery?: any }> {
   if (!payment) return { success: false, skipped: 'missing_payment' };
-
-  const student = (store.students || []).find((s) => s.id === payment.student_id);
-  const recipientEmail = student?.email?.trim();
-  if (!recipientEmail) {
-    console.warn(`[PaymentConfirmationEmail] Skipping email for payment ${payment.id}: student ${payment.student_id} has no email.`);
-    return { success: false, skipped: 'missing_student_email' };
-  }
-
-  const receipt = (store.receipts || []).find(
-    (r) =>
-      r.payment_id === payment.id ||
-      r.payment_id === `pay-${payment.id}` ||
-      (payment.receipt_number && r.receipt_number === payment.receipt_number)
-  );
-  const fee = (store.studentFees || []).find((f) => f.id === payment.fee_id);
-
-  const studentName = student?.full_name || payment.student_name;
-  const receiptNumber = receipt?.receipt_number || payment.receipt_number || payment.id;
-  const amount = receipt?.payment_amount ?? payment.amount_paid;
-  const remainingBalance = receipt?.remaining_balance ?? fee?.outstanding_amount ?? 0;
-  const courseName = receipt?.course_name || fee?.course_name || fee?.fee_category || 'Course Fee';
-
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://lms.next-generpsolutions.com').replace(/\/$/, '');
-  const pdfUrl = receipt
-    ? `${baseUrl}/api/receipts/${receipt.id}/pdf?download=true`
-    : `${baseUrl}/accounts/fees`;
-
-  let attachments: EmailAttachment[] | undefined;
-  if (receipt) {
-    try {
-      const pdfBuffer = await generateReceiptPdfBuffer({
-        ...receipt,
-        institute_address: resolveInstituteAddress(receipt.institute_address || store.settings?.address),
-        terms_and_conditions: resolveReceiptTerms(receipt.terms_and_conditions),
-        payment_amount: receipt.payment_amount ?? payment.amount_paid,
-      });
-      attachments = [
-        {
-          filename: `receipt-${receipt.receipt_number}.pdf`,
-          content: pdfBuffer.toString('base64'),
-          contentType: 'application/pdf',
-        },
-      ];
-    } catch (pdfErr) {
-      console.warn('[PaymentConfirmationEmail] Could not attach PDF receipt, sending link only:', pdfErr);
-    }
-  }
-
-  const html = buildReceiptEmailHtml({
-    studentName,
-    receiptNumber,
-    amount,
-    remainingBalance,
-    courseName,
-    pdfUrl,
-  });
-
-  const text = `Dear ${studentName}, your payment of INR ${amount.toLocaleString('en-IN')} for ${courseName} has been confirmed. Receipt Number: ${receiptNumber}. Remaining balance: INR ${remainingBalance.toLocaleString('en-IN')}. Download receipt: ${pdfUrl}`;
-
-  return sendResendEmail({
-    to: recipientEmail,
-    subject: `Payment Confirmed - Receipt ${receiptNumber}`,
-    html,
-    text,
-    attachments,
-  });
+  const { dispatchPaymentConfirmationEmail } = await import('./payment-email-service');
+  const res = await dispatchPaymentConfirmationEmail(payment, { triggerType: 'auto' });
+  return {
+    success: res.success,
+    skipped: res.skipped,
+    error: res.error,
+    alreadySent: res.alreadySent,
+    id: res.delivery?.provider_message_id || undefined,
+    delivery: res.delivery,
+  };
 }

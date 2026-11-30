@@ -62,7 +62,7 @@ export const paymentWorkflowClient = {
   async updatePayment(paymentId: string, input: Parameters<typeof feeWorkflowService.updatePayment>[1], _userId?: string, _role?: string) {
     return (await request({ action: 'update', paymentId, input })).payment as StudentPaymentRecord;
   },
-  verifyPayment(paymentId: string, _userId?: string, notes?: string, verification?: ManualPaymentVerification): Promise<StudentPaymentRecord> {
+  verifyPayment(paymentId: string, _userId?: string, notes?: string, verification?: ManualPaymentVerification): Promise<StudentPaymentRecord & { email_delivery?: any }> {
     const signature = JSON.stringify({ action: 'approve', paymentId, notes: notes || '', verification: verification || null });
     if (pending.has(signature)) return pending.get(signature)!;
     const key = keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `apr-key-${Date.now()}`);
@@ -70,11 +70,31 @@ export const paymentWorkflowClient = {
     const task = request({ action: 'approve', paymentId, idempotency_key: key, notes, verification })
       .then((data) => {
         keys.delete(signature);
-        return data.payment as StudentPaymentRecord;
+        const payment = data.payment as StudentPaymentRecord & { email_delivery?: any };
+        if (data.emailDelivery && payment) {
+          payment.email_delivery = data.emailDelivery;
+        }
+        return payment;
       })
       .finally(() => pending.delete(signature));
     pending.set(signature, task);
     return task;
+  },
+  async resendPaymentEmail(paymentId: string) {
+    const response = await fetch('/api/fees/payments/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'resend', paymentId }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Failed to resend payment confirmation email.');
+    return data as { success: boolean; delivery?: any; error?: string };
+  },
+  async fetchPaymentEmailDeliveries() {
+    const response = await fetch('/api/fees/payments/email', { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.success) return [];
+    return (data.deliveries || []) as any[];
   },
   async rejectPayment(paymentId: string, _userId: string, reason: string) {
     const key = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `rej-key-${Date.now()}`;
