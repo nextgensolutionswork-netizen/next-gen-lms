@@ -98,6 +98,7 @@ export default function LeadsPage() {
   const [leadSnapshot, setLeadSnapshot] = React.useState<{ owner?: string; rows: Lead[] }>({ rows: [] });
   const leads = leadSnapshot.owner === user?.id ? leadSnapshot.rows : [];
   const [admissions, setAdmissions] = React.useState<Admission[]>(() => store.admissions || []);
+  const [admissionsLoading, setAdmissionsLoading] = React.useState<boolean>(true);
   const [creatorFilter, setCreatorFilter] = React.useState('');
   const [salespersonFilter, setSalespersonFilter] = React.useState('');
   const [courseFilter, setCourseFilter] = React.useState('');
@@ -606,16 +607,23 @@ export default function LeadsPage() {
   }, [user?.id, openEditModal]);
 
   const refreshAdmissions = React.useCallback(async () => {
+    if (!user) return;
+    setAdmissionsLoading(true);
     try {
-      const fetchedAdmissions = await getAdmissions(user ?? undefined);
+      const fetchedAdmissions = await getAdmissions(user);
       setAdmissions(fetchedAdmissions);
     } catch {
       setAdmissions(store.admissions || []);
+    } finally {
+      setAdmissionsLoading(false);
     }
   }, [user]);
 
   React.useEffect(() => {
-    void refreshAdmissions();
+    const timer = setTimeout(() => {
+      void refreshAdmissions();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [refreshAdmissions]);
 
   React.useEffect(() => {
@@ -1518,6 +1526,10 @@ export default function LeadsPage() {
                                   {conversionInfo.admissionNumber}
                                 </span>
                               </div>
+                            ) : admissionsLoading && (lead.stage === 'Converted' || lead.stage === 'Enrolled') ? (
+                              <Badge variant="outline" className="whitespace-nowrap font-medium text-slate-500">
+                                Checking Admission...
+                              </Badge>
                             ) : conversionInfo.status === 'historical' ? (
                               <div className="flex flex-col gap-0.5">
                                 <Badge variant="warning" className="whitespace-nowrap font-medium text-amber-800 bg-amber-50 border border-amber-200">

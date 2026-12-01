@@ -56,25 +56,39 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
           // Never allow a stale JSON snapshot in fee_workflow_state to restore records that were deleted from PostgreSQL.
           if (isLiveSupabaseEnabled() || isProductionEnvironment()) {
             const [admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
-              db.from('admissions').select('id, course_id, status').eq('tenant_id', tenant),
-              db.from('students').select('id, total_fee, paid_amount, outstanding_amount').eq('tenant_id', tenant),
+              db.from('admissions').select('id, admission_number, student_name, phone, email, course_id, status, counsellor_id, lead_id, institute_id, institute_name, created_at').eq('tenant_id', tenant),
+              db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant),
               db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant),
-              db.from('receipts').select('id, payment_id, receipt_number, amount').eq('tenant_id', tenant),
+              db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant),
             ]);
 
             if (!admsRes.error && Array.isArray(admsRes.data)) {
               const liveAdmMap = new Map(admsRes.data.map((r: any) => [r.id, r]));
+              const existingAdmIds = new Set<string>();
               store.admissions = store.admissions
                 .filter((a) => tenantId(a) !== tenant || liveAdmMap.has(a.id))
                 .map((a) => {
+                  existingAdmIds.add(a.id);
                   const row = liveAdmMap.get(a.id);
                   if (!row) return a;
                   return {
                     ...a,
                     course_id: row.course_id || a.course_id,
                     status: row.status || a.status,
+                    counsellor_id: row.counsellor_id || a.counsellor_id,
+                    lead_id: row.lead_id || a.lead_id,
+                    institute_id: a.institute_id ?? row.institute_id ?? null,
+                    institute_name: a.institute_name ?? row.institute_name ?? null,
                   };
                 });
+              for (const row of admsRes.data as any[]) {
+                if (!existingAdmIds.has(row.id)) {
+                  store.admissions.push({
+                    ...(row as any),
+                    tenant_id: tenant,
+                  });
+                }
+              }
             }
             if (!studsRes.error && Array.isArray(studsRes.data)) {
               const liveStudMap = new Map(studsRes.data.map((r: any) => [r.id, r]));
@@ -88,6 +102,8 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     total_fee: typeof row.total_fee === 'number' ? row.total_fee : s.total_fee,
                     paid_amount: typeof row.paid_amount === 'number' ? row.paid_amount : s.paid_amount,
                     outstanding_amount: typeof row.outstanding_amount === 'number' ? row.outstanding_amount : s.outstanding_amount,
+                    institute_id: s.institute_id ?? row.institute_id ?? null,
+                    institute_name: s.institute_name ?? row.institute_name ?? null,
                   };
                 });
             }

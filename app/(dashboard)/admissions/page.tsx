@@ -122,7 +122,7 @@ export default function AdmissionsPage() {
       ),
     [allAdmissions, search, statusFilter, instituteFilter]
   );
-  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All');
+  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All');
 
   const canAccessAdmissions =
     hasPermission('admissions:read') ||

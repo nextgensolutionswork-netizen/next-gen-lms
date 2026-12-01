@@ -1609,7 +1609,12 @@ export class FeeWorkflowService {
       remaining_balance: fee.outstanding_amount,
       authorized_by: verifierName,
       issued_by: verifierUserId,
-      institute_name: store.settings?.institute_name || 'Next-Gen ERP Solutions',
+      institute_name:
+        payment.institute_name ||
+        fee.institute_name ||
+        student?.institute_name ||
+        store.settings?.institute_name ||
+        'Next-Gen ERP Solutions',
       institute_address: resolveInstituteAddress(store.settings?.address),
       institute_phone: store.settings?.phone || '+91 98765 43210',
       institute_gst: store.settings?.gst_number || '',

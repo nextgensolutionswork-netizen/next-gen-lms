@@ -111,12 +111,13 @@ export async function POST(request: NextRequest) {
 
     let input: CreateAdmissionInput | undefined;
     let targetTenant = 'default';
+    let authorizedLeadRecord: Awaited<ReturnType<typeof authorizedLead>> | undefined;
     try {
       input = schema.parse(normalizePaymentFields(await request.json())) as unknown as CreateAdmissionInput;
       targetTenant = actor.tenant_id || 'default';
 
       if (input.lead_id) {
-        await authorizedLead(input.lead_id, actor);
+        authorizedLeadRecord = await authorizedLead(input.lead_id, actor);
       }
 
       // Phase 1 Fail-Closed Containment: Do not allow snapshot-only admissions when normalized course master is missing in PostgreSQL
@@ -180,6 +181,8 @@ export async function POST(request: NextRequest) {
           ...input,
           counsellor_id: assignedCounsellorId,
           counsellor_name: assignedCounsellorName,
+          institute_id: input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined,
+          institute_name: input.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
         },
         actor.id,
         true
