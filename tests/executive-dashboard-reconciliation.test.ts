@@ -97,10 +97,12 @@ function makeSupabaseMock(dataset: {
   studentPayments: any[];
   receipts?: any[];
   batches?: any[];
+  batchStudents?: any[];
   courses?: any[];
   expenses?: any[];
   jobOpenings?: any[];
   failAdmissions?: boolean;
+  failBatches?: boolean;
 }) {
   const snapshot = {
     admissions: dataset.admissions,
@@ -124,7 +126,7 @@ function makeSupabaseMock(dataset: {
     notifications: [],
   };
 
-  const SCHEMA_WITHOUT_TENANT_OR_INSTITUTE = new Set(['batches', 'courses', 'job_openings']);
+  const SCHEMA_WITHOUT_TENANT_OR_INSTITUTE = new Set(['batches', 'courses', 'job_openings', 'batch_students']);
 
   function makeChain(rows: any[], errMsg?: string, tableName?: string) {
     const res = { data: errMsg ? null : rows, error: errMsg ? { message: errMsg } : null };
@@ -156,7 +158,8 @@ function makeSupabaseMock(dataset: {
         if (table === 'payments') return makeChain(dataset.payments, undefined, table);
         if (table === 'receipts') return makeChain(dataset.receipts || [], undefined, table);
         if (table === 'courses') return makeChain(dataset.courses || PROD_COURSES, undefined, table);
-        if (table === 'batches') return makeChain(dataset.batches || [], undefined, table);
+        if (table === 'batches') return makeChain(dataset.batches || [], dataset.failBatches ? 'batches unavailable' : undefined, table);
+        if (table === 'batch_students') return makeChain(dataset.batchStudents || [], undefined, table);
         if (table === 'expenses') return makeChain(dataset.expenses || [], undefined, table);
         if (table === 'job_openings') return makeChain(dataset.jobOpenings || [], undefined, table);
         if (table === 'leads') return makeChain([], undefined, table);
@@ -518,5 +521,51 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     expect(tecoJson.metrics.lifetime.totalStudents).toBe(0);
     expect(tecoJson.metrics.lifetime.activeBatches).toBe(0);
     expect(tecoJson.metrics.collections.periodCollections).toBe(0);
+  });
+
+  it('handles empty database results, transferred batch students, partial non-critical DB failure, and duplicate payment prevention', async () => {
+    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
+
+    // 1. Empty database results
+    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
+      makeSupabaseMock({ admissions: [], students: [], feeAccounts: [], payments: [], studentPayments: [], batches: [], courses: PROD_COURSES }) as any
+    );
+    const emptyJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } }))).json();
+    expect(emptyJson.success).toBe(true);
+    expect(emptyJson.metrics.lifetime.totalStudents).toBe(0);
+    expect(emptyJson.metrics.collections.periodCollections).toBe(0);
+    expect(emptyJson.metrics.outstandingFees.totalOutstanding).toBe(0);
+
+    // 2. Partial non-critical failure (batches fails, financial totals still succeed and activeBatches is null)
+    const data = buildProductionShapedDataset();
+    // Mark payment 1 verified in BOTH payments & studentPayments with same ID/receipt -> must not double-count
+    data.payments[0] = { ...data.payments[0], status: 'Success', verification_status: 'Verified', receipt_number: 'REC-2026-DUP1' };
+    data.studentPayments[0] = { ...data.studentPayments[0], status: 'Verified', verification_status: 'Verified', receipt_number: 'REC-2026-DUP1' };
+    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
+      makeSupabaseMock({ ...data, failBatches: true }) as any
+    );
+    const partialRes = await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } }));
+    const partialJson = await partialRes.json();
+    expect(partialRes.status).toBe(200);
+    expect(partialJson.unavailableModules).toContain('batches');
+    expect(partialJson.metrics.lifetime.activeBatches).toBeNull();
+    expect(partialJson.metrics.collections.periodCollections).toBe(1000); // Not double-counted!
+
+    // 3. Transferred batch students: ignore Transferred batch_students row, include active batch_students row
+    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
+      makeSupabaseMock({
+        ...data,
+        batches: [
+          { id: 'b-old', batch_name: 'Old Batch', course_id: PROD_COURSES[1].id, status: 'Active' },
+          { id: 'b-new', batch_name: 'New Batch', course_id: PROD_COURSES[1].id, status: 'Active' },
+        ],
+        batchStudents: [
+          { batch_id: 'b-old', student_id: 's1', status: 'Transferred' },
+          { batch_id: 'b-new', student_id: 's1', status: 'Active' },
+        ],
+      }) as any
+    );
+    const transferJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=inst-myerp-hub', { headers: { cookie } }))).json();
+    expect(transferJson.metrics.lifetime.activeBatches).toBe(1);
   });
 });

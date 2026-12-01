@@ -98,27 +98,58 @@ export async function GET(request: NextRequest) {
     // Reconcile data stores
     store.reconcileDualLedgers();
 
-    // Hydrate authoritative courses, batches, expenses, and job_openings when live Supabase is enabled
+    // Hydrate authoritative courses, batches, batch_students, expenses, and job_openings when live Supabase is enabled
     let liveCourses = store.courses || [];
     let liveBatches = store.batches || [];
+    let liveBatchStudents: any[] = (store as any).batchStudents || [];
     let liveExpenses = store.expenses || [];
     let liveJobOpenings = store.jobOpenings || [];
+    const unavailableModules: string[] = [];
+
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
-      const [coursesRes, batchesRes, expensesRes, jobsRes] = await Promise.all([
+      const [coursesRes, batchesRes, batchStudentsRes, expensesRes, jobsRes] = await Promise.all([
         db.from('courses').select('*'),
         db.from('batches').select('*'),
+        db.from('batch_students').select('batch_id, student_id, status'),
         db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
         db.from('job_openings').select('*'),
       ]);
-      if (coursesRes.error) throw new Error(`Database unavailable: Failed to load courses (${coursesRes.error.message}).`);
-      if (batchesRes.error) throw new Error(`Database unavailable: Failed to load batches (${batchesRes.error.message}).`);
-      if (expensesRes.error) throw new Error(`Database unavailable: Failed to load expenses (${expensesRes.error.message}).`);
-      if (jobsRes.error) throw new Error(`Database unavailable: Failed to load job openings (${jobsRes.error.message}).`);
+      // Critical financial & catalog queries must fail loudly (never silently return 0)
+      if (coursesRes.error) {
+        console.error('[DashboardMetricsAPI] courses query failed:', coursesRes.error.message);
+        throw new Error('Database unavailable: Failed to load courses.');
+      }
+      if (expensesRes.error) {
+        console.error('[DashboardMetricsAPI] expenses query failed:', expensesRes.error.message);
+        throw new Error('Database unavailable: Failed to load expenses.');
+      }
       if (Array.isArray(coursesRes.data) && coursesRes.data.length > 0) liveCourses = coursesRes.data as any[];
-      liveBatches = (batchesRes.data || []) as any[];
       liveExpenses = (expensesRes.data || []) as any[];
-      liveJobOpenings = (jobsRes.data || []) as any[];
+
+      // Non-critical operational modules degrade gracefully without breaking financial dashboard
+      if (batchesRes.error) {
+        console.error('[DashboardMetricsAPI] batches query failed:', batchesRes.error.message);
+        unavailableModules.push('batches');
+        liveBatches = [];
+      } else {
+        liveBatches = (batchesRes.data || []) as any[];
+      }
+
+      if (batchStudentsRes.error) {
+        console.error('[DashboardMetricsAPI] batch_students query failed:', batchStudentsRes.error.message);
+        liveBatchStudents = [];
+      } else {
+        liveBatchStudents = (batchStudentsRes.data || []) as any[];
+      }
+
+      if (jobsRes.error) {
+        console.error('[DashboardMetricsAPI] job_openings query failed:', jobsRes.error.message);
+        unavailableModules.push('job_openings');
+        liveJobOpenings = [];
+      } else {
+        liveJobOpenings = (jobsRes.data || []) as any[];
+      }
     }
 
     const tenantId = actor.tenant_id;
@@ -127,7 +158,15 @@ export async function GET(request: NextRequest) {
       return records.filter((r) => !r.tenant_id || r.tenant_id === tenantId) as T[];
     };
 
-    const leads = CRM_ROLES.includes(actor.role) ? await getLeads({}, actor) : [];
+    let leads: any[] = [];
+    if (CRM_ROLES.includes(actor.role)) {
+      try {
+        leads = await getLeads({}, actor);
+      } catch (leadErr: any) {
+        console.error('[DashboardMetricsAPI] leads query failed:', leadErr?.message || leadErr);
+        unavailableModules.push('leads');
+      }
+    }
 
     const aggregated = computeExecutiveDashboardMetrics({
       period,
@@ -147,6 +186,7 @@ export async function GET(request: NextRequest) {
       expenses: filterTenant(liveExpenses),
       leads,
       batches: liveBatches,
+      batchStudents: liveBatchStudents,
       jobOpenings: liveJobOpenings,
     });
 
@@ -192,11 +232,12 @@ export async function GET(request: NextRequest) {
             totalStudents: aggregated.totalStudents,
             activeStudents: aggregated.activeStudents,
             totalCourses: aggregated.totalCourses,
-            activeBatches: aggregated.activeBatches,
-            upcomingDemos: aggregated.upcomingDemos,
-            activeJobOpenings: aggregated.activeJobOpenings,
+            activeBatches: unavailableModules.includes('batches') ? null : aggregated.activeBatches,
+            upcomingDemos: unavailableModules.includes('leads') ? null : aggregated.upcomingDemos,
+            activeJobOpenings: unavailableModules.includes('job_openings') ? null : aggregated.activeJobOpenings,
           },
         },
+        unavailableModules,
         courses: liveCourses.map((c: any) => ({ id: c.id, course_name: c.course_name })),
         recentVerifiedCollections: aggregated.recentVerifiedCollections,
         recentAdmissions: aggregated.periodAdmissions.slice(0, 5),

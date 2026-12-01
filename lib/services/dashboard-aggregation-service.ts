@@ -35,6 +35,7 @@ export interface DashboardAggregationInput {
   expenses: readonly any[];
   leads: readonly Lead[];
   batches: readonly any[];
+  batchStudents?: readonly any[];
   jobOpenings: readonly any[];
 }
 
@@ -269,10 +270,16 @@ export function computeExecutiveDashboardMetrics(
   const activeStudents = students.filter((s) => s.status === 'Active' && matchesCourse(s.course_id)).length;
   const totalCourses = courseId === 'All' ? courses.length : courseId === UNASSIGNED_COURSE ? 0 : 1;
 
-  // Relationship-based batch filtering: batches table has no tenant_id or institute_id column
+  // Relationship-based batch filtering: batches & batch_students have no tenant_id or institute_id columns
+  const authorizedStudentIds = new Set(students.map((s) => s.id));
+  const batchStudentIds = (input.batchStudents || [])
+    .filter((bs: any) => authorizedStudentIds.has(bs.student_id) && bs.status !== 'Dropped' && bs.status !== 'Transferred')
+    .map((bs: any) => bs.batch_id)
+    .filter(Boolean);
   const instituteBatchIds = new Set<string>([
     ...students.map((s: any) => s.batch_id).filter(Boolean),
     ...admissions.map((a: any) => a.batch_id).filter(Boolean),
+    ...batchStudentIds,
   ]);
   const requiresBatchRelationshipFilter =
     instituteId !== 'All' || (input.tenantId && input.tenantId !== 'default');

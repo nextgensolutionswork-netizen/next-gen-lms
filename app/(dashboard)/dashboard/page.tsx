@@ -130,9 +130,10 @@ export default function DashboardPage() {
   const totalStudents: number = m?.lifetime?.totalStudents ?? 0;
   const activeStudents: number = m?.lifetime?.activeStudents ?? 0;
   const totalCourses: number = m?.lifetime?.totalCourses ?? 0;
-  const activeBatches: number = m?.lifetime?.activeBatches ?? 0;
-  const upcomingDemos: number = m?.lifetime?.upcomingDemos ?? 0;
-  const activeJobOpenings: number = m?.lifetime?.activeJobOpenings ?? 0;
+  const activeBatches: number | null = m?.lifetime?.activeBatches ?? null;
+  const upcomingDemos: number | null = m?.lifetime?.upcomingDemos ?? null;
+  const activeJobOpenings: number | null = m?.lifetime?.activeJobOpenings ?? null;
+  const unavailableModules: string[] = metricsResponse?.unavailableModules || [];
 
   const collectionsPeriodTitle = {
     today: "Today's Collections",
@@ -350,6 +351,15 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {unavailableModules.length > 0 && (
+        <div role="status" className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs flex items-center justify-between">
+          <span>Some non-financial dashboard widgets are temporarily unavailable ({unavailableModules.join(', ')}). Financial totals remain authoritative.</span>
+          <Button type="button" variant="outline" size="sm" onClick={loadDashboardData} className="h-6 text-[11px] border-amber-300 text-amber-800 hover:bg-amber-100">
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Loading / Error Guard: Never display misleading zero values when database requests fail */}
       {isMetricsLoading && !metricsResponse ? (
         <div className="p-8 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">
@@ -451,7 +461,7 @@ export default function DashboardPage() {
                     {filterPeriod === 'all' ? `${totalStudents} Enrolled Students` : `${enrollmentMetrics.newEnrollmentsCount} New Admissions`}
                   </h3>
                   <p className="text-xs text-indigo-600 font-semibold mt-1">
-                    {activeBatches} Active {activeBatches === 1 ? 'Batch' : 'Batches'} | {conversionRate} Conv. ({convertedLeads}/{totalLeads} leads)
+                    {activeBatches === null ? 'Batches unavailable' : `${activeBatches} Active ${activeBatches === 1 ? 'Batch' : 'Batches'}`} | {conversionRate} Conv. ({convertedLeads}/{totalLeads} leads)
                   </p>
                 </div>
                 <div className="h-12 w-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
