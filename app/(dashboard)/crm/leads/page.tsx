@@ -4,6 +4,7 @@ import { useDataSync } from '@/lib/hooks/use-data-sync';
 
 import { getRoleLabel } from '@/lib/utils/role-labels';
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -1522,9 +1523,13 @@ export default function LeadsPage() {
                             {conversionInfo.status === 'active' && conversionInfo.matchingAdmission ? (
                               <div className="flex flex-col gap-0.5">
                                 <Badge variant="success" className="whitespace-nowrap font-medium">Converted</Badge>
-                                <span className="text-[10px] text-emerald-700 font-semibold">
+                                <Link
+                                  href={`/admissions?search=${encodeURIComponent(conversionInfo.admissionNumber || '')}`}
+                                  className="text-[10px] text-emerald-700 font-semibold hover:underline"
+                                  title={`View admission ${conversionInfo.admissionNumber}`}
+                                >
                                   {conversionInfo.admissionNumber}
-                                </span>
+                                </Link>
                               </div>
                             ) : admissionsLoading && (lead.stage === 'Converted' || lead.stage === 'Enrolled') ? (
                               <Badge variant="outline" className="whitespace-nowrap font-medium text-slate-500">

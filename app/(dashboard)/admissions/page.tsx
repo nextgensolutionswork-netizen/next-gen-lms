@@ -48,6 +48,7 @@ import { store } from '@/lib/services/data-store';
 import { Admission, AdmissionStatus, PaymentMethod, Receipt, Course } from '@/types';
 import { createAdmissionWorkflow, getAdmissions, validateFeeDueDate } from '@/lib/services/admission-service';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
+import { isDateInPeriod, type DashboardPeriod, type DateRange } from '@/lib/utils/dashboard-metrics';
 import { getCourses, createBatch } from '@/lib/services/academics-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import {
@@ -97,6 +98,8 @@ export default function AdmissionsPage() {
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
+  const [periodFilter, setPeriodFilter] = React.useState<DashboardPeriod>('all');
+  const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = React.useState(false);
 
   const requestGenerationRef = React.useRef(0);
@@ -117,12 +120,16 @@ export default function AdmissionsPage() {
 
   const admissions = React.useMemo(
     () =>
-      filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) =>
-        matchesInstituteFilter(a, instituteFilter)
-      ),
-    [allAdmissions, search, statusFilter, instituteFilter]
+      filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) => {
+        if (!matchesInstituteFilter(a, instituteFilter)) return false;
+        if (periodFilter !== 'all') {
+          return isDateInPeriod(a.admission_date || a.created_at, periodFilter, customDateRange);
+        }
+        return true;
+      }),
+    [allAdmissions, search, statusFilter, instituteFilter, periodFilter, customDateRange]
   );
-  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All');
+  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || periodFilter !== 'all');
 
   const canAccessAdmissions =
     hasPermission('admissions:read') ||
@@ -440,6 +447,19 @@ export default function AdmissionsPage() {
       const statusParam = params.get('status');
       if (statusParam) {
         setStatusFilter(statusParam);
+      }
+      const instituteParam = params.get('institute');
+      if (instituteParam) {
+        setInstituteFilter(instituteParam);
+      }
+      const periodParam = params.get('period') as DashboardPeriod | null;
+      if (periodParam && ['today', 'week', 'month', 'last_month', 'all', 'custom'].includes(periodParam)) {
+        setPeriodFilter(periodParam);
+        const fromParam = params.get('from');
+        const toParam = params.get('to');
+        if (periodParam === 'custom' && fromParam && toParam) {
+          setCustomDateRange({ startDate: fromParam, endDate: toParam });
+        }
       }
       const leadId = params.get('convertLeadId');
       if (leadId) {

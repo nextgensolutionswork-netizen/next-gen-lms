@@ -146,14 +146,16 @@ export default function DashboardPage() {
     );
   }, [isDateInSelectedPeriod]);
 
-  // Admissions dynamically driven by filterPeriod & filterCourse
+  // Admissions dynamically driven by filterPeriod, filterCourse & filterInstitute
   const periodAdmissions = React.useMemo(() => {
+    void refreshTick;
     return (store.admissions || []).filter((a) => {
       const inPeriod = isDateInSelectedPeriod(a.admission_date || a.created_at);
       if (!inPeriod) return false;
+      if (!matchesInstituteFilter(a, filterInstitute)) return false;
       return matchesCourse(a.course_id);
     });
-  }, [isDateInSelectedPeriod, matchesCourse]);
+  }, [refreshTick, isDateInSelectedPeriod, matchesCourse, filterInstitute]);
 
   const periodApprovedPayments = React.useMemo(() => {
     return periodPayments.filter((p) => isPaymentApproved(p));
@@ -172,12 +174,17 @@ export default function DashboardPage() {
   }, [periodPayments]);
 
   const enrollmentMetrics = React.useMemo(() => {
+    void refreshTick;
     return calculateEnrollmentMetrics(
-      (store.admissions || []).filter((a) => isDateInSelectedPeriod(a.admission_date || a.created_at)),
-      store.students || [],
+      (store.admissions || []).filter(
+        (a) =>
+          isDateInSelectedPeriod(a.admission_date || a.created_at) &&
+          matchesInstituteFilter(a, filterInstitute)
+      ),
+      (store.students || []).filter((s) => matchesInstituteFilter(s, filterInstitute)),
       matchesCourse
     );
-  }, [isDateInSelectedPeriod, matchesCourse]);
+  }, [refreshTick, isDateInSelectedPeriod, matchesCourse, filterInstitute]);
 
   const courseBreakdown = [...(store.courses || []).map((c) => ({ id: c.id, name: c.course_name })),
     { id: UNASSIGNED_COURSE, name: 'Unassigned / unknown course' }].map((course) => {
@@ -236,6 +243,7 @@ export default function DashboardPage() {
     today: "Today's Collections",
     week: "This Week's Collections",
     month: "This Month's Collections",
+    last_month: "Last Month's Collections",
     all: "Total Collections",
     custom: customDateRange
       ? `Collections (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
@@ -246,6 +254,7 @@ export default function DashboardPage() {
     today: "Expenses Today",
     week: "Expenses This Week",
     month: "Expenses This Month",
+    last_month: "Expenses Last Month",
     all: "Total Operating Expenses",
     custom: customDateRange
       ? `Operating Expenses (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
@@ -256,11 +265,24 @@ export default function DashboardPage() {
     today: 'Today',
     week: 'This Week',
     month: 'This Month',
+    last_month: 'Last Month',
     all: 'All Time',
     custom: customDateRange
       ? formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)
       : 'Custom Range',
   }[filterPeriod];
+
+  const admissionsCardHref = React.useMemo(() => {
+    const params = new URLSearchParams();
+    if (filterInstitute && filterInstitute !== 'All') params.set('institute', filterInstitute);
+    if (filterPeriod && filterPeriod !== 'all') params.set('period', filterPeriod);
+    if (filterPeriod === 'custom' && customDateRange?.startDate && customDateRange?.endDate) {
+      params.set('from', customDateRange.startDate);
+      params.set('to', customDateRange.endDate);
+    }
+    const qs = params.toString();
+    return qs ? `/admissions?${qs}` : '/admissions';
+  }, [filterInstitute, filterPeriod, customDateRange]);
 
   // CRM & Admission aggregates filtered by period
   const periodLeads = React.useMemo(() => {
@@ -351,7 +373,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg">
-            {(['today', 'week', 'month', 'all'] as const).map((period) => (
+            {(['today', 'week', 'month', 'last_month', 'all'] as const).map((period) => (
               <button
                 key={period}
                 onClick={() => setFilterPeriod(period)}
@@ -361,7 +383,15 @@ export default function DashboardPage() {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {period === 'today' ? 'Today' : period === 'week' ? 'This Week' : period === 'month' ? 'This Month' : 'All Time'}
+                {period === 'today'
+                  ? 'Today'
+                  : period === 'week'
+                  ? 'This Week'
+                  : period === 'month'
+                  ? 'This Month'
+                  : period === 'last_month'
+                  ? 'Last Month'
+                  : 'All Time'}
               </button>
             ))}
 
@@ -506,26 +536,28 @@ export default function DashboardPage() {
         </Card>
 
         {/* Card 4: Admissions & Batches */}
-        <Card className="border-l-4 border-l-indigo-500 h-full shadow-xs">
-          <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {filterPeriod === 'all' ? 'Students & Batches' : `Admissions & Batches (${periodLabel})`}
-                </p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">
-                  {filterPeriod === 'all' ? `${totalStudents} Enrolled Students` : `${enrollmentMetrics.newEnrollmentsCount} New Admissions`}
-                </h3>
-                <p className="text-xs text-indigo-600 font-semibold mt-1">
-                  {activeBatches} Active {activeBatches === 1 ? 'Batch' : 'Batches'} | {conversionRate} Conv. ({convertedLeads}/{totalLeads} leads)
-                </p>
+        <Link href={admissionsCardHref} className="block group focus:outline-none">
+          <Card className="border-l-4 border-l-indigo-500 h-full shadow-xs transition-shadow group-hover:shadow-md cursor-pointer">
+            <CardContent className="p-4 flex flex-col justify-between h-full">
+              <div className="flex items-start justify-between">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-700 transition-colors">
+                    {filterPeriod === 'all' ? 'Students & Batches' : `Admissions & Batches (${periodLabel})`}
+                  </p>
+                  <h3 className="text-2xl font-bold text-slate-900 mt-1">
+                    {filterPeriod === 'all' ? `${totalStudents} Enrolled Students` : `${enrollmentMetrics.newEnrollmentsCount} New Admissions`}
+                  </h3>
+                  <p className="text-xs text-indigo-600 font-semibold mt-1">
+                    {activeBatches} Active {activeBatches === 1 ? 'Batch' : 'Batches'} | {conversionRate} Conv. ({convertedLeads}/{totalLeads} leads)
+                  </p>
+                </div>
+                <div className="h-12 w-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <GraduationCap className="h-6 w-6" />
+                </div>
               </div>
-              <div className="h-12 w-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                <GraduationCap className="h-6 w-6" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </Link>
 
         {/* Card 5: Payment Approval Status (NEW) */}
         <Card className="border-l-4 border-l-teal-500 h-full shadow-xs">

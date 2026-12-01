@@ -3,6 +3,9 @@ import { getLeads } from '@/lib/services/crm-service';
 import { CRM_ROLES } from '@/lib/auth/lead-access';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { store } from '@/lib/services/data-store';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
+import { resolveCounsellorTeamMembers } from '@/lib/auth/admission-access';
 import {
   DashboardPeriod,
   DateRange,
@@ -59,13 +62,14 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const rawPeriod = (searchParams.get('period') || 'month').toLowerCase();
-    const period: DashboardPeriod = ['today', 'week', 'month', 'all', 'custom'].includes(rawPeriod)
+    const period: DashboardPeriod = ['today', 'week', 'month', 'last_month', 'all', 'custom'].includes(rawPeriod)
       ? (rawPeriod as DashboardPeriod)
       : 'month';
 
     const startDate = searchParams.get('start_date') || undefined;
     const endDate = searchParams.get('end_date') || undefined;
     const courseId = searchParams.get('course_id') || 'All';
+    const instituteId = searchParams.get('institute_id') || 'All';
     const timeZone = getInstituteTimezone();
 
     let customRange: DateRange | null = null;
@@ -87,35 +91,53 @@ export async function GET(request: NextRequest) {
       };
     }
 
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    const scopedSnapshot = await paymentTransaction(
+      actor,
+      () => visibleWorkflowSnapshot(actor, teamMembers),
+      true
+    );
+
     // Reconcile data stores
     store.reconcileDualLedgers();
 
-    // Tenant Scoping
+    const matchesInstitute = (rec: { institute_id?: string | null; institute_name?: string | null } | null | undefined) => {
+      if (!instituteId || instituteId === 'All') return true;
+      const rId = (rec?.institute_id ?? '').trim();
+      const rName = (rec?.institute_name ?? '').trim();
+      if (instituteId === 'unassigned') return !rId && !rName;
+      return rId === instituteId || rName === instituteId;
+    };
+
+    // Role & Tenant Scoping from authoritative visibleWorkflowSnapshot
     const tenantId = actor.tenant_id;
     const filterTenant = <T extends Record<string, any>>(records: readonly T[]): T[] => {
       if (!tenantId) return records as T[];
       return records.filter((r) => !r.tenant_id || r.tenant_id === tenantId) as T[];
     };
 
-    const students = filterTenant(store.students || []);
+    const students = (scopedSnapshot.students || []).filter(matchesInstitute);
     const courses = store.courses || [];
-    const feeAccounts = filterTenant(store.feeAccounts || []);
+    const feeAccounts = (scopedSnapshot.feeAccounts || []).filter(matchesInstitute);
     const expenses = filterTenant(store.expenses || []);
-    const admissions = filterTenant(store.admissions || []);
-    const leads = CRM_ROLES.includes(actor.role) ? await getLeads({}, actor) : [];
+    const admissions = (scopedSnapshot.admissions || []).filter(matchesInstitute);
+    const leads = CRM_ROLES.includes(actor.role)
+      ? (await getLeads({}, actor)).filter(matchesInstitute)
+      : [];
 
     const courseIds = new Set(courses.map((c) => c.id));
     const matchesCourse = (cId?: string) => courseId === 'All' || courseBucket(cId, courseIds) === courseId;
 
     const allUnifiedPayments = unifyDualLedgerPayments(
-      filterTenant(store.payments || []),
-      filterTenant(store.studentPayments || []),
+      (scopedSnapshot.payments || []).filter(matchesInstitute),
+      (scopedSnapshot.studentPayments || []).filter(matchesInstitute),
       {
         students,
         courses,
-        studentFees: filterTenant(store.studentFees || []),
+        studentFees: (scopedSnapshot.studentFees || []).filter(matchesInstitute),
         feeAccounts,
-        receipts: filterTenant(store.receipts || []),
+        receipts: (scopedSnapshot.receipts || []).filter(matchesInstitute),
       }
     );
 

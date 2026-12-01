@@ -545,7 +545,7 @@ export function getRecentVerifiedCollections<T extends {
     .slice(0, limit);
 }
 
-export type DashboardPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
+export type DashboardPeriod = 'today' | 'week' | 'month' | 'last_month' | 'all' | 'custom';
 
 export interface DateRange {
   startDate: string; // YYYY-MM-DD
@@ -662,9 +662,19 @@ export function getPeriodDateBoundaries(
   }
 
   if (period === 'month') {
-    // Current month 1st day up to today (or rolling 30 days)
     const firstOfMonth = `${y}-${String(m).padStart(2, '0')}-01`;
     return { startDate: firstOfMonth, endDate: todayStr };
+  }
+
+  if (period === 'last_month') {
+    const prevY = m === 1 ? y - 1 : y;
+    const prevM = m === 1 ? 12 : m - 1;
+    const lastDay = new Date(prevY, prevM, 0).getDate();
+    const mm = String(prevM).padStart(2, '0');
+    return {
+      startDate: `${prevY}-${mm}-01`,
+      endDate: `${prevY}-${mm}-${String(lastDay).padStart(2, '0')}`,
+    };
   }
 
   return {};
@@ -676,7 +686,8 @@ export function getPeriodDateBoundaries(
  * - 'all': all dates match.
  * - 'today': matches current calendar day in Asia/Kolkata.
  * - 'week': matches current calendar week starting Monday up to today.
- * - 'month': matches current calendar month (from 1st of month) or rolling 30-day window.
+ * - 'month': matches current calendar month (from 1st of month up to today in Asia/Kolkata).
+ * - 'last_month': matches previous calendar month (1st to last day in Asia/Kolkata).
  * - 'custom': matches customRange.startDate <= dateKey <= customRange.endDate (inclusive boundaries).
  */
 export function isDateInPeriod(
@@ -699,20 +710,6 @@ export function isDateInPeriod(
 
   const boundaries = getPeriodDateBoundaries(period, customRange, referenceDate, timeZone);
   if (!boundaries.startDate || !boundaries.endDate) return true;
-
-  if (period === 'month') {
-    const todayStr = getTodayInInstituteTimezone(referenceDate, timeZone);
-    const [y, m, d] = todayStr.split('-').map(Number);
-    const firstOfMonth = `${y}-${String(m).padStart(2, '0')}-01`;
-    const thirtyDaysAgo = new Date(y, m - 1, d - 29, 12, 0, 0);
-    const tY = thirtyDaysAgo.getFullYear();
-    const tM = String(thirtyDaysAgo.getMonth() + 1).padStart(2, '0');
-    const tD = String(thirtyDaysAgo.getDate()).padStart(2, '0');
-    const thirtyDaysKey = `${tY}-${tM}-${tD}`;
-    // Include if in current month OR within rolling 30 days up to today
-    const effectiveStart = firstOfMonth < thirtyDaysKey ? firstOfMonth : thirtyDaysKey;
-    return dateKey >= effectiveStart && dateKey <= todayStr;
-  }
 
   return dateKey >= boundaries.startDate && dateKey <= boundaries.endDate;
 }
