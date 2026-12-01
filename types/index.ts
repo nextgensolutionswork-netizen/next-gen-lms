@@ -263,6 +263,9 @@ export interface Student {
   trainer_id?: string;
   trainer_name?: string;
   counsellor_id?: string;
+  counsellor_name?: string;
+  training_category?: Admission['training_category'];
+  training_mode?: Admission['training_mode'];
   lead_id?: string;
   joining_date: string;
   status: 'Active' | 'On Hold' | 'Completed' | 'Suspended' | 'Dropped';

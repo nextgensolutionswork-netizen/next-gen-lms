@@ -11,10 +11,23 @@ export async function getStudents(filters?: {
   status?: string;
   search?: string;
 }, signal?: AbortSignal): Promise<Student[]> {
-  if (isLiveSupabaseEnabled()) {
-    // Use the authenticated browser client directly. Never replace an RLS-empty
-    // result or failed remote lookup with seeded/cached student records.
-    const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
+  if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
+    const res = await fetch('/api/students', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !Array.isArray(json.students)) {
+      throw new Error(json.error || 'Unable to load authorized students. Please retry.');
+    }
+    if (json.snapshot) {
+      mergeWorkflowSnapshot(json.snapshot);
+    }
+    store.students = json.students;
+  } else if (isLiveSupabaseEnabled()) {
+    const supabase = createClient();
     const { data, error } = await supabase.from('students').select('*').order('created_at', { ascending: false });
     if (signal?.aborted) throw new Error('Student lookup cancelled.');
     if (error) {
@@ -22,27 +35,6 @@ export async function getStudents(filters?: {
       throw new Error('Unable to load students. Please retry or contact your administrator.');
     }
     store.students = (data || []) as Student[];
-  } else if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
-    try {
-      const res = await fetch('/api/students', {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal,
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && Array.isArray(json.students)) {
-          if (json.snapshot) {
-            mergeWorkflowSnapshot(json.snapshot);
-          }
-          store.students = json.students;
-        }
-      }
-    } catch (err: any) {
-      if (signal?.aborted) throw new Error('Student lookup cancelled.');
-      console.warn('[student-service] GET /api/students fetch error, using local state:', err);
-    }
   } else {
     // Server-side / test environment
     store.reconcileAdmissionsAndStudents();
@@ -76,8 +68,31 @@ export async function getStudents(filters?: {
 }
 
 export async function getStudentById(id: string): Promise<Student | undefined> {
+  if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
+    const res = await fetch(`/api/students/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (res.status === 404) return undefined;
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || 'Unable to verify the student profile. Please retry.');
+    }
+    if (json.student) {
+      if (json.snapshot) mergeWorkflowSnapshot(json.snapshot);
+      const existingIdx = store.students.findIndex((s) => s.id === json.student.id);
+      if (existingIdx >= 0) {
+        store.students[existingIdx] = json.student;
+      } else {
+        store.students.push(json.student);
+      }
+      return json.student;
+    }
+    return undefined;
+  }
+
   if (isLiveSupabaseEnabled()) {
-    const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
+    const supabase = createClient();
     const reference = String(id).trim();
     const column = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference) ? 'id' : 'student_code';
     const { data, error } = await supabase.from('students').select('*').eq(column, reference).maybeSingle();
@@ -135,43 +150,39 @@ export async function getStudentProfileFullDetails(studentId: string) {
   if (!studentId) return null;
 
   if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
-    try {
-      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}`, {
-        cache: 'no-store',
-        credentials: 'same-origin',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.student) {
-          if (json.snapshot) mergeWorkflowSnapshot(json.snapshot);
-          return {
-            student: json.student,
-            admission: json.admission,
-            course: json.course,
-            batch: json.batch,
-            feeAccount: json.feeAccount,
-            payments: json.payments || [],
-            receipts: json.receipts || [],
-            attendance: json.attendance || [],
-            submissions: json.submissions || [],
-            quizAttempts: json.quizAttempts || [],
-            placement: json.placement,
-            certificate: json.certificate,
-            transfers: json.transfers || [],
-            studentFees: json.studentFees || [],
-            studentPayments: json.studentPayments || [],
-            studentLedger: json.studentLedger || [],
-            jobApplications: json.jobApplications || [],
-            doubts: json.doubts || [],
-            onboardingCase: json.onboardingCase,
-          };
-        } else if (res.status === 404) {
-          return null;
-        }
-      }
-    } catch (err) {
-      console.warn('[student-service] getStudentProfileFullDetails remote fetch failed, falling back to local store:', err);
+    const res = await fetch(`/api/students/${encodeURIComponent(studentId)}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (res.status === 404) {
+      return null;
     }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.student) {
+      throw new Error(json.error || 'Unable to load student profile. Please retry or contact your administrator.');
+    }
+    if (json.snapshot) mergeWorkflowSnapshot(json.snapshot);
+    return {
+      student: json.student,
+      admission: json.admission,
+      course: json.course,
+      batch: json.batch,
+      feeAccount: json.feeAccount,
+      payments: json.payments || [],
+      receipts: json.receipts || [],
+      attendance: json.attendance || [],
+      submissions: json.submissions || [],
+      quizAttempts: json.quizAttempts || [],
+      placement: json.placement,
+      certificate: json.certificate,
+      transfers: json.transfers || [],
+      studentFees: json.studentFees || [],
+      studentPayments: json.studentPayments || [],
+      studentLedger: json.studentLedger || [],
+      jobApplications: json.jobApplications || [],
+      doubts: json.doubts || [],
+      onboardingCase: json.onboardingCase,
+    };
   }
 
   const student = await getStudentById(studentId);

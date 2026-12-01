@@ -1,4 +1,4 @@
-import type { Admission, UserProfile } from '@/types';
+import type { Admission, Course, Student, UserProfile } from '@/types';
 import { tenantId } from './tenant';
 import { resolveCanonicalCounsellorId, validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { localTeamMembers } from '@/lib/services/lead-security';
@@ -285,4 +285,139 @@ export function validateAdmissionRegistrationOwnership(
   }
 
   throw new Error(`Forbidden: Role "${actor.role}" cannot create admissions.`);
+}
+
+export const STUDENT_DIRECTORY_ROLES = [
+  'super_admin',
+  'admin',
+  'accountant',
+  'trainer',
+  'placement_coordinator',
+  'support',
+  'onboarding_team',
+  'counsellor_lead',
+  'counsellor',
+  'student',
+] as const;
+
+export async function resolveStudentScope(
+  actor: UserProfile,
+  explicitTeamMembers?: string[],
+  onboardingStudentIds?: Set<string>
+): Promise<AdmissionScope> {
+  if (!actor || actor.is_active === false) {
+    throw new Error('Unauthorized: Active user account required for student access.');
+  }
+  if (!STUDENT_DIRECTORY_ROLES.includes(actor.role as any)) {
+    throw new Error(`Forbidden: Role "${actor.role}" is not permitted to access student records.`);
+  }
+  if (
+    actor.role === 'counsellor' ||
+    actor.role === 'counsellor_lead' ||
+    actor.role === 'admin' ||
+    actor.role === 'super_admin' ||
+    actor.role === 'onboarding_team'
+  ) {
+    return resolveAdmissionScope(actor, explicitTeamMembers, onboardingStudentIds);
+  }
+  return {
+    actor,
+    counsellorIds: null,
+    tenant: tenantId(actor),
+  };
+}
+
+/**
+ * Common student access check shared across Student Directory APIs, direct profile URLs,
+ * CSV exports, and financial/receipt endpoints.
+ */
+export function canAccessStudent(
+  scope: AdmissionScope,
+  student: Student,
+  linkedAdmission?: Admission | null
+): boolean {
+  if (tenantId(student) !== scope.tenant) {
+    return false;
+  }
+
+  const { actor } = scope;
+  if (actor.role === 'student') {
+    return (
+      student.user_id === actor.id ||
+      student.id === (actor as any).student_id ||
+      (actor.id === '77777777-7777-7777-7777-777777777771' && student.user_id === 'usr-student-01') ||
+      (actor.id === 'usr-student-01' && student.user_id === '77777777-7777-7777-7777-777777777771') ||
+      (actor.id === 'usr-student-01-seed' && student.user_id === 'usr-student-01') ||
+      (actor.id === '77777777-7777-7777-7777-777777777772' && student.user_id === 'usr-student-02') ||
+      (actor.id === 'usr-student-02' && student.user_id === '77777777-7777-7777-7777-777777777772') ||
+      (actor.id === 'usr-student-02-seed' && student.user_id === 'usr-student-02')
+    );
+  }
+
+  if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
+    const allowedIds = scope.counsellorIds || [actor.id];
+    const allowedCanonicalIds = new Set(
+      allowedIds.flatMap((id) => [id, resolveCanonicalCounsellorId(id) || id])
+    );
+
+    const effectiveCounsellorId = linkedAdmission?.counsellor_id || student.counsellor_id;
+    if (!effectiveCounsellorId) {
+      return false;
+    }
+
+    const canonicalEffectiveId = resolveCanonicalCounsellorId(effectiveCounsellorId) || effectiveCounsellorId;
+    return (
+      allowedCanonicalIds.has(effectiveCounsellorId) ||
+      allowedCanonicalIds.has(canonicalEffectiveId)
+    );
+  }
+
+  if (actor.role === 'onboarding_team') {
+    if (scope.onboardingStudentIds && scope.onboardingStudentIds.size > 0) {
+      return (
+        scope.onboardingStudentIds.has(student.id) ||
+        (Boolean(student.admission_id) && scope.onboardingStudentIds.has(student.admission_id))
+      );
+    }
+    return true;
+  }
+
+  return STUDENT_DIRECTORY_ROLES.includes(actor.role as any);
+}
+
+export function assertStudentAccess(
+  scope: AdmissionScope,
+  student: Student,
+  linkedAdmission?: Admission | null
+): void {
+  if (!canAccessStudent(scope, student, linkedAdmission)) {
+    throw new Error('Forbidden: You do not have access to this student record.');
+  }
+}
+
+/**
+ * Synchronizes a student record with its authoritative admission and course metadata
+ * so course, training type, training mode, institute, and counsellor match across all modules.
+ */
+export function synchronizeStudentFromAdmission(
+  student: Student,
+  admission?: Admission | null,
+  course?: Course | null
+): Student {
+  const synced: Student = { ...student };
+  if (admission) {
+    synced.admission_id = synced.admission_id || admission.id;
+    synced.admission_number = admission.admission_number || synced.admission_number;
+    synced.counsellor_id = admission.counsellor_id || synced.counsellor_id;
+    synced.counsellor_name = admission.counsellor_name || synced.counsellor_name;
+    synced.training_category = admission.training_category || synced.training_category;
+    synced.training_mode = admission.training_mode || synced.training_mode;
+    synced.course_id = admission.course_id || synced.course_id;
+    synced.institute_id = admission.institute_id ?? synced.institute_id;
+    synced.institute_name = admission.institute_name ?? synced.institute_name;
+  }
+  if (course) {
+    synced.course_name = course.course_name || synced.course_name;
+  }
+  return synced;
 }

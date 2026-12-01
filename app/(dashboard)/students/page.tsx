@@ -46,6 +46,7 @@ export default function StudentsListPage() {
     role === 'placement_coordinator' ||
     role === 'support' ||
     role === 'onboarding_team' ||
+    role === 'counsellor_lead' ||
     role === 'counsellor' ||
     hasPermission('students:read');
 

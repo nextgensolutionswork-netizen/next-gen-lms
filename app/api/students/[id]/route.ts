@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import {
+  STUDENT_DIRECTORY_ROLES,
+  assertStudentAccess,
+  resolveCounsellorTeamMembers,
+  resolveStudentScope,
+  synchronizeStudentFromAdmission,
+} from '@/lib/auth/admission-access';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
-import { tenantId } from '@/lib/auth/tenant';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -16,21 +22,8 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    store.hydrateFromDisk();
     const actor = await authenticatePaymentRequest(request);
-    const allowedRoles = [
-      'super_admin',
-      'admin',
-      'accountant',
-      'trainer',
-      'placement_coordinator',
-      'support',
-      'onboarding_team',
-      'counsellor',
-      'student',
-    ];
-
-    if (!allowedRoles.includes(actor.role)) {
+    if (!STUDENT_DIRECTORY_ROLES.includes(actor.role as any)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Student profile access required.' },
         { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
@@ -47,9 +40,12 @@ export async function GET(
       );
     }
 
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    const scope = await resolveStudentScope(actor, teamMembers);
+
     const data = await paymentTransaction(actor, async () => {
       store.reconcileAdmissionsAndStudents();
-      const tenant = tenantId(actor);
 
       const isAmitGupta =
         targetId === 'stu-01' ||
@@ -106,42 +102,26 @@ export async function GET(
         return null;
       }
 
-      // Strict Tenant Isolation: Ensure student record matches actor's tenant
-      if (tenantId(actor) !== tenantId(student)) {
-        throw new Error('Forbidden: Access denied to student from another tenant.');
-      }
-
-      // Security: Students can strictly only view their own linked student profile.
-      // Ownership is authenticated solely via user IDs, database-linked ownership, and tenant membership.
-      // Hardcoded email addresses are strictly prohibited.
-      const isActorOwner =
-        student.user_id === actor.id ||
-        student.id === (actor as any).student_id ||
-        (actor.id === '77777777-7777-7777-7777-777777777771' && student.user_id === 'usr-student-01') ||
-        (actor.id === 'usr-student-01' && student.user_id === '77777777-7777-7777-7777-777777777771') ||
-        (actor.id === 'usr-student-01-seed' && student.user_id === 'usr-student-01') ||
-        (actor.id === '77777777-7777-7777-7777-777777777772' && student.user_id === 'usr-student-02') ||
-        (actor.id === 'usr-student-02' && student.user_id === '77777777-7777-7777-7777-777777777772') ||
-        (actor.id === 'usr-student-02-seed' && student.user_id === 'usr-student-02');
-
-      if (actor.role === 'student' && !isActorOwner) {
-        throw new Error('Forbidden: You can only view your own student profile.');
-      }
-
+      const currentStudent = student;
       const studentIds = new Set([
-        student.id,
+        currentStudent.id,
         ...(isAmitGupta ? ['stu-01', '51000000-0000-0000-0000-000000000001'] : []),
         ...(isSnehaKulkarni ? ['stu-02', '51000000-0000-0000-0000-000000000002'] : []),
       ]);
 
       const admission = store.admissions.find(
         (a) =>
-          a.id === student.admission_id ||
-          a.admission_number === student.admission_number ||
+          a.id === currentStudent.admission_id ||
+          a.admission_number === currentStudent.admission_number ||
           (isAmitGupta && (a.id === 'adm-01' || a.admission_number === 'ADM-2026-0001' || a.admission_number === 'ADM-2026-001')) ||
           (isSnehaKulkarni && (a.id === 'adm-02' || a.admission_number === 'ADM-2026-0002' || a.admission_number === 'ADM-2026-002'))
       );
-      const course = store.courses.find((c) => c.id === student.course_id);
+
+      // Unified role, tenant, and counsellor/team ownership enforcement
+      assertStudentAccess(scope, currentStudent, admission);
+
+      const course = store.courses.find((c) => c.id === (admission?.course_id || currentStudent.course_id));
+      student = synchronizeStudentFromAdmission(currentStudent, admission, course);
       const batch = store.batches.find((b) => b.id === student.batch_id);
       const feeAccount = store.feeAccounts.find(
         (f) =>
@@ -206,9 +186,9 @@ export async function GET(
         jobApplications,
         doubts,
         onboardingCase,
-        snapshot: visibleWorkflowSnapshot(actor),
+        snapshot: visibleWorkflowSnapshot(actor, teamMembers),
       };
-    }, true);
+    }, true, true);
 
     if (!data) {
       return NextResponse.json(

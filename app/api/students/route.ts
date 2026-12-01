@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import {
+  STUDENT_DIRECTORY_ROLES,
+  canAccessStudent,
+  resolveCounsellorTeamMembers,
+  resolveStudentScope,
+  synchronizeStudentFromAdmission,
+} from '@/lib/auth/admission-access';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
-import { tenantId } from '@/lib/auth/tenant';
 import type { Student } from '@/types';
 
 export const runtime = 'nodejs';
@@ -12,19 +18,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    const allowedRoles = [
-      'super_admin',
-      'admin',
-      'accountant',
-      'trainer',
-      'placement_coordinator',
-      'support',
-      'onboarding_team',
-      'counsellor',
-      'student',
-    ];
-
-    if (!allowedRoles.includes(actor.role)) {
+    if (!STUDENT_DIRECTORY_ROLES.includes(actor.role as any)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Student directory access required.' },
         { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
@@ -35,38 +29,39 @@ export async function GET(request: NextRequest) {
     const courseId = searchParams.get('course_id') || undefined;
     const batchId = searchParams.get('batch_id') || undefined;
     const status = searchParams.get('status') || undefined;
+    const instituteId = searchParams.get('institute_id') || undefined;
     const search = searchParams.get('search')?.trim().toLowerCase() || undefined;
+
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    const scope = await resolveStudentScope(actor, teamMembers);
 
     const data = await paymentTransaction(actor, async () => {
       // 1. Reconcile admissions to students idempotently
       store.reconcileAdmissionsAndStudents();
-      const snapshot = visibleWorkflowSnapshot(actor);
-      const tenant = tenantId(actor);
-
-      let students: Student[] = (snapshot.students || store.students || []).filter(
-        (s) => tenantId(s) === tenant
+      const snapshot = visibleWorkflowSnapshot(actor, teamMembers);
+      const admissionsById = new Map((snapshot.admissions || []).map((a) => [a.id, a]));
+      const admissionsByNumber = new Map(
+        (snapshot.admissions || []).filter((a) => a.admission_number).map((a) => [a.admission_number, a])
       );
+      const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
 
-      // 2. Role-based scoping
-      if (actor.role === 'student') {
-        students = students.filter(
-          (s) => s.user_id === actor.id || s.id === (actor as any).student_id
-        );
-      } else if (actor.role === 'counsellor') {
-        const counsellorAdmissionIds = new Set(
-          (store.admissions || [])
-            .filter((a) => a.counsellor_id === actor.id || tenantId(a) === tenant)
-            .map((a) => a.id)
-        );
-        students = students.filter(
-          (s) =>
-            counsellorAdmissionIds.has(s.admission_id) ||
-            s.counsellor_id === actor.id ||
-            tenantId(s) === tenant
-        );
-      }
+      let students: Student[] = (snapshot.students || [])
+        .map((s) => {
+          const linkedAdmission =
+            admissionsById.get(s.admission_id) ||
+            (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
+          const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
+          return synchronizeStudentFromAdmission(s, linkedAdmission, course);
+        })
+        .filter((s) => {
+          const linkedAdmission =
+            admissionsById.get(s.admission_id) ||
+            (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
+          return canAccessStudent(scope, s, linkedAdmission);
+        });
 
-      // 3. Query parameter filters
+      // 2. Query parameter filters
       if (courseId && courseId !== 'All') {
         students = students.filter((s) => s.course_id === courseId);
       }
@@ -75,6 +70,9 @@ export async function GET(request: NextRequest) {
       }
       if (status && status !== 'All') {
         students = students.filter((s) => s.status === status);
+      }
+      if (instituteId && instituteId !== 'All') {
+        students = students.filter((s) => s.institute_id === instituteId);
       }
       if (search) {
         students = students.filter(
@@ -89,7 +87,7 @@ export async function GET(request: NextRequest) {
       }
 
       return { students, snapshot };
-    }, false);
+    }, true, true);
 
     return NextResponse.json(
       {

@@ -1,32 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { resolveCounsellorTeamMembers } from '@/lib/auth/admission-access';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { store } from '@/lib/services/data-store';
-import { tenantId } from '@/lib/auth/tenant';
+import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    if (!['student', 'counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role)) {
-      return NextResponse.json({ success: false }, { status: 403 });
+    if (!['student', 'counsellor', 'counsellor_lead', 'accountant', 'admin', 'super_admin'].includes(actor.role)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Receipt access denied.' }, { status: 403 });
     }
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
     const snapshot = await paymentTransaction(actor, () => {
-      const students = store.students.filter(
-        (s) =>
-          tenantId(s) === tenantId(actor) &&
-          (actor.role !== 'student' || s.user_id === actor.id) &&
-          (actor.role !== 'counsellor' || s.counsellor_id === actor.id)
-      );
+      const visible = visibleWorkflowSnapshot(actor, teamMembers);
       return {
-        students,
-        receipts: store.receipts.filter(
-          (r) => tenantId(r) === tenantId(actor) && students.some((s) => s.id === r.student_id)
-        ),
+        students: visible.students,
+        receipts: visible.receipts,
       };
-    }, true);
+    }, true, true);
     return NextResponse.json({ success: true, snapshot }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
-    return NextResponse.json({ success: false, error: 'Receipt access denied.' }, { status: 401 });
+  } catch (err: any) {
+    const msg = err instanceof Error ? err.message : 'Receipt access denied.';
+    return NextResponse.json({ success: false, error: msg }, { status: msg.startsWith('Unauthorized') ? 401 : 403 });
   }
 }

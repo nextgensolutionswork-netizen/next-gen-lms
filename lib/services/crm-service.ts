@@ -782,6 +782,7 @@ export async function updateLeadDetails(
     training_preference: lead.training_preference,
     lead_source: lead.lead_source,
     stage: lead.stage,
+    counsellor_id: lead.counsellor_id ?? null,
     institute_id: lead.institute_id ?? null,
     institute_name: lead.institute_name ?? 'Not Assigned',
   };
@@ -1040,6 +1041,55 @@ export async function updateLeadDetails(
         );
       }
   }
+
+  // Propagate counsellor reassignment across linked admissions, students, and fee accounts
+  if (updates.counsellor_id !== undefined && oldValues.counsellor_id !== lead.counsellor_id) {
+    const newCounsellorId = lead.counsellor_id || null;
+    const newCounsellorName = lead.counsellor_name || null;
+    if (isLiveSupabaseEnabled()) {
+      const adminDb = createAdminClient();
+      const { error: admPropErr } = await adminDb
+        .from('admissions')
+        .update({
+          counsellor_id: newCounsellorId,
+          counsellor_name: newCounsellorName,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('lead_id', leadId)
+        .eq('tenant_id', scope.actor.tenant_id || 'default');
+      if (admPropErr) {
+        console.error('[CRM updateLeadDetails] Failed to propagate counsellor reassignment to admissions:', admPropErr.message);
+        throw new Error(`Counsellor reassignment failed while syncing linked admissions: ${admPropErr.message}`);
+      }
+    }
+    const linkedAdmIds = new Set<string>();
+    for (const adm of store.admissions || []) {
+      if (adm.lead_id === leadId && (adm.tenant_id || 'default') === (scope.actor.tenant_id || 'default')) {
+        adm.counsellor_id = lead.counsellor_id;
+        adm.counsellor_name = lead.counsellor_name;
+        linkedAdmIds.add(adm.id);
+      }
+    }
+    const linkedStudentIds = new Set<string>();
+    for (const stu of store.students || []) {
+      if (stu.admission_id && linkedAdmIds.has(stu.admission_id)) {
+        stu.counsellor_id = lead.counsellor_id;
+        stu.counsellor_name = lead.counsellor_name;
+        linkedStudentIds.add(stu.id);
+      }
+    }
+    for (const fa of store.feeAccounts || []) {
+      if (fa.admission_id && linkedAdmIds.has(fa.admission_id)) {
+        (fa as any).counsellor_id = lead.counsellor_id;
+      }
+    }
+    for (const sf of store.studentFees || []) {
+      if (lead.counsellor_id && sf.student_id && linkedStudentIds.has(sf.student_id)) {
+        sf.counsellor_id = lead.counsellor_id;
+      }
+    }
+  }
+
   const index = store.leads.findIndex(l => l.id === leadId);
   if (index >= 0) store.leads[index] = lead;
   store.persist();
