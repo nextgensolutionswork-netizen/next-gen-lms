@@ -181,7 +181,10 @@ export function visibleWorkflowSnapshot(
     result.admissions = (result.admissions || []).filter((a) => {
       const canonicalAdmCounsellorId =
         resolveCanonicalCounsellorId(a.counsellor_id) || a.counsellor_id;
-      return canonicalAdmCounsellorId && allowedCounsellorIds.has(canonicalAdmCounsellorId);
+      return Boolean(
+        (canonicalAdmCounsellorId && allowedCounsellorIds.has(canonicalAdmCounsellorId)) ||
+          (a.counsellor_id && allowedCounsellorIds.has(a.counsellor_id))
+      );
     });
 
     const allowedAdmissionIds = new Set(result.admissions.map((a) => a.id));

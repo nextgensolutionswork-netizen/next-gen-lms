@@ -20,13 +20,12 @@ export async function GET(request: NextRequest) {
       if (scope.creatorIds) q = q.in('id', scope.creatorIds);
       const [result, admResult] = await Promise.all([
         q,
-        db.from('admissions').select('*'),
+        db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!),
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
+      if (admResult.error) throw new Error('CRM admissions lookup unavailable.');
       users = result.data || [];
-      if (!admResult.error && Array.isArray(admResult.data)) {
-        admissions = admResult.data;
-      }
+      admissions = admResult.data || [];
       if (scope.actor.role !== 'counsellor') {
         let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', scope.actor.tenant_id!);
         if (scope.creatorIds) tq = tq.eq('leader_id', scope.actor.id);
@@ -77,6 +76,13 @@ export async function GET(request: NextRequest) {
     } }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'CRM summary unavailable.';
-    return NextResponse.json({ success: false, error: message }, { status: message.startsWith('Unauthorized') ? 401 : 403 });
+    const status = message.startsWith('Unauthorized')
+      ? 401
+      : message.startsWith('Forbidden')
+        ? 403
+        : /unavailable/i.test(message)
+          ? 503
+          : 500;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }

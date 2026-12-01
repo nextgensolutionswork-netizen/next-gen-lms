@@ -39,7 +39,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         ]);
         const { data, error } = state;
         if (error) {
-          if (readOnly && !requireFresh) {
+          if (readOnly && !requireFresh && !live && !isProductionEnvironment()) {
             console.warn('[paymentTransaction] Database query failed in readOnly mode:', error.message);
           } else {
             throw new Error(`Payment database unavailable: ${error.message}`);
@@ -56,13 +56,26 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
           // Never allow a stale JSON snapshot in fee_workflow_state to restore records that were deleted from PostgreSQL.
           if (isLiveSupabaseEnabled() || isProductionEnvironment()) {
             const [admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
-              db.from('admissions').select('id, admission_number, student_name, phone, email, course_id, status, counsellor_id, lead_id, institute_id, institute_name, created_at').eq('tenant_id', tenant),
+              db.from('admissions').select('*').eq('tenant_id', tenant),
               db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant),
               db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant),
               db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant),
             ]);
 
-            if (!admsRes.error && Array.isArray(admsRes.data)) {
+            if (admsRes.error) {
+              throw new Error(`Payment database unavailable: Failed to load admissions (${admsRes.error.message}).`);
+            }
+            if (studsRes.error) {
+              throw new Error(`Payment database unavailable: Failed to load students (${studsRes.error.message}).`);
+            }
+            if (paysRes.error) {
+              throw new Error(`Payment database unavailable: Failed to load payments (${paysRes.error.message}).`);
+            }
+            if (rcptsRes.error) {
+              throw new Error(`Payment database unavailable: Failed to load receipts (${rcptsRes.error.message}).`);
+            }
+
+            if (Array.isArray(admsRes.data)) {
               const liveAdmMap = new Map(admsRes.data.map((r: any) => [r.id, r]));
               const existingAdmIds = new Set<string>();
               store.admissions = store.admissions
@@ -73,12 +86,14 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   if (!row) return a;
                   return {
                     ...a,
+                    ...row,
+                    tenant_id: tenant,
                     course_id: row.course_id || a.course_id,
                     status: row.status || a.status,
                     counsellor_id: row.counsellor_id || a.counsellor_id,
                     lead_id: row.lead_id || a.lead_id,
-                    institute_id: a.institute_id ?? row.institute_id ?? null,
-                    institute_name: a.institute_name ?? row.institute_name ?? null,
+                    institute_id: row.institute_id ?? a.institute_id ?? null,
+                    institute_name: row.institute_name ?? a.institute_name ?? null,
                   };
                 });
               for (const row of admsRes.data as any[]) {
@@ -90,7 +105,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                 }
               }
             }
-            if (!studsRes.error && Array.isArray(studsRes.data)) {
+            if (Array.isArray(studsRes.data)) {
               const liveStudMap = new Map(studsRes.data.map((r: any) => [r.id, r]));
               store.students = store.students
                 .filter((s) => tenantId(s) !== tenant || liveStudMap.has(s.id))
@@ -102,12 +117,12 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     total_fee: typeof row.total_fee === 'number' ? row.total_fee : s.total_fee,
                     paid_amount: typeof row.paid_amount === 'number' ? row.paid_amount : s.paid_amount,
                     outstanding_amount: typeof row.outstanding_amount === 'number' ? row.outstanding_amount : s.outstanding_amount,
-                    institute_id: s.institute_id ?? row.institute_id ?? null,
-                    institute_name: s.institute_name ?? row.institute_name ?? null,
+                    institute_id: row.institute_id ?? s.institute_id ?? null,
+                    institute_name: row.institute_name ?? s.institute_name ?? null,
                   };
                 });
             }
-            if (!paysRes.error && Array.isArray(paysRes.data)) {
+            if (Array.isArray(paysRes.data)) {
               const livePayMap = new Map<string, any>();
               for (const r of paysRes.data as any[]) {
                 livePayMap.set(r.id, r);
@@ -125,7 +140,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   };
                 });
             }
-            if (!rcptsRes.error && Array.isArray(rcptsRes.data)) {
+            if (Array.isArray(rcptsRes.data)) {
               const liveRcptMap = new Map(rcptsRes.data.map((r: any) => [r.id, r]));
               store.receipts = store.receipts
                 .filter((r) => tenantId(r) !== tenant || liveRcptMap.has(r.id))
@@ -136,6 +151,8 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     ...r,
                     payment_amount: typeof row.amount === 'number' ? row.amount : r.payment_amount,
                     receipt_number: row.receipt_number || r.receipt_number,
+                    institute_id: row.institute_id ?? r.institute_id ?? null,
+                    institute_name: row.institute_name ?? r.institute_name ?? null,
                   };
                 });
             }
@@ -172,7 +189,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         ...(roster.data || []) as UserProfile[],
       ];
       } catch (dbErr: any) {
-        if (readOnly && !requireFresh && !dbErr?.message?.includes('current staff roster')) {
+        if (readOnly && !requireFresh && !live && !isProductionEnvironment() && !dbErr?.message?.includes('current staff roster')) {
           console.warn('[paymentTransaction] Database network error in readOnly mode, using in-memory store:', dbErr?.message);
         } else {
           throw dbErr;
@@ -295,8 +312,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
       }
     }
   });
-  if (!readOnly) {
-    transactionQueue = run.catch(() => {});
-  }
+  // Serialize all store-backed transactions (including readOnly) so concurrent requests cannot race on store hydration.
+  transactionQueue = run.catch(() => {});
   return run;
 }

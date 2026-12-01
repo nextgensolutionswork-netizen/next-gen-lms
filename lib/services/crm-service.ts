@@ -301,18 +301,28 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
   const scope = await resolveLeadScope(actor);
   const teamIds = filters.team_id ? await teamCreators(filters.team_id, scope) : null;
   let leads: Lead[];
+  let authoritativeAdmissions: Admission[] = (store.admissions || []).filter(
+    (a) => (a.tenant_id || 'default') === scope.actor.tenant_id
+  );
   if (isLiveSupabaseEnabled()) {
     leads = [];
     const db = createAdminClient();
+    const admPromise = db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!);
     for (let offset = 0; ; offset += 1000) {
       const result = await scopeLeadQuery(db.from('leads').select('*'), scope).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
       if (result.error) throw new Error('CRM query unavailable.');
       leads.push(...(result.data || []));
       if (!result.data || result.data.length < 1000) break;
     }
+    const admRes = await admPromise;
+    if (admRes.error) throw new Error('CRM admissions lookup unavailable.');
+    authoritativeAdmissions = (admRes.data || []) as Admission[];
   } else leads = store.leads.filter(l => canAccessLead(scope, l));
   store.reconcileAuthoritativeCourses();
-  leads = reconcileLeadsWithAdmissions(leads.map(l => ({ ...l })), store.admissions.filter(a => (a.tenant_id || 'default') === scope.actor.tenant_id));
+  leads = reconcileLeadsWithAdmissions(leads.map(l => ({ ...l })), authoritativeAdmissions);
+  for (const lead of leads) {
+    (lead as any).conversion_info = classifyLeadConversion(lead, authoritativeAdmissions);
+  }
   for (const lead of leads) {
     const resolved = resolveLeadCourseFromMaster(lead.interested_course_id, store.courses);
     if (resolved.status === 'Valid') {

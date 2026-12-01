@@ -86,6 +86,7 @@ export async function GET(request: NextRequest) {
     const snapshot = await paymentTransaction(
       actor,
       () => visibleWorkflowSnapshot(actor, teamMembers),
+      true,
       true
     );
 
@@ -95,9 +96,16 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Admission access denied.';
+    const status = message.startsWith('Unauthorized')
+      ? 401
+      : message.startsWith('Forbidden') || message.includes('Access denied')
+        ? 403
+        : /database|unavailable|failed to retrieve|bootstrap/i.test(message)
+          ? 503
+          : 500;
     return NextResponse.json(
       { success: false, error: message },
-      { status: message.startsWith('Unauthorized') ? 401 : 403 }
+      { status }
     );
   }
 }

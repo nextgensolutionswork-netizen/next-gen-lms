@@ -1428,7 +1428,7 @@ export default function LeadsPage() {
                   </tr>
                 ) : (
                   leads.map((lead) => {
-                    const conversionInfo = classifyLeadConversion(lead, admissions);
+                    const conversionInfo = (lead as any).conversion_info || classifyLeadConversion(lead, admissions);
                     const isSelected = selectedLeadIds.includes(lead.id);
                     const waCode = lead.whatsapp_country_code || lead.country_code || '+91';
                     const waNum = lead.whatsapp_number || lead.phone;
