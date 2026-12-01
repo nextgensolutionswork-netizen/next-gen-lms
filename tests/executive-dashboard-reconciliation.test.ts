@@ -124,14 +124,21 @@ function makeSupabaseMock(dataset: {
     notifications: [],
   };
 
-  function makeChain(rows: any[], errMsg?: string) {
+  const SCHEMA_WITHOUT_TENANT_OR_INSTITUTE = new Set(['batches', 'courses', 'job_openings']);
+
+  function makeChain(rows: any[], errMsg?: string, tableName?: string) {
     const res = { data: errMsg ? null : rows, error: errMsg ? { message: errMsg } : null };
     const chain: any = {
-      eq: (col: string, val: any) => makeChain(errMsg ? [] : rows.filter((r) => r[col] === val), errMsg),
-      in: (col: string, vals: any[]) => makeChain(errMsg ? [] : rows.filter((r) => vals.includes(r[col])), errMsg),
-      or: () => makeChain(rows, errMsg),
-      order: () => makeChain(rows, errMsg),
-      range: () => makeChain(rows, errMsg),
+      eq: (col: string, val: any) => {
+        if (tableName && SCHEMA_WITHOUT_TENANT_OR_INSTITUTE.has(tableName) && (col === 'tenant_id' || col === 'institute_id')) {
+          return makeChain([], `column ${tableName}.${col} does not exist`, tableName);
+        }
+        return makeChain(errMsg ? [] : rows.filter((r) => r[col] === val), errMsg, tableName);
+      },
+      in: (col: string, vals: any[]) => makeChain(errMsg ? [] : rows.filter((r) => vals.includes(r[col])), errMsg, tableName),
+      or: () => makeChain(rows, errMsg, tableName),
+      order: () => makeChain(rows, errMsg, tableName),
+      range: () => makeChain(rows, errMsg, tableName),
       maybeSingle: async () => ({ data: errMsg ? null : rows[0] || null, error: errMsg ? { message: errMsg } : null }),
       single: async () => ({ data: errMsg ? null : rows[0] || null, error: errMsg ? { message: errMsg } : null }),
       then: (resolve: any) => Promise.resolve(res).then(resolve),
@@ -144,16 +151,16 @@ function makeSupabaseMock(dataset: {
       select: () => {
         if (table === 'profiles') return makeChain([SUPER_ADMIN, VINEETHAA, MOHAN, OTHER_TENANT_ADMIN, STUDENT_USER]);
         if (table === 'fee_workflow_state') return makeChain([{ tenant_id: 'default', revision: 17, snapshot }]);
-        if (table === 'admissions') return makeChain(dataset.admissions, dataset.failAdmissions ? 'db connection lost' : undefined);
-        if (table === 'students') return makeChain(dataset.students);
-        if (table === 'payments') return makeChain(dataset.payments);
-        if (table === 'receipts') return makeChain(dataset.receipts || []);
-        if (table === 'courses') return makeChain(dataset.courses || PROD_COURSES);
-        if (table === 'batches') return makeChain(dataset.batches || []);
-        if (table === 'expenses') return makeChain(dataset.expenses || []);
-        if (table === 'job_openings') return makeChain(dataset.jobOpenings || []);
-        if (table === 'leads') return makeChain([]);
-        return makeChain([]);
+        if (table === 'admissions') return makeChain(dataset.admissions, dataset.failAdmissions ? 'db connection lost' : undefined, table);
+        if (table === 'students') return makeChain(dataset.students, undefined, table);
+        if (table === 'payments') return makeChain(dataset.payments, undefined, table);
+        if (table === 'receipts') return makeChain(dataset.receipts || [], undefined, table);
+        if (table === 'courses') return makeChain(dataset.courses || PROD_COURSES, undefined, table);
+        if (table === 'batches') return makeChain(dataset.batches || [], undefined, table);
+        if (table === 'expenses') return makeChain(dataset.expenses || [], undefined, table);
+        if (table === 'job_openings') return makeChain(dataset.jobOpenings || [], undefined, table);
+        if (table === 'leads') return makeChain([], undefined, table);
+        return makeChain([], undefined, table);
       },
     })),
   };
@@ -410,5 +417,106 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     expect(json.courses).toHaveLength(4);
     expect(json.recentVerifiedCollections).toHaveLength(1);
     expect(json.recentAdmissions).toHaveLength(5);
+  });
+
+  it('isolates cross-institute data (MyERP Hub, NextGen, technopad) via relationships including batches without institute_id', async () => {
+    const data = buildProductionShapedDataset();
+    // Add 1 NextGen student with batch-ng and verified ₹7,000 payment
+    data.admissions.push({
+      id: 'adm-ng-1',
+      admission_number: 'ADM-2026-9001',
+      student_name: 'NextGen QA Student',
+      course_id: PROD_COURSES[0].id,
+      counsellor_id: VINEETHAA.id,
+      status: 'Confirmed',
+      admission_date: '2026-11-30',
+      institute_id: 'inst-nextgen',
+      institute_name: 'NextGen',
+      tenant_id: 'default',
+      created_at: '2026-11-30T11:00:00Z',
+    });
+    data.students.push({
+      id: 'stu-ng-1',
+      admission_id: 'adm-ng-1',
+      full_name: 'NextGen QA Student',
+      course_id: PROD_COURSES[0].id,
+      batch_id: 'batch-ng-1' as any,
+      status: 'Active',
+      total_fee: 20000,
+      paid_amount: 7000,
+      outstanding_amount: 13000,
+      institute_id: 'inst-nextgen',
+      institute_name: 'NextGen',
+      tenant_id: 'default',
+    });
+    data.feeAccounts.push({
+      id: 'fa-ng-1',
+      student_id: 'stu-ng-1',
+      admission_id: 'adm-ng-1',
+      original_fee: 20000,
+      discount: 0,
+      net_payable: 20000,
+      collected_amount: 7000,
+      outstanding_balance: 13000,
+      status: 'Partial',
+      institute_id: 'inst-nextgen',
+      institute_name: 'NextGen',
+      tenant_id: 'default',
+    });
+    data.payments.push({
+      id: 'pay-ng-1',
+      student_id: 'stu-ng-1',
+      amount: 7000,
+      payment_date: '2026-11-30',
+      receipt_number: 'REC-2026-9001',
+      status: 'Success',
+      verification_status: 'Verified',
+      institute_id: 'inst-nextgen',
+      institute_name: 'NextGen',
+      tenant_id: 'default',
+    });
+    data.studentPayments.push({
+      id: 'spr-ng-1',
+      fee_id: 'fa-ng-1',
+      student_id: 'stu-ng-1',
+      amount_paid: 7000,
+      payment_date: '2026-11-30',
+      receipt_number: 'REC-2026-9001',
+      status: 'Verified',
+      verification_status: 'Verified',
+      institute_id: 'inst-nextgen',
+      institute_name: 'NextGen',
+      tenant_id: 'default',
+    });
+
+    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
+      makeSupabaseMock({
+        ...data,
+        batches: [{ id: 'batch-ng-1', batch_name: 'NextGen Batch', course_id: PROD_COURSES[0].id, status: 'Active' }],
+      }) as any
+    );
+
+    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
+    const allJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=All', { headers: { cookie } }))).json();
+    const myerpJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=MyERP%20Hub', { headers: { cookie } }))).json();
+    const ngJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=NextGen', { headers: { cookie } }))).json();
+    const tecoJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=technopad', { headers: { cookie } }))).json();
+
+    expect(allJson.metrics.lifetime.totalStudents).toBe(9);
+    expect(allJson.metrics.lifetime.activeBatches).toBe(1);
+    expect(allJson.metrics.collections.periodCollections).toBe(7000);
+
+    expect(myerpJson.metrics.lifetime.totalStudents).toBe(8);
+    expect(myerpJson.metrics.lifetime.activeBatches).toBe(0);
+    expect(myerpJson.metrics.collections.periodCollections).toBe(0);
+
+    expect(ngJson.metrics.lifetime.totalStudents).toBe(1);
+    expect(ngJson.metrics.lifetime.activeBatches).toBe(1);
+    expect(ngJson.metrics.collections.periodCollections).toBe(7000);
+    expect(ngJson.metrics.outstandingFees.totalOutstanding).toBe(13000);
+
+    expect(tecoJson.metrics.lifetime.totalStudents).toBe(0);
+    expect(tecoJson.metrics.lifetime.activeBatches).toBe(0);
+    expect(tecoJson.metrics.collections.periodCollections).toBe(0);
   });
 });

@@ -107,9 +107,9 @@ export async function GET(request: NextRequest) {
       const db = createAdminClient();
       const [coursesRes, batchesRes, expensesRes, jobsRes] = await Promise.all([
         db.from('courses').select('*'),
-        db.from('batches').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+        db.from('batches').select('*'),
         db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
-        db.from('job_openings').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+        db.from('job_openings').select('*'),
       ]);
       if (coursesRes.error) throw new Error(`Database unavailable: Failed to load courses (${coursesRes.error.message}).`);
       if (batchesRes.error) throw new Error(`Database unavailable: Failed to load batches (${batchesRes.error.message}).`);
@@ -134,6 +134,7 @@ export async function GET(request: NextRequest) {
       customRange,
       courseId,
       instituteId,
+      tenantId: tenantId || 'default',
       timeZone,
       courses: liveCourses,
       students: scopedSnapshot.students || [],

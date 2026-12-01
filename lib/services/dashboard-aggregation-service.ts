@@ -21,6 +21,7 @@ export interface DashboardAggregationInput {
   customRange?: DateRange | null;
   courseId?: string;
   instituteId?: string;
+  tenantId?: string;
   timeZone?: string;
   now?: Date;
   courses: readonly Course[];
@@ -80,6 +81,15 @@ function safeAmount(val: unknown): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+function canonicalInstituteKey(value?: string | null): string {
+  const raw = (value ?? '').trim().toLowerCase();
+  if (!raw) return '';
+  if (raw === 'inst-myerp-hub' || raw.includes('myerp')) return 'inst-myerp-hub';
+  if (raw === 'inst-nextgen' || raw === 'nextgen' || raw === 'next-gen') return 'inst-nextgen';
+  if (raw === 'inst-tecopad' || raw === 'tecopad' || raw === 'technopad') return 'inst-tecopad';
+  return raw;
+}
+
 export function matchesDashboardInstitute(
   rec: { institute_id?: string | null; institute_name?: string | null } | null | undefined,
   instituteId?: string
@@ -88,7 +98,14 @@ export function matchesDashboardInstitute(
   const rId = (rec?.institute_id ?? '').trim();
   const rName = (rec?.institute_name ?? '').trim();
   if (instituteId === 'unassigned') return !rId && !rName;
-  return rId === instituteId || rName === instituteId;
+  const targetKey = canonicalInstituteKey(instituteId);
+  const recIdKey = canonicalInstituteKey(rId);
+  const recNameKey = canonicalInstituteKey(rName);
+  return (
+    rId === instituteId ||
+    rName === instituteId ||
+    (Boolean(targetKey) && (recIdKey === targetKey || recNameKey === targetKey))
+  );
 }
 
 /**
@@ -251,7 +268,20 @@ export function computeExecutiveDashboardMetrics(
   const totalStudents = students.filter((s) => matchesCourse(s.course_id)).length;
   const activeStudents = students.filter((s) => s.status === 'Active' && matchesCourse(s.course_id)).length;
   const totalCourses = courseId === 'All' ? courses.length : courseId === UNASSIGNED_COURSE ? 0 : 1;
-  const activeBatches = (input.batches || []).filter((b: any) => b.status === 'Active' && matchesCourse(b.course_id)).length;
+
+  // Relationship-based batch filtering: batches table has no tenant_id or institute_id column
+  const instituteBatchIds = new Set<string>([
+    ...students.map((s: any) => s.batch_id).filter(Boolean),
+    ...admissions.map((a: any) => a.batch_id).filter(Boolean),
+  ]);
+  const requiresBatchRelationshipFilter =
+    instituteId !== 'All' || (input.tenantId && input.tenantId !== 'default');
+  const activeBatches = (input.batches || []).filter(
+    (b: any) =>
+      b.status === 'Active' &&
+      matchesCourse(b.course_id) &&
+      (!requiresBatchRelationshipFilter || instituteBatchIds.has(b.id))
+  ).length;
   const upcomingDemos = leads.filter((l) => l.stage === 'Demo Scheduled').length;
   const activeJobOpenings = (input.jobOpenings || []).filter((j: any) => j.status === 'Open').length;
 
