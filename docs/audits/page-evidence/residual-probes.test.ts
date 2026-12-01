@@ -17,10 +17,10 @@ beforeEach(()=>{
  store.users=[{id:'audit-admin',email:'admin@next-generpsolutions.com',role:'admin',tenant_id:'audit',is_active:true,full_name:'Synthetic audit admin',created_at:'2026-10-17',updated_at:'2026-10-17'}];
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();});
-it('G02 residual: known local actor is accepted after live session rejection',async()=>{
- const value=encodeURIComponent(JSON.stringify({id:'audit-admin'}));const sig=await generateAuthCookieSignature(value);
- const user=await authenticatePaymentRequest(new NextRequest('http://localhost/api/fees/payments',{headers:{cookie:`${AUTH_COOKIE_NAME}=${value}; ${AUTH_SIG_COOKIE_NAME}=${sig}`}}));
- expect(user.id).toBe('audit-admin');expect(mocks.getUser).toHaveBeenCalled();
+it('G02 security regression: rejects local actor fallback when live Supabase session is rejected',async()=>{
+ const value=encodeURIComponent(JSON.stringify({id:'audit-admin',email:'admin@next-generpsolutions.com'}));const sig=await generateAuthCookieSignature(value);
+ await expect(authenticatePaymentRequest(new NextRequest('http://localhost/api/fees/payments',{headers:{cookie:`${AUTH_COOKIE_NAME}=${value}; ${AUTH_SIG_COOKIE_NAME}=${sig}`}}))).rejects.toThrow(/Unauthorized/i);
+ expect(mocks.getUser).toHaveBeenCalled();
 });
 it('G11 regression: production live rejection strictly denies fallback to named demo password',async()=>{
  vi.stubEnv('NODE_ENV','production');

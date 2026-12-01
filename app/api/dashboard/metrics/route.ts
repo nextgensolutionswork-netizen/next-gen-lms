@@ -10,18 +10,13 @@ import {
   DashboardPeriod,
   DateRange,
   validateDateRange,
-  isDateInPeriod,
   getPeriodDateBoundaries,
   formatDisplayDateRange,
-  courseBucket,
-  paymentCourseBucket,
-  UNASSIGNED_COURSE,
-  calculatePaymentApprovalMetrics,
-  calculateEnrollmentMetrics,
-  isPaymentApproved,
-  unifyDualLedgerPayments,
 } from '@/lib/utils/dashboard-metrics';
+import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -96,128 +91,63 @@ export async function GET(request: NextRequest) {
     const scopedSnapshot = await paymentTransaction(
       actor,
       () => visibleWorkflowSnapshot(actor, teamMembers),
+      true,
       true
     );
 
     // Reconcile data stores
     store.reconcileDualLedgers();
 
-    const matchesInstitute = (rec: { institute_id?: string | null; institute_name?: string | null } | null | undefined) => {
-      if (!instituteId || instituteId === 'All') return true;
-      const rId = (rec?.institute_id ?? '').trim();
-      const rName = (rec?.institute_name ?? '').trim();
-      if (instituteId === 'unassigned') return !rId && !rName;
-      return rId === instituteId || rName === instituteId;
-    };
+    // Hydrate authoritative courses, batches, expenses, and job_openings when live Supabase is enabled
+    let liveCourses = store.courses || [];
+    let liveBatches = store.batches || [];
+    let liveExpenses = store.expenses || [];
+    let liveJobOpenings = store.jobOpenings || [];
+    if (isLiveSupabaseEnabled()) {
+      const db = createAdminClient();
+      const [coursesRes, batchesRes, expensesRes, jobsRes] = await Promise.all([
+        db.from('courses').select('*'),
+        db.from('batches').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+        db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+        db.from('job_openings').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+      ]);
+      if (coursesRes.error) throw new Error(`Database unavailable: Failed to load courses (${coursesRes.error.message}).`);
+      if (batchesRes.error) throw new Error(`Database unavailable: Failed to load batches (${batchesRes.error.message}).`);
+      if (expensesRes.error) throw new Error(`Database unavailable: Failed to load expenses (${expensesRes.error.message}).`);
+      if (jobsRes.error) throw new Error(`Database unavailable: Failed to load job openings (${jobsRes.error.message}).`);
+      if (Array.isArray(coursesRes.data) && coursesRes.data.length > 0) liveCourses = coursesRes.data as any[];
+      liveBatches = (batchesRes.data || []) as any[];
+      liveExpenses = (expensesRes.data || []) as any[];
+      liveJobOpenings = (jobsRes.data || []) as any[];
+    }
 
-    // Role & Tenant Scoping from authoritative visibleWorkflowSnapshot
     const tenantId = actor.tenant_id;
     const filterTenant = <T extends Record<string, any>>(records: readonly T[]): T[] => {
       if (!tenantId) return records as T[];
       return records.filter((r) => !r.tenant_id || r.tenant_id === tenantId) as T[];
     };
 
-    const students = (scopedSnapshot.students || []).filter(matchesInstitute);
-    const courses = store.courses || [];
-    const feeAccounts = (scopedSnapshot.feeAccounts || []).filter(matchesInstitute);
-    const expenses = filterTenant(store.expenses || []);
-    const admissions = (scopedSnapshot.admissions || []).filter(matchesInstitute);
-    const leads = CRM_ROLES.includes(actor.role)
-      ? (await getLeads({}, actor)).filter(matchesInstitute)
-      : [];
+    const leads = CRM_ROLES.includes(actor.role) ? await getLeads({}, actor) : [];
 
-    const courseIds = new Set(courses.map((c) => c.id));
-    const matchesCourse = (cId?: string) => courseId === 'All' || courseBucket(cId, courseIds) === courseId;
-
-    const allUnifiedPayments = unifyDualLedgerPayments(
-      (scopedSnapshot.payments || []).filter(matchesInstitute),
-      (scopedSnapshot.studentPayments || []).filter(matchesInstitute),
-      {
-        students,
-        courses,
-        studentFees: (scopedSnapshot.studentFees || []).filter(matchesInstitute),
-        feeAccounts,
-        receipts: (scopedSnapshot.receipts || []).filter(matchesInstitute),
-      }
-    );
-
-    // Filter payments by period & course
-    const periodPayments = allUnifiedPayments.filter((p) => {
-      const inPeriod = isDateInPeriod(p.payment_date || p.created_at, period, customRange, new Date(), timeZone);
-      if (!inPeriod) return false;
-      if (courseId === 'All') return true;
-      return paymentCourseBucket(p, courseIds, feeAccounts, students) === courseId;
+    const aggregated = computeExecutiveDashboardMetrics({
+      period,
+      customRange,
+      courseId,
+      instituteId,
+      timeZone,
+      courses: liveCourses,
+      students: scopedSnapshot.students || [],
+      admissions: scopedSnapshot.admissions || [],
+      feeAccounts: scopedSnapshot.feeAccounts || [],
+      payments: scopedSnapshot.payments || [],
+      studentPayments: scopedSnapshot.studentPayments || [],
+      studentFees: scopedSnapshot.studentFees || [],
+      receipts: scopedSnapshot.receipts || [],
+      expenses: filterTenant(liveExpenses),
+      leads,
+      batches: liveBatches,
+      jobOpenings: liveJobOpenings,
     });
-
-    const periodApprovedPayments = periodPayments.filter((p) => isPaymentApproved(p));
-    const periodCollections = periodApprovedPayments.reduce((sum, p) => sum + safeAmount(p.amount), 0);
-
-    // Filter expenses by period
-    const periodExpensesList = expenses.filter((e) =>
-      isDateInPeriod(e.expense_date || e.created_at, period, customRange, new Date(), timeZone)
-    );
-    const periodExpenses = periodExpensesList
-      .filter((e) => e.status === 'Paid')
-      .reduce((sum, e) => sum + safeAmount(e.amount), 0);
-
-    const netOperatingBalance = periodCollections - periodExpenses;
-
-    // Filter admissions by period & course
-    const periodAdmissions = admissions.filter((a) => {
-      const inPeriod = isDateInPeriod(a.admission_date || a.created_at, period, customRange, new Date(), timeZone);
-      if (!inPeriod) return false;
-      return matchesCourse(a.course_id);
-    });
-
-    // Approval & Enrollment Metrics
-    const paymentApprovalMetrics = calculatePaymentApprovalMetrics(periodPayments);
-    const enrollmentMetrics = calculateEnrollmentMetrics(
-      admissions.filter((a) => isDateInPeriod(a.admission_date || a.created_at, period, customRange, new Date(), timeZone)),
-      students,
-      matchesCourse
-    );
-
-    // Course reconciliation breakdown
-    const courseBreakdown = [
-      ...courses.map((c) => ({ id: c.id, name: c.course_name })),
-      { id: UNASSIGNED_COURSE, name: 'Unassigned / unknown course' },
-    ].map((course) => {
-      const payments = allUnifiedPayments.filter(
-        (p) =>
-          isDateInPeriod(p.payment_date || p.created_at, period, customRange, new Date(), timeZone) &&
-          isPaymentApproved(p) &&
-          paymentCourseBucket(p, courseIds, feeAccounts, students) === course.id
-      );
-      return {
-        ...course,
-        transactions: payments.length,
-        amount: payments.reduce((sum, p) => sum + safeAmount(p.amount), 0),
-        students: students.filter((s) => courseBucket(s.course_id, courseIds) === course.id).length,
-      };
-    });
-
-    // Outstanding fees
-    const totalOutstanding = feeAccounts
-      .filter((f) => matchesCourse(f.course_id))
-      .reduce((sum, f) => sum + safeAmount(f.outstanding_amount), 0);
-
-    const pendingAccounts = feeAccounts.filter((f) => f.outstanding_amount > 0 && matchesCourse(f.course_id));
-    const pendingAmountInPeriod = pendingAccounts.reduce((sum, f) => sum + safeAmount(f.outstanding_amount), 0);
-
-    // Leads & Conversions in Period
-    const periodLeads = leads.filter(
-      (l) => isDateInPeriod(l.created_at, period, customRange, new Date(), timeZone) && matchesCourse(l.interested_course_id)
-    );
-    const totalLeads = periodLeads.length;
-    const convertedLeads = periodLeads.filter((l) => l.stage === 'Converted').length;
-
-    // Fixed-Lifetime Metrics (Unaffected by period)
-    const totalStudents = students.filter((s) => matchesCourse(s.course_id)).length;
-    const activeStudents = students.filter((s) => s.status === 'Active' && matchesCourse(s.course_id)).length;
-    const totalCourses = courseId === 'All' ? courses.length : courseId === UNASSIGNED_COURSE ? 0 : 1;
-    const activeBatches = (store.batches || []).filter((b) => b.status === 'Active' && matchesCourse(b.course_id)).length;
-    const upcomingDemos = leads.filter((l) => l.stage === 'Demo Scheduled').length;
-    const activeJobOpenings = (store.jobOpenings || []).filter((j) => j.status === 'Open').length;
 
     const boundaries = getPeriodDateBoundaries(period, customRange, new Date(), timeZone);
 
@@ -236,35 +166,40 @@ export async function GET(request: NextRequest) {
         timeZone,
         metrics: {
           collections: {
-            periodCollections,
-            transactionCount: periodApprovedPayments.length,
+            periodCollections: aggregated.periodCollections,
+            transactionCount: aggregated.periodApprovedPayments.length,
           },
           expenses: {
-            periodExpenses,
-            count: periodExpensesList.length,
+            periodExpenses: aggregated.periodExpenses,
+            count: aggregated.periodExpensesList.length,
           },
-          netOperatingBalance,
+          netOperatingBalance: aggregated.netOperatingBalance,
           outstandingFees: {
-            totalOutstanding,
-            pendingAmountInPeriod,
-            pendingAccountsCount: pendingAccounts.length,
+            totalOutstanding: aggregated.totalOutstanding,
+            pendingAmountInPeriod: aggregated.pendingAmountInPeriod,
+            pendingAccountsCount: aggregated.pendingAccounts.length,
           },
-          paymentApproval: paymentApprovalMetrics,
-          enrollment: enrollmentMetrics,
+          paymentApproval: aggregated.paymentApprovalMetrics,
+          enrollment: aggregated.enrollmentMetrics,
           leads: {
-            totalLeads,
-            convertedLeads,
+            totalLeads: aggregated.totalLeads,
+            convertedLeads: aggregated.convertedLeads,
+            conversionRate: aggregated.conversionRate,
           },
-          courseBreakdown,
+          courseBreakdown: aggregated.courseBreakdown,
           lifetime: {
-            totalStudents,
-            activeStudents,
-            totalCourses,
-            activeBatches,
-            upcomingDemos,
-            activeJobOpenings,
+            totalStudents: aggregated.totalStudents,
+            activeStudents: aggregated.activeStudents,
+            totalCourses: aggregated.totalCourses,
+            activeBatches: aggregated.activeBatches,
+            upcomingDemos: aggregated.upcomingDemos,
+            activeJobOpenings: aggregated.activeJobOpenings,
           },
         },
+        courses: liveCourses.map((c: any) => ({ id: c.id, course_name: c.course_name })),
+        recentVerifiedCollections: aggregated.recentVerifiedCollections,
+        recentAdmissions: aggregated.periodAdmissions.slice(0, 5),
+        recentExpenses: aggregated.periodExpensesList.slice(0, 5),
       },
       {
         headers: {
@@ -278,6 +213,8 @@ export async function GET(request: NextRequest) {
       ? 401
       : message.startsWith('Forbidden')
       ? 403
+      : /database|unavailable|failed to load|bootstrap/i.test(message)
+      ? 503
       : 500;
     return NextResponse.json({ success: false, error: message }, { status });
   }

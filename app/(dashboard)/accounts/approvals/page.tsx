@@ -307,7 +307,7 @@ export default function FeeApprovalsPage() {
       };
     });
     setPayments(spList);
-  }, []);
+  }, [canApproveFees]);
 
   React.useEffect(() => {
     if (!canAccessApprovals) return;

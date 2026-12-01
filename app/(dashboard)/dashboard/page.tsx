@@ -27,37 +27,16 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
-import { store } from '@/lib/services/data-store';
 import { useAuth } from '@/components/providers/auth-provider';
-import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
-import { getLeads } from '@/lib/services/crm-service';
-import { CRM_ROLES } from '@/lib/auth/lead-access';
-import { Payment, Lead, UpcomingPaymentDueItem } from '@/types';
+import { InstituteFilterDropdown } from '@/components/ui/institute-filter-dropdown';
+import { UpcomingPaymentDueItem } from '@/types';
 import {
-  courseBucket,
-  paymentCourseBucket,
   UNASSIGNED_COURSE,
-  formatDashboardPercentage,
-  calculatePaymentApprovalMetrics,
-  calculateEnrollmentMetrics,
-  isPaymentApproved,
-  getCanonicalPaymentKey,
-  unifyDualLedgerPayments,
-  getRecentVerifiedCollections,
   DashboardPeriod,
   DateRange,
-  isDateInPeriod,
   formatDisplayDateRange,
 } from '@/lib/utils/dashboard-metrics';
 import { CustomDateRangePicker } from '@/components/ui/custom-date-range-picker';
-import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
-
-function safeAmount(val: unknown): number {
-  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  if (!val) return 0;
-  const num = Number(val);
-  return Number.isFinite(num) ? num : 0;
-}
 
 export default function DashboardPage() {
   const { role, user } = useAuth();
@@ -66,178 +45,94 @@ export default function DashboardPage() {
   const [isCustomPickerOpen, setIsCustomPickerOpen] = React.useState<boolean>(false);
   const [filterCourse, setFilterCourse] = React.useState<string>('All');
   const [filterInstitute, setFilterInstitute] = React.useState<string>('All');
-  const [refreshTick, setRefreshTick] = React.useState(0);
-  const [leadSnapshot, setLeadSnapshot] = React.useState<{ owner?: string; rows: Lead[] }>({ rows: [] });
-  const authorizedLeads = React.useMemo(
-    () =>
-      (leadSnapshot.owner === user?.id ? leadSnapshot.rows : []).filter((l) =>
-        matchesInstituteFilter(l, filterInstitute)
-      ),
-    [leadSnapshot, user?.id, filterInstitute]
-  );
-  React.useEffect(() => {
-    let active = true;
-    if (CRM_ROLES.includes(role)) getLeads().then(rows => { if (active) setLeadSnapshot({ owner: user?.id, rows }); }).catch(() => { if (active) setLeadSnapshot({ owner: user?.id, rows: [] }); });
-    return () => { active = false; };
-  }, [user?.id, role]);
+  const [isMetricsLoading, setIsMetricsLoading] = React.useState<boolean>(true);
+  const [dashboardError, setDashboardError] = React.useState<string | null>(null);
+  const [metricsResponse, setMetricsResponse] = React.useState<any | null>(null);
+  const requestSeqRef = React.useRef(0);
+  const abortControllerRef = React.useRef<AbortController | null>(null);
 
-  React.useEffect(() => {
-    paymentWorkflowClient
-      .refresh()
-      .then(() => {
-        store.reconcileDualLedgers();
-        setRefreshTick((t) => t + 1);
-      })
-      .catch(() => {
-        store.reconcileDualLedgers();
-      });
-  }, []);
+  const loadDashboardData = React.useCallback(() => {
+    if (!user) return;
+    if (filterPeriod === 'custom' && (!customDateRange?.startDate || !customDateRange?.endDate)) return;
 
-  const courseIdSignature = JSON.stringify((store.courses || []).map((c) => c.id));
-  const courseIds = React.useMemo<Set<string>>(() => new Set(JSON.parse(courseIdSignature)), [courseIdSignature]);
-  const matchesCourse = React.useCallback((courseId?: string) => filterCourse === 'All' || courseBucket(courseId, courseIds) === filterCourse, [filterCourse, courseIds]);
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqId = ++requestSeqRef.current;
 
-  // Unified dual-ledger payments (reconciles store.payments & store.studentPayments)
-  const allUnifiedPayments = React.useMemo(() => {
-    void refreshTick;
-    store.reconcileDualLedgers();
-    return unifyDualLedgerPayments(
-      store.payments || [],
-      store.studentPayments || [],
-      {
-        students: store.students || [],
-        courses: store.courses || [],
-        studentFees: store.studentFees || [],
-        feeAccounts: store.feeAccounts || [],
-        receipts: store.receipts || [],
-      }
-    );
-  }, [refreshTick]);
+    const params = new URLSearchParams({
+      period: filterPeriod,
+      course_id: filterCourse,
+      institute_id: filterInstitute,
+    });
+    if (filterPeriod === 'custom' && customDateRange) {
+      params.set('start_date', customDateRange.startDate);
+      params.set('end_date', customDateRange.endDate);
+    }
 
-  // Timezone-safe Period filtering calculation using authoritative Asia/Kolkata boundary logic
-  const isDateInSelectedPeriod = React.useCallback(
-    (dateStr?: string) => {
-      if (!dateStr) return false;
-      return isDateInPeriod(dateStr, filterPeriod, customDateRange);
-    },
-    [filterPeriod, customDateRange]
-  );
-
-  // Financial collections dynamically driven by filterPeriod & filterCourse
-  const periodPayments = React.useMemo(() => {
-    return allUnifiedPayments.filter((p) => {
-      const inPeriod = isDateInSelectedPeriod(p.payment_date || p.created_at);
-      if (!inPeriod) return false;
-      if (filterInstitute !== 'All') {
-        const studentRec = (store.students || []).find((s) => s.id === p.student_id);
-        if (!matchesInstituteFilter((p as any).institute_id || (p as any).institute_name ? (p as any) : studentRec, filterInstitute)) {
-          return false;
+    fetch(`/api/dashboard/metrics?${params.toString()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          throw new Error(json?.error || `Failed to load dashboard metrics (${res.status}).`);
         }
-      }
-      if (filterCourse === 'All') return true;
-      return paymentCourseBucket(p, courseIds, store.feeAccounts || [], store.students || []) === filterCourse;
-    });
-  }, [allUnifiedPayments, isDateInSelectedPeriod, filterCourse, filterInstitute, courseIds]);
+        return json;
+      })
+      .then((json) => {
+        if (reqId !== requestSeqRef.current) return;
+        setMetricsResponse(json);
+        setDashboardError(null);
+        setIsMetricsLoading(false);
+      })
+      .catch((err: any) => {
+        if (err?.name === 'AbortError' || reqId !== requestSeqRef.current) return;
+        setDashboardError(err?.message || 'Unable to load authoritative dashboard records. Please retry.');
+        setIsMetricsLoading(false);
+      });
+  }, [user, filterPeriod, customDateRange, filterCourse, filterInstitute]);
 
-  // Expenses list dynamically driven by filterPeriod
-  const periodExpensesList = React.useMemo(() => {
-    return (store.expenses || []).filter((e) =>
-      isDateInSelectedPeriod(e.expense_date || e.created_at)
-    );
-  }, [isDateInSelectedPeriod]);
+  React.useEffect(() => {
+    loadDashboardData();
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [loadDashboardData]);
 
-  // Admissions dynamically driven by filterPeriod, filterCourse & filterInstitute
-  const periodAdmissions = React.useMemo(() => {
-    void refreshTick;
-    return (store.admissions || []).filter((a) => {
-      const inPeriod = isDateInSelectedPeriod(a.admission_date || a.created_at);
-      if (!inPeriod) return false;
-      if (!matchesInstituteFilter(a, filterInstitute)) return false;
-      return matchesCourse(a.course_id);
-    });
-  }, [refreshTick, isDateInSelectedPeriod, matchesCourse, filterInstitute]);
-
-  const periodApprovedPayments = React.useMemo(() => {
-    return periodPayments.filter((p) => isPaymentApproved(p));
-  }, [periodPayments]);
-
-  const recentVerifiedCollections = React.useMemo(() => {
-    return getRecentVerifiedCollections(periodPayments, 5);
-  }, [periodPayments]);
-
-  const periodCollections = React.useMemo(() => {
-    return periodApprovedPayments.reduce((sum, p) => sum + safeAmount(p.amount), 0);
-  }, [periodApprovedPayments]);
-
-  const paymentApprovalMetrics = React.useMemo(() => {
-    return calculatePaymentApprovalMetrics(periodPayments);
-  }, [periodPayments]);
-
-  const enrollmentMetrics = React.useMemo(() => {
-    void refreshTick;
-    return calculateEnrollmentMetrics(
-      (store.admissions || []).filter(
-        (a) =>
-          isDateInSelectedPeriod(a.admission_date || a.created_at) &&
-          matchesInstituteFilter(a, filterInstitute)
-      ),
-      (store.students || []).filter((s) => matchesInstituteFilter(s, filterInstitute)),
-      matchesCourse
-    );
-  }, [refreshTick, isDateInSelectedPeriod, matchesCourse, filterInstitute]);
-
-  const courseBreakdown = [...(store.courses || []).map((c) => ({ id: c.id, name: c.course_name })),
-    { id: UNASSIGNED_COURSE, name: 'Unassigned / unknown course' }].map((course) => {
-    // Only approved/verified payments count as collected revenue in the reconciliation table.
-    // This must match the same isPaymentApproved predicate used by periodCollections above
-    // so that the course-row totals sum exactly to the KPI card total for the same period.
-    const payments = allUnifiedPayments.filter((p) =>
-      isDateInSelectedPeriod(p.payment_date || p.created_at) &&
-      isPaymentApproved(p) &&
-      paymentCourseBucket(p, courseIds, store.feeAccounts || [], store.students || []) === course.id);
-    return { ...course, transactions: payments.length,
-      amount: payments.reduce((sum, p) => sum + safeAmount(p.amount), 0),
-      students: (store.students || []).filter((s) => courseBucket(s.course_id, courseIds) === course.id).length };
-  });
-
-  const periodExpenses = React.useMemo(() => {
-    return periodExpensesList
-      .filter((e) => e.status === 'Paid')
-      .reduce((sum, e) => sum + safeAmount(e.amount), 0);
-  }, [periodExpensesList]);
-
-  const netOperatingBalance = periodCollections - periodExpenses;
-
-  // Outstanding fee accounts filtered by course
-  const totalOutstanding = React.useMemo(() => {
-    return (store.feeAccounts || [])
-      .filter((f) => matchesCourse(f.course_id))
-      .reduce((sum, f) => sum + safeAmount(f.outstanding_amount), 0);
-  }, [matchesCourse]);
-
-  // Outstanding balances are tracked per fee account, without schedules.
-  const pendingAccounts = (store.feeAccounts || []).filter((f) =>
-    f.outstanding_amount > 0 && (matchesCourse(f.course_id)));
-  const pendingAmountInPeriod = pendingAccounts.reduce((sum, f) => sum + safeAmount(f.outstanding_amount), 0);
-
-  // Student roster & active counts filtered by course
-  const totalStudents = React.useMemo(() => {
-    return (store.students || []).filter((s) => matchesCourse(s.course_id)).length;
-  }, [matchesCourse]);
-
-  const activeStudents = React.useMemo(() => {
-    return (store.students || []).filter(
-      (s) => s.status === 'Active' && (matchesCourse(s.course_id))
-    ).length;
-  }, [matchesCourse]);
-
-  const totalCourses = filterCourse === 'All' ? (store.courses || []).length : filterCourse === UNASSIGNED_COURSE ? 0 : 1;
-
-  const activeBatches = React.useMemo(() => {
-    return (store.batches || []).filter(
-      (b) => b.status === 'Active' && (matchesCourse(b.course_id))
-    ).length;
-  }, [matchesCourse]);
+  const m = metricsResponse?.metrics;
+  const availableCourses: Array<{ id: string; course_name: string }> = metricsResponse?.courses || [];
+  const recentVerifiedCollections: any[] = metricsResponse?.recentVerifiedCollections || [];
+  const periodAdmissions: any[] = metricsResponse?.recentAdmissions || [];
+  const periodExpensesList: any[] = metricsResponse?.recentExpenses || [];
+  const periodApprovedTransactionCount: number = m?.collections?.transactionCount ?? 0;
+  const periodCollections: number = m?.collections?.periodCollections ?? 0;
+  const periodExpenses: number = m?.expenses?.periodExpenses ?? 0;
+  const netOperatingBalance: number = m?.netOperatingBalance ?? 0;
+  const paymentApprovalMetrics = m?.paymentApproval || {
+    approvedAmount: 0,
+    approvedCount: 0,
+    pendingAmount: 0,
+    pendingCount: 0,
+  };
+  const enrollmentMetrics = m?.enrollment || {
+    newEnrollmentsCount: 0,
+    activeStudentsCount: 0,
+  };
+  const courseBreakdown: Array<{ id: string; name: string; transactions: number; amount: number; students: number; outstanding?: number }> = m?.courseBreakdown || [];
+  const totalOutstanding: number = m?.outstandingFees?.totalOutstanding ?? 0;
+  const pendingAccountsCount: number = m?.outstandingFees?.pendingAccountsCount ?? 0;
+  const pendingAmountInPeriod: number = m?.outstandingFees?.pendingAmountInPeriod ?? 0;
+  const totalLeads: number = m?.leads?.totalLeads ?? 0;
+  const convertedLeads: number = m?.leads?.convertedLeads ?? 0;
+  const conversionRate: string = m?.leads?.conversionRate ?? '0%';
+  const totalStudents: number = m?.lifetime?.totalStudents ?? 0;
+  const activeStudents: number = m?.lifetime?.activeStudents ?? 0;
+  const totalCourses: number = m?.lifetime?.totalCourses ?? 0;
+  const activeBatches: number = m?.lifetime?.activeBatches ?? 0;
+  const upcomingDemos: number = m?.lifetime?.upcomingDemos ?? 0;
+  const activeJobOpenings: number = m?.lifetime?.activeJobOpenings ?? 0;
 
   const collectionsPeriodTitle = {
     today: "Today's Collections",
@@ -284,17 +179,6 @@ export default function DashboardPage() {
     return qs ? `/admissions?${qs}` : '/admissions';
   }, [filterInstitute, filterPeriod, customDateRange]);
 
-  // CRM & Admission aggregates filtered by period
-  const periodLeads = React.useMemo(() => {
-    return authorizedLeads.filter((l) => isDateInSelectedPeriod(l.created_at) && matchesCourse(l.interested_course_id));
-  }, [isDateInSelectedPeriod, matchesCourse, authorizedLeads]);
-  const displayLeads = periodLeads;
-  const totalLeads = displayLeads.length;
-  const convertedLeads = displayLeads.filter((l) => l.stage === 'Converted').length;
-  const conversionRate = formatDashboardPercentage(convertedLeads, totalLeads);
-  const upcomingDemos = authorizedLeads.filter((l) => l.stage === 'Demo Scheduled').length;
-  const activeJobOpenings = (store.jobOpenings || []).filter((j) => j.status === 'Open').length;
-
 
 
   // Upcoming Payment Dues state (Next 3 Days in Asia/Kolkata)
@@ -316,22 +200,14 @@ export default function DashboardPage() {
       }
     } catch {}
 
-    if (user) {
-      try {
-        const { getUpcomingPaymentDues } = await import('@/lib/services/upcoming-dues-service');
-        const fallback = getUpcomingPaymentDues(user);
-        setUpcomingDues(fallback.dues);
-        setTotalUpcomingDueAmount(fallback.totalDueAmount);
-      } catch {}
-    }
     setUpcomingDuesLoading(false);
-  }, [user]);
+  }, []);
 
   React.useEffect(() => {
     void (async () => {
       await fetchUpcomingDues();
     })();
-  }, [fetchUpcomingDues, refreshTick]);
+  }, [fetchUpcomingDues]);
 
   if (role === 'student') {
     return (
@@ -446,9 +322,9 @@ export default function DashboardPage() {
               onChange={(e) => setFilterCourse(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
             >
-              <option value="All">All Courses ({(store.courses || []).length})</option>
+              <option value="All">All Courses ({availableCourses.length})</option>
               <option value={UNASSIGNED_COURSE}>Unassigned / unknown course</option>
-              {(store.courses || []).map((c) => (
+              {availableCourses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.course_name}
                 </option>
@@ -461,6 +337,33 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Database / API Error Banner */}
+      {dashboardError && (
+        <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+            <span>{dashboardError}</span>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={loadDashboardData} className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100">
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Loading / Error Guard: Never display misleading zero values when database requests fail */}
+      {isMetricsLoading && !metricsResponse ? (
+        <div className="p-8 text-center text-xs text-slate-500 bg-white border border-slate-200 rounded-xl">
+          Loading authoritative dashboard metrics...
+        </div>
+      ) : dashboardError && !metricsResponse ? (
+        <div className="p-8 text-center text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
+          <p className="font-semibold">Unable to display executive dashboard metrics due to a database or network error.</p>
+          <Button type="button" variant="outline" size="sm" onClick={loadDashboardData} className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100">
+            Retry
+          </Button>
+        </div>
+      ) : (
+      <>
       {/* KPI Metric Cards (6 Cards: 3x2 Desktop, 2x3 Tablet, 1x6 Mobile) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: This Month's Collections */}
@@ -474,14 +377,14 @@ export default function DashboardPage() {
                   <ArrowUpRight className="h-3.5 w-3.5" />
                   <span>
                     {filterPeriod === 'today'
-                      ? `${periodApprovedPayments.length} successful transactions today`
+                      ? `${periodApprovedTransactionCount} successful transactions today`
                       : filterPeriod === 'week'
-                      ? `${periodApprovedPayments.length} successful transactions this week`
+                      ? `${periodApprovedTransactionCount} successful transactions this week`
                       : filterPeriod === 'month'
-                      ? `${periodApprovedPayments.length} successful transactions this month`
+                      ? `${periodApprovedTransactionCount} successful transactions this month`
                       : filterPeriod === 'custom'
-                      ? `${periodApprovedPayments.length} successful transactions in selected range`
-                      : `${periodApprovedPayments.length} total successful transactions`}
+                      ? `${periodApprovedTransactionCount} successful transactions in selected range`
+                      : `${periodApprovedTransactionCount} total successful transactions`}
                   </span>
                 </div>
               </div>
@@ -504,7 +407,7 @@ export default function DashboardPage() {
                   {formatINR(filterPeriod === 'all' ? totalOutstanding : pendingAmountInPeriod)}
                 </h3>
                 <p className="text-xs text-amber-600 font-medium mt-1">
-                  {pendingAccounts.length} {pendingAccounts.length === 1 ? 'account' : 'accounts'} with an outstanding balance
+                  {pendingAccountsCount} {pendingAccountsCount === 1 ? 'account' : 'accounts'} with an outstanding balance
                 </p>
               </div>
               <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
@@ -980,6 +883,8 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+      </>
+      )}
 
       {/* Custom Date Range Picker Modal */}
       <CustomDateRangePicker
