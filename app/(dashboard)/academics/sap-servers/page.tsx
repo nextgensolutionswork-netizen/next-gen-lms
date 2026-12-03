@@ -116,9 +116,9 @@ export default function SapServersPage() {
 
   const isStudent = role === 'student';
   const canManage = hasPermission('batches:write') || role === 'admin' || role === 'super_admin';
-  const canAllocateAndActivate = canManage || role === 'support' || role === 'trainer';
-  const canResetPassword = canManage || role === 'support' || role === 'trainer';
-  const canRenewPaid = canManage || role === 'accountant';
+  const canAllocateAndActivate = canManage || role === 'support';
+  const canResetPassword = canManage || role === 'support';
+  const canRenewPaid = canManage || role === 'support' || role === 'accountant';
 
   // Current student resolution
   const currentStudent = React.useMemo(() => {

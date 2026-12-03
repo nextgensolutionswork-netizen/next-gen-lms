@@ -252,6 +252,7 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       store.users = [
         ...prevUsers,
         { id: 'usr-sup-rbac', email: 'sup-rbac@test.local', full_name: 'Support RBAC', role: 'support', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
+        { id: 'usr-trn-rbac', email: 'trn-rbac@test.local', full_name: 'Trainer RBAC', role: 'trainer', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-onb-rbac', email: 'onb-rbac@test.local', full_name: 'Onboarding RBAC', role: 'onboarding_team', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-acc-rbac', email: 'acc-rbac@test.local', full_name: 'Accountant RBAC', role: 'accountant', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-stu-rbac', email: 'stu-rbac@test.local', full_name: 'RBAC Student', role: 'student', is_active: true, tenant_id: 'default', institute_id: 'inst-1' } as any,
@@ -315,6 +316,7 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
 
       const roleOverride = (r: string) => {
         if (r === 'support') return { id: 'usr-sup-rbac', email: 'sup-rbac@test.local', institute_id: 'inst-1', allowed_institutes: ['inst-1'] };
+        if (r === 'trainer') return { id: 'usr-trn-rbac', email: 'trn-rbac@test.local', institute_id: 'inst-1', allowed_institutes: ['inst-1'] };
         if (r === 'onboarding_team') return { id: 'usr-onb-rbac', email: 'onb-rbac@test.local', institute_id: 'inst-1', allowed_institutes: ['inst-1'] };
         if (r === 'accountant') return { id: 'usr-acc-rbac', email: 'acc-rbac@test.local', institute_id: 'inst-1', allowed_institutes: ['inst-1'] };
         if (r === 'student') return { id: 'usr-stu-rbac', email: 'stu-rbac@test.local', institute_id: 'inst-1' };
@@ -322,8 +324,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         return { institute_id: 'inst-1', allowed_institutes: ['inst-1'] };
       };
 
-      // 1. GET allocations allowed for super_admin, admin, support, onboarding_team, accountant, student; denied for counsellor
-      for (const allowedRole of ['super_admin', 'admin', 'support', 'onboarding_team', 'accountant']) {
+      // 1. GET allocations allowed for super_admin, admin, support, trainer, onboarding_team, accountant, student; denied for counsellor
+      for (const allowedRole of ['super_admin', 'admin', 'support', 'trainer', 'onboarding_team', 'accountant']) {
         const res = await sapAllocationsGet(await makeAuthedRequest(allowedRole, 'GET', undefined, roleOverride(allowedRole)));
         expect(res.status).toBe(200);
       }
@@ -337,8 +339,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const counsellorGet = await sapAllocationsGet(await makeAuthedRequest('counsellor', 'GET', undefined, roleOverride('counsellor')));
       expect(counsellorGet.status).toBe(403);
 
-      // 2. Onboarding Team, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate)
-      for (const deniedRole of ['onboarding_team', 'accountant', 'student', 'counsellor']) {
+      // 2. Trainer, Onboarding Team, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate)
+      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -375,8 +377,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const actJson = await supportActivate.json();
       expect(actJson.allocation.status).toBe('Active – Complimentary');
 
-      // 4. Academic Support CAN reset password; Onboarding Team, Accounts Team, Student CANNOT
-      for (const deniedRole of ['onboarding_team', 'accountant', 'student', 'counsellor']) {
+      // 4. Academic Support CAN reset password; Trainer, Onboarding Team, Accounts Team, Student CANNOT
+      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -393,8 +395,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const resetJson = await supportReset.json();
       expect(String(resetJson.generatedPassword).length).toBeGreaterThanOrEqual(6);
 
-      // 5. Credential reveal: Academic Support & Student (own active provisioned) allowed; Onboarding Team & Accounts Team denied (403)
-      for (const deniedRole of ['onboarding_team', 'accountant', 'counsellor']) {
+      // 5. Credential reveal: Academic Support & Student (own active provisioned) allowed; Trainer, Onboarding Team & Accounts Team denied (403)
+      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(deniedRole, { action: 'reveal_credentials', allocationId: 'alloc-rbac-pend' }, roleOverride(deniedRole))
         );
@@ -412,8 +414,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       expect(stuRevealJson.sap_user_id).toBe('SAPRBAC01');
       expect(stuRevealJson.sap_password).toBe(resetJson.generatedPassword);
 
-      // 6. Paid Renewal Verification: Accounts Team (accountant) allowed; Academic Support, Onboarding Team, Student denied (403)
-      for (const deniedRole of ['support', 'onboarding_team', 'student', 'counsellor']) {
+      // 6. Paid Renewal Verification: Academic Support & Accounts Team allowed; Trainer, Onboarding Team, Student denied (403)
+      for (const deniedRole of ['trainer', 'onboarding_team', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,

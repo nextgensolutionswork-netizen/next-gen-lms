@@ -301,11 +301,12 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 13. Onboarding team boundary: onboarding staff strictly restricted to /onboarding workspace
+  // 13. Onboarding team boundary: onboarding staff strictly restricted to /onboarding workspace (plus SAP Lab Servers tracking)
   if (isAuthenticated && userRole === 'onboarding_team') {
     const isOnboardingRoute = pathname === '/onboarding' || pathname.startsWith('/onboarding/');
     const isVerifyRoute = pathname.startsWith('/certificate/verify');
-    if (!isOnboardingRoute && !isVerifyRoute) {
+    const isSapServersRoute = pathname === '/academics/sap-servers';
+    if (!isOnboardingRoute && !isVerifyRoute && !isSapServersRoute) {
       return createRedirect('/onboarding');
     }
   }
@@ -434,7 +435,11 @@ export async function middleware(request: NextRequest) {
 
   // 18. Academics & Support boundaries
   if (isAuthenticated && pathname.startsWith('/academics')) {
-    if (!['super_admin', 'admin', 'trainer'].includes(userRole || '')) {
+    const allowedAcademicsRoles =
+      pathname === '/academics/sap-servers'
+        ? ['super_admin', 'admin', 'trainer', 'support', 'onboarding_team', 'accountant']
+        : ['super_admin', 'admin', 'trainer'];
+    if (!allowedAcademicsRoles.includes(userRole || '')) {
       const fallback =
         {
           student: '/portal',

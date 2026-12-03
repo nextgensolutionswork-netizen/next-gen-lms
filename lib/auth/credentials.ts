@@ -25,8 +25,18 @@ export const DEMO_CREDENTIALS: Record<string, string[]> = {
   'student2@lms.internal': ['StudentPass#2026'],
 };
 
-// In test environment only, support legacy test suite role addresses
-if (process.env.NODE_ENV === 'test') {
+// In isolated test or non-production QA mode only, support role preset addresses
+const isProdRuntime = () =>
+  process.env.NODE_ENV === 'production' ||
+  process.env.NEXT_PUBLIC_APP_ENV === 'production' ||
+  process.env.VERCEL_ENV === 'production' ||
+  Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.includes('tgohtdzwehhjfahtgovq'));
+
+const isIsolatedQaAuthEnabled =
+  !isProdRuntime() &&
+  (process.env.NODE_ENV === 'test' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true');
+
+if (isIsolatedQaAuthEnabled) {
   Object.assign(DEMO_CREDENTIALS, {
     'superadmin@next-generpsolutions.com': ['AdminPass#2026'],
     'admin@next-generpsolutions.com': ['AdminPass#2026'],
@@ -68,8 +78,9 @@ export async function verifyUserCredentials(
   }
 
   // 1. If Supabase is live, attempt genuine Supabase authentication
-  const isProduction = process.env.NODE_ENV === 'production';
-  const isTestEnvironment = process.env.NODE_ENV === 'test';
+  const isProduction = isProdRuntime();
+  const isTestEnvironment =
+    !isProduction && (process.env.NODE_ENV === 'test' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true');
 
   if (isLiveSupabaseEnabled()) {
     try {

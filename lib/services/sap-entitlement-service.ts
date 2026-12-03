@@ -165,7 +165,7 @@ export function canActorRevealSapCredentials(
   alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id' | 'status' | 'provisioning_status' | 'valid_from' | 'valid_to'>,
   studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
 ): boolean {
-  if (!actor?.role || !['super_admin', 'admin', 'trainer', 'support', 'student'].includes(actor.role)) {
+  if (!actor?.role || !['super_admin', 'admin', 'support', 'student'].includes(actor.role)) {
     return false;
   }
   if (

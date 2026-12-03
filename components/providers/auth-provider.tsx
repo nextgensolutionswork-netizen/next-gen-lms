@@ -385,7 +385,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
 
     try {
-      if (process.env.NODE_ENV === 'production') {
+      if (process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') {
         const target = redirectTo || new URLSearchParams(window.location.search).get('redirectTo');
         const response = await fetch('/api/auth/login', {
           method: 'POST',
@@ -407,7 +407,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         store.leads = [];
         setUser(profile);
         setRole(profile.role);
-        await setAuthCookie(profile);
         window.location.assign(getSafeRedirectUrl(profile.role, result.redirectTo));
         return true;
       }
@@ -491,7 +490,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     setIsLoading(true);
     try {
-      if (process.env.NODE_ENV === 'production') {
+      if (process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') {
         await fetch('/api/auth/logout', {
           method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' },
         });
