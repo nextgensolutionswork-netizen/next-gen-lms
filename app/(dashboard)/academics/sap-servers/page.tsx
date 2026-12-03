@@ -38,6 +38,7 @@ import {
   updateSapServerSystem,
   deleteSapServerSystem,
   logSapCredentialAccess,
+  revealSapCredentials,
   getEffectiveSapAllocationStatus,
   isAllocationMatchingFilter,
   getSapAllocationStatusCounts,
@@ -73,7 +74,7 @@ export default function SapServersPage() {
 
   const [isProvisionModalOpen, setIsProvisionModalOpen] = React.useState(false);
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
-  const [revealedPasswords, setRevealedPasswords] = React.useState<Record<string, boolean>>({});
+  const [revealedPasswords, setRevealedPasswords] = React.useState<Record<string, string>>({});
 
   // Confirmation modal state for revocation
   const [revokeModalAlloc, setRevokeModalAlloc] = React.useState<SapServerAllocation | null>(null);
@@ -174,29 +175,44 @@ export default function SapServersPage() {
     }
   };
 
-  const togglePasswordVisibility = (allocId: string) => {
+  const togglePasswordVisibility = async (allocId: string) => {
     const isCurrentlyRevealed = Boolean(revealedPasswords[allocId]);
-    if (!isCurrentlyRevealed) {
-      // Audit log credential reveal
-      logSapCredentialAccess(allocId, 'REVEAL', currentActorId).catch((err) => {
-        console.warn('Failed to record audit log for password reveal:', err);
+    if (isCurrentlyRevealed) {
+      setRevealedPasswords((prev) => {
+        const next = { ...prev };
+        delete next[allocId];
+        return next;
       });
+      return;
     }
-    setRevealedPasswords((prev) => ({ ...prev, [allocId]: !isCurrentlyRevealed }));
+    try {
+      const creds = await revealSapCredentials(allocId);
+      setRevealedPasswords((prev) => ({ ...prev, [allocId]: creds.sap_password }));
+    } catch (err: any) {
+      setStatusMessage({ type: 'error', text: err?.message || 'Unable to reveal SAP credentials.' });
+    }
   };
 
-  const handleCopy = (text: string, key: string, alloc?: SapServerAllocation, isPassword?: boolean) => {
+  const handleCopy = async (text: string, key: string, alloc?: SapServerAllocation, isPassword?: boolean) => {
     if (alloc && !canRevealPassword(alloc)) {
       setStatusMessage({ type: 'error', text: 'You are not authorized to copy student credentials.' });
       return;
     }
-    if (alloc) {
-      const accessType = isPassword ? 'COPY_PASSWORD' : 'COPY_USER_ID';
-      logSapCredentialAccess(alloc.id, accessType, currentActorId).catch((err) => {
+    let valueToCopy = text;
+    if (alloc && isPassword) {
+      try {
+        const creds = await revealSapCredentials(alloc.id);
+        valueToCopy = creds.sap_password;
+      } catch (err: any) {
+        setStatusMessage({ type: 'error', text: err?.message || 'Unable to retrieve SAP password.' });
+        return;
+      }
+    } else if (alloc) {
+      logSapCredentialAccess(alloc.id, 'COPY_USER_ID', currentActorId).catch((err) => {
         console.warn('Failed to record audit log for credential copy:', err);
       });
     }
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(valueToCopy);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
@@ -736,7 +752,7 @@ export default function SapServersPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center space-x-1 font-mono text-slate-600">
-                            <span>{isRevealed ? alloc.sap_password : '••••••••'}</span>
+                            <span>{isRevealed ? revealedPasswords[alloc.id] : '••••••••'}</span>
                             {isAllowedToView ? (
                               <>
                                 <button

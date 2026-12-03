@@ -717,7 +717,7 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
 
     // Activating Pending S/4HANA provisions a cryptographically random non-Welcome# password
     const s4hPending = scopedGranted.find((a) => a.server_type === 'SAP_S4HANA')!;
-    const activatedS4h = activateComplimentaryServerEntitlement(s4hPending.id, '2026-04-01', ACCOUNTANT_ID, {
+    const activatedS4h = activateComplimentaryServerEntitlement(s4hPending.id, '2026-12-01', ACCOUNTANT_ID, {
       sapProvisionedConfirmed: true,
       provisioningReference: 'SAP-SU01-S4H-ALPHA',
     });
@@ -825,9 +825,16 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(hydGet.status).toBe(200);
     const hydList = (await hydGet.json()).allocations;
     expect(hydList.length).toBeGreaterThanOrEqual(1);
+    // List endpoint must ALWAYS redact sap_password
+    expect(hydList.every((a: any) => a.sap_password === '')).toBe(true);
 
     // Unauthorized staff cannot confirm SAP provisioning via API
     const repeatEcc = repeatGranted.find((a) => a.server_type === 'SAP_ECC')!;
+    // Pending Allocation cannot reveal credentials via API
+    const pendingReveal = await sapAllocationsPost(
+      makeSapReq(hydAdmin, 'POST', { action: 'reveal_credentials', allocationId: repeatEcc.id })
+    );
+    expect(pendingReveal.status).toBe(403);
     const counsellorPost = await sapAllocationsPost(
       makeSapReq(alphaCounsellor, 'POST', {
         action: 'confirm_provisioning',
@@ -838,6 +845,14 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     );
     expect(counsellorPost.status).toBe(403);
 
+    // Expired allocation must be denied credential reveal
+    expect(
+      canActorRevealSapCredentials(
+        { id: 'adm-hyd', role: 'admin', tenant_id: 'tenant-alpha', institute_id: 'inst-hyd' },
+        { ...activatedS4h, valid_from: '2026-01-01', valid_to: '2026-02-01' }
+      )
+    ).toBe(false);
+
     // Authorized same-institute admin confirms provisioning and writes audit log
     const auditBefore = store.auditLogs.length;
     const hydPost = await sapAllocationsPost(
@@ -846,7 +861,7 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
         allocationId: repeatEcc.id,
         sap_provisioned_confirmed: true,
         provisioning_reference: 'SAP-SU01-API-01',
-        activation_date: '2026-05-03',
+        activation_date: '2026-12-01',
       })
     );
     expect(hydPost.status).toBe(200);
@@ -854,6 +869,23 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     const sapAudit = store.auditLogs.find((l) => l.action === 'SAP_PROVISIONING_CONFIRMED' && l.record_id === repeatEcc.id);
     expect(sapAudit).toBeDefined();
     expect(JSON.stringify(sapAudit)).not.toContain(repeatEcc.sap_password);
+
+    // Authorized reveal_credentials returns password and records SAP_CREDENTIALS_ACCESSED audit log
+    const revealRes = await sapAllocationsPost(
+      makeSapReq(hydAdmin, 'POST', { action: 'reveal_credentials', allocationId: repeatEcc.id })
+    );
+    expect(revealRes.status).toBe(200);
+    const revealBody = await revealRes.json();
+    expect(revealBody.sap_password).toBe(repeatEcc.sap_password);
+    const accessAudit = store.auditLogs.find((l) => l.action === 'SAP_CREDENTIALS_ACCESSED' && l.record_id === repeatEcc.id);
+    expect(accessAudit).toBeDefined();
+    expect(JSON.stringify(accessAudit)).not.toContain(repeatEcc.sap_password);
+
+    // Counsellor cannot reveal credentials via API even on provisioned allocation
+    const unauthReveal = await sapAllocationsPost(
+      makeSapReq(alphaCounsellor, 'POST', { action: 'reveal_credentials', allocationId: repeatEcc.id })
+    );
+    expect(unauthReveal.status).toBe(403);
 
     // 2. Pre-existing legacy active ECC allocation for STUDENT_ID (no enrollment_id/server_type yet)
     store.sapAllocations.push({

@@ -69,6 +69,7 @@ import {
   getAllocationForStudent,
   generateSapGuiShortcutContent,
   getEffectiveSapAllocationStatus,
+  revealSapCredentials,
 } from '@/lib/services/sap-lab-service';
 import { recordPaymentAtomic } from '@/lib/services/finance-service';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
@@ -609,11 +610,26 @@ export default function StudentPortalPage() {
   const isSapActive = sapEffectiveStatus === 'Active';
 
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+  const [revealedSapPassword, setRevealedSapPassword] = React.useState<string | null>(null);
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const handlePortalRevealOrCopyPassword = async (copyOnly = false) => {
+    if (!sapAllocation) return;
+    try {
+      const creds = await revealSapCredentials(sapAllocation.id);
+      if (copyOnly) {
+        handleCopy(creds.sap_password, 'portal-pwd');
+      } else {
+        setRevealedSapPassword((prev) => (prev ? null : creds.sap_password));
+      }
+    } catch (err: any) {
+      setToastMessage(err?.message || 'Unable to retrieve SAP password');
+    }
   };
 
   const handleDownloadShortcut = () => {
@@ -1245,18 +1261,31 @@ export default function StudentPortalPage() {
                 <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
                   <p className="text-[10px] uppercase font-bold text-blue-600">SAP Password</p>
                   <div className="flex items-center justify-between mt-0.5">
-                    <span className="font-mono font-bold text-blue-900 text-sm">{sapAllocation.sap_password}</span>
-                    <button
-                      onClick={() => handleCopy(sapAllocation.sap_password, 'portal-pwd')}
-                      className="text-blue-500 hover:text-blue-700 p-1"
-                      title="Copy Password"
-                    >
-                      {copiedKey === 'portal-pwd' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    <span className="font-mono font-bold text-blue-900 text-sm">
+                      {revealedSapPassword || '••••••••••••'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handlePortalRevealOrCopyPassword(false)}
+                        className="text-blue-500 hover:text-blue-700 p-1 text-[11px] font-semibold"
+                        title={revealedSapPassword ? 'Hide Password' : 'Reveal Password'}
+                      >
+                        {revealedSapPassword ? 'Hide' : 'Reveal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePortalRevealOrCopyPassword(true)}
+                        className="text-blue-500 hover:text-blue-700 p-1"
+                        title="Copy Password"
+                      >
+                        {copiedKey === 'portal-pwd' ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

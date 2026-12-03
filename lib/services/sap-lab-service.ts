@@ -66,6 +66,80 @@ export function syncSapAllocationExpirations(referenceDate?: Date): boolean {
   return updated;
 }
 
+export const SAFE_SAP_ALLOCATION_COLUMNS = [
+  'id',
+  'tenant_id',
+  'institute_id',
+  'institute_name',
+  'student_id',
+  'enrollment_id',
+  'student_name',
+  'admission_number',
+  'course_id',
+  'course_name',
+  'system_id',
+  'system_name',
+  'server_host',
+  'sid',
+  'instance_number',
+  'client_number',
+  'sap_user_id',
+  'server_type',
+  'is_complimentary',
+  'entitlement_amount',
+  'entitlement_months',
+  'entitlement_key',
+  'complimentary_consumed',
+  'activated_at',
+  'applied_payment_ids',
+  'provisioning_status',
+  'sap_provisioned_at',
+  'provisioning_reference',
+  'valid_from',
+  'valid_to',
+  'status',
+  'allocated_by',
+  'created_at',
+  'updated_at',
+].join(', ');
+
+function withRedactedPassword(row: any): SapServerAllocation {
+  return {
+    ...(row as SapServerAllocation),
+    sap_password: '',
+  };
+}
+
+export async function revealSapCredentials(
+  allocationId: string
+): Promise<{ sap_user_id: string; sap_password: string }> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/academics/sap-allocations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ action: 'reveal_credentials', allocationId }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to retrieve SAP credentials.');
+    }
+    return {
+      sap_user_id: data.sap_user_id,
+      sap_password: data.sap_password,
+    };
+  }
+
+  const alloc = store.sapAllocations.find((a) => a.id === allocationId);
+  if (!alloc) {
+    throw new Error('SAP allocation not found.');
+  }
+  return {
+    sap_user_id: alloc.sap_user_id,
+    sap_password: alloc.sap_password,
+  };
+}
+
 export async function getSapAllocations(): Promise<SapServerAllocation[]> {
   syncSapAllocationExpirations();
 
@@ -74,7 +148,7 @@ export async function getSapAllocations(): Promise<SapServerAllocation[]> {
       const supabase = createClient();
       const { data, error } = await supabase
         .from('sap_server_allocations')
-        .select('*')
+        .select(SAFE_SAP_ALLOCATION_COLUMNS)
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -83,9 +157,10 @@ export async function getSapAllocations(): Promise<SapServerAllocation[]> {
       }
 
       if (Array.isArray(data)) {
-        store.sapAllocations = data as SapServerAllocation[];
+        const sanitized = data.map(withRedactedPassword);
+        store.sapAllocations = sanitized;
         syncSapAllocationExpirations();
-        return data as SapServerAllocation[];
+        return sanitized;
       }
     } catch (err: any) {
       if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
@@ -110,13 +185,13 @@ export async function getAllocationForStudent(studentId: string): Promise<SapSer
       const supabase = createClient();
       const { data, error } = await supabase
         .from('sap_server_allocations')
-        .select('*')
+        .select(SAFE_SAP_ALLOCATION_COLUMNS)
         .eq('student_id', studentId)
         .order('created_at', { ascending: false })
         .maybeSingle();
 
       if (!error && data) {
-        return data as SapServerAllocation;
+        return withRedactedPassword(data);
       }
     } catch (err) {
       console.warn('Supabase getAllocationForStudent error, checking local store:', err);

@@ -160,10 +160,24 @@ export function canActorRevealSapCredentials(
       }
     | null
     | undefined,
-  alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id' | 'status' | 'provisioning_status'>,
+  alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id' | 'status' | 'provisioning_status' | 'valid_from' | 'valid_to'>,
   studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
 ): boolean {
-  if (alloc.status === 'Pending Allocation') return false;
+  if (
+    alloc.status === 'Pending Allocation' ||
+    alloc.status === 'Revoked' ||
+    alloc.status === 'Cancelled' ||
+    alloc.status === 'Suspended'
+  ) {
+    return false;
+  }
+  if (alloc.provisioning_status !== 'provisioned') {
+    return false;
+  }
+  const effectiveStatus = getEffectiveSapAllocationStatus(alloc);
+  if (!isEffectiveActiveSapStatus(effectiveStatus)) {
+    return false;
+  }
   return canActorAccessSapAllocation(actor, alloc, studentRecord);
 }
 
