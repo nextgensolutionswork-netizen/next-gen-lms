@@ -131,4 +131,119 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
       store.payments = prevPayments;
     }
   });
+
+  it('SAP Auth Regression: /api/academics/sap-systems enforces auth/RBAC and sap-lab-service routes browser reads via protected APIs', async () => {
+    const sapServiceSrc = fs.readFileSync(path.join(root, 'lib/services/sap-lab-service.ts'), 'utf8');
+    expect(sapServiceSrc).toContain("fetch('/api/academics/sap-systems'");
+    expect(sapServiceSrc).toContain("fetch('/api/academics/sap-allocations'");
+    expect(sapServiceSrc).toContain("credentials: 'same-origin'");
+
+    const sapPageSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/academics/sap-servers/page.tsx'), 'utf8');
+    expect(sapPageSrc).toContain('isLoading: authLoading');
+    expect(sapPageSrc).toContain('if (authLoading) return;');
+    expect(sapPageSrc).toContain('Failed to Load SAP Server Infrastructure');
+
+    const { GET: getSapSystemsRoute, POST: postSapSystemsRoute } = await import('@/app/api/academics/sap-systems/route');
+    const { NextRequest } = await import('next/server');
+
+    const unauthReq = new NextRequest('http://localhost:3000/api/academics/sap-systems');
+    const unauthRes = await getSapSystemsRoute(unauthReq);
+    expect(unauthRes.status).toBe(401);
+
+    const { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignature, getAuthCookieSecret } = await import(
+      '@/lib/security/auth-cookie'
+    );
+    const makeAuthedReq = async (role: string, method = 'GET', body?: any) => {
+      const existing = store.users.find((u) => u.role === role) || {
+        id: `usr-${role}`,
+        email: `${role}@test.local`,
+        full_name: role,
+        role,
+        is_active: true,
+        tenant_id: 'default',
+      };
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          id: existing.id,
+          email: existing.email,
+          full_name: existing.full_name,
+          role: existing.role,
+          is_active: existing.is_active !== false,
+          tenant_id: existing.tenant_id || 'default',
+        })
+      );
+      const sig = await generateAuthCookieSignature(payload, getAuthCookieSecret());
+      return new NextRequest('http://localhost:3000/api/academics/sap-systems', {
+        method,
+        headers: {
+          cookie: `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}`,
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    };
+
+    const counsellorRes = await getSapSystemsRoute(await makeAuthedReq('counsellor'));
+    expect(counsellorRes.status).toBe(403);
+
+    const saRes = await getSapSystemsRoute(await makeAuthedReq('super_admin'));
+    expect(saRes.status).toBe(200);
+    const saJson = await saRes.json();
+    expect(saJson.success).toBe(true);
+    expect(Array.isArray(saJson.systems)).toBe(true);
+
+    const trainerPostRes = await postSapSystemsRoute(
+      await makeAuthedReq('trainer', 'POST', { action: 'delete', systemId: 'sap-sys-1' })
+    );
+    expect(trainerPostRes.status).toBe(403);
+
+    // CSRF cross-origin POST must be blocked with 403
+    const saUser = store.users.find((u) => u.role === 'super_admin')!;
+    const saPayload = encodeURIComponent(
+      JSON.stringify({ id: saUser.id, email: saUser.email, full_name: saUser.full_name, role: 'super_admin', is_active: true, tenant_id: saUser.tenant_id || 'default' })
+    );
+    const saSig = await generateAuthCookieSignature(saPayload, getAuthCookieSecret());
+    const csrfReq = new NextRequest('http://localhost:3000/api/academics/sap-systems', {
+      method: 'POST',
+      headers: {
+        origin: 'https://evil.example',
+        host: 'localhost:3000',
+        cookie: `${AUTH_COOKIE_NAME}=${saPayload}; ${AUTH_SIG_COOKIE_NAME}=${saSig}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'delete', systemId: 'sap-sys-1' }),
+    });
+    expect((await postSapSystemsRoute(csrfReq)).status).toBe(403);
+
+    // Student cannot see unrelated SAP systems
+    const prevSystems = store.sapSystems;
+    const prevAllocs = store.sapAllocations;
+    const prevStudents = store.students;
+    try {
+      const stuUser = store.users.find((u) => u.role === 'student')!;
+      store.students = [{ id: 'stu-own', user_id: stuUser.id, email: stuUser.email, tenant_id: 'default' } as any];
+      store.sapSystems = [
+        { id: 'sys-owned', system_name: 'Owned', sid: 'OWN', instance_number: '00', server_host: 'h1', default_client: '800', description: '', status: 'Online' } as any,
+        { id: 'sys-other', system_name: 'Other', sid: 'OTH', instance_number: '01', server_host: 'h2', default_client: '800', description: '', status: 'Online' } as any,
+      ];
+      store.sapAllocations = [
+        { id: 'alloc-pend', student_id: 'stu-own', system_id: 'sys-owned', status: 'Pending Allocation', tenant_id: 'default' } as any,
+      ];
+
+      const stuRes = await getSapSystemsRoute(await makeAuthedReq('student'));
+      expect(stuRes.status).toBe(200);
+      const stuJson = await stuRes.json();
+      expect(stuJson.systems.map((s: any) => s.id)).toEqual(['sys-owned']);
+
+      // Deleting a system with a Pending Allocation must be blocked (409)
+      const delRes = await postSapSystemsRoute(
+        await makeAuthedReq('super_admin', 'POST', { action: 'delete', systemId: 'sys-owned' })
+      );
+      expect(delRes.status).toBe(409);
+    } finally {
+      store.sapSystems = prevSystems;
+      store.sapAllocations = prevAllocs;
+      store.students = prevStudents;
+    }
+  });
 });

@@ -52,7 +52,7 @@ import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
 
 export default function SapServersPage() {
-  const { user, role, hasPermission } = useAuth();
+  const { user, role, isLoading: authLoading, hasPermission } = useAuth();
   const [systems, setSystems] = React.useState<SapServerSystem[]>([]);
   const [allocations, setAllocations] = React.useState<SapServerAllocation[]>([]);
   const [eligibleStudents, setEligibleStudents] = React.useState<Student[]>([]);
@@ -187,11 +187,19 @@ export default function SapServersPage() {
   }, [isStudent]);
 
   React.useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      const timer = setTimeout(() => {
+        setIsLoading(false);
+        setLoadError('Authentication session required to load SAP server infrastructure.');
+      }, 0);
+      return () => clearTimeout(timer);
+    }
     const timer = setTimeout(() => {
       void refreshData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [refreshData]);
+  }, [authLoading, user, refreshData]);
 
   const handleTestConnection = async (sys: SapServerSystem) => {
     setTestingSysId(sys.id);
@@ -560,7 +568,40 @@ export default function SapServersPage() {
       {/* SAP Systems Infrastructure Status Cards (Visible to Faculty / Admin) */}
       {!isStudent && (
         <>
-          {systems.length === 0 ? (
+          {isLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[0, 1].map((idx) => (
+                <Card key={idx} className="p-4 animate-pulse">
+                  <div className="h-4 w-24 bg-slate-200 rounded mb-2" />
+                  <div className="h-5 w-48 bg-slate-200 rounded mb-1" />
+                  <div className="h-3 w-36 bg-slate-100 rounded mb-4" />
+                  <div className="h-2 w-full bg-slate-100 rounded" />
+                </Card>
+              ))}
+            </div>
+          ) : loadError ? (
+            <Card className="border border-rose-200 bg-rose-50/70 p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start space-x-3">
+                  <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h3 className="font-bold text-rose-900 text-sm">Failed to Load SAP Server Infrastructure</h3>
+                    <p className="text-xs text-rose-700 mt-1">{loadError}</p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void refreshData()}
+                  className="text-xs border-rose-300 text-rose-800 hover:bg-rose-100 shrink-0"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                  Retry
+                </Button>
+              </div>
+            </Card>
+          ) : systems.length === 0 ? (
             <Card className="border-dashed border-2 border-slate-200 p-8 text-center bg-slate-50/50">
               <div className="max-w-md mx-auto space-y-3">
                 <div className="h-10 w-10 rounded-full bg-blue-100 text-[#0A6ED1] flex items-center justify-center mx-auto">

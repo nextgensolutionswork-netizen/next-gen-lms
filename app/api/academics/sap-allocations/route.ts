@@ -10,6 +10,7 @@ import {
 } from '@/lib/services/sap-entitlement-service';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import type { SapServerAllocation, Student } from '@/types';
 
 export const runtime = 'nodejs';
@@ -84,6 +85,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: CSRF origin validation failed.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const actor = await authenticatePaymentRequest(request);
     const raw = await request.json();
     const parsed = postSchema.safeParse(raw);

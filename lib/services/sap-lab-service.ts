@@ -21,7 +21,24 @@ export {
   type SystemCapacityMetrics,
 } from '@/lib/utils/sap-server-status';
 
+const isBrowserOrigin = () =>
+  typeof window !== 'undefined' && typeof window.location !== 'undefined' && Boolean(window.location?.origin);
+
 export async function getSapSystems(): Promise<SapServerSystem[]> {
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-systems', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !Array.isArray(json.systems)) {
+      throw new Error(json.error || `Failed to retrieve authoritative sap server systems (HTTP ${res.status}).`);
+    }
+    store.sapSystems = json.systems as SapServerSystem[];
+    return json.systems as SapServerSystem[];
+  }
+
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
@@ -143,6 +160,22 @@ export async function revealSapCredentials(
 export async function getSapAllocations(): Promise<SapServerAllocation[]> {
   syncSapAllocationExpirations();
 
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-allocations', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !Array.isArray(json.allocations)) {
+      throw new Error(json.error || `Failed to retrieve authoritative sap server allocations (HTTP ${res.status}).`);
+    }
+    const sanitized = (json.allocations as SapServerAllocation[]).map(withRedactedPassword);
+    store.sapAllocations = sanitized;
+    syncSapAllocationExpirations();
+    return sanitized;
+  }
+
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
@@ -180,6 +213,15 @@ export async function getSapAllocations(): Promise<SapServerAllocation[]> {
 }
 
 export async function getAllocationForStudent(studentId: string): Promise<SapServerAllocation | undefined> {
+  if (isBrowserOrigin()) {
+    const list = await getSapAllocations();
+    return list.find((a) => {
+      if (a.student_id !== studentId) return false;
+      const eff = getEffectiveSapAllocationStatus(a);
+      return eff === 'Active' || eff === 'Expired';
+    });
+  }
+
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
@@ -553,6 +595,24 @@ export async function createSapServerSystem(
   data: Omit<SapServerSystem, 'id'>,
   actionByUserId: string
 ): Promise<SapServerSystem> {
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-systems', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        action: 'create',
+        ...data,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.system) {
+      throw new Error(json.error || 'Failed to create SAP server system.');
+    }
+    store.sapSystems.push(json.system as SapServerSystem);
+    return json.system as SapServerSystem;
+  }
+
   const newId = `sap-sys-${Date.now().toString().slice(-4)}`;
   const newSystem: SapServerSystem = {
     id: newId,
@@ -602,6 +662,26 @@ export async function updateSapServerSystem(
   data: Partial<Omit<SapServerSystem, 'id'>>,
   actionByUserId: string
 ): Promise<SapServerSystem> {
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-systems', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        action: 'update',
+        systemId,
+        data,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.system) {
+      throw new Error(json.error || 'Failed to update SAP server system.');
+    }
+    const idx = store.sapSystems.findIndex((s) => s.id === systemId);
+    if (idx >= 0) store.sapSystems[idx] = json.system as SapServerSystem;
+    return json.system as SapServerSystem;
+  }
+
   const sys = store.sapSystems.find((s) => s.id === systemId);
   if (!sys) throw new Error(`SAP Server System not found: ${systemId}`);
 
@@ -638,6 +718,24 @@ export async function deleteSapServerSystem(
   systemId: string,
   actionByUserId: string
 ): Promise<boolean> {
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-systems', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        action: 'delete',
+        systemId,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || 'Failed to delete SAP server system.');
+    }
+    store.sapSystems = store.sapSystems.filter((s) => s.id !== systemId);
+    return true;
+  }
+
   const idx = store.sapSystems.findIndex((s) => s.id === systemId);
   if (idx === -1) return false;
 
