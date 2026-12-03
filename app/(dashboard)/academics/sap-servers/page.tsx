@@ -114,11 +114,20 @@ export default function SapServersPage() {
   const [renewError, setRenewError] = React.useState<string | null>(null);
   const [isRenewing, setIsRenewing] = React.useState(false);
 
+  // Manual SU01 Password Reset confirmation modal state
+  const [resetModalAlloc, setResetModalAlloc] = React.useState<SapServerAllocation | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = React.useState('');
+  const [resetShowPwd, setResetShowPwd] = React.useState(false);
+  const [resetProvRef, setResetProvRef] = React.useState('');
+  const [resetConfirmed, setResetConfirmed] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
+  const [isResetting, setIsResetting] = React.useState(false);
+
   const isStudent = role === 'student';
   const canManage = hasPermission('batches:write') || role === 'admin' || role === 'super_admin';
   const canAllocateAndActivate = canManage || role === 'support';
   const canResetPassword = canManage || role === 'support';
-  const canRenewPaid = canManage || role === 'support' || role === 'accountant';
+  const canRenewPaid = canManage || role === 'support';
 
   // Current student resolution
   const currentStudent = React.useMemo(() => {
@@ -251,20 +260,49 @@ export default function SapServersPage() {
     }
   };
 
-  const handleResetPassword = async (alloc: SapServerAllocation) => {
+  const handleResetPassword = (alloc: SapServerAllocation) => {
     if (!canResetPassword) return;
-    if (!window.confirm(`Generate new random SAP sandbox password for ${alloc.student_name} (${alloc.sap_user_id})?`)) {
+    setResetModalAlloc(alloc);
+    setResetPasswordInput('');
+    setResetShowPwd(false);
+    setResetProvRef('');
+    setResetConfirmed(false);
+    setResetError(null);
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetModalAlloc || !canResetPassword) return;
+    setResetError(null);
+    if (resetPasswordInput.trim().length < 6) {
+      setResetError('Enter the updated SAP password (minimum 6 characters) set in SAP GUI / SU01.');
       return;
     }
+    if (resetProvRef.trim().length < 3) {
+      setResetError('Enter the SAP SU01 reset confirmation reference.');
+      return;
+    }
+    if (!resetConfirmed) {
+      setResetError('Please confirm that the actual SAP account password was changed in SAP GUI / SU01.');
+      return;
+    }
+    setIsResetting(true);
     try {
-      const res = await resetSapPassword(alloc.id, undefined, currentActorId);
+      await resetSapPassword(resetModalAlloc.id, resetPasswordInput.trim(), currentActorId, {
+        sapResetConfirmed: true,
+        provisioningReference: resetProvRef.trim(),
+      });
       setStatusMessage({
         type: 'success',
-        text: `New SAP password set for ${alloc.student_name}: "${res.generatedPassword}". Student access active.`,
+        text: `SAP password reset confirmed and synced for ${resetModalAlloc.student_name} (${resetModalAlloc.sap_user_id}).`,
       });
+      setResetModalAlloc(null);
+      setResetPasswordInput('');
       refreshData();
     } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err?.message || 'Failed to reset password' });
+      setResetError(err?.message || 'Failed to confirm SAP password reset.');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -453,24 +491,15 @@ export default function SapServersPage() {
     setRenewVerifiedPayments([]);
     setRenewLoadingPayments(true);
     try {
-      const res = await fetch(`/api/fees/payments?student_id=${encodeURIComponent(alloc.student_id)}`, {
+      const res = await fetch(`/api/academics/sap-allocations?eligiblePaymentsFor=${encodeURIComponent(alloc.id)}`, {
         credentials: 'same-origin',
         cache: 'no-store',
       });
       const json = await res.json().catch(() => ({}));
       const list: any[] = Array.isArray(json.payments) ? json.payments : [];
-      const appliedIds = new Set(alloc.applied_payment_ids || []);
-      const eligible = list.filter((p) => {
-        const st = String(p.approval_status || p.status || '').toLowerCase();
-        const isVerified = st.includes('approved') || st.includes('verified') || st === 'success';
-        const cat = String(p.payment_category || p.fee_category || '').toUpperCase();
-        const isServerFee = cat === 'SERVER_FEE' || cat.includes('SERVER');
-        const matchesType = !alloc.server_type || !p.server_type || p.server_type === alloc.server_type;
-        return isVerified && isServerFee && matchesType && !appliedIds.has(p.id);
-      });
-      setRenewVerifiedPayments(eligible);
-      if (eligible.length > 0) {
-        setRenewSelectedPaymentId(eligible[0].id);
+      setRenewVerifiedPayments(list);
+      if (list.length > 0) {
+        setRenewSelectedPaymentId(list[0].id);
       }
     } catch {
       setRenewVerifiedPayments([]);
@@ -1683,7 +1712,7 @@ export default function SapServersPage() {
                     >
                       {renewVerifiedPayments.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.receipt_number || p.id} — ₹{p.amount_paid} ({p.server_validity_months || renewalMonths}m) • {p.payment_date}
+                          {p.receipt_number || p.id} — Verified — Awaiting SAP Renewal • ₹{p.amount_paid} ({p.server_validity_months || renewalMonths}m) • {p.payment_date}
                         </option>
                       ))}
                     </select>
@@ -1721,6 +1750,96 @@ export default function SapServersPage() {
           </Modal>
         );
       })()}
+
+      {/* Manual SU01 SAP Password Reset Confirmation Modal */}
+      {resetModalAlloc && (
+        <Modal
+          isOpen={Boolean(resetModalAlloc)}
+          onClose={() => !isResetting && setResetModalAlloc(null)}
+          title="Confirm SAP Password Reset (SU01)"
+          description="Complete the password change in SAP GUI / SU01 first, then record the confirmed credential and reference."
+        >
+          <form onSubmit={handleConfirmResetPassword} className="space-y-4 text-xs">
+            {resetError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 flex items-start space-x-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{resetError}</span>
+              </div>
+            )}
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+              <p><strong>Student:</strong> {resetModalAlloc.student_name} ({resetModalAlloc.admission_number})</p>
+              <p><strong>SAP System:</strong> {resetModalAlloc.system_name} ({resetModalAlloc.sid} / Client {resetModalAlloc.client_number})</p>
+              <p><strong>SAP User ID:</strong> <span className="font-mono font-bold">{resetModalAlloc.sap_user_id}</span></p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-semibold text-slate-700">
+                Updated SAP Password (set in SU01) *
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type={resetShowPwd ? 'text' : 'password'}
+                  value={resetPasswordInput}
+                  onChange={(e) => setResetPasswordInput(e.target.value)}
+                  placeholder="Enter updated SAP password"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setResetShowPwd((v) => !v)}
+                  className="text-[11px] shrink-0"
+                >
+                  {resetShowPwd ? 'Hide' : 'Show'}
+                </Button>
+              </div>
+            </div>
+
+            <Input
+              label="SAP SU01 Confirmation Reference *"
+              placeholder="e.g. SU01-PWD-2026-001"
+              value={resetProvRef}
+              onChange={(e) => setResetProvRef(e.target.value)}
+              required
+            />
+
+            <label className="flex items-start space-x-2 p-3 bg-amber-50 border border-amber-200 rounded-xl cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetConfirmed}
+                onChange={(e) => setResetConfirmed(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 text-[#0A6ED1] focus:ring-[#0A6ED1]"
+              />
+              <span className="text-[11px] text-amber-900 font-medium">
+                I confirm the actual SAP account password has been changed in SAP GUI / SU01 and matches the password entered above.
+              </span>
+            </label>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isResetting}
+                onClick={() => setResetModalAlloc(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="sap"
+                size="sm"
+                disabled={isResetting || !resetConfirmed}
+              >
+                {isResetting ? 'Recording Reset...' : 'Confirm Password Reset'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

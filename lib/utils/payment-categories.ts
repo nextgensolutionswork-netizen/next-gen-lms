@@ -26,7 +26,7 @@ export const SAP_SERVER_PRICING: Record<
     label: 'SAP ECC',
     unitMonths: 3,
     pricePerUnit: 1000,
-    validityOptions: [3, 6, 9, 12],
+    validityOptions: [3],
     sidHints: ['DEV', 'ECC'],
   },
   SAP_S4HANA: {
@@ -34,7 +34,7 @@ export const SAP_SERVER_PRICING: Record<
     label: 'SAP S/4HANA',
     unitMonths: 1,
     pricePerUnit: 1000,
-    validityOptions: [1, 2, 3, 6, 9, 12],
+    validityOptions: [1],
     sidHints: ['S4H', 'S4HANA'],
   },
 };
@@ -54,12 +54,9 @@ export function validateServerValidityMonths(
     throw new Error('Invalid SAP Server Type selected.');
   }
   const months = Number(validityMonths);
-  if (!Number.isInteger(months) || months <= 0 || months > 36) {
-    throw new Error(`Invalid validity duration (${validityMonths}). Must be between 1 and 36 months.`);
-  }
-  if (months % rule.unitMonths !== 0) {
+  if (!Number.isInteger(months) || months !== rule.unitMonths) {
     throw new Error(
-      `${rule.label} validity must be in multiples of ${rule.unitMonths} month${rule.unitMonths > 1 ? 's' : ''}.`
+      `${rule.label} paid plan is fixed at ₹${rule.pricePerUnit.toLocaleString('en-IN')} for exactly ${rule.unitMonths} month${rule.unitMonths > 1 ? 's' : ''}.`
     );
   }
   return months;

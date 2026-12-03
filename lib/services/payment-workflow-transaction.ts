@@ -4,6 +4,11 @@ import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/d
 import { tenantId } from '@/lib/auth/tenant';
 import { UserProfile } from '@/types';
 import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot } from './payment-workflow-state';
+import {
+  normalizeCanonicalPaymentState,
+  toLegacyPaymentStatus,
+  toStudentPaymentStatuses,
+} from '@/lib/utils/dashboard-metrics';
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
@@ -58,7 +63,12 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
             const [admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
               db.from('admissions').select('*').eq('tenant_id', tenant),
               db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant),
-              db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant),
+              db
+                .from('payments')
+                .select(
+                  'id, external_payment_id, amount, receipt_number, status, verification_status, payment_category, fee_category, server_type, server_validity_months, server_start_date, server_expiry_date, sap_allocation_id, institute_id, institute_name'
+                )
+                .eq('tenant_id', tenant),
               db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant),
             ]);
 
@@ -141,17 +151,26 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               const livePayMap = new Map<string, any>();
               for (const r of paysRes.data as any[]) {
                 livePayMap.set(r.id, r);
-                if (r.external_payment_id) livePayMap.set(r.external_payment_id, r);
+                livePayMap.set(`pay-${r.id}`, r);
+                if (r.external_payment_id) {
+                  livePayMap.set(r.external_payment_id, r);
+                  livePayMap.set(`pay-${r.external_payment_id}`, r);
+                }
               }
               store.payments = store.payments
                 .filter((p) => tenantId(p) !== tenant || livePayMap.has(p.id))
                 .map((p) => {
                   const row = livePayMap.get(p.id);
                   if (!row) return p;
+                  const canonical = normalizeCanonicalPaymentState({
+                    status: row.status ?? p.status,
+                    verification_status: row.verification_status,
+                  });
                   return {
                     ...p,
                     amount: typeof row.amount === 'number' ? row.amount : p.amount,
                     receipt_number: row.receipt_number || p.receipt_number,
+                    status: toLegacyPaymentStatus(canonical),
                     payment_category: row.payment_category ?? p.payment_category,
                     fee_category: row.fee_category ?? p.fee_category,
                     server_type: row.server_type ?? p.server_type,
@@ -159,8 +178,36 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     server_start_date: row.server_start_date ?? p.server_start_date,
                     server_expiry_date: row.server_expiry_date ?? p.server_expiry_date,
                     sap_allocation_id: row.sap_allocation_id ?? p.sap_allocation_id,
+                    institute_id: row.institute_id ?? p.institute_id ?? null,
+                    institute_name: row.institute_name ?? p.institute_name ?? null,
                   };
                 });
+              store.studentPayments = store.studentPayments.map((sp) => {
+                const row = livePayMap.get(sp.id) || livePayMap.get(String(sp.id || '').replace(/^pay-/, ''));
+                if (!row) return sp;
+                const mapped = toStudentPaymentStatuses(
+                  normalizeCanonicalPaymentState({
+                    status: row.status ?? sp.status,
+                    verification_status: row.verification_status ?? sp.verification_status,
+                  })
+                );
+                return {
+                  ...sp,
+                  amount_paid: typeof row.amount === 'number' ? row.amount : sp.amount_paid,
+                  receipt_number: row.receipt_number || sp.receipt_number,
+                  status: mapped.status,
+                  verification_status: mapped.verification_status,
+                  payment_category: row.payment_category ?? sp.payment_category,
+                  fee_category: row.fee_category ?? sp.fee_category,
+                  server_type: row.server_type ?? sp.server_type,
+                  server_validity_months: row.server_validity_months ?? sp.server_validity_months,
+                  server_start_date: row.server_start_date ?? sp.server_start_date,
+                  server_expiry_date: row.server_expiry_date ?? sp.server_expiry_date,
+                  sap_allocation_id: row.sap_allocation_id ?? sp.sap_allocation_id,
+                  institute_id: row.institute_id ?? sp.institute_id ?? null,
+                  institute_name: row.institute_name ?? sp.institute_name ?? null,
+                };
+              });
             }
             if (Array.isArray(rcptsRes.data)) {
               const liveRcptMap = new Map(rcptsRes.data.map((r: any) => [r.id, r]));

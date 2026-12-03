@@ -156,13 +156,11 @@ describe('SAP Server Lab & Sandbox Allocation Tests', () => {
     }
   });
 
-  it('extends and revokes SAP access properly', async () => {
+  it('blocks direct extendSapAccess bypass and revokes SAP access properly', async () => {
     const alloc = store.sapAllocations[0];
     const newDate = '2026-12-31';
 
-    const extended = await extendSapAccess(alloc.id, newDate, 'usr-admin-01');
-    expect(extended.valid_to).toBe(newDate);
-    expect(extended.status).toBe('Active');
+    await expect(extendSapAccess(alloc.id, newDate, 'usr-admin-01')).rejects.toThrow(/Direct SAP validity extension is disabled/);
 
     const revoked = await revokeSapAccess(alloc.id, 'usr-admin-01');
     expect(revoked.status).toBe('Revoked');

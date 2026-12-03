@@ -1,6 +1,22 @@
 import { Payment } from '@/types';
 import { getTodayInInstituteTimezone, isValidYMD, getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { getPaymentCategoryLabel, normalizePaymentCategory } from '@/lib/utils/payment-categories';
+import {
+  type CanonicalPaymentState,
+  normalizeCanonicalPaymentState,
+  toStudentPaymentStatuses,
+  toLegacyPaymentStatus,
+  isPaymentApproved,
+  isPaymentPending,
+} from '@/lib/utils/payment-status';
+export {
+  type CanonicalPaymentState,
+  normalizeCanonicalPaymentState,
+  toStudentPaymentStatuses,
+  toLegacyPaymentStatus,
+  isPaymentApproved,
+  isPaymentPending,
+};
 
 export const UNASSIGNED_COURSE = '__unassigned__';
 
@@ -364,77 +380,8 @@ export interface PaymentApprovalMetrics {
  *    Only records with verification_status === 'Verified' (or in legacy models without
  *    verification_status, status === 'Success'|'Approved') qualify as approved collections.
  */
-export function isPaymentApproved(payment: { status?: string; verification_status?: string; receipt_status?: string }): boolean {
-  if (
-    payment.status === 'Failed' ||
-    payment.status === 'Refunded' ||
-    payment.status === 'Voided' ||
-    payment.status === 'Void' ||
-    payment.status === 'Rejected' ||
-    payment.verification_status === 'Rejected' ||
-    payment.verification_status === 'Failed' ||
-    payment.verification_status === 'Refunded' ||
-    payment.verification_status === 'Void' ||
-    payment.verification_status === 'Voided' ||
-    payment.receipt_status === 'Void' ||
-    payment.receipt_status === 'Voided'
-  ) {
-    return false;
-  }
-
-  if (
-    payment.status === 'Pending' ||
-    payment.status === 'Pending Approval' ||
-    payment.verification_status === 'Pending Verification' ||
-    payment.verification_status === 'Pending'
-  ) {
-    return false;
-  }
-
-  if (payment.verification_status) {
-    return payment.verification_status === 'Verified';
-  }
-  return payment.status === 'Success' || payment.status === 'Approved';
-}
-
-/**
- * Evaluates whether a payment is currently pending accountant verification or clearance.
- *
- * Enforces strict workflow precedence:
- * 1. Terminal negative statuses are never pending.
- * 2. Approved collections are never pending.
- * 3. Records with 'Pending Verification' / 'Pending' or status 'Pending' / 'Pending Approval'
- *    are classified as pending.
- */
-export function isPaymentPending(payment: { status?: string; verification_status?: string; receipt_status?: string }): boolean {
-  if (
-    payment.status === 'Failed' ||
-    payment.status === 'Refunded' ||
-    payment.status === 'Voided' ||
-    payment.status === 'Void' ||
-    payment.status === 'Rejected' ||
-    payment.verification_status === 'Rejected' ||
-    payment.verification_status === 'Failed' ||
-    payment.verification_status === 'Refunded' ||
-    payment.verification_status === 'Void' ||
-    payment.verification_status === 'Voided' ||
-    payment.receipt_status === 'Void' ||
-    payment.receipt_status === 'Voided'
-  ) {
-    return false;
-  }
-
-  if (isPaymentApproved(payment)) {
-    return false;
-  }
-
-  return (
-    payment.verification_status === 'Pending Verification' ||
-    payment.verification_status === 'Pending' ||
-    payment.status === 'Pending' ||
-    payment.status === 'Pending Approval'
-  );
-}
+// Canonical payment status normalization & mappers live in '@/lib/utils/payment-status'
+// and are re-exported at the top of this file.
 
 export function calculatePaymentApprovalMetrics(
   payments: readonly {

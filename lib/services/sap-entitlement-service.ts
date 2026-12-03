@@ -1,6 +1,13 @@
 import { store } from './data-store';
 import { recordAuditLog } from './audit-service';
-import { addCalendarMonthsYmd, getSapServerTypeLabel, normalizePaymentCategory, type SapServerTypeCode } from '@/lib/utils/payment-categories';
+import {
+  addCalendarMonthsYmd,
+  calculateServerFeeAmount,
+  getSapServerTypeLabel,
+  normalizePaymentCategory,
+  validateServerValidityMonths,
+  type SapServerTypeCode,
+} from '@/lib/utils/payment-categories';
 import { getEffectiveSapAllocationStatus, isEffectiveActiveSapStatus } from '@/lib/utils/sap-server-status';
 import { isPaymentApproved } from '@/lib/utils/dashboard-metrics';
 import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
@@ -111,7 +118,8 @@ export function canActorAccessSapAllocation(
     | null
     | undefined,
   alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id'>,
-  studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
+  studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null,
+  trainerAssignedStudentIds?: Set<string> | null
 ): boolean {
   if (!actor || !actor.role) return false;
   if (actor.role === 'super_admin') return true;
@@ -147,7 +155,13 @@ export function canActorAccessSapAllocation(
   if (actorInstitutes.size === 0 || !alloc.institute_id) {
     return false;
   }
-  return actorInstitutes.has(alloc.institute_id);
+  if (!actorInstitutes.has(alloc.institute_id)) {
+    return false;
+  }
+  if (actor.role === 'trainer') {
+    return Boolean(trainerAssignedStudentIds && trainerAssignedStudentIds.has(alloc.student_id));
+  }
+  return true;
 }
 
 export function canActorRevealSapCredentials(
@@ -498,8 +512,15 @@ export function applyVerifiedServerFeePayment(
   options?: SapProvisioningConfirmationOptions
 ): SapServerAllocation | undefined {
   const serverType = payment.server_type;
-  const validMonths = payment.server_validity_months;
-  if (!serverType || !validMonths) return undefined;
+  const rawValidMonths = payment.server_validity_months;
+  if (!serverType || !rawValidMonths) return undefined;
+  const validMonths = validateServerValidityMonths(serverType, rawValidMonths);
+  const expectedAmount = calculateServerFeeAmount(serverType, validMonths);
+  if (typeof payment.amount_paid === 'number' && Math.abs(payment.amount_paid - expectedAmount) > 0.01) {
+    throw new Error(
+      `Invalid Server Fee amount: ${getSapServerTypeLabel(serverType)} for ${validMonths} month(s) must be ₹${expectedAmount.toLocaleString('en-IN')}.`
+    );
+  }
 
   if (!store.sapAllocations) store.sapAllocations = [];
   const today = getTodayInInstituteTimezone();

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { store } from '@/lib/services/data-store';
+import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { GET as sapAllocationsGet, POST as sapAllocationsPost } from '@/app/api/academics/sap-allocations/route';
 import { applyVerifiedServerFeePayment } from '@/lib/services/sap-entitlement-service';
 import {
@@ -232,13 +233,20 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
     }
   });
 
-  it('UI hides Shortcut/Reset/+30 Days on Pending Allocation and replaces +30 Days with Allocate & Activate and Paid Renewal', () => {
+  it('UI hides Shortcut/Reset/+30 Days on Pending Allocation, replaces +30 Days with Allocate & Activate and Paid Renewal, and renders SU01 password reset & multi-entitlement Student Portal', () => {
     const src = fs.readFileSync(path.join(root, 'app/(dashboard)/academics/sap-servers/page.tsx'), 'utf8');
     expect(src).toContain('Allocate &amp; Activate');
     expect(src).toContain('Allocate & Activate SAP Server Access');
     expect(src).toContain('Renew SAP Server Access (Paid Renewal)');
+    expect(src).toContain('Confirm SAP Password Reset (SU01)');
     expect(src).not.toContain('+30 Days');
     expect(src).not.toContain('handleExtend');
+
+    const portalSrc = fs.readFileSync(path.join(root, 'app/portal/page.tsx'), 'utf8');
+    expect(portalSrc).toContain('sapAllocations.map');
+    expect(portalSrc).toContain('SAP ECC 6.0 Sandbox');
+    expect(portalSrc).toContain('SAP S/4HANA Sandbox');
+    expect(portalSrc).toContain("effStatus === 'Active' && alloc.provisioning_status === 'provisioned'");
   });
 
   it('enforces Academic Support, Onboarding Team, Accounts Team, Admin, and Student RBAC responsibility matrix', async () => {
@@ -247,12 +255,25 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
     const prevFees = [...store.studentFees];
     const prevStudents = [...store.students];
     const prevUsers = [...store.users];
+    const prevBatches = [...store.batches];
 
     try {
+      store.batches = [
+        {
+          id: 'batch-trn-1',
+          batch_code: 'TRN-B1',
+          batch_name: 'Trainer Assigned Batch',
+          trainer_id: 'usr-trn-rbac',
+          trainer_name: 'Trainer RBAC',
+          tenant_id: 'default',
+          institute_id: 'inst-1',
+        } as any,
+      ];
       store.users = [
         ...prevUsers,
         { id: 'usr-sup-rbac', email: 'sup-rbac@test.local', full_name: 'Support RBAC', role: 'support', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-trn-rbac', email: 'trn-rbac@test.local', full_name: 'Trainer RBAC', role: 'trainer', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
+        { id: 'usr-trn-inst2', email: 'trn-inst2@test.local', full_name: 'Trainer Inst2', role: 'trainer', is_active: true, tenant_id: 'default', institute_id: 'inst-2', allowed_institutes: ['inst-2'] } as any,
         { id: 'usr-onb-rbac', email: 'onb-rbac@test.local', full_name: 'Onboarding RBAC', role: 'onboarding_team', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-acc-rbac', email: 'acc-rbac@test.local', full_name: 'Accountant RBAC', role: 'accountant', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
         { id: 'usr-stu-rbac', email: 'stu-rbac@test.local', full_name: 'RBAC Student', role: 'student', is_active: true, tenant_id: 'default', institute_id: 'inst-1' } as any,
@@ -262,6 +283,7 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         {
           id: 'stu-rbac-1',
           user_id: 'usr-stu-rbac',
+          batch_id: 'batch-trn-1',
           full_name: 'RBAC Student',
           admission_number: 'ADM-RBAC-01',
           email: 'stu-rbac@test.local',
@@ -329,6 +351,48 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         const res = await sapAllocationsGet(await makeAuthedRequest(allowedRole, 'GET', undefined, roleOverride(allowedRole)));
         expect(res.status).toBe(200);
       }
+      // Trainer is strictly scoped to assigned batch students (not institute-wide) and rejects cross-institute
+      store.students.push({
+        id: 'stu-unassigned-1',
+        user_id: 'usr-stu-unassigned',
+        batch_id: 'batch-other-1',
+        full_name: 'Unassigned Student',
+        admission_number: 'ADM-UNASS-01',
+        email: 'unassigned@test.local',
+        tenant_id: 'default',
+        institute_id: 'inst-1',
+      } as any);
+      store.sapAllocations.push({
+        id: 'alloc-unassigned-1',
+        tenant_id: 'default',
+        institute_id: 'inst-1',
+        student_id: 'stu-unassigned-1',
+        student_name: 'Unassigned Student',
+        admission_number: 'ADM-UNASS-01',
+        system_id: 'sys-ecc-1',
+        system_name: 'SAP ECC Sandbox',
+        sid: 'ECC',
+        client: '800',
+        server_type: 'SAP_ECC',
+        sap_user_id: 'PENDING',
+        sap_password: '',
+        valid_from: '',
+        valid_to: '',
+        status: 'Pending Allocation',
+        provisioning_status: 'pending',
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      } as any);
+      const trainerScopedRes = await sapAllocationsGet(await makeAuthedRequest('trainer', 'GET', undefined, roleOverride('trainer')));
+      const trainerScopedJson = await trainerScopedRes.json();
+      expect(trainerScopedJson.allocations.map((a: any) => a.id)).toEqual(['alloc-rbac-pend']);
+      const trainerOtherInstRes = await sapAllocationsGet(
+        await makeAuthedRequest('trainer', 'GET', undefined, { id: 'usr-trn-inst2', email: 'trn-inst2@test.local', institute_id: 'inst-2', allowed_institutes: ['inst-2'] })
+      );
+      const trainerOtherInstJson = await trainerOtherInstRes.json();
+      expect(trainerOtherInstJson.allocations).toHaveLength(0);
+      store.sapAllocations = store.sapAllocations.filter((a) => a.id !== 'alloc-unassigned-1');
+      store.students = store.students.filter((s) => s.id !== 'stu-unassigned-1');
       const stuGet = await sapAllocationsGet(
         await makeAuthedRequest('student', 'GET', undefined, roleOverride('student'))
       );
@@ -377,23 +441,49 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const actJson = await supportActivate.json();
       expect(actJson.allocation.status).toBe('Active – Complimentary');
 
-      // 4. Academic Support CAN reset password; Trainer, Onboarding Team, Accounts Team, Student CANNOT
+      // 4. Academic Support CAN reset password with SU01 confirmation; unconfirmed reset -> 400; Trainer, Onboarding Team, Accounts Team, Student CANNOT (403)
       for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
-            { action: 'reset_password', allocationId: 'alloc-rbac-pend' },
+            {
+              action: 'reset_password',
+              allocationId: 'alloc-rbac-pend',
+              sap_password: 'NewSu01Pass#99',
+              sap_reset_confirmed: true,
+              provisioning_reference: 'SU01-PWD-DENY',
+            },
             roleOverride(deniedRole)
           )
         );
         expect(res.status).toBe(403);
       }
+      const unconfirmedReset = await sapAllocationsPost(
+        await makeAuthedPost(
+          'support',
+          { action: 'reset_password', allocationId: 'alloc-rbac-pend', sap_password: 'NewSu01Pass#99' },
+          roleOverride('support')
+        )
+      );
+      expect(unconfirmedReset.status).toBe(400);
+
       const supportReset = await sapAllocationsPost(
-        await makeAuthedPost('support', { action: 'reset_password', allocationId: 'alloc-rbac-pend' }, roleOverride('support'))
+        await makeAuthedPost(
+          'support',
+          {
+            action: 'reset_password',
+            allocationId: 'alloc-rbac-pend',
+            sap_password: 'NewSu01Pass#99',
+            sap_reset_confirmed: true,
+            provisioning_reference: 'SU01-PWD-2026-001',
+          },
+          roleOverride('support')
+        )
       );
       expect(supportReset.status).toBe(200);
       const resetJson = await supportReset.json();
-      expect(String(resetJson.generatedPassword).length).toBeGreaterThanOrEqual(6);
+      expect(resetJson.generatedPassword).toBeUndefined();
+      expect(resetJson.allocation.sap_password).toBe('');
 
       // 5. Credential reveal: Academic Support & Student (own active provisioned) allowed; Trainer, Onboarding Team & Accounts Team denied (403)
       for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'counsellor']) {
@@ -412,10 +502,10 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       expect(stuReveal.status).toBe(200);
       const stuRevealJson = await stuReveal.json();
       expect(stuRevealJson.sap_user_id).toBe('SAPRBAC01');
-      expect(stuRevealJson.sap_password).toBe(resetJson.generatedPassword);
+      expect(stuRevealJson.sap_password).toBe('NewSu01Pass#99');
 
-      // 6. Paid Renewal Verification: Academic Support & Accounts Team allowed; Trainer, Onboarding Team, Student denied (403)
-      for (const deniedRole of ['trainer', 'onboarding_team', 'student', 'counsellor']) {
+      // 6. Paid Renewal Verification: Academic Support allowed; Accountant, Trainer, Onboarding Team, Student denied (403)
+      for (const deniedRole of ['accountant', 'trainer', 'onboarding_team', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -429,20 +519,20 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         );
         expect(res.status).toBe(403);
       }
-      const accountantRenew = await sapAllocationsPost(
+      const supportRenew = await sapAllocationsPost(
         await makeAuthedPost(
-          'accountant',
+          'support',
           {
             action: 'renew_allocation',
             allocationId: 'alloc-rbac-pend',
             paymentId: 'pay-rbac-ecc-1',
-            provisioning_reference: 'ACC-VER-001',
+            provisioning_reference: 'SUP-REN-001',
           },
-          roleOverride('accountant')
+          roleOverride('support')
         )
       );
-      expect(accountantRenew.status).toBe(200);
-      const renewJson = await accountantRenew.json();
+      expect(supportRenew.status).toBe(200);
+      const renewJson = await supportRenew.json();
       expect(renewJson.allocation.valid_to).toBe('2027-06-03');
       // List responses never expose passwords
       const adminListRes = await sapAllocationsGet(await makeAuthedRequest('super_admin', 'GET', undefined, roleOverride('super_admin')));
@@ -540,9 +630,9 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       } as any);
       const revokedRenew = await sapAllocationsPost(
         await makeAuthedPost(
-          'accountant',
+          'support',
           { action: 'renew_allocation', allocationId: 'alloc-revoked-ecc', paymentId: 'pay-rbac-ecc-2' },
-          roleOverride('accountant')
+          roleOverride('support')
         )
       );
       expect(revokedRenew.status).toBe(409);
@@ -553,7 +643,7 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const directRevoked = applyVerifiedServerFeePayment(
         store.studentPayments[1] as any,
         store.studentFees[0] as any,
-        'usr-acc-rbac',
+        'usr-sup-rbac',
         { sapProvisionedConfirmed: true }
       );
       expect(directRevoked).toBeUndefined();
@@ -563,6 +653,183 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       store.studentFees = prevFees;
       store.students = prevStudents;
       store.users = prevUsers;
+      store.batches = prevBatches;
+    }
+  });
+
+  it('exposes eligiblePaymentsFor to support/admin only, excludes pending/rejected/consumed payments, and blocks pending/rejected renewal calls', async () => {
+    const prevAllocs = [...store.sapAllocations];
+    const prevPayments = [...store.studentPayments];
+    const prevFees = [...store.studentFees];
+    const prevUsers = [...store.users];
+    const prevReceipts = [...store.receipts];
+
+    try {
+      store.users = [
+        ...prevUsers,
+        { id: 'usr-sup-elig', email: 'sup-elig@test.local', full_name: 'Support Elig', role: 'support', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
+        { id: 'usr-acc-elig', email: 'acc-elig@test.local', full_name: 'Acc Elig', role: 'accountant', is_active: true, tenant_id: 'default', institute_id: 'inst-1' } as any,
+        { id: 'usr-admin-elig', email: 'admin-elig@test.local', full_name: 'Admin Elig', role: 'admin', is_active: true, tenant_id: 'default', institute_id: 'inst-1', allowed_institutes: ['inst-1'] } as any,
+      ];
+      store.sapAllocations = [
+        {
+          id: 'alloc-elig-ecc',
+          tenant_id: 'default',
+          institute_id: 'inst-1',
+          student_id: 'stu-elig-1',
+          student_name: 'Elig Student',
+          admission_number: 'ADM-ELIG-01',
+          course_id: 'c1',
+          course_name: 'SAP FICO',
+          system_id: 'sys-ecc',
+          system_name: 'SAP ECC',
+          server_host: 'ecc.test.local',
+          sid: 'DEV',
+          instance_number: '01',
+          client_number: '100',
+          sap_user_id: 'SAP_ELIG_01',
+          sap_password: 'StrongPassword#1',
+          server_type: 'SAP_ECC',
+          is_complimentary: true,
+          complimentary_consumed: true,
+          provisioning_status: 'provisioned',
+          valid_from: '2026-12-01',
+          valid_to: '2027-03-01',
+          status: 'Active – Complimentary',
+          applied_payment_ids: ['spr-consumed-ecc'],
+          allocated_by: 'usr-sup-elig',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ];
+      store.studentPayments = [
+        {
+          id: 'spr-pending-ecc',
+          student_id: 'stu-elig-1',
+          amount_paid: 1000,
+          payment_category: 'SERVER_FEE',
+          server_type: 'SAP_ECC',
+          server_validity_months: 3,
+          status: 'Pending Approval',
+          verification_status: 'Pending Verification',
+          institute_id: 'inst-1',
+          tenant_id: 'default',
+        } as any,
+        {
+          id: 'spr-rejected-ecc',
+          student_id: 'stu-elig-1',
+          amount_paid: 1000,
+          payment_category: 'SERVER_FEE',
+          server_type: 'SAP_ECC',
+          server_validity_months: 3,
+          status: 'Rejected',
+          verification_status: 'Rejected',
+          institute_id: 'inst-1',
+          tenant_id: 'default',
+        } as any,
+        {
+          id: 'spr-consumed-ecc',
+          student_id: 'stu-elig-1',
+          amount_paid: 1000,
+          payment_category: 'SERVER_FEE',
+          server_type: 'SAP_ECC',
+          server_validity_months: 3,
+          status: 'Approved',
+          verification_status: 'Verified',
+          sap_allocation_id: 'alloc-elig-ecc',
+          institute_id: 'inst-1',
+          tenant_id: 'default',
+        } as any,
+        {
+          id: 'spr-eligible-ecc',
+          student_id: 'stu-elig-1',
+          amount_paid: 1000,
+          payment_category: 'SERVER_FEE',
+          server_type: 'SAP_ECC',
+          server_validity_months: 3,
+          status: 'Approved',
+          verification_status: 'Verified',
+          institute_id: 'inst-1',
+          tenant_id: 'default',
+        } as any,
+      ];
+      store.studentFees = [{ id: 'sf-elig-1', student_id: 'stu-elig-1', tenant_id: 'default' } as any];
+
+      const makeEligReq = async (role: string, overrides?: Record<string, unknown>) => {
+        const actor = {
+          id: `usr-${role}-elig`,
+          email: `${role}@test.local`,
+          full_name: role,
+          role,
+          is_active: true,
+          tenant_id: 'default',
+          institute_id: 'inst-1',
+          allowed_institutes: ['inst-1'],
+          ...overrides,
+        };
+        const payload = encodeURIComponent(JSON.stringify(actor));
+        const sig = await generateAuthCookieSignature(payload, getAuthCookieSecret());
+        return new NextRequest(
+          'http://localhost:3000/api/academics/sap-allocations?eligiblePaymentsFor=alloc-elig-ecc',
+          {
+            method: 'GET',
+            headers: { cookie: `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}` },
+          }
+        );
+      };
+
+      const supRes = await sapAllocationsGet(await makeEligReq('support', { id: 'usr-sup-elig' }));
+      expect(supRes.status).toBe(200);
+      const supJson = await supRes.json();
+      expect(supJson.payments.map((p: any) => p.id)).toEqual(['spr-eligible-ecc']);
+
+      const accDenied = await sapAllocationsGet(await makeEligReq('accountant', { id: 'usr-acc-elig' }));
+      expect(accDenied.status).toBe(403);
+
+      // Pending and rejected payments cannot extend SAP validity
+      for (const badId of ['spr-pending-ecc', 'spr-rejected-ecc']) {
+        const badRes = await sapAllocationsPost(
+          await makeAuthedPost(
+            'support',
+            { action: 'renew_allocation', allocationId: 'alloc-elig-ecc', paymentId: badId },
+            { id: 'usr-sup-elig', email: 'sup-elig@test.local', institute_id: 'inst-1', allowed_institutes: ['inst-1'] }
+          )
+        );
+        expect(badRes.status).toBe(400);
+      }
+      expect(store.sapAllocations[0].valid_to).toBe('2027-03-01');
+
+      // Consumed SAP SERVER_FEE receipt cannot be silently voided via feeWorkflowService.voidReceipt
+      const consumedPay = store.studentPayments.find((p) => p.id === 'spr-eligible-ecc')!;
+      consumedPay.sap_allocation_id = 'alloc-elig-ecc';
+      consumedPay.receipt_number = 'REC-CONSUMED-001';
+      store.receipts.push({
+        id: 'rcpt-consumed-001',
+        receipt_number: 'REC-CONSUMED-001',
+        payment_id: 'spr-eligible-ecc',
+        student_id: 'stu-elig-1',
+        student_name: 'Eligible Student',
+        student_code: 'STU-ELIG',
+        course_name: 'SAP FICO',
+        payment_amount: 1000,
+        amount_in_words: 'One Thousand Rupees Only',
+        payment_mode: 'UPI',
+        payment_date: '2026-12-03',
+        issued_by: 'usr-acc-elig',
+        issued_at: '2026-12-03T10:00:00.000Z',
+        status: 'Issued',
+        tenant_id: 'default',
+        sap_allocation_id: 'alloc-elig-ecc',
+      } as any);
+      expect(() =>
+        feeWorkflowService.voidReceipt('rcpt-consumed-001', 'usr-admin-elig', 'Attempt to void consumed SAP payment')
+      ).toThrow(/cannot be voided/i);
+    } finally {
+      store.sapAllocations = prevAllocs;
+      store.studentPayments = prevPayments;
+      store.studentFees = prevFees;
+      store.users = prevUsers;
+      store.receipts = prevReceipts;
     }
   });
 });

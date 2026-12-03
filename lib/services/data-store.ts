@@ -49,6 +49,11 @@ import {
   OnboardingAuditEvent,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
+import {
+  normalizeCanonicalPaymentState,
+  toLegacyPaymentStatus,
+  toStudentPaymentStatuses,
+} from '@/lib/utils/payment-status';
 import { persistentStorage } from './persistent-storage-adapter';
 import {
   buildDefaultReferenceBankAccounts,
@@ -447,10 +452,13 @@ class InstituteDataStore {
         const matchingAdm = (this.admissions || []).find(
           (a) => a.student_id === p.student_id || (p.admission_number && a.admission_number === p.admission_number)
         );
+        const mappedStatuses = toStudentPaymentStatuses(normalizeCanonicalPaymentState(p));
         this.studentPayments.push({
           tenant_id: p.tenant_id,
+          institute_id: p.institute_id ?? matchingStudent?.institute_id ?? matchingAdm?.institute_id ?? null,
+          institute_name: p.institute_name ?? matchingStudent?.institute_name ?? matchingAdm?.institute_name ?? null,
           enrollment_id: matchingFee?.enrollment_id || matchingAdm?.id,
-          status: p.status === 'Success' ? 'Approved' : p.status === 'Failed' ? 'Rejected' : 'Pending Approval',
+          status: mappedStatuses.status,
           id: `spr-${p.id}`,
           fee_id: matchingFee?.id || `fee-${p.fee_account_id}`,
           installment_id: p.installment_id,
@@ -483,10 +491,10 @@ class InstituteDataStore {
           recorded_by: p.collected_by,
           recorded_by_name: p.collected_by_name || 'Accounts Staff',
           recorded_by_role: 'accountant',
-          verification_status: p.status === 'Success' ? 'Verified' : p.status === 'Failed' ? 'Rejected' : 'Pending Verification',
-          verified_by: p.collected_by,
-          verified_by_name: p.collected_by_name || 'Accounts Staff',
-          verified_at: p.created_at,
+          verification_status: mappedStatuses.verification_status,
+          verified_by: mappedStatuses.verification_status === 'Verified' ? p.collected_by : undefined,
+          verified_by_name: mappedStatuses.verification_status === 'Verified' ? (p.collected_by_name || 'Accounts Staff') : undefined,
+          verified_at: mappedStatuses.verification_status === 'Verified' ? p.created_at : undefined,
           created_at: p.created_at,
         });
       }
@@ -497,14 +505,17 @@ class InstituteDataStore {
       const legacyP = this.payments.find(
         (p) => p.id === sp.id || p.id === `pay-${sp.id}` || `spr-${p.id}` === sp.id || (sp.receipt_number && p.receipt_number === sp.receipt_number)
       );
-      const paymentStatus: 'Success' | 'Pending' | 'Failed' =
-        sp.verification_status === 'Verified'
-          ? 'Success'
-          : sp.verification_status === 'Rejected'
-          ? 'Failed'
-          : 'Pending';
+      const canonicalState = normalizeCanonicalPaymentState(sp);
+      const paymentStatus = toLegacyPaymentStatus(canonicalState);
 
       if (legacyP) {
+        // Never allow an unconsumed mirror to drop an already-consumed sap_allocation_id
+        if (!sp.sap_allocation_id && legacyP.sap_allocation_id) {
+          sp.sap_allocation_id = legacyP.sap_allocation_id;
+        }
+        if (!sp.server_expiry_date && legacyP.server_expiry_date) {
+          sp.server_expiry_date = legacyP.server_expiry_date;
+        }
         legacyP.status = paymentStatus;
         if (sp.receipt_number) legacyP.receipt_number = sp.receipt_number;
         legacyP.amount = sp.amount_paid;
@@ -517,6 +528,8 @@ class InstituteDataStore {
         legacyP.server_start_date = sp.server_start_date ?? legacyP.server_start_date;
         legacyP.server_expiry_date = sp.server_expiry_date ?? legacyP.server_expiry_date;
         legacyP.sap_allocation_id = sp.sap_allocation_id ?? legacyP.sap_allocation_id;
+        if (sp.institute_id && !legacyP.institute_id) legacyP.institute_id = sp.institute_id;
+        if (sp.institute_name && !legacyP.institute_name) legacyP.institute_name = sp.institute_name;
         legacyP.transaction_reference = sp.payment_mode === 'Cash' ? null : sp.transaction_reference || sp.bank_upi_reference || legacyP.transaction_reference;
         if (sp.our_bank_name) legacyP.our_bank_name = sp.our_bank_name;
         if (sp.our_bank_account_name) legacyP.our_bank_account_name = sp.our_bank_account_name;
@@ -528,6 +541,8 @@ class InstituteDataStore {
         const matchingFee = this.studentFees.find((f) => f.id === sp.fee_id);
         this.payments.unshift({
           tenant_id: sp.tenant_id,
+          institute_id: sp.institute_id ?? matchingFa?.institute_id ?? null,
+          institute_name: sp.institute_name ?? matchingFa?.institute_name ?? null,
           id: sp.id.startsWith('pay-') ? sp.id : `pay-${sp.id}`,
           receipt_number: sp.receipt_number || (sp.verification_status === 'Verified' ? `REC-${sp.id}` : `PENDING-${sp.id}`),
           student_id: sp.student_id,

@@ -9,8 +9,14 @@ import {
   canActorRevealSapCredentials,
   confirmSapSystemProvisioning,
   generateSecureSapPassword,
+  generateUniqueSapUserId,
 } from '@/lib/services/sap-entitlement-service';
-import { calculateServerFeeAmount, SAP_SERVER_PRICING, type SapServerTypeCode } from '@/lib/utils/payment-categories';
+import {
+  normalizePaymentCategory,
+  SAP_SERVER_PRICING,
+  type SapServerTypeCode,
+} from '@/lib/utils/payment-categories';
+import { isPaymentApproved } from '@/lib/utils/dashboard-metrics';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { tenantId } from '@/lib/auth/tenant';
@@ -48,7 +54,9 @@ const renewSchema = z.object({
 const resetPasswordSchema = z.object({
   action: z.literal('reset_password'),
   allocationId: z.string().min(1),
-  sap_password: z.string().trim().min(6).max(100).optional(),
+  sap_password: z.string().trim().min(6).max(100),
+  sap_reset_confirmed: z.literal(true),
+  provisioning_reference: z.string().trim().min(3).max(200),
 });
 
 const postSchema = z.discriminatedUnion('action', [confirmSchema, revealSchema, renewSchema, resetPasswordSchema]);
@@ -61,9 +69,146 @@ function sanitizeAllocationListRow(alloc: SapServerAllocation): SapServerAllocat
   };
 }
 
+function stripPaymentPrefix(id?: string | null): string {
+  return String(id || '').trim().replace(/^pay-/, '');
+}
+
+function matchesPaymentIdentifier(
+  row: { id?: string | null; external_payment_id?: string | null },
+  candidateId: string
+): boolean {
+  const cleanCandidate = stripPaymentPrefix(candidateId);
+  const rowId = String(row.id || '').trim();
+  const extId = String(row.external_payment_id || '').trim();
+  return (
+    rowId === candidateId ||
+    rowId === cleanCandidate ||
+    (Boolean(extId) && (extId === candidateId || extId === cleanCandidate || `pay-${extId}` === candidateId))
+  );
+}
+
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
+    const eligiblePaymentsFor = request.nextUrl.searchParams.get('eligiblePaymentsFor');
+
+    if (eligiblePaymentsFor) {
+      if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Only administrators or Academic Support can inspect eligible SAP renewal payments.' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      let targetAlloc: SapServerAllocation | undefined;
+      let candidatePayments: any[] = [];
+      const consumedIds = new Set<string>();
+
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const { data: dbAlloc, error: allocErr } = await db
+          .from('sap_server_allocations')
+          .select('*')
+          .eq('id', eligiblePaymentsFor)
+          .maybeSingle();
+        if (allocErr || !dbAlloc) {
+          return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
+        }
+        targetAlloc = dbAlloc as SapServerAllocation;
+        if (!canActorAccessSapAllocation(actor, targetAlloc)) {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Cross-tenant or cross-institute access denied.' },
+            { status: 403 }
+          );
+        }
+
+        const allocTenant = tenantId(targetAlloc as any);
+        const [payRes, feeAccRes, stuRes, consRes] = await Promise.all([
+          db
+            .from('payments')
+            .select('*')
+            .eq('student_id', targetAlloc.student_id)
+            .eq('tenant_id', allocTenant),
+          db
+            .from('student_fee_accounts')
+            .select('id, admission_id, institute_id, tenant_id')
+            .eq('student_id', targetAlloc.student_id)
+            .eq('tenant_id', allocTenant),
+          db
+            .from('students')
+            .select('id, admission_id, institute_id, tenant_id')
+            .eq('id', targetAlloc.student_id)
+            .maybeSingle(),
+          db
+            .from('sap_payment_consumptions')
+            .select('payment_id')
+            .eq('tenant_id', allocTenant),
+        ]);
+        if (payRes.error) {
+          return NextResponse.json({ success: false, error: 'Failed to load eligible payments.' }, { status: 500 });
+        }
+        for (const c of (consRes.data || []) as Array<{ payment_id?: string }>) {
+          if (c.payment_id) consumedIds.add(c.payment_id);
+        }
+        const feeAccountsById = new Map(
+          ((feeAccRes.data || []) as Array<{ id: string; admission_id?: string; institute_id?: string }>).map((fa) => [fa.id, fa])
+        );
+        const stuRow = stuRes.data as { admission_id?: string; institute_id?: string } | null;
+        candidatePayments = ((payRes.data || []) as any[]).map((p) => {
+          const fa = p.fee_account_id ? feeAccountsById.get(p.fee_account_id) : undefined;
+          return {
+            ...p,
+            amount_paid: typeof p.amount === 'number' ? p.amount : Number(p.amount_paid ?? p.amount ?? 0),
+            enrollment_id: fa?.admission_id ?? stuRow?.admission_id ?? null,
+            institute_id: p.institute_id ?? fa?.institute_id ?? stuRow?.institute_id ?? null,
+          };
+        });
+      } else {
+        targetAlloc = (store.sapAllocations || []).find((a) => a.id === eligiblePaymentsFor);
+        if (!targetAlloc) {
+          return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
+        }
+        if (!canActorAccessSapAllocation(actor, targetAlloc)) {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Cross-tenant or cross-institute access denied.' },
+            { status: 403 }
+          );
+        }
+        for (const a of store.sapAllocations || []) {
+          for (const pid of a.applied_payment_ids || []) {
+            consumedIds.add(pid);
+          }
+        }
+        candidatePayments = (store.studentPayments || []).filter(
+          (p) => p.student_id === targetAlloc!.student_id && tenantId(p as any) === tenantId(targetAlloc as any)
+        );
+      }
+
+      const appliedIds = new Set(targetAlloc.applied_payment_ids || []);
+      const eligible = candidatePayments.filter((p) => {
+        if (!isPaymentApproved(p)) return false;
+        if (normalizePaymentCategory(p.payment_category || p.fee_category) !== 'SERVER_FEE') return false;
+        if (p.sap_allocation_id || consumedIds.has(p.id) || appliedIds.has(p.id)) return false;
+        if (p.external_payment_id && (consumedIds.has(p.external_payment_id) || appliedIds.has(p.external_payment_id))) {
+          return false;
+        }
+        if (targetAlloc!.server_type && p.server_type !== targetAlloc!.server_type) return false;
+        const expectedFixedMonths = p.server_type === 'SAP_ECC' ? 3 : p.server_type === 'SAP_S4HANA' ? 1 : 0;
+        const payAmount = Number(p.amount_paid ?? p.amount ?? 0);
+        if (expectedFixedMonths === 0 || Number(p.server_validity_months) !== expectedFixedMonths || payAmount !== 1000) {
+          return false;
+        }
+        if (targetAlloc!.institute_id && p.institute_id && p.institute_id !== targetAlloc!.institute_id) return false;
+        if (targetAlloc!.enrollment_id && p.enrollment_id && p.enrollment_id !== targetAlloc!.enrollment_id) return false;
+        return true;
+      });
+
+      return NextResponse.json(
+        { success: true, payments: eligible },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     if (!['super_admin', 'admin', 'trainer', 'support', 'onboarding_team', 'accountant', 'student'].includes(actor.role)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: SAP allocation access requires authorized staff or student role.' },
@@ -73,12 +218,13 @@ export async function GET(request: NextRequest) {
 
     let allocations: SapServerAllocation[] = [...(store.sapAllocations || [])];
     let students: Student[] = [...(store.students || [])];
+    let trainerAssignedStudentIds: Set<string> | null = null;
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
       const [allocRes, stuRes] = await Promise.all([
         db.from('sap_server_allocations').select('*').order('created_at', { ascending: false }),
-        db.from('students').select('id, user_id, tenant_id, institute_id'),
+        db.from('students').select('id, user_id, batch_id, tenant_id, institute_id'),
       ]);
       if (allocRes.error) {
         return NextResponse.json({ success: false, error: 'Failed to load SAP allocations.' }, { status: 500 });
@@ -87,11 +233,30 @@ export async function GET(request: NextRequest) {
       if (!stuRes.error && Array.isArray(stuRes.data)) {
         students = stuRes.data as Student[];
       }
+      if (actor.role === 'trainer') {
+        const { data: trainerBatches } = await db
+          .from('batches')
+          .select('id, trainer_id, trainer_name')
+          .eq('trainer_id', actor.id);
+        const batchIds = new Set(((trainerBatches || []) as Array<{ id: string }>).map((b) => b.id));
+        trainerAssignedStudentIds = new Set(
+          students.filter((s) => Boolean((s as any).batch_id && batchIds.has((s as any).batch_id))).map((s) => s.id)
+        );
+      }
+    } else if (actor.role === 'trainer') {
+      const batchIds = new Set(
+        (store.batches || [])
+          .filter((b) => b.trainer_id === actor.id || (b.trainer_name && actor.full_name && b.trainer_name.toLowerCase().includes(actor.full_name.toLowerCase())))
+          .map((b) => b.id)
+      );
+      trainerAssignedStudentIds = new Set(
+        students.filter((s) => Boolean((s as any).batch_id && batchIds.has((s as any).batch_id))).map((s) => s.id)
+      );
     }
 
     const studentsById = new Map(students.map((s) => [s.id, s]));
     const visible = allocations
-      .filter((alloc) => canActorAccessSapAllocation(actor, alloc, studentsById.get(alloc.student_id)))
+      .filter((alloc) => canActorAccessSapAllocation(actor, alloc, studentsById.get(alloc.student_id), trainerAssignedStudentIds))
       .map(sanitizeAllocationListRow);
 
     return NextResponse.json(
@@ -121,6 +286,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: parsed.error.issues[0]?.message || 'Invalid SAP allocation request.' },
         { status: 400 }
+      );
+    }
+
+    if (parsed.data.action !== 'reveal_credentials' && process.env.SAP_WRITES_DISABLED === 'true') {
+      return NextResponse.json(
+        { success: false, error: 'SAP activation, renewal, and password reset writes are temporarily disabled for database migration cutover.' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -197,7 +369,19 @@ export async function POST(request: NextRequest) {
 
       if (isLiveSupabaseEnabled()) {
         const db = createAdminClient();
-        const { error: auditErr } = await db.from('audit_logs').insert(auditEntry);
+        const { error: auditErr } = await db.from('audit_logs').insert({
+          user_id: actor.id,
+          user_email: actor.email || `${actor.id}@lms.internal`,
+          action: auditEntry.action,
+          module: auditEntry.module,
+          record_id: auditEntry.record_id,
+          payload: {
+            user_name: auditEntry.user_name,
+            user_role: auditEntry.user_role,
+            tenant_id: auditEntry.tenant_id,
+            new_value: auditEntry.new_value,
+          },
+        });
         if (auditErr) {
           return NextResponse.json(
             { success: false, error: 'Audit logging failed; credential retrieval denied.' },
@@ -219,9 +403,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (parsed.data.action === 'renew_allocation') {
-      if (!['super_admin', 'admin', 'support', 'accountant'].includes(actor.role)) {
+      if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
         return NextResponse.json(
-          { success: false, error: 'Forbidden: Only administrators, Academic Support, or Accounts Team can apply paid SAP server renewals.' },
+          { success: false, error: 'Forbidden: Only administrators or Academic Support can apply verified paid SAP renewals.' },
           { status: 403, headers: { 'Cache-Control': 'no-store' } }
         );
       }
@@ -300,25 +484,74 @@ export async function POST(request: NextRequest) {
 
         if (isLiveSupabaseEnabled()) {
           const db = createAdminClient();
-          const [{ data: existingPaidAlloc }, { data: dbPay }, { data: dbFee }] = await Promise.all([
-            db
-              .from('sap_server_allocations')
-              .select('id')
-              .contains('applied_payment_ids', [paymentId])
-              .limit(1),
-            db.from('student_payments').select('*').eq('id', paymentId).maybeSingle(),
-            db.from('student_fees').select('*').eq('student_id', targetAlloc.student_id).maybeSingle(),
-          ]);
+          const allocTenant = tenantId(targetAlloc as any);
+          const [{ data: existingPaidAlloc }, { data: dbPays, error: payFetchErr }, { data: dbFeeAccs }, { data: dbStu }] =
+            await Promise.all([
+              db
+                .from('sap_server_allocations')
+                .select('id')
+                .contains('applied_payment_ids', [paymentId])
+                .limit(1),
+              db
+                .from('payments')
+                .select('*')
+                .eq('student_id', targetAlloc.student_id)
+                .eq('tenant_id', allocTenant),
+              db
+                .from('student_fee_accounts')
+                .select('*')
+                .eq('student_id', targetAlloc.student_id)
+                .eq('tenant_id', allocTenant),
+              db
+                .from('students')
+                .select('id, admission_id, tenant_id, institute_id, institute_name')
+                .eq('id', targetAlloc.student_id)
+                .maybeSingle(),
+            ]);
+          if (payFetchErr) {
+            return NextResponse.json(
+              { success: false, error: 'Failed to load payment verification record.' },
+              { status: 500, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
           if (Array.isArray(existingPaidAlloc) && existingPaidAlloc.length > 0) {
             return NextResponse.json(
               { success: false, error: 'This verified payment has already been consumed by an SAP allocation.' },
               { status: 409, headers: { 'Cache-Control': 'no-store' } }
             );
           }
-          payment = (dbPay || undefined) as StudentPaymentRecord | undefined;
-          fee = (dbFee || undefined) as StudentFee | undefined;
+          const matchedPay = ((dbPays || []) as any[]).find((row) => matchesPaymentIdentifier(row, paymentId));
+          if (matchedPay) {
+            const { data: existingConsumption } = await db
+              .from('sap_payment_consumptions')
+              .select('payment_id, allocation_id')
+              .eq('payment_id', matchedPay.id)
+              .maybeSingle();
+            if (existingConsumption) {
+              return NextResponse.json(
+                { success: false, error: 'This verified payment has already been consumed by an SAP allocation.' },
+                { status: 409, headers: { 'Cache-Control': 'no-store' } }
+              );
+            }
+            const matchedFeeAcc = ((dbFeeAccs || []) as any[]).find((fa) => fa.id === matchedPay.fee_account_id) || (dbFeeAccs || [])[0];
+            payment = {
+              ...matchedPay,
+              amount_paid: typeof matchedPay.amount === 'number' ? matchedPay.amount : Number(matchedPay.amount_paid ?? matchedPay.amount ?? 0),
+              enrollment_id: matchedFeeAcc?.admission_id ?? (dbStu as any)?.admission_id ?? undefined,
+              institute_id: matchedPay.institute_id ?? matchedFeeAcc?.institute_id ?? (dbStu as any)?.institute_id ?? null,
+              institute_name: matchedPay.institute_name ?? matchedFeeAcc?.institute_name ?? (dbStu as any)?.institute_name ?? null,
+            } as StudentPaymentRecord;
+            if (matchedFeeAcc) {
+              fee = {
+                id: matchedFeeAcc.id,
+                student_id: targetAlloc.student_id,
+                tenant_id: allocTenant,
+                enrollment_id: matchedFeeAcc.admission_id,
+              } as StudentFee;
+            }
+          }
         } else {
-          payment = (store.studentPayments || []).find((p) => p.id === paymentId) as StudentPaymentRecord | undefined;
+          payment = (store.studentPayments || []).find((p) => matchesPaymentIdentifier(p, paymentId)) as StudentPaymentRecord | undefined;
           fee = (store.studentFees || []).find((f) => f.student_id === targetAlloc!.student_id) as StudentFee | undefined;
         }
 
@@ -350,24 +583,20 @@ export async function POST(request: NextRequest) {
             { status: 400, headers: { 'Cache-Control': 'no-store' } }
           );
         }
-        if (payment.payment_category && payment.payment_category !== 'SERVER_FEE') {
+        if (normalizePaymentCategory(payment.payment_category || payment.fee_category) !== 'SERVER_FEE') {
           return NextResponse.json(
             { success: false, error: 'Paid renewal requires a SERVER_FEE payment.' },
             { status: 400, headers: { 'Cache-Control': 'no-store' } }
           );
         }
-        if (payment.sap_allocation_id && payment.sap_allocation_id !== targetAlloc.id) {
+        if (payment.sap_allocation_id) {
           return NextResponse.json(
-            { success: false, error: 'This verified payment has already been linked to another SAP allocation.' },
+            { success: false, error: 'This verified payment has already been linked to an SAP allocation.' },
             { status: 409, headers: { 'Cache-Control': 'no-store' } }
           );
         }
 
-        const pStatus = String((payment as any).approval_status || payment.status || '').toLowerCase();
-        if (
-          payment.verification_status === 'Rejected' ||
-          (!pStatus.includes('approved') && !pStatus.includes('verified') && pStatus !== 'success')
-        ) {
+        if (!isPaymentApproved(payment)) {
           return NextResponse.json(
             { success: false, error: 'Paid renewal requires a verified/approved Server Fee payment.' },
             { status: 400, headers: { 'Cache-Control': 'no-store' } }
@@ -380,32 +609,48 @@ export async function POST(request: NextRequest) {
             { status: 400, headers: { 'Cache-Control': 'no-store' } }
           );
         }
+        const expectedMonths = payment.server_type === 'SAP_ECC' ? 3 : payment.server_type === 'SAP_S4HANA' ? 1 : 0;
         const validMonthsNum = Number(payment.server_validity_months);
-        let expectedAmount = 0;
-        try {
-          expectedAmount = calculateServerFeeAmount(payment.server_type!, validMonthsNum);
-        } catch (err: any) {
+        const paymentAmount = Number((payment as any).amount_paid ?? (payment as any).amount ?? 0);
+        if (expectedMonths === 0 || validMonthsNum !== expectedMonths || paymentAmount !== 1000) {
           return NextResponse.json(
-            { success: false, error: err?.message || 'Invalid server validity duration.' },
-            { status: 400, headers: { 'Cache-Control': 'no-store' } }
-          );
-        }
-        if (Number(payment.amount_paid) !== expectedAmount) {
-          return NextResponse.json(
-            { success: false, error: `Paid renewal requires ${plan.label} (${validMonthsNum} month(s)) at ₹${expectedAmount}.` },
+            { success: false, error: `Paid renewal requires ${plan.label} (${expectedMonths} month${expectedMonths > 1 ? 's' : ''}) at ₹1,000.` },
             { status: 400, headers: { 'Cache-Control': 'no-store' } }
           );
         }
 
-        const prevSnapshot = {
-          valid_from: targetAlloc.valid_from || null,
-          valid_to: targetAlloc.valid_to || null,
-          status: targetAlloc.status,
-          applied_payment_ids: [...(targetAlloc.applied_payment_ids || [])],
-          provisioning_status: targetAlloc.provisioning_status,
-          provisioning_reference: targetAlloc.provisioning_reference || null,
-          updated_at: targetAlloc.updated_at,
-        };
+        if (isLiveSupabaseEnabled()) {
+          const db = createAdminClient();
+          const { data: rpcAlloc, error: rpcErr } = await db.rpc('renew_sap_allocation_tx', {
+            p_allocation_id: targetAlloc.id,
+            p_payment_id: payment.id,
+            p_actor_id: actor.id,
+            p_provisioning_reference: provisioning_reference || targetAlloc.provisioning_reference || null,
+          });
+          if (rpcErr || !rpcAlloc) {
+            const code = (rpcErr as any)?.code;
+            const status =
+              code === '23505' || code === '23514' || code === '40001' || code === '40P01'
+                ? 409
+                : code === '42501'
+                  ? 403
+                  : code === 'P0002'
+                    ? 404
+                    : 500;
+            return NextResponse.json(
+              { success: false, error: rpcErr?.message || 'Transactional SAP renewal RPC failed.' },
+              { status, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          const savedAlloc = rpcAlloc as SapServerAllocation;
+          const idx = (store.sapAllocations || []).findIndex((a) => a.id === savedAlloc.id);
+          if (idx >= 0) store.sapAllocations[idx] = savedAlloc;
+          else store.sapAllocations.push(savedAlloc);
+          return NextResponse.json(
+            { success: true, allocation: sanitizeAllocationListRow(savedAlloc) },
+            { headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
 
         const renewed = applyVerifiedServerFeePayment(
           payment,
@@ -418,59 +663,6 @@ export async function POST(request: NextRequest) {
         );
         if (!renewed) {
           return NextResponse.json({ success: false, error: 'Unable to apply SAP server renewal.' }, { status: 400 });
-        }
-
-        if (isLiveSupabaseEnabled()) {
-          const db = createAdminClient();
-          let updateQuery = db
-            .from('sap_server_allocations')
-            .update({
-              valid_from: renewed.valid_from || null,
-              valid_to: renewed.valid_to || null,
-              status: renewed.status,
-              applied_payment_ids: renewed.applied_payment_ids || [],
-              provisioning_status: renewed.provisioning_status,
-              provisioning_reference: renewed.provisioning_reference || null,
-              updated_at: renewed.updated_at,
-            })
-            .eq('id', renewed.id);
-          if (prevSnapshot.updated_at) {
-            updateQuery = updateQuery.eq('updated_at', prevSnapshot.updated_at);
-          }
-          const { data: savedRenewal, error: saveErr } = await updateQuery.select('*').maybeSingle();
-          if (saveErr) {
-            return NextResponse.json({ success: false, error: 'Failed to persist SAP server renewal.' }, { status: 500 });
-          }
-          if (!savedRenewal) {
-            return NextResponse.json(
-              { success: false, error: 'Concurrent SAP renewal conflict detected; please refresh and retry.' },
-              { status: 409, headers: { 'Cache-Control': 'no-store' } }
-            );
-          }
-
-          const { error: auditErr } = await db.from('audit_logs').insert({
-            user_id: actor.id,
-            user_name: actor.full_name || actor.email || 'Authorized Staff',
-            user_role: actor.role,
-            action: 'SAP_SERVER_RENEWED',
-            module: 'ACADEMICS',
-            record_id: renewed.id,
-            tenant_id: renewed.tenant_id || 'default',
-            new_value: {
-              payment_id: payment.id,
-              server_type: renewed.server_type,
-              valid_from: renewed.valid_from,
-              valid_to: renewed.valid_to,
-              status: renewed.status,
-            },
-          });
-          if (auditErr) {
-            await db.from('sap_server_allocations').update(prevSnapshot).eq('id', renewed.id);
-            return NextResponse.json(
-              { success: false, error: 'Audit logging failed; SAP server renewal rolled back.' },
-              { status: 500, headers: { 'Cache-Control': 'no-store' } }
-            );
-          }
         }
 
         return NextResponse.json(
@@ -490,7 +682,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const { allocationId, sap_password } = parsed.data;
+      const { allocationId, sap_password, provisioning_reference } = parsed.data;
       let targetAlloc: SapServerAllocation | undefined;
 
       if (isLiveSupabaseEnabled()) {
@@ -524,33 +716,37 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const generatedPassword = sap_password || generateSecureSapPassword();
       const updatedAt = new Date().toISOString();
       const updatedAlloc: SapServerAllocation = {
         ...targetAlloc,
-        sap_password: generatedPassword,
+        sap_password,
+        provisioning_reference,
         updated_at: updatedAt,
       };
 
       if (isLiveSupabaseEnabled()) {
         const db = createAdminClient();
-        const { error: saveErr } = await db
-          .from('sap_server_allocations')
-          .update({ sap_password: generatedPassword, updated_at: updatedAt })
-          .eq('id', allocationId);
-        if (saveErr) {
-          return NextResponse.json({ success: false, error: 'Failed to update SAP password.' }, { status: 500 });
-        }
-        await db.from('audit_logs').insert({
-          user_id: actor.id,
-          user_name: actor.full_name || actor.email || 'Academic Support',
-          user_role: actor.role,
-          action: 'SAP_PASSWORD_RESET',
-          module: 'ACADEMICS',
-          record_id: updatedAlloc.id,
-          tenant_id: updatedAlloc.tenant_id || 'default',
-          new_value: { sap_user_id: updatedAlloc.sap_user_id, student_id: updatedAlloc.student_id },
+        const { data: rpcAlloc, error: rpcErr } = await db.rpc('reset_sap_password_tx', {
+          p_allocation_id: allocationId,
+          p_actor_id: actor.id,
+          p_sap_password: sap_password,
+          p_provisioning_reference: provisioning_reference,
         });
+        if (rpcErr || !rpcAlloc) {
+          const code = (rpcErr as any)?.code;
+          const status = code === '23514' ? 409 : code === '42501' ? 403 : code === 'P0002' ? 404 : 500;
+          return NextResponse.json(
+            { success: false, error: rpcErr?.message || 'Transactional SAP password reset RPC failed.' },
+            { status, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        const savedAlloc = rpcAlloc as SapServerAllocation;
+        const idx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
+        if (idx >= 0) store.sapAllocations[idx] = savedAlloc;
+        return NextResponse.json(
+          { success: true, allocation: sanitizeAllocationListRow(savedAlloc) },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
       } else {
         const idx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
         if (idx >= 0) store.sapAllocations[idx] = updatedAlloc;
@@ -563,12 +759,18 @@ export async function POST(request: NextRequest) {
           module: 'ACADEMICS',
           record_id: updatedAlloc.id,
           tenant_id: updatedAlloc.tenant_id || 'default',
-          new_value: { sap_user_id: updatedAlloc.sap_user_id, student_id: updatedAlloc.student_id },
+          new_value: {
+            sap_user_id: updatedAlloc.sap_user_id,
+            student_id: updatedAlloc.student_id,
+            provisioning_reference,
+            su01_confirmed: true,
+            reset_at: updatedAt,
+          },
         });
       }
 
       return NextResponse.json(
-        { success: true, generatedPassword, allocation: sanitizeAllocationListRow(updatedAlloc) },
+        { success: true, allocation: sanitizeAllocationListRow(updatedAlloc) },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
@@ -639,48 +841,66 @@ export async function POST(request: NextRequest) {
             );
           }
         }
+        const resolvedUserId =
+          sap_user_id?.trim() ||
+          (typedAlloc.sap_user_id && typedAlloc.sap_user_id !== 'PENDING'
+            ? typedAlloc.sap_user_id
+            : generateUniqueSapUserId(typedAlloc.student_name, typedAlloc.sid, store.sapAllocations));
+        const resolvedPassword =
+          sap_password?.trim() ||
+          (typedAlloc.sap_password && !typedAlloc.sap_password.startsWith('Welcome#')
+            ? typedAlloc.sap_password
+            : generateSecureSapPassword());
+
+        const { data: rpcAlloc, error: rpcErr } = await db.rpc('confirm_sap_provisioning_tx', {
+          p_allocation_id: typedAlloc.id,
+          p_actor_id: actor.id,
+          p_sap_user_id: resolvedUserId,
+          p_sap_password: resolvedPassword,
+          p_provisioning_reference: provisioning_reference,
+          p_activation_date: activation_date || null,
+        });
+        if (rpcErr || !rpcAlloc) {
+          const code = (rpcErr as any)?.code;
+          const status =
+            code === '23505' || code === '23514' || code === '40001' || code === '40P01'
+              ? 409
+              : code === '42501'
+                ? 403
+                : code === 'P0002'
+                  ? 404
+                  : 500;
+          return NextResponse.json(
+            { success: false, error: rpcErr?.message || 'Transactional SAP provisioning RPC failed.' },
+            { status, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        const savedAlloc = rpcAlloc as SapServerAllocation;
         const existingIdx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
-        if (existingIdx >= 0) {
-          store.sapAllocations[existingIdx] = typedAlloc;
-        } else {
-          store.sapAllocations.push(typedAlloc);
-        }
-      } else {
-        const localAlloc = (store.sapAllocations || []).find((a) => a.id === allocationId);
-        if (!localAlloc) {
-          return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
-        }
-        if (!canActorAccessSapAllocation(actor, localAlloc)) {
-          return NextResponse.json(
-            { success: false, error: 'Forbidden: Cross-tenant or cross-institute SAP provisioning confirmation denied.' },
-            { status: 403 }
-          );
-        }
-        if (localAlloc.status !== 'Pending Allocation' || localAlloc.provisioning_status === 'provisioned' || localAlloc.complimentary_consumed) {
-          return NextResponse.json(
-            { success: false, error: `Allocation is already "${localAlloc.status}" and cannot be re-activated.` },
-            { status: 409, headers: { 'Cache-Control': 'no-store' } }
-          );
-        }
+        if (existingIdx >= 0) store.sapAllocations[existingIdx] = savedAlloc;
+        else store.sapAllocations.push(savedAlloc);
+        return NextResponse.json(
+          { success: true, allocation: sanitizeAllocationListRow(savedAlloc) },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
       }
 
-      const prevLocal = (store.sapAllocations || []).find((a) => a.id === allocationId);
-      const prevSnapshot = prevLocal
-        ? {
-            sap_user_id: prevLocal.sap_user_id,
-            sap_password: prevLocal.sap_password,
-            provisioning_status: prevLocal.provisioning_status,
-            sap_provisioned_at: prevLocal.sap_provisioned_at || null,
-            provisioning_reference: prevLocal.provisioning_reference || null,
-            activated_at: prevLocal.activated_at || null,
-            valid_from: prevLocal.valid_from || null,
-            valid_to: prevLocal.valid_to || null,
-            status: prevLocal.status,
-            complimentary_consumed: Boolean(prevLocal.complimentary_consumed),
-            allocated_by: prevLocal.allocated_by || null,
-            updated_at: prevLocal.updated_at,
-          }
-        : null;
+      const localAlloc = (store.sapAllocations || []).find((a) => a.id === allocationId);
+      if (!localAlloc) {
+        return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
+      }
+      if (!canActorAccessSapAllocation(actor, localAlloc)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cross-tenant or cross-institute SAP provisioning confirmation denied.' },
+          { status: 403 }
+        );
+      }
+      if (localAlloc.status !== 'Pending Allocation' || localAlloc.provisioning_status === 'provisioned' || localAlloc.complimentary_consumed) {
+        return NextResponse.json(
+          { success: false, error: `Allocation is already "${localAlloc.status}" and cannot be re-activated.` },
+          { status: 409, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
 
       const updated = confirmSapSystemProvisioning(allocationId, actor.id, {
         sapProvisionedConfirmed: true,
@@ -689,68 +909,6 @@ export async function POST(request: NextRequest) {
         sapUserId: sap_user_id,
         sapPassword: sap_password,
       });
-
-      if (isLiveSupabaseEnabled()) {
-        const db = createAdminClient();
-        const { data: savedRow, error: saveErr } = await db
-          .from('sap_server_allocations')
-          .update({
-            sap_user_id: updated.sap_user_id,
-            sap_password: updated.sap_password,
-            provisioning_status: updated.provisioning_status,
-            sap_provisioned_at: updated.sap_provisioned_at,
-            provisioning_reference: updated.provisioning_reference,
-            activated_at: updated.activated_at,
-            valid_from: updated.valid_from || null,
-            valid_to: updated.valid_to || null,
-            status: updated.status,
-            complimentary_consumed: updated.complimentary_consumed,
-            allocated_by: updated.allocated_by,
-            updated_at: updated.updated_at,
-          })
-          .eq('id', updated.id)
-          .eq('status', 'Pending Allocation')
-          .eq('complimentary_consumed', false)
-          .select('*')
-          .maybeSingle();
-        if (saveErr) {
-          return NextResponse.json({ success: false, error: 'Failed to persist SAP provisioning confirmation.' }, { status: 500 });
-        }
-        if (!savedRow) {
-          return NextResponse.json(
-            { success: false, error: 'Concurrent activation conflict: this allocation has already been activated.' },
-            { status: 409, headers: { 'Cache-Control': 'no-store' } }
-          );
-        }
-        const { error: auditErr } = await db.from('audit_logs').insert({
-          user_id: actor.id,
-          user_name: actor.full_name || actor.email || 'Authorized Staff',
-          user_role: actor.role,
-          action: 'SAP_PROVISIONING_CONFIRMED',
-          module: 'ACADEMICS',
-          record_id: updated.id,
-          tenant_id: updated.tenant_id || 'default',
-          new_value: {
-            sap_user_id: updated.sap_user_id,
-            provisioning_reference: updated.provisioning_reference || null,
-            institute_id: updated.institute_id || null,
-            status: updated.status,
-            provisioning_status: updated.provisioning_status,
-            valid_from: updated.valid_from,
-            valid_to: updated.valid_to,
-            complimentary_consumed: updated.complimentary_consumed,
-          },
-        });
-        if (auditErr) {
-          if (prevSnapshot) {
-            await db.from('sap_server_allocations').update(prevSnapshot).eq('id', updated.id);
-          }
-          return NextResponse.json(
-            { success: false, error: 'Audit logging failed; SAP provisioning confirmation rolled back.' },
-            { status: 500, headers: { 'Cache-Control': 'no-store' } }
-          );
-        }
-      }
 
       return NextResponse.json(
         {

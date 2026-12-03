@@ -24,7 +24,6 @@ import {
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
 import { getEffectiveSapAllocationStatus } from '@/lib/utils/sap-server-status';
-import { applyVerifiedServerFeePayment } from './sap-entitlement-service';
 import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_LOGO_PATH,
@@ -1489,14 +1488,6 @@ export class FeeWorkflowService {
     return payment;
   }
 
-  private activateOrExtendSapAllocationForPayment(
-    payment: StudentPaymentRecord,
-    fee: StudentFee,
-    verifierUserId: string
-  ): void {
-    applyVerifiedServerFeePayment(payment, fee, verifierUserId);
-  }
-
   /**
    * Finalize a verified payment: update fee paid/outstanding, ledger, and issue a payment receipt
    */
@@ -1600,10 +1591,8 @@ export class FeeWorkflowService {
       student.updated_at = now;
     }
 
-    // 1d-bis. Activate or extend SAP Server Allocation only upon accountant approval
-    if (payment.payment_category === 'SERVER_FEE' && payment.server_type && payment.server_validity_months) {
-      this.activateOrExtendSapAllocationForPayment(payment, fee, verifierUserId);
-    }
+    // 1d-bis. Verified SERVER_FEE payments remain eligible/unapplied until Academic Support
+    //         applies them transactionally via renew_sap_allocation_tx.
 
     // 1e. Synchronize Next Payment Due Date & Audit Trail
     const previousDueDate = fee.next_due_date || fee.first_due_date || null;
@@ -2232,10 +2221,22 @@ export class FeeWorkflowService {
       reversed_at: now,
     });
 
-    // 1. Mark associated payment as Voided / Failed and sync dual status (B07)
     const studentPayment = (store.studentPayments || []).find(
       (sp) => sp.id === receipt.payment_id || sp.receipt_number === receipt.receipt_number
     );
+    const legacyPayment = (store.payments || []).find(
+      (p) => p.id === receipt.payment_id || p.receipt_number === receipt.receipt_number
+    );
+    if (
+      studentPayment?.sap_allocation_id ||
+      legacyPayment?.sap_allocation_id ||
+      (receipt as any)?.sap_allocation_id
+    ) {
+      throw new Error(
+        'Conflict: This Server Fee payment has already been consumed by an SAP server renewal and cannot be voided.'
+      );
+    }
+    // 1. Mark associated payment as Voided / Failed and sync dual status (B07)
     if (studentPayment) {
       if (isFullReversal) {
         studentPayment.status = 'Voided';
@@ -2244,9 +2245,6 @@ export class FeeWorkflowService {
       studentPayment.notes = `Reversed ₹${reverseAmount} via Credit Note ${creditNoteNumber}: ${reason}`;
     }
 
-    const legacyPayment = (store.payments || []).find(
-      (p) => p.id === receipt.payment_id || p.receipt_number === receipt.receipt_number
-    );
     if (legacyPayment) {
       if (isFullReversal) {
         legacyPayment.status = 'Refunded';

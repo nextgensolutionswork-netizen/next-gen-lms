@@ -12,6 +12,7 @@ import {
   grantComplimentaryServerEntitlements,
   activateComplimentaryServerEntitlement,
   confirmSapSystemProvisioning,
+  applyVerifiedServerFeePayment,
   canActorAccessSapAllocation,
   canActorRevealSapCredentials,
   dispatchServerExpiryReminders,
@@ -246,14 +247,14 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     const courseBody = await courseRes.json();
     const coursePayId = courseBody.payment.id;
 
-    // 2. Record Server Fee (SAP ECC, 6 months = ₹2,000) -> Pending Approval
+    // 2. Record Server Fee (SAP ECC, fixed package: 3 months = ₹1,000) -> Pending Approval
     const serverRes = await paymentsRoute(makePostRequest(counsellor, {
       action: 'record',
       input: {
         fee_id: FEE_ID,
         student_id: STUDENT_ID,
         enrollment_id: ADMISSION_ID,
-        amount_paid: 2000,
+        amount_paid: 1000,
         payment_mode: 'UPI',
         payment_date: '2026-03-02',
         transaction_reference: '22222',
@@ -261,7 +262,7 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
         payment_category: 'SERVER_FEE',
         fee_category: 'Server Fee',
         server_type: 'SAP_ECC',
-        server_validity_months: 6,
+        server_validity_months: 3,
         server_start_date: '2026-03-02',
         idempotency_key: 'idem-server-1',
       },
@@ -271,9 +272,9 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(serverBody.payment.payment_category).toBe('SERVER_FEE');
     expect(serverBody.payment.fee_category).toBe('Server Fee');
     expect(serverBody.payment.server_type).toBe('SAP_ECC');
-    expect(serverBody.payment.server_validity_months).toBe(6);
+    expect(serverBody.payment.server_validity_months).toBe(3);
     expect(serverBody.payment.server_start_date).toBe('2026-03-02');
-    expect(serverBody.payment.server_expiry_date).toBe('2026-09-02');
+    expect(serverBody.payment.server_expiry_date).toBe('2026-06-02');
     const serverPayId = serverBody.payment.id;
 
     // Pending Server Fee must NOT activate SAP allocation yet
@@ -316,21 +317,27 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(store.studentFees[0].paid_amount).toBe(10000);
     expect(store.studentFees[0].outstanding_amount).toBe(20000);
 
-    // 5. Accountant approves Server Fee (SAP ECC 6 months = ₹2,000) -> must NOT reduce course outstanding, and MUST activate SAP allocation!
+    // 5. Accountant approves Server Fee (SAP ECC 3 months = ₹1,000) -> must NOT reduce course outstanding, and MUST activate SAP allocation cleanly!
     const appServerRes = await paymentsRoute(makePostRequest(accountant, {
       action: 'approve',
       paymentId: serverPayId,
-      verification: { reference: '22222', amount: '2000', payment_date: '2026-03-02' },
+      verification: { reference: '22222', amount: '1000', payment_date: '2026-03-02' },
     }));
     expect(appServerRes.status).toBe(200);
     expect(store.studentFees[0].paid_amount).toBe(10000);
     expect(store.studentFees[0].outstanding_amount).toBe(20000);
     expect(store.feeAccounts[0].outstanding_amount).toBe(20000);
     expect(store.students[0].outstanding_amount).toBe(20000);
+    // Task 1: Accounts payment verification must NOT auto-activate/auto-extend SAP allocations
+    expect(store.sapAllocations).toHaveLength(0);
+    const verifiedSrvPay = store.studentPayments.find((p) => p.id === serverPayId)!;
+    expect(verifiedSrvPay.sap_allocation_id).toBeUndefined();
+    // Explicit transactional application by Academic Support creates/extends the entitlement
+    applyVerifiedServerFeePayment(verifiedSrvPay, store.studentFees[0] as any, ACCOUNTANT_ID);
     expect(store.sapAllocations).toHaveLength(1);
     expect(store.sapAllocations[0].sid).toBe('DEV');
     expect(store.sapAllocations[0].valid_from).toBe('2026-03-02');
-    expect(store.sapAllocations[0].valid_to).toBe('2026-09-02');
+    expect(store.sapAllocations[0].valid_to).toBe('2026-06-02');
 
     // 6. Accountant approves Rejoining Fee (₹5,000) -> must NOT reduce course outstanding!
     const appRejoinRes = await paymentsRoute(makePostRequest(accountant, {
@@ -358,11 +365,11 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(authFin.paidAmount).toBe(10000);
     expect(authFin.outstandingDue).toBe(20000);
 
-    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 2,000 + 5,000 = 17,000) without double counting
+    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 1,000 + 5,000 = 16,000) without double counting
     const unified = unifyDualLedgerPayments(store.payments, store.studentPayments, { receipts: store.receipts });
     const approved = unified.filter(isPaymentApproved);
     expect(approved).toHaveLength(3);
-    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(17000);
+    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(16000);
     expect(approved.filter((p) => isNonCourseAddonPayment(p))).toHaveLength(2);
     expect(approved.map((p) => normalizePaymentCategory(p.payment_category || p.fee_category)).sort()).toEqual([
       'COURSE_FEE',
@@ -386,7 +393,7 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       jobOpenings: [],
       period: 'all',
     });
-    expect(dashboardMetrics.periodCollections).toBe(17000);
+    expect(dashboardMetrics.periodCollections).toBe(16000);
     expect(dashboardMetrics.totalOutstanding).toBe(20000);
     expect(dashboardMetrics.periodApprovedPayments).toHaveLength(3);
 
@@ -394,9 +401,9 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(store.receipts).toHaveLength(3);
     const serverReceipt = store.receipts.find((r) => r.payment_category === 'SERVER_FEE');
     expect(serverReceipt?.server_type).toBe('SAP_ECC');
-    expect(serverReceipt?.server_validity_months).toBe(6);
+    expect(serverReceipt?.server_validity_months).toBe(3);
     expect(serverReceipt?.server_start_date).toBe('2026-03-02');
-    expect(serverReceipt?.server_expiry_date).toBe('2026-09-02');
+    expect(serverReceipt?.server_expiry_date).toBe('2026-06-02');
     expect(store.receipts.some((r) => r.payment_category === 'REJOINING_FEE' && r.fee_category === 'Rejoining Fee')).toBe(true);
 
     const emailCtx = await resolvePaymentEmailContext(serverPayId, 'default');
@@ -404,13 +411,15 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     if (emailCtx.eligible) {
       const emailContent = buildPaymentConfirmationEmailContent(emailCtx.context);
       expect(emailContent.text).toContain('SAP ECC');
-      expect(emailContent.text).toContain('6 months');
+      expect(emailContent.text).toContain('3 months');
     }
   });
 
-  it('rejects unauthorized Server Fee pricing/validity and extends active SAP S/4HANA renewals from existing expiry', async () => {
+  it('rejects unapproved multi-month or mismatched Server Fee pricing and extends active SAP S/4HANA renewals by 1 month', async () => {
     expect(calculateServerFeeAmount('SAP_ECC', 3)).toBe(1000);
-    expect(calculateServerFeeAmount('SAP_S4HANA', 2)).toBe(2000);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 1)).toBe(1000);
+    expect(() => calculateServerFeeAmount('SAP_ECC', 6)).toThrow(/fixed at ₹1,000 for exactly 3 months/);
+    expect(() => calculateServerFeeAmount('SAP_S4HANA', 2)).toThrow(/fixed at ₹1,000 for exactly 1 month/);
 
     // Unauthorized manual price change for SAP ECC 3 months (₹1,500 instead of ₹1,000) must fail
     const badPriceRes = await paymentsRoute(makePostRequest(counsellor, {
@@ -478,8 +487,8 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       updated_at: '2026-01-01T00:00:00Z',
     });
 
-    // Record SAP S/4HANA 2-month renewal (₹2,000)
-    const renewRes = await paymentsRoute(makePostRequest(counsellor, {
+    // Unapproved multi-month purchase (SAP S/4HANA 2 months = ₹2,000) must fail
+    const badMultiRes = await paymentsRoute(makePostRequest(counsellor, {
       action: 'record',
       input: {
         fee_id: FEE_ID,
@@ -488,11 +497,32 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
         amount_paid: 2000,
         payment_mode: 'UPI',
         payment_date: '2026-03-05',
+        transaction_reference: '66665',
+        payment_proof_url: '/api/fees/proof?path=bad-multi.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_S4HANA',
+        server_validity_months: 2,
+        server_start_date: '2026-03-05',
+        idempotency_key: 'idem-bad-multi',
+      },
+    }));
+    expect(badMultiRes.status).toBe(400);
+
+    // Record SAP S/4HANA fixed 1-month renewal (₹1,000)
+    const renewRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 1000,
+        payment_mode: 'UPI',
+        payment_date: '2026-03-05',
         transaction_reference: '66666',
         payment_proof_url: '/api/fees/proof?path=renew.png',
         payment_category: 'SERVER_FEE',
         server_type: 'SAP_S4HANA',
-        server_validity_months: 2,
+        server_validity_months: 1,
         server_start_date: '2026-03-05',
         idempotency_key: 'idem-renew-1',
       },
@@ -500,16 +530,21 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(renewRes.status).toBe(200);
     const renewBody = await renewRes.json();
 
-    // Approve renewal -> extends existing 2099-06-15 by 2 months -> 2099-08-15!
+    // Approve renewal -> extends existing 2099-06-15 by 1 month -> 2099-07-15!
     const appRenewRes = await paymentsRoute(makePostRequest(accountant, {
       action: 'approve',
       paymentId: renewBody.payment.id,
-      verification: { reference: '66666', amount: '2000', payment_date: '2026-03-05' },
+      verification: { reference: '66666', amount: '1000', payment_date: '2026-03-05' },
     }));
     expect(appRenewRes.status).toBe(200);
     const appRenewBody = await appRenewRes.json();
-    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-08-15');
-    expect(appRenewBody.payment.server_expiry_date).toBe('2099-08-15');
+    // Payment verification alone does NOT auto-extend SAP allocation
+    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-06-15');
+    // Explicit renewal application extends existing 2099-06-15 by 1 month -> 2099-07-15
+    const verifiedRenewPay = store.studentPayments.find((p) => p.id === appRenewBody.payment.id)!;
+    applyVerifiedServerFeePayment(verifiedRenewPay, store.studentFees[0] as any, ACCOUNTANT_ID, { sapProvisionedConfirmed: true });
+    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-07-15');
+    expect(verifiedRenewPay.server_expiry_date).toBe('2099-07-15');
   });
 
   it('supports rejecting Server Fee / Rejoining Fee and voiding a Server Fee receipt without altering course outstanding', async () => {
@@ -652,6 +687,9 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       paymentId: renewS4hBody.payment.id,
       verification: { reference: '77777', amount: '1000', payment_date: '2026-08-01' },
     }));
+    expect(s4hAlloc.status).toBe('Expired');
+    const verifiedS4hPay = store.studentPayments.find((p) => p.id === renewS4hBody.payment.id)!;
+    applyVerifiedServerFeePayment(verifiedS4hPay, store.studentFees[0] as any, ACCOUNTANT_ID, { sapProvisionedConfirmed: true });
     expect(s4hAlloc.status).toBe('Active – Paid');
     expect(s4hAlloc.valid_from).toBe('2026-08-01');
     expect(s4hAlloc.valid_to).toBe('2026-09-01');
@@ -955,6 +993,9 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       paymentId: renewBody.payment.id,
       verification: { reference: '88888', amount: '1000', payment_date: '2026-04-20' },
     }));
+    expect(legacyEcc.status).toBe('Active');
+    const verifiedLegacyPay = store.studentPayments.find((p) => p.id === renewBody.payment.id)!;
+    applyVerifiedServerFeePayment(verifiedLegacyPay, store.studentFees[0] as any, ACCOUNTANT_ID, { sapProvisionedConfirmed: true });
     expect(legacyEcc.status).toBe('Active – Paid');
     expect(legacyEcc.valid_to).toBe('2099-08-15');
     expect(legacyEcc.sap_user_id).toBe('SAP_LEGACY01');

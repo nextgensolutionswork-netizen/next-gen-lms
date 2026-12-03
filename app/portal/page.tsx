@@ -66,11 +66,12 @@ import {
   isLessonUnlocked,
 } from '@/lib/services/academics-service';
 import {
-  getAllocationForStudent,
+  getSapAllocations,
   generateSapGuiShortcutContent,
   getEffectiveSapAllocationStatus,
   revealSapCredentials,
 } from '@/lib/services/sap-lab-service';
+import type { SapServerAllocation } from '@/types';
 import { recordPaymentAtomic } from '@/lib/services/finance-service';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { getDoubts, createStudentDoubt, replyToDoubt } from '@/lib/services/doubt-service';
@@ -601,16 +602,41 @@ export default function StudentPortalPage() {
     }
   };
 
-  const sapAllocation = (store.sapAllocations || []).find((a) => {
-    if (a.student_id !== student?.id) return false;
-    const eff = getEffectiveSapAllocationStatus(a);
-    return eff === 'Active' || eff === 'Expired';
-  });
-  const sapEffectiveStatus = sapAllocation ? getEffectiveSapAllocationStatus(sapAllocation) : null;
-  const isSapActive = sapEffectiveStatus === 'Active';
+  const [portalSapAllocations, setPortalSapAllocations] = React.useState<SapServerAllocation[]>(() =>
+    (store.sapAllocations || []).filter((a) => a.student_id === student?.id)
+  );
+
+  React.useEffect(() => {
+    if (!student?.id) return;
+    let active = true;
+    void getSapAllocations()
+      .then((rows) => {
+        if (!active) return;
+        setPortalSapAllocations(rows.filter((a) => a.student_id === student.id));
+      })
+      .catch(() => {
+        if (!active) return;
+        setPortalSapAllocations((store.sapAllocations || []).filter((a) => a.student_id === student.id));
+      });
+    return () => {
+      active = false;
+    };
+  }, [student?.id]);
+
+  const sapAllocations = React.useMemo(() => {
+    const list = portalSapAllocations.length > 0
+      ? portalSapAllocations
+      : (store.sapAllocations || []).filter((a) => a.student_id === student?.id);
+    return [...list].sort((a, b) => {
+      const aRank = a.server_type === 'SAP_ECC' ? 0 : 1;
+      const bRank = b.server_type === 'SAP_ECC' ? 0 : 1;
+      return aRank - bRank;
+    });
+  }, [portalSapAllocations, student?.id]);
 
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
-  const [revealedSapPassword, setRevealedSapPassword] = React.useState<string | null>(null);
+  const [revealedSapPasswords, setRevealedSapPasswords] = React.useState<Record<string, string>>({});
+  const [nowMs] = React.useState(() => Date.now());
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -618,28 +644,41 @@ export default function StudentPortalPage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handlePortalRevealOrCopyPassword = async (copyOnly = false) => {
-    if (!sapAllocation) return;
+  const handlePortalRevealOrCopyPassword = async (alloc: SapServerAllocation, copyOnly = false) => {
+    const eff = getEffectiveSapAllocationStatus(alloc);
+    if (eff !== 'Active' || alloc.provisioning_status !== 'provisioned') {
+      setToastMessage('Credentials are available only for active, provisioned, and unexpired SAP allocations.');
+      return;
+    }
     try {
-      const creds = await revealSapCredentials(sapAllocation.id);
+      if (!copyOnly && revealedSapPasswords[alloc.id]) {
+        setRevealedSapPasswords((prev) => {
+          const next = { ...prev };
+          delete next[alloc.id];
+          return next;
+        });
+        return;
+      }
+      const creds = await revealSapCredentials(alloc.id);
       if (copyOnly) {
-        handleCopy(creds.sap_password, 'portal-pwd');
+        handleCopy(creds.sap_password, `portal-pwd-${alloc.id}`);
       } else {
-        setRevealedSapPassword((prev) => (prev ? null : creds.sap_password));
+        setRevealedSapPasswords((prev) => ({ ...prev, [alloc.id]: creds.sap_password }));
       }
     } catch (err: any) {
       setToastMessage(err?.message || 'Unable to retrieve SAP password');
     }
   };
 
-  const handleDownloadShortcut = () => {
-    if (!sapAllocation || !isSapActive) return;
-    const content = generateSapGuiShortcutContent(sapAllocation);
+  const handleDownloadShortcut = (alloc: SapServerAllocation) => {
+    const eff = getEffectiveSapAllocationStatus(alloc);
+    if (eff !== 'Active' || alloc.provisioning_status !== 'provisioned') return;
+    const content = generateSapGuiShortcutContent(alloc);
     const blob = new Blob([content], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${sapAllocation.sid}_${sapAllocation.sap_user_id}.sap`;
+    link.download = `${alloc.sid}_${alloc.sap_user_id}.sap`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1175,132 +1214,215 @@ export default function StudentPortalPage() {
           </Card>
         </div>
 
-        {/* SAP GUI Practice Sandbox Access */}
-        {sapAllocation && (
-          <Card className={`border-2 shadow-sm overflow-hidden ${isSapActive ? 'border-[#0A6ED1]/40' : 'border-amber-400/50'}`}>
-            <CardHeader className={`text-white p-4 ${isSapActive ? 'bg-gradient-to-r from-blue-900 to-indigo-950' : 'bg-gradient-to-r from-amber-950 via-slate-900 to-stone-900'}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center space-x-3">
-                  <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${isSapActive ? 'bg-blue-500/20 border border-blue-400/40 text-blue-300' : 'bg-amber-500/20 border border-amber-400/40 text-amber-300'}`}>
-                    <Server className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-sm font-bold text-white flex items-center space-x-2">
-                      <span>My Dedicated SAP GUI Sandbox Lab</span>
-                      {isSapActive ? (
-                        <span className="text-[10px] bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-semibold">
-                          ACTIVE
-                        </span>
-                      ) : (
-                        <span className="text-[10px] bg-amber-500/30 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full font-semibold">
-                          EXPIRED
-                        </span>
-                      )}
-                    </CardTitle>
-                    <p className={`text-[11px] mt-0.5 ${isSapActive ? 'text-blue-200' : 'text-amber-200'}`}>{sapAllocation.system_name}</p>
-                  </div>
-                </div>
+        {/* SAP GUI Practice Sandbox Access (Separate ECC & S/4HANA Entitlements) */}
+        {sapAllocations.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {sapAllocations.map((alloc) => {
+              const effStatus = getEffectiveSapAllocationStatus(alloc);
+              const isProvisionedActive = effStatus === 'Active' && alloc.provisioning_status === 'provisioned';
+              const isPending = effStatus === 'Pending Allocation' || alloc.provisioning_status !== 'provisioned';
+              const isRevokedOrSuspended = effStatus === 'Revoked' || effStatus === 'Suspended' || effStatus === 'Cancelled';
+              const remainingDays =
+                isProvisionedActive && alloc.valid_to
+                  ? Math.max(0, Math.ceil((new Date(`${alloc.valid_to}T23:59:59`).getTime() - nowMs) / 86400000))
+                  : 0;
+              const isEcc = alloc.server_type === 'SAP_ECC' || alloc.sid === 'DEV';
+              const serverTitle = isEcc ? 'SAP ECC 6.0 Sandbox' : 'SAP S/4HANA Sandbox';
+              const renewalRuleText = isEcc ? '₹1,000 for 3 Months (ECC)' : '₹1,000 for 1 Month (S/4HANA)';
+              const freeEntitlementText = isEcc ? '3 Months Complimentary' : '1 Month Complimentary';
+              const allocPayments = (store.studentPayments || []).filter(
+                (p) =>
+                  p.student_id === student?.id &&
+                  p.payment_category === 'SERVER_FEE' &&
+                  (alloc.applied_payment_ids?.includes(p.id) ||
+                    (alloc.server_type && p.server_type === alloc.server_type))
+              );
+              const revealedPwd = revealedSapPasswords[alloc.id] || null;
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDownloadShortcut}
-                  disabled={!isSapActive}
-                  className={`text-xs flex items-center space-x-1.5 self-start sm:self-auto ${
-                    isSapActive
-                      ? 'bg-white/10 text-white hover:bg-white/20 border-white/20'
-                      : 'bg-white/5 text-slate-400 border-white/10 cursor-not-allowed opacity-60'
+              const headerGrad = isProvisionedActive
+                ? 'bg-gradient-to-r from-blue-900 to-indigo-950'
+                : isRevokedOrSuspended
+                ? 'bg-gradient-to-r from-rose-950 via-slate-900 to-stone-900'
+                : isPending
+                ? 'bg-gradient-to-r from-slate-800 to-slate-900'
+                : 'bg-gradient-to-r from-amber-950 via-slate-900 to-stone-900';
+
+              return (
+                <Card
+                  key={alloc.id}
+                  className={`border-2 shadow-sm overflow-hidden ${
+                    isProvisionedActive
+                      ? 'border-[#0A6ED1]/40'
+                      : isRevokedOrSuspended
+                      ? 'border-rose-300'
+                      : 'border-amber-400/50'
                   }`}
-                  title={isSapActive ? 'Download 1-Click SAP GUI Shortcut' : 'Access expired - shortcut generation disabled'}
                 >
-                  <Download className={`h-3.5 w-3.5 ${isSapActive ? 'text-blue-300' : 'text-slate-400'}`} />
-                  <span>Download .sap GUI Shortcut</span>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-5 text-xs">
-              {!isSapActive && (
-                <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center space-x-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span>
-                    Your SAP sandbox access expired on <strong>{formatDate(sapAllocation.valid_to)}</strong>. Please contact your instructor or administrator to request a validity extension.
-                  </span>
-                </div>
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Server Host / SID</p>
-                  <p className="font-mono font-bold text-slate-800 text-sm mt-0.5">{sapAllocation.sid}</p>
-                  <p className="font-mono text-[10px] text-slate-500 truncate">{sapAllocation.server_host}</p>
-                </div>
+                  <CardHeader className={`text-white p-4 ${headerGrad}`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center space-x-3">
+                        <div className="h-9 w-9 rounded-lg flex items-center justify-center bg-white/10 border border-white/20 text-blue-200">
+                          <Server className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <CardTitle className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                            <span>{serverTitle}</span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
+                                isProvisionedActive
+                                  ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400/40'
+                                  : isRevokedOrSuspended
+                                  ? 'bg-rose-500/30 text-rose-200 border-rose-400/40'
+                                  : isPending
+                                  ? 'bg-slate-500/30 text-slate-200 border-slate-400/40'
+                                  : 'bg-amber-500/30 text-amber-200 border-amber-400/40'
+                              }`}
+                            >
+                              {alloc.status === 'Pending Allocation' ? 'Pending Allocation' : effStatus.toUpperCase()}
+                            </span>
+                          </CardTitle>
+                          <p className="text-[11px] mt-0.5 text-slate-200">{alloc.system_name}</p>
+                        </div>
+                      </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Client / Instance</p>
-                  <p className="font-mono font-bold text-slate-800 text-sm mt-0.5">Client {sapAllocation.client_number}</p>
-                  <p className="text-[10px] text-slate-500">Instance: {sapAllocation.instance_number}</p>
-                </div>
-
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                  <p className="text-[10px] uppercase font-bold text-blue-600">SAP User ID</p>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="font-mono font-bold text-blue-900 text-sm">{sapAllocation.sap_user_id}</span>
-                    <button
-                      onClick={() => handleCopy(sapAllocation.sap_user_id, 'portal-usr')}
-                      className="text-blue-500 hover:text-blue-700 p-1"
-                      title="Copy User ID"
-                    >
-                      {copiedKey === 'portal-usr' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                  <p className="text-[10px] uppercase font-bold text-blue-600">SAP Password</p>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="font-mono font-bold text-blue-900 text-sm">
-                      {revealedSapPassword || '••••••••••••'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handlePortalRevealOrCopyPassword(false)}
-                        className="text-blue-500 hover:text-blue-700 p-1 text-[11px] font-semibold"
-                        title={revealedSapPassword ? 'Hide Password' : 'Reveal Password'}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDownloadShortcut(alloc)}
+                        disabled={!isProvisionedActive}
+                        className={`text-xs flex items-center space-x-1.5 self-start sm:self-auto ${
+                          isProvisionedActive
+                            ? 'bg-white/10 text-white hover:bg-white/20 border-white/20'
+                            : 'bg-white/5 text-slate-400 border-white/10 cursor-not-allowed opacity-60'
+                        }`}
+                        title={
+                          isProvisionedActive
+                            ? 'Download 1-Click SAP GUI Shortcut'
+                            : 'Shortcut available only for active, provisioned accounts'
+                        }
                       >
-                        {revealedSapPassword ? 'Hide' : 'Reveal'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handlePortalRevealOrCopyPassword(true)}
-                        className="text-blue-500 hover:text-blue-700 p-1"
-                        title="Copy Password"
-                      >
-                        {copiedKey === 'portal-pwd' ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
+                        <Download className="h-3.5 w-3.5" />
+                        <span>.sap Shortcut</span>
+                      </Button>
                     </div>
-                  </div>
-                </div>
-              </div>
+                  </CardHeader>
 
-              <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100 text-slate-500 text-[11px]">
-                <span>
-                  Access Window: <strong className="text-slate-700">{formatDate(sapAllocation.valid_from)}</strong> &rarr;{' '}
-                  <strong className="text-slate-700">{formatDate(sapAllocation.valid_to)}</strong>
-                </span>
-                <span className="text-blue-600">
-                  Tip: Download the <strong>.sap</strong> shortcut to log in directly via SAP GUI for Windows.
-                </span>
-              </div>
-            </CardContent>
-          </Card>
+                  <CardContent className="p-4 text-xs space-y-3">
+                    {isPending && (
+                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 text-xs">
+                        <strong>Pending Allocation ({freeEntitlementText}):</strong> Your complimentary entitlement is reserved and will start from the date Academic Support provisions your SAP account.
+                      </div>
+                    )}
+                    {!isPending && effStatus === 'Expired' && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center space-x-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                        <span>
+                          Access expired on <strong>{formatDate(alloc.valid_to)}</strong>. Renewal rate: <strong>{renewalRuleText}</strong>.
+                        </span>
+                      </div>
+                    )}
+                    {isRevokedOrSuspended && (
+                      <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center space-x-2">
+                        <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                        <span>
+                          This SAP entitlement is currently <strong>{effStatus}</strong>. Contact Academic Support or Administration.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                        <p className="text-[10px] uppercase font-bold text-slate-400">Server / SID</p>
+                        <p className="font-mono font-bold text-slate-800 text-sm mt-0.5">{alloc.sid}</p>
+                        <p className="font-mono text-[10px] text-slate-500 truncate">{alloc.server_host}</p>
+                      </div>
+
+                      <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                        <p className="text-[10px] uppercase font-bold text-slate-400">Client / Instance</p>
+                        <p className="font-mono font-bold text-slate-800 text-sm mt-0.5">Client {alloc.client_number}</p>
+                        <p className="text-[10px] text-slate-500">Instance: {alloc.instance_number}</p>
+                      </div>
+
+                      <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl">
+                        <p className="text-[10px] uppercase font-bold text-blue-600">SAP User ID</p>
+                        <div className="flex items-center justify-between mt-0.5">
+                          <span className="font-mono font-bold text-blue-900 text-sm">
+                            {isPending ? 'PENDING' : alloc.sap_user_id}
+                          </span>
+                          {isProvisionedActive && (
+                            <button
+                              onClick={() => handleCopy(alloc.sap_user_id, `portal-usr-${alloc.id}`)}
+                              className="text-blue-500 hover:text-blue-700 p-1"
+                              title="Copy User ID"
+                            >
+                              {copiedKey === `portal-usr-${alloc.id}` ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl">
+                        <p className="text-[10px] uppercase font-bold text-blue-600">SAP Password</p>
+                        {isProvisionedActive ? (
+                          <div className="flex items-center justify-between mt-0.5">
+                            <span className="font-mono font-bold text-blue-900 text-sm">
+                              {revealedPwd || '••••••••••••'}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handlePortalRevealOrCopyPassword(alloc, false)}
+                                className="text-blue-500 hover:text-blue-700 p-1 text-[11px] font-semibold"
+                              >
+                                {revealedPwd ? 'Hide' : 'Reveal'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handlePortalRevealOrCopyPassword(alloc, true)}
+                                className="text-blue-500 hover:text-blue-700 p-1"
+                                title="Copy Password"
+                              >
+                                {copiedKey === `portal-pwd-${alloc.id}` ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 italic mt-1">
+                            {isPending ? 'Awaiting activation' : 'Unavailable'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-slate-100 text-[11px] text-slate-600 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Activation: <strong className="text-slate-800">{alloc.valid_from ? formatDate(alloc.valid_from) : 'Not Activated'}</strong>
+                          {' • '}
+                          Expiry: <strong className="text-slate-800">{alloc.valid_to ? formatDate(alloc.valid_to) : 'Pending'}</strong>
+                        </span>
+                        {isProvisionedActive && (
+                          <span className="text-emerald-700 font-semibold">{remainingDays} day(s) remaining</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
+                        <span>Renewal Plan: <strong>{renewalRuleText}</strong></span>
+                        <span>Payments Applied: <strong>{allocPayments.length}</strong></span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
         )}
 
         {/* Academic Doubts & 1-on-1 Support Desk */}

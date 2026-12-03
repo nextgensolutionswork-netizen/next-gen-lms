@@ -291,14 +291,12 @@ describe('6. SAP Lab Servers & Sandbox Access Provisioning', () => {
     ).rejects.toThrow(/already has an active SAP sandbox allocation/);
   });
 
-  it('Allows extending and revoking SAP sandbox access', async () => {
+  it('Blocks direct extendSapAccess bypass and allows revoking SAP sandbox access', async () => {
     const student = store.students.find((s) => s.id === 'stu-02')!;
     const alloc = store.sapAllocations.find((a) => a.student_id === student.id && a.status === 'Active')!;
 
-    // Extend
-    const extended = await extendSapAccess(alloc.id, '2026-12-31', 'usr-admin');
-    expect(extended.valid_to).toBe('2026-12-31');
-    expect(extended.status).toBe('Active');
+    // Direct bypass extension must be blocked
+    await expect(extendSapAccess(alloc.id, '2026-12-31', 'usr-admin')).rejects.toThrow(/Direct SAP validity extension is disabled/);
 
     // Revoke
     const revoked = await revokeSapAccess(alloc.id, 'usr-admin');

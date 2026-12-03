@@ -381,48 +381,11 @@ export async function provisionSapAccess(
 }
 
 export async function extendSapAccess(
-  allocationId: string,
-  newValidTo: string,
-  actionByUserId: string
+  _allocationId: string,
+  _newValidTo: string,
+  _actionByUserId: string
 ): Promise<SapServerAllocation> {
-  const alloc = store.sapAllocations.find((a) => a.id === allocationId);
-  if (!alloc) throw new Error('Allocation not found');
-
-  const oldTo = alloc.valid_to;
-  alloc.valid_to = newValidTo;
-  alloc.status = 'Active';
-  alloc.updated_at = new Date().toISOString();
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('sap_server_allocations')
-        .update({
-          valid_to: newValidTo,
-          status: 'Active',
-          updated_at: alloc.updated_at,
-        })
-        .eq('id', allocationId);
-    } catch (err) {
-      console.warn('Supabase extendSapAccess warning, preserved locally:', err);
-    }
-  }
-
-  const actor = store.users.find((u) => u.id === actionByUserId);
-  await recordAuditLog({
-    user_id: actionByUserId,
-    user_name: actor?.full_name || 'Admin',
-    user_role: actor?.role || 'admin',
-    action: 'SAP_SANDBOX_EXTENDED',
-    module: 'ACADEMICS',
-    record_id: alloc.id,
-    old_value: { valid_to: oldTo },
-    new_value: { valid_to: newValidTo, status: 'Active' },
-  });
-
-  return alloc;
+  throw new Error('Direct SAP validity extension is disabled; apply verified renewals via /api/academics/sap-allocations.');
 }
 
 export async function revokeSapAccess(
@@ -473,9 +436,13 @@ export async function revokeSapAccess(
 export async function resetSapPassword(
   allocationId: string,
   newPassword?: string,
-  actionByUserId?: string
+  actionByUserId?: string,
+  options?: { sapResetConfirmed?: boolean; provisioningReference?: string }
 ): Promise<{ allocation: SapServerAllocation; generatedPassword: string }> {
   if (isBrowserOrigin()) {
+    if (!options?.sapResetConfirmed || !options?.provisioningReference?.trim() || !newPassword?.trim()) {
+      throw new Error('Confirm that the password was changed in SAP GUI / SU01 and provide the updated password and reference.');
+    }
     const res = await fetch('/api/academics/sap-allocations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -483,7 +450,9 @@ export async function resetSapPassword(
       body: JSON.stringify({
         action: 'reset_password',
         allocationId,
-        sap_password: newPassword,
+        sap_password: newPassword.trim(),
+        sap_reset_confirmed: true,
+        provisioning_reference: options.provisioningReference.trim(),
       }),
     });
     const json = await res.json().catch(() => ({}));
@@ -494,7 +463,7 @@ export async function resetSapPassword(
     if (idx >= 0) store.sapAllocations[idx] = json.allocation as SapServerAllocation;
     return {
       allocation: json.allocation as SapServerAllocation,
-      generatedPassword: String(json.generatedPassword || newPassword || ''),
+      generatedPassword: newPassword.trim(),
     };
   }
 

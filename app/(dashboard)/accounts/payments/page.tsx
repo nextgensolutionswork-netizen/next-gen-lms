@@ -914,7 +914,11 @@ export default function PaymentsPage() {
 
                           <td className="px-4 py-3">
                             {p.verification_status === 'Verified' ? (
-                              <Badge variant="success">Verified ✓</Badge>
+                              p.payment_category === 'SERVER_FEE' && !p.sap_allocation_id ? (
+                                <Badge variant="info">Verified — Awaiting SAP Renewal</Badge>
+                              ) : (
+                                <Badge variant="success">Verified ✓</Badge>
+                              )
                             ) : p.verification_status === 'Pending Verification' ? (
                               <Badge variant="warning">Pending Approval</Badge>
                             ) : (
