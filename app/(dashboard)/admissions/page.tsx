@@ -98,6 +98,8 @@ export default function AdmissionsPage() {
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
+  const [counsellorFilter, setCounsellorFilter] = React.useState<string>('All');
+  const [assigningAdmissionId, setAssigningAdmissionId] = React.useState<string | null>(null);
   const [periodFilter, setPeriodFilter] = React.useState<DashboardPeriod>('all');
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = React.useState(false);
@@ -122,19 +124,25 @@ export default function AdmissionsPage() {
     () =>
       filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) => {
         if (!matchesInstituteFilter(a, instituteFilter)) return false;
+        if (counsellorFilter === 'Unassigned') {
+          if (a.counsellor_id && a.counsellor_id.trim() !== '') return false;
+        } else if (counsellorFilter !== 'All') {
+          if (a.counsellor_id !== counsellorFilter) return false;
+        }
         if (periodFilter !== 'all') {
           return isDateInPeriod(a.admission_date || a.created_at, periodFilter, customDateRange);
         }
         return true;
       }),
-    [allAdmissions, search, statusFilter, instituteFilter, periodFilter, customDateRange]
+    [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]
   );
-  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || periodFilter !== 'all');
+  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || counsellorFilter !== 'All' || periodFilter !== 'all');
 
   const canAccessAdmissions =
     hasPermission('admissions:read') ||
     role === 'admin' ||
     role === 'super_admin' ||
+    role === 'counsellor_lead' ||
     role === 'counsellor' ||
     role === 'onboarding_team';
 
@@ -142,7 +150,11 @@ export default function AdmissionsPage() {
     hasPermission('admissions:write') ||
     role === 'admin' ||
     role === 'super_admin' ||
+    role === 'counsellor_lead' ||
     role === 'counsellor';
+
+  const canAssignCounsellor =
+    role === 'super_admin' || role === 'admin' || role === 'counsellor_lead';
 
   const canExportAdmissions =
     role === 'admin' ||
@@ -166,7 +178,7 @@ export default function AdmissionsPage() {
     const exportData = admissions.map((adm) => ({
       'Admission Number': adm.admission_number,
       'Student Name': adm.student_name,
-      'Counsellor Name': adm.counsellor_name || counsellorMap.get(adm.counsellor_id || '')?.full_name || 'Unassigned',
+      'Counsellor Name': adm.counsellor_name || counsellorMap.get(adm.counsellor_id || '')?.full_name || 'Not Assigned',
       'Email': adm.email,
       'Phone': adm.phone,
       'Course Name': adm.course_name,
@@ -954,6 +966,20 @@ export default function AdmissionsPage() {
 
           <div className="flex flex-wrap items-center gap-2 max-w-full">
             <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+            <select
+              aria-label="Filter by Counsellor"
+              value={counsellorFilter}
+              onChange={(e) => setCounsellorFilter(e.target.value)}
+              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+            >
+              <option value="All">All Counsellors</option>
+              {availableCounsellors.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.full_name}
+                </option>
+              ))}
+              <option value="Unassigned">Unassigned</option>
+            </select>
             <span className="text-xs text-slate-500 font-medium">Status:</span>
             {['All', 'Confirmed', 'Active', 'Completed', 'On Hold'].map((st) => (
               <button
@@ -1165,9 +1191,61 @@ export default function AdmissionsPage() {
                         );
                       })()}
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <span className="text-xs text-slate-800 font-semibold">
-                          {adm.counsellor_name || (counsellorMap.get(adm.counsellor_id || '')?.full_name) || '—'}
-                        </span>
+                        {(() => {
+                          const resolvedCounsellorName =
+                            adm.counsellor_name?.trim() ||
+                            (adm.counsellor_id ? counsellorMap.get(adm.counsellor_id)?.full_name : undefined);
+                          if (resolvedCounsellorName) {
+                            return (
+                              <span className="text-xs text-slate-800 font-semibold">
+                                {resolvedCounsellorName}
+                              </span>
+                            );
+                          }
+                          if (canAssignCounsellor) {
+                            return (
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  aria-label={`Assign counsellor for ${adm.student_name}`}
+                                  defaultValue=""
+                                  disabled={assigningAdmissionId === adm.id}
+                                  onChange={async (e) => {
+                                    const nextId = e.target.value;
+                                    if (!nextId) return;
+                                    setAssigningAdmissionId(adm.id);
+                                    try {
+                                      const res = await fetch('/api/admissions', {
+                                        method: 'PATCH',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ admission_id: adm.id, counsellor_id: nextId }),
+                                      });
+                                      const json = await res.json();
+                                      if (!res.ok || !json.success) {
+                                        throw new Error(json.error || 'Failed to assign counsellor');
+                                      }
+                                      await refreshList();
+                                    } catch (err: any) {
+                                      alert(err?.message || 'Failed to assign counsellor');
+                                    } finally {
+                                      setAssigningAdmissionId(null);
+                                    }
+                                  }}
+                                  className="text-[11px] bg-amber-50 border border-amber-300 rounded px-2 py-1 text-amber-900 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                                >
+                                  <option value="">Not Assigned — Assign...</option>
+                                  {availableCounsellors.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.full_name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                          }
+                          return (
+                            <span className="text-xs text-slate-400 italic">Not Assigned</span>
+                          );
+                        })()}
                       </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         <p className="font-bold text-slate-900 text-xs">{formatINR(adm.net_payable)}</p>
@@ -1923,7 +2001,7 @@ export default function AdmissionsPage() {
                   </strong>
                 </p>
                 <p className="text-emerald-700 text-[11px]">
-                  Course: {formatCourseDisplay({ course_name: admissionSuccessModal.admission.course_name }).baseCourseName} | Mode: {formatTrainingMode(admissionSuccessModal.admission.training_mode) || 'Mode unavailable'} | Counsellor Name: <strong className="font-semibold text-emerald-950">{admissionSuccessModal.admission.counsellor_name || counsellorMap.get(admissionSuccessModal.admission.counsellor_id || '')?.full_name || '—'}</strong>
+                  Course: {formatCourseDisplay({ course_name: admissionSuccessModal.admission.course_name }).baseCourseName} | Mode: {formatTrainingMode(admissionSuccessModal.admission.training_mode) || 'Mode unavailable'} | Counsellor Name: <strong className="font-semibold text-emerald-950">{admissionSuccessModal.admission.counsellor_name || counsellorMap.get(admissionSuccessModal.admission.counsellor_id || '')?.full_name || 'Not Assigned'}</strong>
                 </p>
               </div>
             </div>

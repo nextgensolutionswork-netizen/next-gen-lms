@@ -125,11 +125,17 @@ export function visibleWorkflowSnapshot(
       result.admissions.map((a) => a.admission_number).filter(Boolean)
     );
 
-    result.students = (result.students || []).filter(
-      (s) =>
-        allowedAdmissionIds.has(s.admission_id) ||
-        allowedAdmissionNumbers.has(s.admission_number)
-    );
+    result.students = (result.students || []).filter((s) => {
+      if (allowedAdmissionIds.has(s.admission_id) || allowedAdmissionNumbers.has(s.admission_number)) {
+        return true;
+      }
+      if (!s.admission_id && s.counsellor_id) {
+        const canonicalStuCounsellorId =
+          resolveCanonicalCounsellorId(s.counsellor_id) || s.counsellor_id;
+        return canonicalStuCounsellorId === canonicalActorId || s.counsellor_id === actor.id;
+      }
+      return false;
+    });
     const allowedStudentIds = new Set(result.students.map((s) => s.id));
 
     result.studentPayments = (result.studentPayments || []).filter(
@@ -192,11 +198,20 @@ export function visibleWorkflowSnapshot(
       result.admissions.map((a) => a.admission_number).filter(Boolean)
     );
 
-    result.students = (result.students || []).filter(
-      (s) =>
-        allowedAdmissionIds.has(s.admission_id) ||
-        allowedAdmissionNumbers.has(s.admission_number)
-    );
+    result.students = (result.students || []).filter((s) => {
+      if (allowedAdmissionIds.has(s.admission_id) || allowedAdmissionNumbers.has(s.admission_number)) {
+        return true;
+      }
+      if (!s.admission_id && s.counsellor_id) {
+        const canonicalStuCounsellorId =
+          resolveCanonicalCounsellorId(s.counsellor_id) || s.counsellor_id;
+        return Boolean(
+          allowedCounsellorIds.has(s.counsellor_id) ||
+            (canonicalStuCounsellorId && allowedCounsellorIds.has(canonicalStuCounsellorId))
+        );
+      }
+      return false;
+    });
     const allowedStudentIds = new Set(result.students.map((s) => s.id));
 
     for (const key of [

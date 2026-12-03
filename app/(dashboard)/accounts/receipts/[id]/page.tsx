@@ -262,6 +262,16 @@ export default function ReceiptPrintPage() {
           <div>
             <p className="text-xs text-slate-500 uppercase tracking-wider font-semibold">Payment Details</p>
             <p className="font-bold text-slate-900">{receipt.course_name}</p>
+            {receipt.server_type && (
+              <div className="text-xs text-slate-700 mt-1 space-y-0.5">
+                <p>Server Type: <strong>{receipt.server_type === 'SAP_ECC' ? 'SAP ECC' : receipt.server_type === 'SAP_S4HANA' ? 'SAP S/4HANA' : receipt.server_type}</strong></p>
+                {receipt.server_validity_months && (
+                  <p>Validity: <strong>{receipt.server_validity_months} month{receipt.server_validity_months > 1 ? 's' : ''}</strong></p>
+                )}
+                {receipt.server_start_date && <p>Start Date: <strong>{formatDate(receipt.server_start_date)}</strong></p>}
+                {receipt.server_expiry_date && <p>Expiry Date: <strong>{formatDate(receipt.server_expiry_date)}</strong></p>}
+              </div>
+            )}
             <p className="text-slate-600">Payment mode: {receipt.payment_mode}</p>
             <p className="text-slate-600 font-mono text-xs">Reference: {receipt.transaction_reference || '—'}</p>
           </div>

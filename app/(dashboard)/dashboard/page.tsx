@@ -601,6 +601,51 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* SAP Server Entitlements & Fee Category Collections (Section E) */}
+      {metricsResponse?.metrics?.sapServerMetrics && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">SAP Server Entitlements &amp; Add-on Collections</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <p className="text-slate-500">Complimentary Entitlements</p>
+              <p className="text-lg font-bold text-slate-900">{metricsResponse.metrics.sapServerMetrics.totalComplimentaryEntitlements}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+              <p className="text-amber-700">Pending Server Allocations</p>
+              <p className="text-lg font-bold text-amber-900">{metricsResponse.metrics.sapServerMetrics.pendingServerAllocations}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+              <p className="text-emerald-700">Active Complimentary</p>
+              <p className="text-lg font-bold text-emerald-900">{metricsResponse.metrics.sapServerMetrics.activeComplimentaryServers}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200">
+              <p className="text-blue-700">Active Paid Servers</p>
+              <p className="text-lg font-bold text-blue-900">{metricsResponse.metrics.sapServerMetrics.activePaidServers}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-orange-50 border border-orange-200">
+              <p className="text-orange-700">Expiring (≤7d) / Expired</p>
+              <p className="text-lg font-bold text-orange-900">
+                {metricsResponse.metrics.sapServerMetrics.expiringServers} / {metricsResponse.metrics.sapServerMetrics.expiredServers}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200">
+              <p className="text-indigo-700">ECC Renewal Collections</p>
+              <p className="text-lg font-bold text-indigo-900">{formatINR(metricsResponse.metrics.sapServerMetrics.eccRenewalCollections)}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200">
+              <p className="text-indigo-700">S/4HANA Renewal Collections</p>
+              <p className="text-lg font-bold text-indigo-900">{formatINR(metricsResponse.metrics.sapServerMetrics.s4hanaRenewalCollections)}</p>
+            </div>
+            <div className="p-3 rounded-lg bg-purple-50 border border-purple-200">
+              <p className="text-purple-700">Rejoining Fee Collections</p>
+              <p className="text-lg font-bold text-purple-900">{formatINR(metricsResponse.metrics.sapServerMetrics.rejoiningFeeCollections)}</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Main Content: Admissions & Collections Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Admissions */}

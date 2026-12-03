@@ -53,6 +53,11 @@ export interface UnifiedPaymentRecord extends Omit<Payment, 'status'> {
   fee_id?: string;
   payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category?: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  server_validity_months?: number;
+  server_start_date?: string;
+  server_expiry_date?: string;
+  sap_allocation_id?: string;
   enrollment_id?: string;
   raw_id?: string;
   student_payment_id?: string;
@@ -240,6 +245,11 @@ export function unifyDualLedgerPayments(
       fee_account_id: fee?.fee_account_id || existing?.fee_account_id || `fa-${sp.fee_id}`,
       payment_category: sp.payment_category || existing?.payment_category || normalizePaymentCategory(sp.fee_category),
       fee_category: sp.fee_category || (sp.payment_category ? getPaymentCategoryLabel(sp.payment_category) : course?.course_name || existing?.fee_category || 'Course Fee'),
+      server_type: sp.server_type ?? existing?.server_type,
+      server_validity_months: sp.server_validity_months ?? existing?.server_validity_months,
+      server_start_date: sp.server_start_date ?? existing?.server_start_date,
+      server_expiry_date: sp.server_expiry_date ?? existing?.server_expiry_date,
+      sap_allocation_id: sp.sap_allocation_id ?? existing?.sap_allocation_id,
       installment_id: sp.installment_id || existing?.installment_id,
       enrollment_id: sp.enrollment_id || existing?.enrollment_id,
       course_id: courseId,

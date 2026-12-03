@@ -680,6 +680,11 @@ export interface Payment {
   course_name?: string;
   payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category?: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  server_validity_months?: number;
+  server_start_date?: string;
+  server_expiry_date?: string;
+  sap_allocation_id?: string;
   amount: number;
   payment_date: string;
   payment_mode: PaymentMethod;
@@ -713,6 +718,11 @@ export interface Receipt {
   course_name: string;
   payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category?: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  server_validity_months?: number;
+  server_start_date?: string;
+  server_expiry_date?: string;
+  sap_allocation_id?: string;
   payment_amount: number;
   payment_mode: PaymentMethod;
   transaction_reference?: string | null;
@@ -1074,6 +1084,7 @@ export interface SapServerSystem {
 export interface SapServerAllocation {
   id: string;
   student_id: string;
+  enrollment_id?: string;
   student_name: string;
   admission_number: string;
   course_id: string;
@@ -1086,9 +1097,25 @@ export interface SapServerAllocation {
   client_number: string;
   sap_user_id: string;
   sap_password: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  is_complimentary?: boolean;
+  entitlement_amount?: number;
+  entitlement_months?: number;
+  entitlement_key?: string;
+  complimentary_consumed?: boolean;
+  activated_at?: string;
+  applied_payment_ids?: string[];
   valid_from: string;
   valid_to: string;
-  status: 'Active' | 'Expired' | 'Revoked' | 'Suspended' | 'Cancelled';
+  status:
+    | 'Pending Allocation'
+    | 'Active – Complimentary'
+    | 'Active – Paid'
+    | 'Active'
+    | 'Expired'
+    | 'Suspended'
+    | 'Revoked'
+    | 'Cancelled';
   allocated_by: string;
   created_at: string;
   updated_at: string;
@@ -1552,6 +1579,11 @@ export interface StudentPaymentRecord {
   counsellor_name?: string;
   payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  server_validity_months?: number;
+  server_start_date?: string;
+  server_expiry_date?: string;
+  sap_allocation_id?: string;
   amount_paid: number;
   payment_date: string;
   next_due_date?: string | null;

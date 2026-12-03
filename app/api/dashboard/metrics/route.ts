@@ -187,6 +187,7 @@ export async function GET(request: NextRequest) {
       leads,
       batches: liveBatches,
       batchStudents: liveBatchStudents,
+      sapAllocations: store.sapAllocations || [],
       jobOpenings: liveJobOpenings,
     });
 
@@ -228,6 +229,7 @@ export async function GET(request: NextRequest) {
             conversionRate: aggregated.conversionRate,
           },
           courseBreakdown: aggregated.courseBreakdown,
+          sapServerMetrics: aggregated.sapServerMetrics,
           lifetime: {
             totalStudents: aggregated.totalStudents,
             activeStudents: aggregated.activeStudents,

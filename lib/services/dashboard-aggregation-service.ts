@@ -15,7 +15,8 @@ import {
 } from '@/lib/utils/dashboard-metrics';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
-import type { Admission, Course, Lead, Student } from '@/types';
+import { computeSapServerMetrics, type SapServerDashboardMetrics } from '@/lib/services/sap-entitlement-service';
+import type { Admission, Course, Lead, SapServerAllocation, Student } from '@/types';
 
 export interface DashboardAggregationInput {
   period: DashboardPeriod;
@@ -37,6 +38,7 @@ export interface DashboardAggregationInput {
   leads: readonly Lead[];
   batches: readonly any[];
   batchStudents?: readonly any[];
+  sapAllocations?: readonly SapServerAllocation[];
   jobOpenings: readonly any[];
 }
 
@@ -74,6 +76,7 @@ export interface DashboardAggregationResult {
   activeBatches: number;
   upcomingDemos: number;
   activeJobOpenings: number;
+  sapServerMetrics: SapServerDashboardMetrics;
 }
 
 function safeAmount(val: unknown): number {
@@ -293,6 +296,15 @@ export function computeExecutiveDashboardMetrics(
   const upcomingDemos = leads.filter((l) => l.stage === 'Demo Scheduled').length;
   const activeJobOpenings = (input.jobOpenings || []).filter((j: any) => j.status === 'Open').length;
 
+  const scopedAllocations = (input.sapAllocations || []).filter((a) =>
+    authorizedStudentIds.has(a.student_id)
+  );
+  const sapServerMetrics: SapServerDashboardMetrics = computeSapServerMetrics(
+    scopedAllocations,
+    allUnifiedPayments,
+    now
+  );
+
   return {
     allUnifiedPayments,
     periodPayments,
@@ -314,6 +326,7 @@ export function computeExecutiveDashboardMetrics(
     conversionRate,
     totalStudents,
     activeStudents,
+    sapServerMetrics,
     totalCourses,
     activeBatches,
     upcomingDemos,

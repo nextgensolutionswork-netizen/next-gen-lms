@@ -52,9 +52,13 @@ import { exportCollectionsToExcel } from '@/lib/utils/excel-export';
 import { getAuthorizedBankAccounts, findBankAccountByHolder, formatBankAccountPresetLabel } from '@/lib/utils/bank-autofill';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import {
+  addCalendarMonthsYmd,
+  calculateServerFeeAmount,
   getPaymentCategoryLabel,
   normalizePaymentCategory,
+  SAP_SERVER_PRICING,
   type PaymentCategoryCode,
+  type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
 
 function safeAmount(val: unknown): number {
@@ -123,7 +127,27 @@ export default function PaymentsPage() {
 
   // Collect Payment Form State (Centralized Fee based)
   const [selectedPaymentCategory, setSelectedPaymentCategory] = React.useState<PaymentCategoryCode>('COURSE_FEE');
-  const isAddonPaymentCategory = selectedPaymentCategory === 'SERVER_FEE' || selectedPaymentCategory === 'REJOINING_FEE';
+  const [serverType, setServerType] = React.useState<SapServerTypeCode | ''>('');
+  const [serverValidityMonths, setServerValidityMonths] = React.useState<number>(3);
+  const [serverStartDate, setServerStartDate] = React.useState<string>(actualPaymentDate());
+  const isServerFeeCategory = selectedPaymentCategory === 'SERVER_FEE';
+  const isAddonPaymentCategory = isServerFeeCategory || selectedPaymentCategory === 'REJOINING_FEE';
+  const computedServerAmount = React.useMemo(() => {
+    if (!isServerFeeCategory || !serverType) return 0;
+    try {
+      return calculateServerFeeAmount(serverType, serverValidityMonths);
+    } catch {
+      return 0;
+    }
+  }, [isServerFeeCategory, serverType, serverValidityMonths]);
+  const computedServerExpiryDate = React.useMemo(() => {
+    if (!isServerFeeCategory || !serverType || !serverStartDate) return '';
+    try {
+      return addCalendarMonthsYmd(serverStartDate, serverValidityMonths);
+    } catch {
+      return '';
+    }
+  }, [isServerFeeCategory, serverType, serverStartDate, serverValidityMonths]);
   const approvedFees = (store.studentFees || []).filter(
     (f) => f.approval_status === 'Approved' && (isAddonPaymentCategory || f.outstanding_amount > 0)
   );
@@ -331,6 +355,17 @@ export default function PaymentsPage() {
       return;
     }
 
+    if (isServerFeeCategory && !serverType) {
+      setErrorMessage('Please select a Server Type (SAP ECC or SAP S/4HANA) for Server Fee payments.');
+      return;
+    }
+
+    const effectiveAmountPaid = isServerFeeCategory ? computedServerAmount : amount;
+    if (!Number.isFinite(effectiveAmountPaid) || effectiveAmountPaid <= 0) {
+      setErrorMessage('Please enter a valid payment amount greater than zero.');
+      return;
+    }
+
     if (paymentMode !== 'Cash' && !isValidPaymentReference(txnRef)) {
       setErrorMessage(PAYMENT_REFERENCE_ERROR);
       return;
@@ -359,7 +394,7 @@ export default function PaymentsPage() {
           fee_id: selectedFee.id,
           student_id: selectedFee.student_id,
           enrollment_id: selectedFee.enrollment_id || selectedFee.admission_number,
-          amount_paid: amount,
+          amount_paid: effectiveAmountPaid,
           payment_mode: paymentMode,
           payment_date: date,
           next_due_date: validatedNextDueDate,
@@ -371,6 +406,14 @@ export default function PaymentsPage() {
           fee_category: isAddonPaymentCategory
             ? getPaymentCategoryLabel(selectedPaymentCategory)
             : selectedFee.fee_category,
+          ...(isServerFeeCategory && serverType
+            ? {
+                server_type: serverType,
+                server_validity_months: serverValidityMonths,
+                server_start_date: serverStartDate,
+                server_expiry_date: computedServerExpiryDate || undefined,
+              }
+            : {}),
           our_bank_profile_id: paymentMode !== 'Cash' && selectedBankAccountId !== 'custom' ? selectedBankAccountId : undefined,
           our_bank_name: paymentMode !== 'Cash' ? ourBankName : undefined,
           our_bank_account_name: paymentMode !== 'Cash' ? ourBankAccountName : undefined,
@@ -1110,7 +1153,15 @@ export default function PaymentsPage() {
               onChange={(e) => {
                 const nextCat = e.target.value as PaymentCategoryCode;
                 setSelectedPaymentCategory(nextCat);
-                if (nextCat === 'SERVER_FEE' || nextCat === 'REJOINING_FEE') {
+                if (nextCat === 'SERVER_FEE') {
+                  setNextDueDate('');
+                  setNextDueDateError(null);
+                  const nextType = serverType || 'SAP_ECC';
+                  setServerType(nextType);
+                  const defaultMonths = SAP_SERVER_PRICING[nextType].unitMonths;
+                  setServerValidityMonths(defaultMonths);
+                  setAmount(calculateServerFeeAmount(nextType, defaultMonths));
+                } else if (nextCat === 'REJOINING_FEE') {
                   setNextDueDate('');
                   setNextDueDateError(null);
                 }
@@ -1127,6 +1178,77 @@ export default function PaymentsPage() {
               </p>
             )}
           </div>
+
+          {isServerFeeCategory && (
+            <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Server Type *
+                  </label>
+                  <select
+                    required
+                    value={serverType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as SapServerTypeCode;
+                      setServerType(nextType);
+                      if (nextType) {
+                        const defaultMonths = SAP_SERVER_PRICING[nextType].unitMonths;
+                        setServerValidityMonths(defaultMonths);
+                        setAmount(calculateServerFeeAmount(nextType, defaultMonths));
+                      }
+                    }}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                  >
+                    <option value="">Select Server Type...</option>
+                    <option value="SAP_ECC">SAP ECC (₹1,000 / 3 Months)</option>
+                    <option value="SAP_S4HANA">SAP S/4HANA (₹1,000 / 1 Month)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Server Validity *
+                  </label>
+                  <select
+                    required
+                    disabled={!serverType}
+                    value={serverValidityMonths}
+                    onChange={(e) => {
+                      const nextMonths = Number(e.target.value);
+                      setServerValidityMonths(nextMonths);
+                      if (serverType) {
+                        setAmount(calculateServerFeeAmount(serverType, nextMonths));
+                      }
+                    }}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                  >
+                    {(serverType ? SAP_SERVER_PRICING[serverType].validityOptions : [3]).map((m) => (
+                      <option key={m} value={m}>
+                        {m} Month{m > 1 ? 's' : ''} {serverType ? `— ${formatINR(calculateServerFeeAmount(serverType, m))}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Input
+                  label="Server Start Date *"
+                  type="date"
+                  value={serverStartDate}
+                  onChange={(e) => setServerStartDate(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Server Expiry Date (Auto)"
+                  type="date"
+                  value={computedServerExpiryDate}
+                  readOnly
+                  disabled
+                />
+              </div>
+              <p className="text-[11px] text-indigo-700">
+                Server validity activates or extends from existing active expiry only after accountant payment approval.
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
@@ -1202,12 +1324,15 @@ export default function PaymentsPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Payment Amount (₹) *"
+              label={isServerFeeCategory ? 'Payment Amount (₹) (Auto-calculated) *' : 'Payment Amount (₹) *'}
               type="number"
               min={1}
               max={isAddonPaymentCategory ? undefined : selectedFee?.outstanding_amount || 100000}
-              value={amount}
+              value={isServerFeeCategory ? computedServerAmount : amount}
+              readOnly={isServerFeeCategory}
+              disabled={isServerFeeCategory}
               onChange={(e) => {
+                if (isServerFeeCategory) return;
                 const nextAmt = Number(e.target.value);
                 setAmount(nextAmt);
                 if (selectedFee && nextAmt >= currentOutstanding) {

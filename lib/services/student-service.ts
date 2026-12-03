@@ -27,7 +27,7 @@ export async function getStudents(filters?: {
     }
     store.students = json.students;
   } else if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
     const { data, error } = await supabase.from('students').select('*').order('created_at', { ascending: false });
     if (signal?.aborted) throw new Error('Student lookup cancelled.');
     if (error) {
@@ -92,7 +92,7 @@ export async function getStudentById(id: string): Promise<Student | undefined> {
   }
 
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
     const reference = String(id).trim();
     const column = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference) ? 'id' : 'student_code';
     const { data, error } = await supabase.from('students').select('*').eq(column, reference).maybeSingle();

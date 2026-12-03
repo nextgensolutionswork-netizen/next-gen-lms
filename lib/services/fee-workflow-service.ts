@@ -13,11 +13,18 @@ import { forwardApprovedPaymentToOnboarding, forwardSubmittedPaymentToOnboarding
 import { receiptAmounts } from './receipt-amounts';
 import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import {
+  addCalendarMonthsYmd,
+  calculateServerFeeAmount,
   getPaymentCategoryLabel,
+  getSapServerTypeLabel,
   isNonCourseAddonPayment,
   normalizePaymentCategory,
+  validateServerValidityMonths,
   type PaymentCategoryCode,
+  type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
+import { getEffectiveSapAllocationStatus } from '@/lib/utils/sap-server-status';
+import { applyVerifiedServerFeePayment } from './sap-entitlement-service';
 import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_LOGO_PATH,
@@ -943,6 +950,10 @@ export class FeeWorkflowService {
       our_upi_details?: string;
       payment_category?: PaymentCategoryCode;
       fee_category?: string;
+      server_type?: SapServerTypeCode;
+      server_validity_months?: number;
+      server_start_date?: string;
+      server_expiry_date?: string;
     },
     recorderUserId: string,
     recorderRole = 'counsellor'
@@ -993,6 +1004,33 @@ export class FeeWorkflowService {
     const effectiveFeeCategory = isAddonCategory
       ? getPaymentCategoryLabel(paymentCategory)
       : fee.fee_category;
+
+    let validatedServerType: SapServerTypeCode | undefined;
+    let validatedServerMonths: number | undefined;
+    let validatedServerStartDate: string | undefined;
+    let computedServerExpiryDate: string | undefined;
+
+    if (paymentCategory === 'SERVER_FEE') {
+      if (input.server_type !== 'SAP_ECC' && input.server_type !== 'SAP_S4HANA') {
+        throw new Error('Server Type (SAP ECC or SAP S/4HANA) is required for Server Fee payments.');
+      }
+      if (!input.server_validity_months) {
+        throw new Error('Server validity duration is required for Server Fee payments.');
+      }
+      if (!input.server_start_date || !/^\d{4}-\d{2}-\d{2}$/.test(input.server_start_date)) {
+        throw new Error('Valid Server Start Date (YYYY-MM-DD) is required for Server Fee payments.');
+      }
+      validatedServerType = input.server_type;
+      validatedServerMonths = validateServerValidityMonths(validatedServerType, input.server_validity_months);
+      validatedServerStartDate = input.server_start_date;
+      const expectedServerAmount = calculateServerFeeAmount(validatedServerType, validatedServerMonths);
+      if (Math.abs(amountPaid - expectedServerAmount) > 0.01) {
+        throw new Error(
+          `Invalid Server Fee amount: ${getSapServerTypeLabel(validatedServerType)} for ${validatedServerMonths} month${validatedServerMonths > 1 ? 's' : ''} must be ₹${expectedServerAmount.toLocaleString('en-IN')}.`
+        );
+      }
+      computedServerExpiryDate = addCalendarMonthsYmd(validatedServerStartDate, validatedServerMonths);
+    }
 
     this.validatePaymentDetails(
       fee,
@@ -1067,6 +1105,12 @@ export class FeeWorkflowService {
       counsellor_name: matchedAdmission?.counsellor_name || fee.counsellor_name,
       payment_category: paymentCategory,
       fee_category: effectiveFeeCategory,
+      ...(validatedServerType ? {
+        server_type: validatedServerType,
+        server_validity_months: validatedServerMonths,
+        server_start_date: validatedServerStartDate,
+        server_expiry_date: computedServerExpiryDate,
+      } : {}),
       amount_paid: amountPaid,
       payment_date: paymentDate,
       ...(validatedNextDueDate !== undefined ? { next_due_date: validatedNextDueDate } : {}),
@@ -1145,6 +1189,15 @@ export class FeeWorkflowService {
     updates = normalizePaymentFields({ ...updates, payment_mode: updates.payment_mode || payment.payment_mode });
     validatePaymentEntry({ ...payment, ...updates });
     const isAddonCategory = isNonCourseAddonPayment(payment);
+    if (payment.payment_category === 'SERVER_FEE' && payment.server_type && payment.server_validity_months) {
+      const targetAmt = updates.amount_paid ?? payment.amount_paid;
+      const expectedAmt = calculateServerFeeAmount(payment.server_type, payment.server_validity_months);
+      if (Math.abs(targetAmt - expectedAmt) > 0.01) {
+        throw new Error(
+          `Invalid Server Fee amount: ${getSapServerTypeLabel(payment.server_type)} for ${payment.server_validity_months} month(s) must be ₹${expectedAmt.toLocaleString('en-IN')}.`
+        );
+      }
+    }
     this.validatePaymentDetails(
       fee,
       updates.amount_paid ?? payment.amount_paid,
@@ -1299,6 +1352,15 @@ export class FeeWorkflowService {
     if (!fee) throw new Error(`Associated fee ${payment.fee_id} not found.`);
     assertSameTenant(accountantUser, payment);
     assertSameTenant(accountantUser, fee);
+    if (payment.payment_category === 'SERVER_FEE' && payment.server_type && payment.server_validity_months) {
+      const expectedAmt = calculateServerFeeAmount(payment.server_type, payment.server_validity_months);
+      if (Math.abs(payment.amount_paid - expectedAmt) > 0.01) {
+        throw new Error(
+          `Invalid Server Fee amount: ${getSapServerTypeLabel(payment.server_type)} for ${payment.server_validity_months} month(s) must be ₹${expectedAmt.toLocaleString('en-IN')}.`
+        );
+      }
+    }
+
     this.validatePaymentDetails(
       fee,
       payment.amount_paid,
@@ -1427,6 +1489,14 @@ export class FeeWorkflowService {
     return payment;
   }
 
+  private activateOrExtendSapAllocationForPayment(
+    payment: StudentPaymentRecord,
+    fee: StudentFee,
+    verifierUserId: string
+  ): void {
+    applyVerifiedServerFeePayment(payment, fee, verifierUserId);
+  }
+
   /**
    * Finalize a verified payment: update fee paid/outstanding, ledger, and issue a payment receipt
    */
@@ -1528,6 +1598,11 @@ export class FeeWorkflowService {
       student.paid_amount = Number(((student.paid_amount || 0) + payment.amount_paid).toFixed(2));
       student.outstanding_amount = Math.max(0, Number(((student.outstanding_amount || 0) - payment.amount_paid).toFixed(2)));
       student.updated_at = now;
+    }
+
+    // 1d-bis. Activate or extend SAP Server Allocation only upon accountant approval
+    if (payment.payment_category === 'SERVER_FEE' && payment.server_type && payment.server_validity_months) {
+      this.activateOrExtendSapAllocationForPayment(payment, fee, verifierUserId);
     }
 
     // 1e. Synchronize Next Payment Due Date & Audit Trail
@@ -1642,8 +1717,15 @@ export class FeeWorkflowService {
       admission_number: fee.admission_number,
       payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
       fee_category: payment.fee_category || fee.fee_category,
+      ...(payment.server_type ? {
+        server_type: payment.server_type,
+        server_validity_months: payment.server_validity_months,
+        server_start_date: payment.server_start_date,
+        server_expiry_date: payment.server_expiry_date,
+        sap_allocation_id: payment.sap_allocation_id,
+      } : {}),
       course_name: isAddonFee
-        ? `${fee.course_name || fee.sap_module || fee.fee_category} — ${payment.fee_category || getPaymentCategoryLabel(payment.payment_category)}`
+        ? `${fee.course_name || fee.sap_module || fee.fee_category} — ${payment.server_type ? `${getSapServerTypeLabel(payment.server_type)} (${payment.server_validity_months}m)` : payment.fee_category || getPaymentCategoryLabel(payment.payment_category)}`
         : fee.course_name || fee.sap_module || fee.fee_category,
       payment_amount: payment.amount_paid,
       payment_mode: payment.payment_mode,
@@ -1708,6 +1790,13 @@ export class FeeWorkflowService {
         course_name: fee.course_name || feeAccount.course_name,
         payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
         fee_category: payment.fee_category || fee.fee_category,
+        ...(payment.server_type ? {
+          server_type: payment.server_type,
+          server_validity_months: payment.server_validity_months,
+          server_start_date: payment.server_start_date,
+          server_expiry_date: payment.server_expiry_date,
+          sap_allocation_id: payment.sap_allocation_id,
+        } : {}),
         amount: payment.amount_paid,
         payment_date: payment.payment_date,
         payment_mode: payment.payment_mode,
@@ -1728,6 +1817,13 @@ export class FeeWorkflowService {
         amount: payment.amount_paid, receipt_number: receiptNumber, status: 'Success',
         payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
         fee_category: payment.fee_category || fee.fee_category,
+        ...(payment.server_type ? {
+          server_type: payment.server_type,
+          server_validity_months: payment.server_validity_months,
+          server_start_date: payment.server_start_date,
+          server_expiry_date: payment.server_expiry_date,
+          sap_allocation_id: payment.sap_allocation_id,
+        } : {}),
         payment_mode: payment.payment_mode, payment_date: payment.payment_date,
         transaction_reference: payment.payment_mode === 'Cash' ? null : payment.transaction_reference || payment.bank_upi_reference,
         our_bank_name: payment.verified_our_bank_name || payment.our_bank_name,

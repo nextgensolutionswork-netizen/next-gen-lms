@@ -23,6 +23,7 @@ import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/fo
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { ensureOnboardingCaseForAdmission } from './onboarding-service';
 import { feeWorkflowService } from './fee-workflow-service';
+import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type { StudentPaymentRecord } from '@/types';
 import { validatePhoneNumber, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
@@ -882,6 +883,11 @@ export async function createAdmissionWorkflow(
     }
   }
 
+  // Grant complimentary SAP ECC (3m, ₹0) and SAP S/4HANA (1m, ₹0) server entitlements idempotently
+  if (newAdmission.status === 'Confirmed') {
+    grantComplimentaryServerEntitlements(newAdmission, newStudent, performingUser.id);
+  }
+
   // Persist state to disk (ensures no data loss on restarts/cold starts)
   store.persist();
 
@@ -915,6 +921,7 @@ export async function createAdmissionWorkflow(
       net_payable: newAdmission.net_payable,
       payment_plan: newAdmission.payment_plan,
       counsellor_id: newAdmission.counsellor_id,
+      counsellor_name: newAdmission.counsellor_name || null,
       status: newAdmission.status,
     });
     if (admErr) {

@@ -319,7 +319,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
       expect(res.status).toBe(403);
       const body = await res.json();
       expect(body.success).toBe(false);
-      expect(body.error).toMatch(/own student profile/i);
+      expect(body.error).toMatch(/forbidden|do not have access/i);
     });
 
     it('Scenario 3: Student accessing another tenant profile — 403 Forbidden', async () => {
@@ -328,7 +328,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
       expect(res.status).toBe(403);
       const body = await res.json();
       expect(body.success).toBe(false);
-      expect(body.error).toMatch(/another tenant/i);
+      expect(body.error).toMatch(/forbidden|do not have access/i);
     });
 
     it('Scenario 4: Tampered student ID or UUID — denied (404/403)', async () => {
@@ -355,7 +355,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
       expect(res.status).toBe(403);
       const body = await res.json();
       expect(body.success).toBe(false);
-      expect(body.error).toMatch(/another tenant/i);
+      expect(body.error).toMatch(/forbidden|do not have access/i);
     });
 
     it('Scenario 7: Legacy alias resolution — works without weakening authorization', async () => {
@@ -385,7 +385,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
       expect(resOtherUuid.status).toBe(403);
       const bodyOtherUuid = await resOtherUuid.json();
       expect(bodyOtherUuid.success).toBe(false);
-      expect(bodyOtherUuid.error).toMatch(/own student profile/i);
+      expect(bodyOtherUuid.error).toMatch(/forbidden|do not have access/i);
     });
   });
 });

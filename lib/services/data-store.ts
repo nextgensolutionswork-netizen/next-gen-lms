@@ -464,6 +464,11 @@ class InstituteDataStore {
           counsellor_name: matchingAdm?.counsellor_name || matchingFee?.counsellor_name,
           payment_category: p.payment_category,
           fee_category: p.fee_category || matchingFee?.fee_category || 'Course Fee',
+          server_type: p.server_type,
+          server_validity_months: p.server_validity_months,
+          server_start_date: p.server_start_date,
+          server_expiry_date: p.server_expiry_date,
+          sap_allocation_id: p.sap_allocation_id,
           amount_paid: p.amount,
           payment_date: p.payment_date,
           payment_mode: p.payment_mode,
@@ -507,6 +512,11 @@ class InstituteDataStore {
         legacyP.payment_mode = sp.payment_mode;
         legacyP.payment_category = sp.payment_category ?? legacyP.payment_category;
         legacyP.fee_category = sp.fee_category ?? legacyP.fee_category;
+        legacyP.server_type = sp.server_type ?? legacyP.server_type;
+        legacyP.server_validity_months = sp.server_validity_months ?? legacyP.server_validity_months;
+        legacyP.server_start_date = sp.server_start_date ?? legacyP.server_start_date;
+        legacyP.server_expiry_date = sp.server_expiry_date ?? legacyP.server_expiry_date;
+        legacyP.sap_allocation_id = sp.sap_allocation_id ?? legacyP.sap_allocation_id;
         legacyP.transaction_reference = sp.payment_mode === 'Cash' ? null : sp.transaction_reference || sp.bank_upi_reference || legacyP.transaction_reference;
         if (sp.our_bank_name) legacyP.our_bank_name = sp.our_bank_name;
         if (sp.our_bank_account_name) legacyP.our_bank_account_name = sp.our_bank_account_name;
@@ -529,6 +539,11 @@ class InstituteDataStore {
           course_name: matchingFa?.course_name || matchingFee?.course_name || sp.fee_category,
           payment_category: sp.payment_category,
           fee_category: sp.fee_category,
+          server_type: sp.server_type,
+          server_validity_months: sp.server_validity_months,
+          server_start_date: sp.server_start_date,
+          server_expiry_date: sp.server_expiry_date,
+          sap_allocation_id: sp.sap_allocation_id,
           amount: sp.amount_paid,
           payment_date: sp.payment_date,
           payment_mode: sp.payment_mode,

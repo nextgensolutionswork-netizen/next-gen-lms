@@ -10,7 +10,7 @@ import {
   resolveReceiptTerms,
 } from '@/lib/constants/branding';
 import { isPaymentApproved } from '@/lib/utils/dashboard-metrics';
-import { getPaymentCategoryLabel, isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
+import { getPaymentCategoryLabel, getSapServerTypeLabel, isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
 
 export type PaymentEmailStatus = 'pending' | 'sent' | 'failed' | 'retrying' | 'skipped';
 export type PaymentEmailTriggerType = 'auto' | 'manual_resend' | 'queue_retry';
@@ -77,6 +77,10 @@ export interface PaymentEmailContext {
   totalAmountPaid: number;
   outstandingBalance: number;
   nextDueDate?: string | null;
+  serverType?: string | null;
+  serverValidityMonths?: number | null;
+  serverStartDate?: string | null;
+  serverExpiryDate?: string | null;
   receipt?: Receipt;
 }
 
@@ -171,6 +175,16 @@ export function buildPaymentConfirmationEmailContent(ctx: PaymentEmailContext): 
     ['Payment Date', paymentDateStr],
     ['Payment Mode', ctx.paymentMode],
     ['Amount Received', amountStr],
+    ...(ctx.serverType
+      ? [
+          ['Server Type', getSapServerTypeLabel(ctx.serverType)] as [string, string],
+          ...(ctx.serverValidityMonths
+            ? [['Server Validity', `${ctx.serverValidityMonths} month${ctx.serverValidityMonths > 1 ? 's' : ''}`] as [string, string]]
+            : []),
+          ...(ctx.serverStartDate ? [['Server Start Date', formatISTDate(ctx.serverStartDate)] as [string, string]] : []),
+          ...(ctx.serverExpiryDate ? [['Server Expiry Date', formatISTDate(ctx.serverExpiryDate)] as [string, string]] : []),
+        ]
+      : []),
     ['Total Course Fee', totalFeeStr],
     ['Total Amount Paid', totalPaidStr],
     ['Outstanding Balance', balanceStr],
@@ -480,6 +494,10 @@ export async function resolvePaymentEmailContext(
       totalAmountPaid,
       outstandingBalance,
       nextDueDate,
+      serverType: payment?.server_type || receipt?.server_type || null,
+      serverValidityMonths: payment?.server_validity_months || receipt?.server_validity_months || null,
+      serverStartDate: payment?.server_start_date || receipt?.server_start_date || null,
+      serverExpiryDate: payment?.server_expiry_date || receipt?.server_expiry_date || null,
       receipt: receipt
         ? {
             ...receipt,

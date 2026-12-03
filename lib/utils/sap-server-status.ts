@@ -2,12 +2,23 @@ import { getInstituteTimezone, getTodayInInstituteTimezone, isValidYMD } from '.
 import type { SapServerAllocation } from '@/types';
 
 export type EffectiveSapAllocationStatus =
+  | 'Pending Allocation'
+  | 'Active – Complimentary'
+  | 'Active – Paid'
   | 'Active'
   | 'Expired'
   | 'Revoked'
   | 'Suspended'
   | 'Cancelled'
   | 'Future';
+
+export function isEffectiveActiveSapStatus(status: EffectiveSapAllocationStatus | string): boolean {
+  return (
+    status === 'Active' ||
+    status === 'Active – Complimentary' ||
+    status === 'Active – Paid'
+  );
+}
 
 export interface EffectiveStatusOptions {
   referenceDate?: Date;
@@ -60,15 +71,17 @@ export function getEffectiveSapAllocationStatus(
     status?: string | null;
     valid_from?: string | null;
     valid_to?: string | null;
+    is_complimentary?: boolean;
   },
   options?: EffectiveStatusOptions
 ): EffectiveSapAllocationStatus {
   const storedStatus = alloc.status?.trim() || '';
 
-  // 1. Administrative / Terminal status precedence
+  // 1. Administrative / Terminal / Pending Allocation status precedence
   if (storedStatus === 'Revoked') return 'Revoked';
   if (storedStatus === 'Suspended') return 'Suspended';
   if (storedStatus === 'Cancelled') return 'Cancelled';
+  if (storedStatus === 'Pending Allocation') return 'Pending Allocation';
 
   // 2. Missing or malformed dates check (strict policy: never silently grant active access)
   if (!isValidDateOrTimestamp(alloc.valid_from) || !isValidDateOrTimestamp(alloc.valid_to)) {
@@ -117,6 +130,10 @@ export function getEffectiveSapAllocationStatus(
   }
 
   // 6. Active
+  if (storedStatus === 'Active – Paid') return 'Active – Paid';
+  if (storedStatus === 'Active – Complimentary') return 'Active – Complimentary';
+  if (alloc.is_complimentary === true) return 'Active – Complimentary';
+  if (alloc.is_complimentary === false) return 'Active – Paid';
   return 'Active';
 }
 
@@ -126,15 +143,19 @@ export function getEffectiveSapAllocationStatus(
  */
 export function isAllocationMatchingFilter(
   alloc: SapServerAllocation,
-  statusFilter: 'All' | 'Active' | 'Expired' | 'Revoked' | 'Future',
+  statusFilter: 'All' | 'Pending Allocation' | 'Active' | 'Expired' | 'Revoked' | 'Future',
   options?: EffectiveStatusOptions
 ): boolean {
   if (statusFilter === 'All') return true;
 
   const effective = getEffectiveSapAllocationStatus(alloc, options);
 
+  if (statusFilter === 'Pending Allocation') {
+    return effective === 'Pending Allocation';
+  }
+
   if (statusFilter === 'Active') {
-    return effective === 'Active';
+    return isEffectiveActiveSapStatus(effective);
   }
 
   if (statusFilter === 'Expired') {
@@ -154,7 +175,10 @@ export function isAllocationMatchingFilter(
 
 export interface SapAllocationStatusCounts {
   all: number;
+  pendingAllocation: number;
   active: number;
+  activeComplimentary: number;
+  activePaid: number;
   expired: number;
   revoked: number;
   future: number;
@@ -167,15 +191,22 @@ export function getSapAllocationStatusCounts(
   allocations: SapServerAllocation[],
   options?: EffectiveStatusOptions
 ): SapAllocationStatusCounts {
+  let pendingAllocation = 0;
   let active = 0;
+  let activeComplimentary = 0;
+  let activePaid = 0;
   let expired = 0;
   let revoked = 0;
   let future = 0;
 
   for (const alloc of allocations) {
     const eff = getEffectiveSapAllocationStatus(alloc, options);
-    if (eff === 'Active') {
+    if (eff === 'Pending Allocation') {
+      pendingAllocation++;
+    } else if (isEffectiveActiveSapStatus(eff)) {
       active++;
+      if (eff === 'Active – Complimentary') activeComplimentary++;
+      else if (eff === 'Active – Paid') activePaid++;
     } else if (eff === 'Expired') {
       expired++;
     } else if (eff === 'Revoked' || eff === 'Suspended' || eff === 'Cancelled') {
@@ -187,7 +218,10 @@ export function getSapAllocationStatusCounts(
 
   return {
     all: allocations.length,
+    pendingAllocation,
     active,
+    activeComplimentary,
+    activePaid,
     expired,
     revoked,
     future,
@@ -226,7 +260,7 @@ export function getSystemCapacityMetrics(
 
   for (const alloc of sysAllocations) {
     const eff = getEffectiveSapAllocationStatus(alloc, options);
-    if (eff === 'Active') {
+    if (isEffectiveActiveSapStatus(eff)) {
       activeCount++;
       provisionedCount++;
     } else if (eff === 'Expired') {

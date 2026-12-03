@@ -10,9 +10,14 @@ import { validatePhoneNumber, validateAlternatePhoneNumber } from '@/lib/utils/p
 import {
   ADMISSION_READ_ROLES,
   ADMISSION_WRITE_ROLES,
+  assertAdmissionAccess,
+  resolveAdmissionScope,
   resolveCounsellorTeamMembers,
   validateAdmissionRegistrationOwnership,
 } from '@/lib/auth/admission-access';
+import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
+import { recordAuditLog } from '@/lib/services/audit-service';
+import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
@@ -85,7 +90,20 @@ export async function GET(request: NextRequest) {
 
     const snapshot = await paymentTransaction(
       actor,
-      () => visibleWorkflowSnapshot(actor, teamMembers),
+      () => {
+        const visible = visibleWorkflowSnapshot(actor, teamMembers);
+        const userNameById = new Map(
+          (store.users || []).filter((u) => u.full_name).map((u) => [u.id, u.full_name])
+        );
+        visible.admissions = (visible.admissions || []).map((adm: any) => ({
+          ...adm,
+          counsellor_name:
+            adm.counsellor_name?.trim() ||
+            (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
+            undefined,
+        }));
+        return visible;
+      },
       true,
       true
     );
@@ -179,9 +197,11 @@ export async function POST(request: NextRequest) {
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
 
-    // Enforce strict registration ownership: Counsellor must be assigned to themselves
+    // Enforce strict registration ownership: carry forward CRM lead's counsellor_id when omitted
+    const effectiveRequestedCounsellorId =
+      input.counsellor_id?.trim() || authorizedLeadRecord?.counsellor_id || undefined;
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
-      validateAdmissionRegistrationOwnership(actor, input.counsellor_id, store.users, teamMembers);
+      validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
     const data = await paymentTransaction(actor, async () => {
       const result = await createAdmissionWorkflow(
@@ -225,6 +245,122 @@ export async function POST(request: NextRequest) {
           : message.startsWith('Forbidden')
           ? 403
           : (error as any)?.statusCode || 400,
+      }
+    );
+  }
+}
+
+const assignCounsellorSchema = z.object({
+  admission_id: z.string().min(1),
+  counsellor_id: z.string().min(1),
+});
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const actor = await authenticatePaymentRequest(request);
+    if (!['super_admin', 'admin', 'counsellor_lead'].includes(actor.role)) {
+      throw new Error('Forbidden: Only administrators or counsellor leads can assign admission counsellors.');
+    }
+
+    const { admission_id, counsellor_id } = assignCounsellorSchema.parse(await request.json());
+    const targetTenant = tenantId(actor);
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    const scope = await resolveAdmissionScope(actor, teamMembers);
+
+    const data = await paymentTransaction(actor, async () => {
+      const admission = (store.admissions || []).find(
+        (a) => a.id === admission_id && tenantId(a) === targetTenant
+      );
+      if (!admission) {
+        throw new Error('Admission record not found.');
+      }
+      assertAdmissionAccess(scope, admission);
+
+      if (actor.role === 'counsellor_lead') {
+        const allowedIds = new Set([actor.id, ...(teamMembers || [])]);
+        if (!allowedIds.has(counsellor_id)) {
+          throw new Error('Forbidden: Sales Leads can only assign admissions to themselves or verified team members.');
+        }
+      }
+
+      const assigned = validateCounsellorAssignment(counsellor_id, store.users || [], targetTenant);
+
+      if (isLiveSupabaseEnabled()) {
+        const adminDb = createAdminClient();
+        const { error: dbErr } = await adminDb
+          .from('admissions')
+          .update({
+            counsellor_id: assigned.id,
+            counsellor_name: assigned.full_name,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', admission.id)
+          .eq('tenant_id', targetTenant);
+        if (dbErr) {
+          throw new Error(`Failed to update admission counsellor in database: ${dbErr.message}`);
+        }
+      }
+
+      const oldValues = {
+        counsellor_id: admission.counsellor_id ?? null,
+        counsellor_name: admission.counsellor_name ?? null,
+      };
+      admission.counsellor_id = assigned.id;
+      admission.counsellor_name = assigned.full_name;
+      admission.updated_at = new Date().toISOString();
+
+      for (const stu of store.students || []) {
+        if (stu.admission_id === admission.id) {
+          stu.counsellor_id = assigned.id;
+          stu.counsellor_name = assigned.full_name;
+        }
+      }
+      for (const fa of store.feeAccounts || []) {
+        if (fa.admission_id === admission.id) {
+          (fa as any).counsellor_id = assigned.id;
+        }
+      }
+      for (const sf of store.studentFees || []) {
+        if (sf.enrollment_id === admission.id || sf.admission_number === admission.admission_number) {
+          sf.counsellor_id = assigned.id;
+          sf.counsellor_name = assigned.full_name;
+        }
+      }
+
+      await recordAuditLog({
+        user_id: actor.id,
+        user_name: actor.full_name,
+        user_role: actor.role,
+        action: 'ADMISSION_COUNSELLOR_ASSIGNED',
+        module: 'ADMISSIONS',
+        record_id: admission.id,
+        old_value: oldValues,
+        new_value: { counsellor_id: assigned.id, counsellor_name: assigned.full_name },
+      });
+
+      return { admission, snapshot: visibleWorkflowSnapshot(actor, teamMembers) };
+    });
+
+    emitSyncEvent('admissions', 'updated', {
+      entity_id: admission_id,
+      tenant_id: targetTenant,
+      actor_id: actor.id,
+    });
+
+    return NextResponse.json({ success: true, ...data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Counsellor assignment failed.';
+    return NextResponse.json(
+      { success: false, error: message },
+      {
+        status: message.startsWith('Unauthorized')
+          ? 401
+          : message.startsWith('Forbidden')
+          ? 403
+          : message.includes('not found')
+          ? 404
+          : 400,
       }
     );
   }

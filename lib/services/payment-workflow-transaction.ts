@@ -75,6 +75,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               throw new Error(`Payment database unavailable: Failed to load receipts (${rcptsRes.error.message}).`);
             }
 
+            const profileNameById = new Map<string, string>(
+              (roster.data || [])
+                .filter((u: any) => Boolean(u?.id && u?.full_name))
+                .map((u: any): [string, string] => [String(u.id), String(u.full_name)])
+            );
             if (Array.isArray(admsRes.data)) {
               const liveAdmMap = new Map(admsRes.data.map((r: any) => [r.id, r]));
               const existingAdmIds = new Set<string>();
@@ -84,13 +89,19 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   existingAdmIds.add(a.id);
                   const row = liveAdmMap.get(a.id);
                   if (!row) return a;
+                  const resolvedCounsellorId = row.counsellor_id || a.counsellor_id;
                   return {
                     ...a,
                     ...row,
                     tenant_id: tenant,
                     course_id: row.course_id || a.course_id,
                     status: row.status || a.status,
-                    counsellor_id: row.counsellor_id || a.counsellor_id,
+                    counsellor_id: resolvedCounsellorId,
+                    counsellor_name:
+                      row.counsellor_name ||
+                      (resolvedCounsellorId ? profileNameById.get(resolvedCounsellorId) : undefined) ||
+                      a.counsellor_name ||
+                      undefined,
                     lead_id: row.lead_id || a.lead_id,
                     institute_id: row.institute_id ?? a.institute_id ?? null,
                     institute_name: row.institute_name ?? a.institute_name ?? null,
@@ -100,6 +111,10 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                 if (!existingAdmIds.has(row.id)) {
                   store.admissions.push({
                     ...(row as any),
+                    counsellor_name:
+                      row.counsellor_name ||
+                      (row.counsellor_id ? profileNameById.get(row.counsellor_id) : undefined) ||
+                      undefined,
                     tenant_id: tenant,
                   });
                 }
@@ -139,6 +154,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     receipt_number: row.receipt_number || p.receipt_number,
                     payment_category: row.payment_category ?? p.payment_category,
                     fee_category: row.fee_category ?? p.fee_category,
+                    server_type: row.server_type ?? p.server_type,
+                    server_validity_months: row.server_validity_months ?? p.server_validity_months,
+                    server_start_date: row.server_start_date ?? p.server_start_date,
+                    server_expiry_date: row.server_expiry_date ?? p.server_expiry_date,
+                    sap_allocation_id: row.sap_allocation_id ?? p.sap_allocation_id,
                   };
                 });
             }
@@ -155,6 +175,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     receipt_number: row.receipt_number || r.receipt_number,
                     payment_category: row.payment_category ?? r.payment_category,
                     fee_category: row.fee_category ?? r.fee_category,
+                    server_type: row.server_type ?? r.server_type,
+                    server_validity_months: row.server_validity_months ?? r.server_validity_months,
+                    server_start_date: row.server_start_date ?? r.server_start_date,
+                    server_expiry_date: row.server_expiry_date ?? r.server_expiry_date,
+                    sap_allocation_id: row.sap_allocation_id ?? r.sap_allocation_id,
                     institute_id: row.institute_id ?? r.institute_id ?? null,
                     institute_name: row.institute_name ?? r.institute_name ?? null,
                   };

@@ -29,6 +29,7 @@ import { Payment, Expense } from '@/types';
 import { TemporalPeriod, getDateRangeForPeriod } from '@/lib/services/finance-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { isPaymentApproved, getCanonicalPaymentKey, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import { computeSapServerMetrics } from '@/lib/services/sap-entitlement-service';
 
 function safeAmount(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -119,6 +120,10 @@ export default function FinanceReportsPage() {
   const approvedFilteredPayments = React.useMemo(() => {
     return filteredPayments.filter((p) => isPaymentApproved(p));
   }, [filteredPayments]);
+
+  const sapReportMetrics = React.useMemo(() => {
+    return computeSapServerMetrics(store.sapAllocations || [], approvedFilteredPayments);
+  }, [approvedFilteredPayments]);
 
   // Aggregated Period Metrics
   const periodCollections = React.useMemo(() => {
@@ -378,6 +383,41 @@ export default function FinanceReportsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* SAP Server & Add-On Fee Collections Breakdown */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">SAP Server Entitlements &amp; Add-On Revenue Breakdown</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <p className="text-slate-500">Complimentary</p>
+            <p className="text-base font-bold text-slate-900">{sapReportMetrics.totalComplimentaryEntitlements}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+            <p className="text-amber-700">Pending Allocation</p>
+            <p className="text-base font-bold text-amber-900">{sapReportMetrics.pendingServerAllocations}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+            <p className="text-emerald-700">Active (Comp / Paid)</p>
+            <p className="text-base font-bold text-emerald-900">
+              {sapReportMetrics.activeComplimentaryServers} / {sapReportMetrics.activePaidServers}
+            </p>
+          </div>
+          <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200">
+            <p className="text-indigo-700">ECC Renewals</p>
+            <p className="text-base font-bold text-indigo-900">{formatINR(sapReportMetrics.eccRenewalCollections)}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200">
+            <p className="text-indigo-700">S/4HANA Renewals</p>
+            <p className="text-base font-bold text-indigo-900">{formatINR(sapReportMetrics.s4hanaRenewalCollections)}</p>
+          </div>
+          <div className="p-3 rounded-lg bg-purple-50 border border-purple-200">
+            <p className="text-purple-700">Rejoining Fees</p>
+            <p className="text-base font-bold text-purple-900">{formatINR(sapReportMetrics.rejoiningFeeCollections)}</p>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Breakdown Grids */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

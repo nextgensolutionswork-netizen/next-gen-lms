@@ -5,6 +5,8 @@ import {
   requiresTransactionReference,
 } from '@/lib/services/payment-entry-rules';
 import { PaymentVerificationError } from '@/lib/services/manual-payment-verification';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
@@ -41,6 +43,10 @@ const details = z.object({
   our_upi_details: z.string().trim().max(200).optional(),
   payment_category: z.enum(['COURSE_FEE', 'SERVER_FEE', 'REJOINING_FEE']).optional(),
   fee_category: z.string().trim().max(100).optional(),
+  server_type: z.enum(['SAP_ECC', 'SAP_S4HANA']).optional(),
+  server_validity_months: z.number().int().positive().max(36).optional(),
+  server_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  server_expiry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('record'), input: details.extend({ fee_id: z.string().min(1), student_id: z.string().optional(), enrollment_id: z.string().optional(), idempotency_key: z.string().min(1).max(200) }) }),
@@ -222,6 +228,38 @@ export async function POST(request: NextRequest) {
         tenant_id: targetTenant,
         actor_id: actor.id,
       });
+      if (result.payment?.payment_category === 'SERVER_FEE' && result.payment?.sap_allocation_id && isLiveSupabaseEnabled()) {
+        try {
+          const alloc = (store.sapAllocations || []).find((a) => a.id === result.payment.sap_allocation_id);
+          if (alloc) {
+            const adminDb = createAdminClient();
+            await adminDb.from('sap_server_allocations').upsert({
+              id: alloc.id,
+              student_id: alloc.student_id,
+              student_name: alloc.student_name,
+              admission_number: alloc.admission_number,
+              course_id: alloc.course_id || null,
+              course_name: alloc.course_name,
+              system_id: alloc.system_id,
+              system_name: alloc.system_name,
+              server_host: alloc.server_host,
+              sid: alloc.sid,
+              instance_number: alloc.instance_number,
+              client_number: alloc.client_number,
+              sap_user_id: alloc.sap_user_id,
+              sap_password: alloc.sap_password,
+              valid_from: alloc.valid_from,
+              valid_to: alloc.valid_to,
+              status: alloc.status,
+              allocated_by: alloc.allocated_by,
+              created_at: alloc.created_at,
+              updated_at: alloc.updated_at,
+            });
+          }
+        } catch (sapErr) {
+          console.warn('[Payments API] Failed to persist SAP allocation to Supabase:', sapErr);
+        }
+      }
       try {
         const emailOutcome = await dispatchPaymentConfirmationEmail(result.payment || body.paymentId, {
           triggerType: 'auto',

@@ -56,7 +56,13 @@ import { validateAlternatePhoneNumber, validatePhoneNumber, parseStoredPhone } f
 import { useAuth } from '@/components/providers/auth-provider';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
-import { getPaymentCategoryLabel } from '@/lib/utils/payment-categories';
+import {
+  addCalendarMonthsYmd,
+  calculateServerFeeAmount,
+  getPaymentCategoryLabel,
+  SAP_SERVER_PRICING,
+  type SapServerTypeCode,
+} from '@/lib/utils/payment-categories';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch } from '@/lib/services/academics-service';
 import { issueCertificate } from '@/lib/services/certificate-service';
@@ -94,6 +100,9 @@ export default function StudentDetailsPage() {
   // Quick Record Payment Modal state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = React.useState(false);
   const [payFeeId, setPayFeeId] = React.useState('');
+  const [payServerType, setPayServerType] = React.useState<SapServerTypeCode | ''>('');
+  const [payServerMonths, setPayServerMonths] = React.useState<number>(3);
+  const [payServerStartDate, setPayServerStartDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
   const [payAmount, setPayAmount] = React.useState<number>(0);
   const [payMode, setPayMode] = React.useState<PaymentMethod>('UPI');
   const [payDate, setPayDate] = React.useState(new Date().toISOString().slice(0, 10));
@@ -389,7 +398,22 @@ export default function StudentDetailsPage() {
   const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !student) return;
-    if (payAmount <= 0) {
+    const isServerFee = payFeeId === 'SERVER_FEE';
+    const isRejoiningFee = payFeeId === 'REJOINING_FEE';
+    if (isServerFee && !payServerType) {
+      setPayError('Please select a Server Type (SAP ECC or SAP S/4HANA) for Server Fee payments.');
+      return;
+    }
+    const effectivePayAmount =
+      isServerFee && payServerType
+        ? calculateServerFeeAmount(payServerType, payServerMonths)
+        : payAmount;
+    const computedServerExpiry =
+      isServerFee && payServerType && payServerStartDate
+        ? addCalendarMonthsYmd(payServerStartDate, payServerMonths)
+        : undefined;
+
+    if (effectivePayAmount <= 0) {
       setPayError('Please enter a valid payment amount greater than zero.');
       return;
     }
@@ -468,7 +492,7 @@ export default function StudentDetailsPage() {
           fee_id: feeIdToUse,
           student_id: student.id,
           enrollment_id: enrollmentId,
-          amount_paid: payAmount,
+          amount_paid: effectivePayAmount,
           payment_mode: payMode,
           payment_date: payDate,
           transaction_reference: payTxnRef.trim() || undefined,
@@ -477,6 +501,14 @@ export default function StudentDetailsPage() {
           notes: payNotes.trim() || undefined,
           payment_category: selectedPaymentCategory,
           fee_category: isAddonCategory ? getPaymentCategoryLabel(selectedPaymentCategory) : undefined,
+          ...(isServerFee && payServerType
+            ? {
+                server_type: payServerType,
+                server_validity_months: payServerMonths,
+                server_start_date: payServerStartDate,
+                server_expiry_date: computedServerExpiry,
+              }
+            : {}),
         },
         user.id,
         userRole
@@ -1654,6 +1686,7 @@ export default function StudentDetailsPage() {
               <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
                 <tr>
                   <th className="px-4 py-3">Receipt / Ref #</th>
+                  <th className="px-4 py-3">Category / Details</th>
                   <th className="px-4 py-3">Amount Paid</th>
                   <th className="px-4 py-3">Method</th>
                   <th className="px-4 py-3">Transaction Reference</th>
@@ -1666,7 +1699,7 @@ export default function StudentDetailsPage() {
               <tbody className="divide-y divide-slate-100">
                 {(!studentPayments || studentPayments.length === 0) && (!payments || payments.length === 0) ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                       No payment records found for this student.
                     </td>
                   </tr>
@@ -1679,6 +1712,16 @@ export default function StudentDetailsPage() {
                       <tr key={p.id}>
                         <td className="px-4 py-3 font-semibold text-blue-600">
                           {isVerified ? (p.receipt_number || p.id) : (p.id || 'Pending Ref')}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-800">{p.fee_category || 'Course Fee'}</div>
+                          {p.server_type && (
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {p.server_type === 'SAP_ECC' ? 'SAP ECC' : 'SAP S/4HANA'}
+                              {p.server_validity_months ? ` • ${p.server_validity_months}m` : ''}
+                              {p.server_start_date && p.server_expiry_date ? ` (${formatDate(p.server_start_date)} → ${formatDate(p.server_expiry_date)})` : ''}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 font-bold text-emerald-600">
                           {formatINR(p.amount_paid ?? p.amount)}
@@ -2318,7 +2361,17 @@ export default function StudentDetailsPage() {
               <label className="font-semibold text-slate-700 block mb-1">Fee Category / Plan</label>
               <select
                 value={payFeeId}
-                onChange={(e) => setPayFeeId(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPayFeeId(val);
+                  if (val === 'SERVER_FEE') {
+                    const nextType = payServerType || 'SAP_ECC';
+                    setPayServerType(nextType);
+                    const defMonths = SAP_SERVER_PRICING[nextType].unitMonths;
+                    setPayServerMonths(defMonths);
+                    setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+                  }
+                }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
               >
                 {studentFees.length > 0 ? (
@@ -2337,11 +2390,81 @@ export default function StudentDetailsPage() {
               </select>
             </div>
 
+            {payFeeId === 'SERVER_FEE' && (
+              <>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Server Type *</label>
+                  <select
+                    required
+                    value={payServerType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as SapServerTypeCode;
+                      setPayServerType(nextType);
+                      if (nextType) {
+                        const defMonths = SAP_SERVER_PRICING[nextType].unitMonths;
+                        setPayServerMonths(defMonths);
+                        setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+                      }
+                    }}
+                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                  >
+                    <option value="">Select Server Type...</option>
+                    <option value="SAP_ECC">SAP ECC (₹1,000 / 3 Months)</option>
+                    <option value="SAP_S4HANA">SAP S/4HANA (₹1,000 / 1 Month)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Server Validity *</label>
+                  <select
+                    required
+                    disabled={!payServerType}
+                    value={payServerMonths}
+                    onChange={(e) => {
+                      const nextMonths = Number(e.target.value);
+                      setPayServerMonths(nextMonths);
+                      if (payServerType) {
+                        setPayAmount(calculateServerFeeAmount(payServerType, nextMonths));
+                      }
+                    }}
+                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                  >
+                    {(payServerType ? SAP_SERVER_PRICING[payServerType].validityOptions : [3]).map((m) => (
+                      <option key={m} value={m}>
+                        {m} Month{m > 1 ? 's' : ''} {payServerType ? `— ${formatINR(calculateServerFeeAmount(payServerType, m))}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Server Start Date *</label>
+                  <Input
+                    type="date"
+                    value={payServerStartDate}
+                    onChange={(e) => setPayServerStartDate(e.target.value)}
+                    className="text-xs"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Server Expiry Date (Auto)</label>
+                  <Input
+                    type="date"
+                    value={payServerType && payServerStartDate ? addCalendarMonthsYmd(payServerStartDate, payServerMonths) : ''}
+                    readOnly
+                    disabled
+                    className="text-xs bg-slate-50"
+                  />
+                </div>
+              </>
+            )}
+
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
                 Payment Amount (₹){' '}
                 <span className="text-amber-600 font-normal">
-                  {payFeeId === 'SERVER_FEE' || payFeeId === 'REJOINING_FEE'
+                  {payFeeId === 'SERVER_FEE'
+                    ? `(Auto-calculated — Course Due remains ${formatINR(authoritativeFinancials.outstandingDue)})`
+                    : payFeeId === 'REJOINING_FEE'
                     ? `(Manual entry — Course Due remains ${formatINR(authoritativeFinancials.outstandingDue)})`
                     : `(Outstanding: ${formatINR(authoritativeFinancials.outstandingDue)})`}
                 </span>
@@ -2349,8 +2472,13 @@ export default function StudentDetailsPage() {
               <Input
                 type="number"
                 min="1"
-                value={payAmount}
-                onChange={(e) => setPayAmount(Number(e.target.value))}
+                value={payFeeId === 'SERVER_FEE' && payServerType ? calculateServerFeeAmount(payServerType, payServerMonths) : payAmount}
+                readOnly={payFeeId === 'SERVER_FEE'}
+                disabled={payFeeId === 'SERVER_FEE'}
+                onChange={(e) => {
+                  if (payFeeId === 'SERVER_FEE') return;
+                  setPayAmount(Number(e.target.value));
+                }}
                 placeholder="Enter amount"
                 className="text-xs"
                 required

@@ -5,7 +5,14 @@ import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignatureSync
 import { POST as paymentsRoute } from '@/app/api/fees/payments/route';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { isPaymentApproved, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
-import { isNonCourseAddonPayment, normalizePaymentCategory } from '@/lib/utils/payment-categories';
+import { isNonCourseAddonPayment, normalizePaymentCategory, calculateServerFeeAmount } from '@/lib/utils/payment-categories';
+import { buildPaymentConfirmationEmailContent, resolvePaymentEmailContext } from '@/lib/services/payment-email-service';
+import {
+  grantComplimentaryServerEntitlements,
+  activateComplimentaryServerEntitlement,
+  dispatchServerExpiryReminders,
+  computeSapServerMetrics,
+} from '@/lib/services/sap-entitlement-service';
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import type { Admission, Student, StudentFee, StudentFeeAccount, UserProfile } from '@/types';
 
@@ -188,6 +195,29 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     store.installments = [];
     store.auditLogs = [];
     store.notifications = [];
+    store.sapAllocations = [];
+    store.sapSystems = [
+      {
+        id: 'sap-sys-01',
+        system_name: 'SAP S/4HANA 2022 FPS02 Enterprise Sandbox',
+        sid: 'S4H',
+        instance_number: '00',
+        server_host: 's4h.lab.next-generpsolutions.com',
+        default_client: '800',
+        description: 'S/4HANA Sandbox',
+        status: 'Online',
+      },
+      {
+        id: 'sap-sys-02',
+        system_name: 'SAP ECC 6.0 EHP8 Production Simulation',
+        sid: 'DEV',
+        instance_number: '01',
+        server_host: 'ecc.lab.next-generpsolutions.com',
+        default_client: '100',
+        description: 'ECC Sandbox',
+        status: 'Online',
+      },
+    ];
   });
 
   it('records and approves Course Fee, Server Fee, and Rejoining Fee while keeping course outstanding unchanged for Server/Rejoining Fees', async () => {
@@ -212,20 +242,23 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     const courseBody = await courseRes.json();
     const coursePayId = courseBody.payment.id;
 
-    // 2. Record Server Fee (₹3,500) -> Pending Approval
+    // 2. Record Server Fee (SAP ECC, 6 months = ₹2,000) -> Pending Approval
     const serverRes = await paymentsRoute(makePostRequest(counsellor, {
       action: 'record',
       input: {
         fee_id: FEE_ID,
         student_id: STUDENT_ID,
         enrollment_id: ADMISSION_ID,
-        amount_paid: 3500,
+        amount_paid: 2000,
         payment_mode: 'UPI',
         payment_date: '2026-03-02',
         transaction_reference: '22222',
         payment_proof_url: '/api/fees/proof?path=server.png',
         payment_category: 'SERVER_FEE',
         fee_category: 'Server Fee',
+        server_type: 'SAP_ECC',
+        server_validity_months: 6,
+        server_start_date: '2026-03-02',
         idempotency_key: 'idem-server-1',
       },
     }));
@@ -233,7 +266,14 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     const serverBody = await serverRes.json();
     expect(serverBody.payment.payment_category).toBe('SERVER_FEE');
     expect(serverBody.payment.fee_category).toBe('Server Fee');
+    expect(serverBody.payment.server_type).toBe('SAP_ECC');
+    expect(serverBody.payment.server_validity_months).toBe(6);
+    expect(serverBody.payment.server_start_date).toBe('2026-03-02');
+    expect(serverBody.payment.server_expiry_date).toBe('2026-09-02');
     const serverPayId = serverBody.payment.id;
+
+    // Pending Server Fee must NOT activate SAP allocation yet
+    expect(store.sapAllocations).toHaveLength(0);
 
     // 3. Record Rejoining Fee (₹5,000) -> Pending Approval
     const rejoinRes = await paymentsRoute(makePostRequest(counsellor, {
@@ -272,17 +312,21 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(store.studentFees[0].paid_amount).toBe(10000);
     expect(store.studentFees[0].outstanding_amount).toBe(20000);
 
-    // 5. Accountant approves Server Fee (₹3,500) -> must NOT reduce course outstanding!
+    // 5. Accountant approves Server Fee (SAP ECC 6 months = ₹2,000) -> must NOT reduce course outstanding, and MUST activate SAP allocation!
     const appServerRes = await paymentsRoute(makePostRequest(accountant, {
       action: 'approve',
       paymentId: serverPayId,
-      verification: { reference: '22222', amount: '3500', payment_date: '2026-03-02' },
+      verification: { reference: '22222', amount: '2000', payment_date: '2026-03-02' },
     }));
     expect(appServerRes.status).toBe(200);
     expect(store.studentFees[0].paid_amount).toBe(10000);
     expect(store.studentFees[0].outstanding_amount).toBe(20000);
     expect(store.feeAccounts[0].outstanding_amount).toBe(20000);
     expect(store.students[0].outstanding_amount).toBe(20000);
+    expect(store.sapAllocations).toHaveLength(1);
+    expect(store.sapAllocations[0].sid).toBe('DEV');
+    expect(store.sapAllocations[0].valid_from).toBe('2026-03-02');
+    expect(store.sapAllocations[0].valid_to).toBe('2026-09-02');
 
     // 6. Accountant approves Rejoining Fee (₹5,000) -> must NOT reduce course outstanding!
     const appRejoinRes = await paymentsRoute(makePostRequest(accountant, {
@@ -310,11 +354,11 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(authFin.paidAmount).toBe(10000);
     expect(authFin.outstandingDue).toBe(20000);
 
-    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 3,500 + 5,000 = 18,500) without double counting
+    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 2,000 + 5,000 = 17,000) without double counting
     const unified = unifyDualLedgerPayments(store.payments, store.studentPayments, { receipts: store.receipts });
     const approved = unified.filter(isPaymentApproved);
     expect(approved).toHaveLength(3);
-    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(18500);
+    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(17000);
     expect(approved.filter((p) => isNonCourseAddonPayment(p))).toHaveLength(2);
     expect(approved.map((p) => normalizePaymentCategory(p.payment_category || p.fee_category)).sort()).toEqual([
       'COURSE_FEE',
@@ -338,14 +382,130 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       jobOpenings: [],
       period: 'all',
     });
-    expect(dashboardMetrics.periodCollections).toBe(18500);
+    expect(dashboardMetrics.periodCollections).toBe(17000);
     expect(dashboardMetrics.totalOutstanding).toBe(20000);
     expect(dashboardMetrics.periodApprovedPayments).toHaveLength(3);
 
-    // 9. Receipts generated for all 3 categories with distinct categories
+    // 9. Receipts & Confirmation Email include Server Type, Validity, Start Date, and Expiry Date
     expect(store.receipts).toHaveLength(3);
-    expect(store.receipts.some((r) => r.payment_category === 'SERVER_FEE' && r.fee_category === 'Server Fee')).toBe(true);
+    const serverReceipt = store.receipts.find((r) => r.payment_category === 'SERVER_FEE');
+    expect(serverReceipt?.server_type).toBe('SAP_ECC');
+    expect(serverReceipt?.server_validity_months).toBe(6);
+    expect(serverReceipt?.server_start_date).toBe('2026-03-02');
+    expect(serverReceipt?.server_expiry_date).toBe('2026-09-02');
     expect(store.receipts.some((r) => r.payment_category === 'REJOINING_FEE' && r.fee_category === 'Rejoining Fee')).toBe(true);
+
+    const emailCtx = await resolvePaymentEmailContext(serverPayId, 'default');
+    expect(emailCtx.eligible).toBe(true);
+    if (emailCtx.eligible) {
+      const emailContent = buildPaymentConfirmationEmailContent(emailCtx.context);
+      expect(emailContent.text).toContain('SAP ECC');
+      expect(emailContent.text).toContain('6 months');
+    }
+  });
+
+  it('rejects unauthorized Server Fee pricing/validity and extends active SAP S/4HANA renewals from existing expiry', async () => {
+    expect(calculateServerFeeAmount('SAP_ECC', 3)).toBe(1000);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 2)).toBe(2000);
+
+    // Unauthorized manual price change for SAP ECC 3 months (₹1,500 instead of ₹1,000) must fail
+    const badPriceRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 1500,
+        payment_mode: 'UPI',
+        payment_date: '2026-03-05',
+        transaction_reference: '55555',
+        payment_proof_url: '/api/fees/proof?path=bad.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_ECC',
+        server_validity_months: 3,
+        server_start_date: '2026-03-05',
+        idempotency_key: 'idem-bad-price',
+      },
+    }));
+    expect(badPriceRes.status).toBe(400);
+
+    // Invalid validity multiple (2 months for SAP ECC) must fail
+    const badValidityRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 1000,
+        payment_mode: 'UPI',
+        payment_date: '2026-03-05',
+        transaction_reference: '55556',
+        payment_proof_url: '/api/fees/proof?path=bad2.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_ECC',
+        server_validity_months: 2,
+        server_start_date: '2026-03-05',
+        idempotency_key: 'idem-bad-val',
+      },
+    }));
+    expect(badValidityRes.status).toBe(400);
+
+    // Existing active SAP S/4HANA allocation expiring 2099-06-15
+    store.sapAllocations.push({
+      id: 'alloc-active-s4h',
+      student_id: STUDENT_ID,
+      student_name: 'Test Student',
+      admission_number: 'ADM-2026-9001',
+      course_id: 'crs-fico-1',
+      course_name: 'SAP FICO S/4HANA',
+      system_id: 'sap-sys-01',
+      system_name: 'SAP S/4HANA 2022 FPS02 Enterprise Sandbox',
+      server_host: 's4h.lab.next-generpsolutions.com',
+      sid: 'S4H',
+      instance_number: '00',
+      client_number: '800',
+      sap_user_id: 'SAP_TEST1',
+      sap_password: 'Pass#1234',
+      valid_from: '2026-01-01',
+      valid_to: '2099-06-15',
+      status: 'Active',
+      allocated_by: ACCOUNTANT_ID,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    // Record SAP S/4HANA 2-month renewal (₹2,000)
+    const renewRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 2000,
+        payment_mode: 'UPI',
+        payment_date: '2026-03-05',
+        transaction_reference: '66666',
+        payment_proof_url: '/api/fees/proof?path=renew.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_S4HANA',
+        server_validity_months: 2,
+        server_start_date: '2026-03-05',
+        idempotency_key: 'idem-renew-1',
+      },
+    }));
+    expect(renewRes.status).toBe(200);
+    const renewBody = await renewRes.json();
+
+    // Approve renewal -> extends existing 2099-06-15 by 2 months -> 2099-08-15!
+    const appRenewRes = await paymentsRoute(makePostRequest(accountant, {
+      action: 'approve',
+      paymentId: renewBody.payment.id,
+      verification: { reference: '66666', amount: '2000', payment_date: '2026-03-05' },
+    }));
+    expect(appRenewRes.status).toBe(200);
+    const appRenewBody = await appRenewRes.json();
+    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-08-15');
+    expect(appRenewBody.payment.server_expiry_date).toBe('2099-08-15');
   });
 
   it('supports rejecting Server Fee / Rejoining Fee and voiding a Server Fee receipt without altering course outstanding', async () => {
@@ -356,13 +516,16 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
         fee_id: FEE_ID,
         student_id: STUDENT_ID,
         enrollment_id: ADMISSION_ID,
-        amount_paid: 2500,
+        amount_paid: 1000,
         payment_mode: 'UPI',
         payment_date: '2026-03-05',
         transaction_reference: '44444',
         payment_proof_url: '/api/fees/proof?path=s-reject.png',
         payment_category: 'SERVER_FEE',
         fee_category: 'Server Fee',
+        server_type: 'SAP_ECC',
+        server_validity_months: 3,
+        server_start_date: '2026-03-05',
         idempotency_key: 'idem-s-rej-1',
       },
     }));
@@ -412,5 +575,88 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(store.studentFees[0].outstanding_amount).toBe(30000);
     expect(store.feeAccounts[0].outstanding_amount).toBe(30000);
     expect(store.students[0].outstanding_amount).toBe(30000);
+  });
+
+  it('grants complimentary ECC & S/4HANA entitlements once per enrollment, activates on actual activation date, handles expired renewals, and deduplicates 7/3/1d reminders', async () => {
+    const admission = store.admissions[0];
+    const student = store.students[0];
+
+    // 1. Grant complimentary entitlements -> creates 2 Pending Allocation records with ₹0 and no artificial payments
+    const firstGrant = grantComplimentaryServerEntitlements(admission, student, ACCOUNTANT_ID);
+    expect(firstGrant).toHaveLength(2);
+    expect(store.payments).toHaveLength(0);
+    expect(store.studentPayments).toHaveLength(0);
+
+    // Duplicate prevention on repeated enrollment updates / retries
+    const secondGrant = grantComplimentaryServerEntitlements(admission, student, ACCOUNTANT_ID);
+    expect(secondGrant).toHaveLength(0);
+    expect(store.sapAllocations).toHaveLength(2);
+
+    const eccAlloc = store.sapAllocations.find((a) => a.server_type === 'SAP_ECC')!;
+    const s4hAlloc = store.sapAllocations.find((a) => a.server_type === 'SAP_S4HANA')!;
+    expect(eccAlloc.status).toBe('Pending Allocation');
+    expect(eccAlloc.entitlement_months).toBe(3);
+    expect(eccAlloc.entitlement_amount).toBe(0);
+    expect(eccAlloc.valid_from).toBe('');
+    expect(s4hAlloc.status).toBe('Pending Allocation');
+    expect(s4hAlloc.entitlement_months).toBe(1);
+
+    // 2. Activate ECC complimentary on actual activation date (2026-04-10, NOT enrollment date 2026-02-01)
+    const activatedEcc = activateComplimentaryServerEntitlement(eccAlloc.id, '2026-04-10', ACCOUNTANT_ID);
+    expect(activatedEcc.status).toBe('Active – Complimentary');
+    expect(activatedEcc.valid_from).toBe('2026-04-10');
+    expect(activatedEcc.valid_to).toBe('2026-07-10');
+
+    // 3. Mark S/4HANA as Expired and renew it -> starts from renewal activation date (2026-08-01)
+    s4hAlloc.status = 'Expired';
+    s4hAlloc.valid_from = '2026-03-01';
+    s4hAlloc.valid_to = '2026-04-01';
+    const renewS4hRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 1000,
+        payment_mode: 'UPI',
+        payment_date: '2026-08-01',
+        transaction_reference: '77777',
+        payment_proof_url: '/api/fees/proof?path=s4h-renew.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_S4HANA',
+        server_validity_months: 1,
+        server_start_date: '2026-08-01',
+        idempotency_key: 'idem-s4h-exp-renew',
+      },
+    }));
+    expect(renewS4hRes.status).toBe(200);
+    const renewS4hBody = await renewS4hRes.json();
+
+    await paymentsRoute(makePostRequest(accountant, {
+      action: 'approve',
+      paymentId: renewS4hBody.payment.id,
+      verification: { reference: '77777', amount: '1000', payment_date: '2026-08-01' },
+    }));
+    expect(s4hAlloc.status).toBe('Active – Paid');
+    expect(s4hAlloc.valid_from).toBe('2026-08-01');
+    expect(s4hAlloc.valid_to).toBe('2026-09-01');
+    expect(s4hAlloc.complimentary_consumed).toBe(true);
+
+    // 4. Expiry reminders at 7 days, 3 days, and 1 day before 2026-09-01 (with duplicate prevention)
+    expect(dispatchServerExpiryReminders(new Date('2026-08-25T10:00:00Z'))).toBe(1); // 7 days
+    expect(dispatchServerExpiryReminders(new Date('2026-08-25T12:00:00Z'))).toBe(0); // duplicate prevented
+    expect(dispatchServerExpiryReminders(new Date('2026-08-29T10:00:00Z'))).toBe(1); // 3 days
+    expect(dispatchServerExpiryReminders(new Date('2026-08-31T10:00:00Z'))).toBe(1); // 1 day
+
+    // 5. Dashboard SAP server metrics reconciliation
+    const sapMetrics = computeSapServerMetrics(
+      store.sapAllocations,
+      unifyDualLedgerPayments(store.payments, store.studentPayments, { receipts: store.receipts }),
+      new Date('2026-08-26T10:00:00Z')
+    );
+    expect(sapMetrics.totalComplimentaryEntitlements).toBe(2);
+    expect(sapMetrics.activePaidServers).toBe(1);
+    expect(sapMetrics.expiringServers).toBe(1);
+    expect(sapMetrics.s4hanaRenewalCollections).toBe(1000);
   });
 });

@@ -144,6 +144,15 @@ export async function generateReceiptPdfBuffer(receipt: Receipt): Promise<Buffer
       doc.fillColor('#0F172A').font('Helvetica-Bold').text(receipt.student_name);
       doc.font('Helvetica').text('Admission: ' + receipt.admission_number);
       doc.text('Course: ' + receipt.course_name);
+      if (receipt.server_type) {
+        const srvLabel = receipt.server_type === 'SAP_ECC' ? 'SAP ECC' : receipt.server_type === 'SAP_S4HANA' ? 'SAP S/4HANA' : receipt.server_type;
+        doc.text('Server Type: ' + srvLabel);
+        if (receipt.server_validity_months) {
+          doc.text(`Server Validity: ${receipt.server_validity_months} month${receipt.server_validity_months > 1 ? 's' : ''}`);
+        }
+        if (receipt.server_start_date) doc.text('Server Start Date: ' + formatDate(receipt.server_start_date));
+        if (receipt.server_expiry_date) doc.text('Server Expiry Date: ' + formatDate(receipt.server_expiry_date));
+      }
       if (receipt.student_email) doc.text(receipt.student_email);
       doc.moveDown().text('Payment mode: ' + receipt.payment_mode);
       doc.text('Transaction reference: ' + (receipt.transaction_reference || '-')).moveDown(1.5);
