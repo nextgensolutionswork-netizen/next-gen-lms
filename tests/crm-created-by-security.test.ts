@@ -13,7 +13,7 @@ import { cacheLeads, cachedLeads, leadCacheToken, resetLeadCache } from '@/lib/s
 const auth = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/payment-session', () => ({ authenticatePaymentRequest: auth }));
 const actor = (id: string, role: UserProfile['role'] = 'counsellor', tenant_id = 'default'): UserProfile =>
- ({ id, role, tenant_id, is_active: true, full_name: id, email: `${id}@example.com`, created_at: '', updated_at: '' });
+ ({ id, role, tenant_id, tenant_wide_access: true, is_active: true, full_name: id, email: `${id}@example.com`, created_at: '', updated_at: '' });
 const radhika = actor('radhika'), mohan = actor('mohan'), admin = actor('admin','admin'), superAdmin = actor('super','super_admin');
 const leader = actor('leader','counsellor_lead'), unrelated = actor('unrelated','counsellor_lead');
 const input = { full_name: 'Lead A', phone: '9876543210', email: 'a@example.com', stage: 'New' as const, counsellor_id: radhika.id };

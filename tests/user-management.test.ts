@@ -7,12 +7,14 @@ import { POST as resetPasswordRoute } from '@/app/api/users/reset-password/route
 
 describe('User Administration & Password Reset Tests (G19, G20)', () => {
   const adminCookie = encodeURIComponent(
-    JSON.stringify({ role: 'admin', id: 'usr-admin', is_active: true })
+    JSON.stringify({ role: 'admin', id: 'usr-admin', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', tenant_wide_access: true })
   );
   const adminSig = generateAuthCookieSignatureSync(adminCookie);
   const adminHeaders = {
     cookie: `next_gen_auth_user=${adminCookie}; next_gen_auth_user_sig=${adminSig}`,
     'Content-Type': 'application/json',
+    origin: 'http://localhost:3000',
+    host: 'localhost:3000',
   };
 
   const studentCookie = encodeURIComponent(

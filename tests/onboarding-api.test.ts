@@ -86,6 +86,7 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
     role: 'onboarding_team',
     full_name: 'Priya Sharma',
     is_active: true,
+    tenant_wide_access: true,
   };
 
   const onboardingStaffB = {
@@ -94,6 +95,7 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
     role: 'onboarding_team',
     full_name: 'Rahul Verma',
     is_active: true,
+    tenant_wide_access: true,
   };
 
   const studentUser = {

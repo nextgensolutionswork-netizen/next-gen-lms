@@ -223,7 +223,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Server and first browser render must match. Restore the profile in the
   // effect below, after hydration, rather than reading browser storage here.
   const [user, setUser] = React.useState<UserProfile | null>(null);
-  const [role, setRole] = React.useState<UserRole>('super_admin');
+  const [role, setRole] = React.useState<UserRole>('student');
   const [isLoading, setIsLoading] = React.useState(true);
   const currentUserIdRef = React.useRef<string | null>(null);
 
@@ -270,7 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } else if (isMounted) {
             currentUserIdRef.current = null;
             resetLeadCache(null); store.leads = []; setUser(null);
-            setRole('super_admin');
+            setRole('student');
           }
         }
       } catch (err) {
@@ -333,7 +333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (isMounted) {
               currentUserIdRef.current = null;
               resetLeadCache(null); store.leads = []; setUser(null);
-              setRole('super_admin');
+              setRole('student');
               clearAuthCookie();
             }
           }

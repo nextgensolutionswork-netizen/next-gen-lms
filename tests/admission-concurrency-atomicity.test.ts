@@ -25,6 +25,7 @@ describe('BUG-11 Task 1 & 2: Admission Number Concurrency & Transaction Atomicit
     full_name: 'Ananya Deshmukh',
     role: 'counsellor',
     is_active: true,
+    tenant_wide_access: true,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

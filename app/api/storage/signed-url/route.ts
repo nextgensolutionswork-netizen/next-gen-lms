@@ -1,11 +1,28 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { createSignedUrl, StorageBucket, STORAGE_BUCKETS } from '@/lib/services/storage-service';
+import { authenticateApiRequest } from '@/lib/auth/server-session';
+import {
+  authorizeStorageAccess,
+  createSignedUrl,
+  normalizeAndValidateStoragePath,
+  StorageBucket,
+  STORAGE_BUCKETS,
+} from '@/lib/services/storage-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const auth = await authenticateApiRequest(request);
+    if (auth.errorResponse) return auth.errorResponse;
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+
     const { bucket, path, expiresInSeconds = 3600 } = body;
 
     if (!bucket || !path) {
@@ -25,13 +42,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await createSignedUrl(bucket as StorageBucket, path, Number(expiresInSeconds));
+    const pathCheck = normalizeAndValidateStoragePath(String(path));
+    if (!pathCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: pathCheck.error },
+        { status: 400 }
+      );
+    }
+
+    const accessCheck = authorizeStorageAccess(auth.user, bucket as StorageBucket, pathCheck.cleanPath, 'read');
+    if (!accessCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: accessCheck.error },
+        { status: accessCheck.status }
+      );
+    }
+
+    const ttl = Math.min(86400, Math.max(60, Math.floor(Number(expiresInSeconds) || 3600)));
+    const result = await createSignedUrl(bucket as StorageBucket, pathCheck.cleanPath, ttl);
 
     return NextResponse.json({
       success: true,
       bucket,
-      path,
-      expiresInSeconds: Number(expiresInSeconds),
+      path: pathCheck.cleanPath,
+      expiresInSeconds: ttl,
       signedUrl: result.signedUrl,
       token: result.token,
       expiresAt: result.expiresAt,
@@ -47,18 +81,57 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const bucketParam = searchParams.get('bucket') || 'assignments';
-    const pathParam = searchParams.get('path') || 'samples/course-materials.pdf';
-    const expiresInSeconds = Number(searchParams.get('expiresIn') || searchParams.get('expiresInSeconds') || 3600);
+    const auth = await authenticateApiRequest(request);
+    if (auth.errorResponse) return auth.errorResponse;
 
-    const bucket = (STORAGE_BUCKETS[bucketParam as StorageBucket] ? bucketParam : 'assignments') as StorageBucket;
-    const result = await createSignedUrl(bucket, pathParam, expiresInSeconds);
+    const { searchParams } = new URL(request.url);
+    const bucketParam = searchParams.get('bucket');
+    const pathParam = searchParams.get('path');
+    const expiresInSeconds = Math.min(
+      86400,
+      Math.max(60, Math.floor(Number(searchParams.get('expiresIn') || searchParams.get('expiresInSeconds') || 3600)))
+    );
+
+    if (!bucketParam || !pathParam) {
+      return NextResponse.json(
+        { success: false, error: 'Missing required parameters: bucket and path' },
+        { status: 400 }
+      );
+    }
+
+    if (!STORAGE_BUCKETS[bucketParam as StorageBucket]) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Invalid storage bucket: "${bucketParam}". Allowed buckets: ${Object.keys(STORAGE_BUCKETS).join(', ')}`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const pathCheck = normalizeAndValidateStoragePath(pathParam);
+    if (!pathCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: pathCheck.error },
+        { status: 400 }
+      );
+    }
+
+    const bucket = bucketParam as StorageBucket;
+    const accessCheck = authorizeStorageAccess(auth.user, bucket, pathCheck.cleanPath, 'read');
+    if (!accessCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: accessCheck.error },
+        { status: accessCheck.status }
+      );
+    }
+
+    const result = await createSignedUrl(bucket, pathCheck.cleanPath, expiresInSeconds);
 
     return NextResponse.json({
       success: true,
       bucket,
-      path: pathParam,
+      path: pathCheck.cleanPath,
       expiresInSeconds,
       signedUrl: result.signedUrl,
       token: result.token,

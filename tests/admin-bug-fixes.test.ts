@@ -50,6 +50,8 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
     role: 'admin',
     is_active: true,
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
+    allowed_institutes: ['inst-myerp-hub'],
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -61,6 +63,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
     role: 'super_admin',
     is_active: true,
     tenant_id: 'default',
+    tenant_wide_access: true,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -72,6 +75,8 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
     role: 'trainer',
     is_active: true,
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
+    allowed_institutes: ['inst-myerp-hub'],
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

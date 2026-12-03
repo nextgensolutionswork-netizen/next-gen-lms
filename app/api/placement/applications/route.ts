@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { canAccessInstituteRecord, tenantId as resolveTenantId } from '@/lib/auth/tenant';
 import {
   getAuthoritativeJobApplications,
   applyForJob,
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10);
     const pageSize = parseInt(searchParams.get('page_size') || '10', 10);
 
-    const tenantId = auth.user.tenant_id || searchParams.get('tenant_id') || undefined;
+    const tenantId = resolveTenantId(auth.user);
     let studentId = searchParams.get('student_id') || undefined;
 
     // Student role can ONLY view their own applications
@@ -51,6 +52,16 @@ export async function GET(request: NextRequest) {
       pageSize,
       deduplicate: true,
     });
+    if (auth.user.role !== 'super_admin' && auth.user.role !== 'student') {
+      result.applications = result.applications.filter((app: any) => {
+        const stu = (store.students || []).find((s) => s.id === app.student_id);
+        return canAccessInstituteRecord(auth.user, {
+          tenant_id: app.tenant_id || stu?.tenant_id || tenantId,
+          institute_id: app.institute_id || stu?.institute_id || null,
+        });
+      });
+      result.total = result.applications.length;
+    }
 
     return NextResponse.json(
       {

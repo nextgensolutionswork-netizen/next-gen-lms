@@ -1,5 +1,6 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
-import { tenantId } from '@/lib/auth/tenant';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { getInvoiceByIdOrNumber } from '@/lib/services/invoice-service';
@@ -13,6 +14,7 @@ export async function GET(
 ) {
   try {
     const actor = await authenticatePaymentRequest(request);
+    return await paymentTransaction(actor, async () => {
     const rawId = (await params)?.id;
     if (!rawId) {
       return NextResponse.json(
@@ -45,20 +47,27 @@ export async function GET(
         invoice.student_email?.toLowerCase() === actor.email?.toLowerCase() ||
         Boolean(ownStudent));
 
-    const isStaff = ['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role);
+    const isStaff = ['counsellor', 'counsellor_lead', 'accountant', 'admin', 'super_admin'].includes(actor.role);
 
     if (!isStaff && !isOwnInvoice) {
       return NextResponse.json({ error: 'Invoice access denied.' }, { status: 403 });
     }
 
-    if (actor.role !== 'super_admin' && invoice.tenant_id && invoice.tenant_id !== tenantId(actor)) {
+    if (actor.role !== 'super_admin' && tenantId(invoice) !== tenantId(actor)) {
       return NextResponse.json({ error: 'Cross-tenant invoice access denied.' }, { status: 403 });
+    }
+    if (isStaff && actor.role !== 'super_admin') {
+      const stu = store.students.find((s) => s.id === invoice.student_id);
+      if (!canAccessInstituteRecord(actor, { tenant_id: tenantId(invoice), institute_id: (invoice as any).institute_id || stu?.institute_id })) {
+        return NextResponse.json({ error: 'Cross-institute invoice access denied.' }, { status: 403 });
+      }
     }
 
     return NextResponse.json({
       success: true,
       invoice,
     });
+    }, true, true);
   } catch (error: any) {
     return NextResponse.json(
       {

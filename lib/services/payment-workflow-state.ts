@@ -1,5 +1,5 @@
 import { store } from './data-store';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
 import type { UserProfile } from '@/types';
 import { resolveCanonicalCounsellorId } from './counsellor-service';
 import { localTeamMembers } from './lead-security';
@@ -119,12 +119,101 @@ export function visibleWorkflowSnapshot(
   actor: UserProfile,
   explicitTeamMembers?: string[]
 ): Partial<WorkflowSnapshot> {
-  const snapshot = workflowSnapshot(tenantId(actor));
+  const actorTenant = tenantId(actor);
+  const snapshot = workflowSnapshot(actorTenant);
   // Profiles and operational configuration are not part of a payment response.
   const { users, batches, leads, ...result } = snapshot;
+
+  const clearFinancialKeys = (keys: readonly (keyof typeof result)[]) => {
+    for (const k of keys) {
+      if (Array.isArray(result[k])) {
+        (result as any)[k] = [];
+      }
+    }
+  };
+
+  if (!actor || actor.is_active === false || !actor.role) {
+    for (const k of Object.keys(result)) {
+      if (Array.isArray((result as any)[k])) (result as any)[k] = [];
+    }
+    return result;
+  }
+
+  // Build verified student, admission & lead institute maps for relationship-based legacy NULL backfill resolution
+  const admissionById = new Map((result.admissions || []).map((a) => [a.id, a]));
+  const studentById = new Map((result.students || []).map((s) => [s.id, s]));
+  const feeAccountById = new Map((result.feeAccounts || []).map((f) => [f.id, f]));
+  const leadById = new Map((leads || []).map((l) => [l.id, l]));
+
+  const resolveRecordInstituteId = (r: any): string | null => {
+    if (!r) return null;
+    if (typeof r.institute_id === 'string' && r.institute_id.trim()) {
+      return r.institute_id.trim();
+    }
+    if (r.student_id && studentById.get(r.student_id)?.institute_id) {
+      return studentById.get(r.student_id)!.institute_id || null;
+    }
+    const admId = r.admission_id || r.enrollment_id || studentById.get(r.student_id)?.admission_id;
+    if (admId && admissionById.get(admId)?.institute_id) {
+      return admissionById.get(admId)!.institute_id || null;
+    }
+    if (r.lead_id && leadById.get(r.lead_id)?.institute_id) {
+      return leadById.get(r.lead_id)!.institute_id || null;
+    }
+    if (r.fee_account_id && feeAccountById.get(r.fee_account_id)?.institute_id) {
+      return feeAccountById.get(r.fee_account_id)!.institute_id || null;
+    }
+    if (r.fee_id && feeAccountById.get(r.fee_id)?.institute_id) {
+      return feeAccountById.get(r.fee_id)!.institute_id || null;
+    }
+    return null;
+  };
+
+  const isAllowedByInstitute = (r: any): boolean => {
+    if (isActorUnrestrictedInstitute(actor)) return true;
+    const resolvedInst = resolveRecordInstituteId(r);
+    return canAccessInstituteRecord(actor, { tenant_id: r?.tenant_id || actorTenant, institute_id: resolvedInst });
+  };
+
   // CRM history is served only through the parent-authorized CRM history endpoint.
   result.auditLogs = (result.auditLogs || []).filter((a) => a.module?.toUpperCase() !== 'CRM');
   result.notifications = (result.notifications || []).filter((n) => n.user_id === actor.id);
+
+  // Enforce tenant + institute scoping across all core records BEFORE role narrowing
+  if (!isActorUnrestrictedInstitute(actor) && actor.role !== 'student') {
+    for (const key of [
+      'admissions',
+      'students',
+      'feeAccounts',
+      'studentFees',
+      'studentPayments',
+      'payments',
+      'receipts',
+      'installments',
+      'onboardingCases',
+      'studentFinancialLedgers',
+      'feeApprovalHistories',
+      'feeRevisionRequests',
+    ] as const) {
+      result[key] = (result[key] || []).filter((r: any) => isAllowedByInstitute(r));
+    }
+    const visibleStudentIds = new Set((result.students || []).map((s: any) => s.id));
+    const visibleAdmIds = new Set((result.admissions || []).map((a: any) => a.id));
+    const visiblePayIds = new Set([
+      ...(result.payments || []).map((p: any) => p.id),
+      ...(result.studentPayments || []).map((p: any) => p.id),
+    ]);
+    result.auditLogs = (result.auditLogs || []).filter(
+      (a: any) =>
+        a.user_id === actor.id ||
+        visibleAdmIds.has(a.record_id) ||
+        visibleStudentIds.has(a.record_id) ||
+        visiblePayIds.has(a.record_id)
+    );
+    result.onboardingAuditLogs = (result.onboardingAuditLogs || []).filter((o: any) =>
+      (result.onboardingCases || []).some((c: any) => c.id === o.case_id)
+    );
+  }
 
   if (actor.role === 'student' || actor.role === 'onboarding_team') {
     const allowed = new Set(
@@ -158,8 +247,20 @@ export function visibleWorkflowSnapshot(
     );
     result.auditLogs = [];
     result.onboardingAuditLogs = [];
+
+    // Onboarding staff do not access raw payment instruments, receipts, or full financial ledgers
+    if (actor.role === 'onboarding_team') {
+      clearFinancialKeys([
+        'studentPayments',
+        'studentFinancialLedgers',
+        'installments',
+        'payments',
+        'receipts',
+        'feeApprovalHistories',
+        'feeRevisionRequests',
+      ]);
+    }
   } else if (actor.role === 'counsellor') {
-    const actorTenant = tenantId(actor);
     const canonicalActorId = resolveCanonicalCounsellorId(actor.id) || actor.id;
     const allowedCounsellorIds = new Set([actor.id, canonicalActorId]);
     const allTenantAdmissions = (result.admissions || []).filter((a) => tenantId(a) === actorTenant);
@@ -187,9 +288,10 @@ export function visibleWorkflowSnapshot(
 
     result.studentPayments = (result.studentPayments || []).filter(
       (p) =>
-        p.recorded_by === actor.id ||
-        allowedStudentIds.has(p.student_id) ||
-        allowedAdmissionIds.has(p.enrollment_id)
+        isAllowedByInstitute(p) &&
+        (p.recorded_by === actor.id ||
+          allowedStudentIds.has(p.student_id) ||
+          allowedAdmissionIds.has(p.enrollment_id))
     );
 
     for (const key of [
@@ -216,8 +318,9 @@ export function visibleWorkflowSnapshot(
         allowedAdmissionIds.has(a.record_id) ||
         result.studentPayments.some((p: any) => p.id === a.record_id)
     );
+    result.onboardingCases = [];
+    result.onboardingAuditLogs = [];
   } else if (actor.role === 'counsellor_lead') {
-    const actorTenant = tenantId(actor);
     // Sales Lead sees own admissions + admissions assigned to verified team members
     const teamMembers =
       explicitTeamMembers ||
@@ -275,6 +378,25 @@ export function visibleWorkflowSnapshot(
           allowedAdmissionNumbers.has(r.admission_number)
       );
     }
+    result.onboardingCases = [];
+    result.onboardingAuditLogs = [];
+  } else if (!['super_admin', 'admin', 'accountant'].includes(actor.role)) {
+    // Non-finance roles (trainer, support, placement_coordinator, or unknown roles) must NEVER receive tenant fee/payment ledgers
+    clearFinancialKeys([
+      'studentPayments',
+      'studentFees',
+      'studentFinancialLedgers',
+      'feeAccounts',
+      'installments',
+      'payments',
+      'receipts',
+      'feeApprovalHistories',
+      'feeRevisionRequests',
+      'feeCategories',
+      'auditLogs',
+      'onboardingCases',
+      'onboardingAuditLogs',
+    ]);
   }
 
   return result;

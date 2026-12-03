@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { canAccessInstituteRecord, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import type { UserProfile } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!validateCsrfOrigin(req)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
+
     // 1. Authenticate administrative session
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin', 'admin'],
@@ -33,11 +40,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetUser = (store.users || []).find((u) => u.id === user_id);
+    let targetUser: UserProfile | undefined;
+    if (isLiveSupabaseEnabled()) {
+      const { data } = await createAdminClient().from('profiles').select('*').eq('id', user_id).maybeSingle();
+      targetUser = data as UserProfile | undefined;
+    } else {
+      store.hydrateFromDisk();
+      targetUser = (store.users || []).find((u) => u.id === user_id);
+    }
+
     if (!targetUser) {
       return NextResponse.json(
         { success: false, error: 'Target user record not found.' },
         { status: 404 }
+      );
+    }
+
+    // Cross-tenant boundary enforcement
+    if (auth.user.role !== 'super_admin' && tenantId(targetUser) !== tenantId(auth.user)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Cross-tenant password resets are prohibited.' },
+        { status: 403 }
       );
     }
 
@@ -47,6 +70,15 @@ export async function POST(req: NextRequest) {
         { success: false, error: 'Forbidden: Administrators are not authorized to reset credentials for Super Administrator accounts.' },
         { status: 403 }
       );
+    }
+
+    if (!isActorUnrestrictedInstitute(auth.user) && targetUser.id !== auth.user.id) {
+      if (!canAccessInstituteRecord(auth.user, { tenant_id: tenantId(targetUser), institute_id: targetUser.institute_id })) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cross-institute password resets are prohibited.' },
+          { status: 403 }
+        );
+      }
     }
 
     // 2. Call Supabase Auth Admin API if live database is enabled
@@ -64,6 +96,7 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
+        await adminClient.auth.admin.signOut(user_id, 'global').catch(() => {});
       } catch (err: any) {
         console.error('[PasswordReset API] Supabase admin exception:', err);
         return NextResponse.json(

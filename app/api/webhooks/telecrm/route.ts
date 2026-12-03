@@ -4,6 +4,7 @@ import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { UserProfile, Lead } from '@/types';
+import { isProductionEnvironment } from '@/lib/supabase/db';
 import crypto from 'crypto';
 
 export const runtime = 'nodejs';
@@ -33,9 +34,10 @@ const TELECRM_SYSTEM_INTEGRATION_ACTOR: UserProfile = {
  * - Query param: '?secret=...' or '?token=...'
  */
 function verifyTelecrmWebhookSecret(request: NextRequest): { isValid: boolean; reason?: string } {
+  const isTest = !isProductionEnvironment() && process.env.NODE_ENV === 'test';
   const configuredSecret =
     process.env.TELECRM_WEBHOOK_SECRET ||
-    (process.env.NODE_ENV !== 'production' ? 'telecrm_webhook_dev_secret' : undefined);
+    (isTest ? 'telecrm_webhook_dev_secret' : undefined);
 
   if (!configuredSecret) {
     return {
@@ -44,14 +46,13 @@ function verifyTelecrmWebhookSecret(request: NextRequest): { isValid: boolean; r
     };
   }
 
+  // Only accept header secrets — reject URL query parameters (?secret= / ?token=) to prevent log leakage
   const incomingSecret =
     request.headers.get('x-telecrm-secret') ||
     request.headers.get('x-webhook-secret') ||
     (request.headers.get('authorization')?.startsWith('Bearer ')
       ? request.headers.get('authorization')!.slice(7).trim()
-      : null) ||
-    request.nextUrl.searchParams.get('secret') ||
-    request.nextUrl.searchParams.get('token');
+      : null);
 
   if (!incomingSecret) {
     return {

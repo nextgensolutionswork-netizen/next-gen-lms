@@ -13,7 +13,7 @@ import { publishRealtimeEvent } from './realtime-service';
 import { emitSyncEvent } from './sync-events';
 import { dispatchMultiChannelNotification } from './notification-service';
 import { recordAuditLog } from './audit-service';
-import { isLiveSupabaseEnabled, getDb } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment, getDb } from '@/lib/supabase/db';
 
 /**
  * Attendance Threshold Configuration (in percentages)
@@ -102,19 +102,36 @@ export function handleZoomEndpointValidation(
 // 2. GOOGLE MEET WEBHOOK VERIFICATION
 // ==========================================
 
+export function isGoogleMeetWebhookConfigured(): boolean {
+  const isTest = !isProductionEnvironment() && process.env.NODE_ENV === 'test';
+  return Boolean(process.env.GOOGLE_MEET_WEBHOOK_TOKEN || isTest);
+}
+
 /**
- * Verifies Google Meet / Google Calendar push webhook token header
+ * Verifies Google Meet / Google Calendar push webhook token header (always fails closed)
  */
 export function verifyGoogleMeetWebhook(
   tokenHeader?: string | null,
   secretToken?: string
 ): boolean {
-  const expectedToken = secretToken || process.env.GOOGLE_MEET_WEBHOOK_TOKEN || 'google_meet_secret_token_dev';
-  if (!tokenHeader) {
-    // If not provided and running without configured secret in dev, allow
-    return !process.env.GOOGLE_MEET_WEBHOOK_TOKEN;
+  const isTest = !isProductionEnvironment() && process.env.NODE_ENV === 'test';
+  const expectedToken =
+    secretToken ||
+    process.env.GOOGLE_MEET_WEBHOOK_TOKEN ||
+    (isTest ? 'google_meet_secret_token_dev' : '');
+
+  if (!expectedToken || !tokenHeader) {
+    return false;
   }
-  return tokenHeader === expectedToken;
+
+  try {
+    const a = Buffer.from(tokenHeader.trim(), 'utf8');
+    const b = Buffer.from(expectedToken.trim(), 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 // ==========================================
@@ -207,8 +224,7 @@ export function findSessionForMeeting(meetingId: string): ClassSession | undefin
     return todaySessions[0];
   }
 
-  // Fallback to first session if none directly matched
-  return store.classSessions[0];
+  return undefined;
 }
 
 // ==========================================

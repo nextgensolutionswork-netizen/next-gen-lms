@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import crypto from 'crypto';
 import { NextRequest } from 'next/server';
+import { generateAuthCookieSignatureSync, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 import {
   verifyZoomWebhookSignature,
   handleZoomEndpointValidation,
@@ -481,10 +482,12 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
     });
 
     it('handles Google Meet push handshake sync state via POST /api/webhooks/google-meet', async () => {
+      process.env.GOOGLE_MEET_WEBHOOK_TOKEN = 'test-gmeet-webhook-secret';
       const req = new NextRequest('http://localhost:3000/api/webhooks/google-meet', {
         method: 'POST',
         headers: {
           'x-goog-resource-state': 'sync',
+          'x-goog-channel-token': 'test-gmeet-webhook-secret',
         },
       });
 
@@ -495,6 +498,7 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
     });
 
     it('processes Google Meet participant event via route', async () => {
+      process.env.GOOGLE_MEET_WEBHOOK_TOKEN = 'test-gmeet-webhook-secret';
       const session = store.classSessions[0];
       const payload = {
         meeting_id: session.meeting_id || 'xyz-fico-sap',
@@ -508,7 +512,10 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
 
       const req = new NextRequest('http://localhost:3000/api/webhooks/google-meet', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-channel-token': 'test-gmeet-webhook-secret',
+        },
         body: JSON.stringify(payload),
       });
 
@@ -521,11 +528,27 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
     it('handles manual sync POST /api/attendance/sync-meeting and GET logs', async () => {
       const session = store.classSessions[0];
       const student1 = store.students[0];
+      const trainerCookiePayload = encodeURIComponent(
+        JSON.stringify({
+          id: 'usr-trainer-fico',
+          email: 'vikram.fico@next-generpsolutions.com',
+          role: 'trainer',
+          is_active: true,
+          tenant_id: 'default',
+          institute_id: 'inst-myerp-hub',
+        })
+      );
+      const trainerCookie = `${AUTH_COOKIE_NAME}=${trainerCookiePayload}; ${AUTH_SIG_COOKIE_NAME}=${generateAuthCookieSignatureSync(trainerCookiePayload)}`;
 
       // POST to sync
       const postReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: trainerCookie,
+        },
         body: JSON.stringify({
           meetingId: session.meeting_id || 'xyz-fico-sap',
           provider: 'Google Meet',
@@ -547,7 +570,9 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
       expect(postJson.data.synced_records_count).toBeGreaterThan(0);
 
       // GET meeting logs
-      const getReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting');
+      const getReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting', {
+        headers: { cookie: trainerCookie },
+      });
       const getRes = await syncMeetingGetRoute(getReq);
       expect(getRes.status).toBe(200);
       const getJson = await getRes.json();

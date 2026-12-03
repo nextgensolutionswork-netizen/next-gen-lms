@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import {
   getPlacementEnrollments,
   createPlacementEnrollment,
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     // Students can strictly view only their own placement enrollment
     if (auth.user.role === 'student') {
       const student = (store.students || []).find(
-        (s) => s.id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
+        (s) => s.user_id === auth.user.id || s.id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
       );
       studentId = student?.id || auth.user.id;
     }
@@ -43,9 +44,22 @@ export async function GET(request: NextRequest) {
       module: moduleFilter,
     });
 
-    const filtered = studentId
-      ? enrollments.filter((e) => e.student_id === studentId)
-      : enrollments;
+    const actorTenant = tenantId(auth.user);
+    let filtered = enrollments.filter((e: any) => {
+      if (auth.user.role !== 'super_admin' && e.tenant_id && tenantId(e) !== actorTenant) {
+        return false;
+      }
+      if (auth.user.role !== 'super_admin' && auth.user.role !== 'student') {
+        const stu = (store.students || []).find((s) => s.id === e.student_id);
+        if (!canAccessInstituteRecord(auth.user, { tenant_id: tenantId(e), institute_id: e.institute_id || stu?.institute_id || null })) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (studentId) {
+      filtered = filtered.filter((e) => e.student_id === studentId);
+    }
 
     return NextResponse.json(
       {

@@ -8,6 +8,7 @@ import {
   assignOnboardingStaff,
   OnboardingFilters,
 } from '@/lib/services/onboarding-service';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { canAssignOnboardingStaff } from '@/lib/auth/rbac';
 import { store } from '@/lib/services/data-store';
 
@@ -48,7 +49,15 @@ export async function GET(request: NextRequest) {
       staffId: staffId && staffId.toLowerCase() !== 'all' ? staffId : undefined,
     };
 
-    const cases = await getOnboardingCases(user, filters);
+    const rawCases = await getOnboardingCases(user, filters);
+    const cases = rawCases.filter((c: any) => {
+      const stu = store.students.find((s) => s.id === c.student_id);
+      const adm = store.admissions.find((a) => a.id === c.admission_id);
+      return canAccessInstituteRecord(user, {
+        tenant_id: tenantId(c),
+        institute_id: c.institute_id || stu?.institute_id || adm?.institute_id || null,
+      });
+    });
     let kpis = undefined;
 
     if (includeKpis) {

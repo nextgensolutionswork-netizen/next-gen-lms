@@ -19,10 +19,27 @@ const VALID_STATUSES = ['Draft', 'Published', 'Archived'] as const;
  */
 export async function GET(request: NextRequest) {
   try {
-    const courses = await getCourses();
+    const authUser = await getAuthenticatedUserFromRequest(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Valid session required to view courses.' },
+        { status: 401 }
+      );
+    }
+    if (authUser.is_active === false || authUser.role === 'accountant') {
+      return NextResponse.json(
+        { success: false, error: `Forbidden: Role '${authUser.role}' cannot access academic courses.` },
+        { status: 403 }
+      );
+    }
+
+    let courses = await getCourses();
+    if (!['super_admin', 'admin'].includes(authUser.role)) {
+      courses = courses.filter((c) => c.status === 'Published');
+    }
     return NextResponse.json(
       { success: true, courses },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err: any) {
     return NextResponse.json(

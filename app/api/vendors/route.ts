@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import { getVendors, createVendor } from '@/lib/services/finance-service';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -52,7 +52,17 @@ export async function GET(req: NextRequest) {
       return auth.errorResponse;
     }
 
-    const vendors = await getVendors();
+    const actor = auth.user;
+    const actorTenant = tenantId(actor);
+    const vendors = (await getVendors()).filter((v: any) => {
+      if (actor.role !== 'super_admin' && v.tenant_id && tenantId(v) !== actorTenant) {
+        return false;
+      }
+      if (v.institute_id && !canAccessInstituteRecord(actor, { tenant_id: tenantId(v), institute_id: v.institute_id })) {
+        return false;
+      }
+      return true;
+    });
     return NextResponse.json({
       success: true,
       vendors,

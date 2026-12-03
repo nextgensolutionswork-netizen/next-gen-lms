@@ -16,12 +16,12 @@ const ADMIN_ID = '00de0997-dd11-4f44-be7c-efe0cba84a96';
 const SUPER_ADMIN_ID = '71d3fe5c-f857-4d88-a9a0-e0a2e4b9a630';
 
 const PROD_PROFILES: UserProfile[] = [
-  { id: SUPER_ADMIN_ID, email: 'dilip.palukuri@gmail.com', full_name: 'Dilip Palukuri', role: 'super_admin', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:21:34Z', updated_at: '2026-11-28T08:21:34Z' },
-  { id: ADMIN_ID, email: 'niranjan.emparala@gmail.com', full_name: 'Niranjan Emparala', role: 'admin', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:31:40Z', updated_at: '2026-11-28T08:31:40Z' },
-  { id: RADHIKA_ID, email: 'nextgen.radhika@gmail.com', full_name: 'Radhika', role: 'counsellor_lead', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
-  { id: VINEETHAA_ID, email: 'vineethaa.myerp@gmail.com', full_name: 'Vineethaa', role: 'counsellor', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
-  { id: MOHAN_ID, email: 'mohanreddyc.erp@gmail.com', full_name: 'Mohan Reddy', role: 'counsellor', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
-  { id: 'stu-unauth-01', email: 'student.unauth@example.com', full_name: 'Student Unauth', role: 'student', is_active: true, tenant_id: 'default', created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
+  { id: SUPER_ADMIN_ID, email: 'dilip.palukuri@gmail.com', full_name: 'Dilip Palukuri', role: 'super_admin', is_active: true, tenant_id: 'default', tenant_wide_access: true, created_at: '2026-11-28T08:21:34Z', updated_at: '2026-11-28T08:21:34Z' },
+  { id: ADMIN_ID, email: 'niranjan.emparala@gmail.com', full_name: 'Niranjan Emparala', role: 'admin', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', allowed_institutes: ['inst-myerp-hub'], created_at: '2026-11-28T08:31:40Z', updated_at: '2026-11-28T08:31:40Z' },
+  { id: RADHIKA_ID, email: 'nextgen.radhika@gmail.com', full_name: 'Radhika', role: 'counsellor_lead', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', allowed_institutes: ['inst-myerp-hub'], created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
+  { id: VINEETHAA_ID, email: 'vineethaa.myerp@gmail.com', full_name: 'Vineethaa', role: 'counsellor', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', allowed_institutes: ['inst-myerp-hub'], created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
+  { id: MOHAN_ID, email: 'mohanreddyc.erp@gmail.com', full_name: 'Mohan Reddy', role: 'counsellor', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', allowed_institutes: ['inst-myerp-hub'], created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
+  { id: 'stu-unauth-01', email: 'student.unauth@example.com', full_name: 'Student Unauth', role: 'student', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub', created_at: '2026-11-28T08:33:08Z', updated_at: '2026-11-28T08:33:08Z' },
 ];
 
 const PROD_ADMISSIONS = [

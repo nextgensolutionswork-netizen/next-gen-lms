@@ -39,6 +39,7 @@ describe('Three-Role Audit Remediation Regression Suite', () => {
         role: 'counsellor',
         is_active: true,
         tenant_id: 'default',
+        tenant_wide_access: true,
         created_at: new Date().toISOString(),
       } as any,
     ];
@@ -103,6 +104,7 @@ describe('Three-Role Audit Remediation Regression Suite', () => {
         role: 'counsellor',
         is_active: true,
         tenant_id: 'default',
+        tenant_wide_access: true,
         created_at: new Date().toISOString(),
       } as any,
     ];

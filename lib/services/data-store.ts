@@ -119,6 +119,7 @@ class InstituteDataStore {
     this.reconcileAuthoritativeStaffProfiles();
     this.reconcileAuthoritativeCourses();
     this.reconcileAdmissionsAndStudents();
+    this.reconcileSeedInstituteDefaults();
     this.reconcileDualLedgers();
     this.reconcileBatchEnrollments();
     this.reconcileBankPresets();
@@ -262,6 +263,7 @@ class InstituteDataStore {
         if (snapshot.onboardingCases?.length) this.onboardingCases = snapshot.onboardingCases;
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
         this.reconcileAdmissionsAndStudents();
+        this.reconcileSeedInstituteDefaults();
         this.reconcileDualLedgers();
         this.reconcileBatchEnrollments();
         this.reconcileBankPresets();
@@ -1267,6 +1269,9 @@ class InstituteDataStore {
       phone: '+91 90000 00001',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
+      tenant_wide_access: false,
       created_at: '2026-11-23T12:01:15.863Z',
       updated_at: '2026-11-23T12:01:15.863Z',
     },
@@ -1278,6 +1283,9 @@ class InstituteDataStore {
       phone: '+91 90000 00002',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
+      tenant_wide_access: false,
       created_at: '2026-11-23T12:01:15.863Z',
       updated_at: '2026-11-23T12:01:15.863Z',
     },
@@ -1289,6 +1297,9 @@ class InstituteDataStore {
       phone: '+91 90000 00003',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
+      tenant_wide_access: false,
       created_at: '2026-11-23T12:01:15.863Z',
       updated_at: '2026-11-23T12:01:15.863Z',
     },
@@ -1300,6 +1311,9 @@ class InstituteDataStore {
       phone: '+91 90000 00004',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
+      tenant_wide_access: false,
       created_at: '2026-11-23T12:01:15.863Z',
       updated_at: '2026-11-23T12:01:15.863Z',
     },
@@ -1311,13 +1325,71 @@ class InstituteDataStore {
       phone: '+91 90000 00005',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
+      tenant_wide_access: false,
       created_at: '2026-11-23T11:56:43.485Z',
       updated_at: '2026-11-23T11:56:43.485Z',
     },
   ];
 
+  public reconcileSeedInstituteDefaults(): void {
+    if (isProductionEnv() || isLiveDbEnabled()) return;
+    const isSeedId = (id?: string) =>
+      Boolean(
+        id &&
+          /^(adm-0|adm-nikhil|adm-sandeep|adm-moin|stu-0|stu-nikhil|stu-sandeep|stu-moin|lead-0|fa-0|pay-0|rec-0|rcpt-0|REC-2026-00|inst-0|onb-0|fee-0|spr-0|sfl-0)/i.test(
+            id
+          )
+      );
+    const collections = [
+      this.admissions,
+      this.students,
+      this.leads,
+      this.feeAccounts,
+      this.installments,
+      this.payments,
+      this.receipts,
+      this.studentFees,
+      this.studentPayments,
+      this.studentFinancialLedgers,
+      this.onboardingCases,
+    ];
+    for (const list of collections) {
+      for (const item of list || []) {
+        if (
+          item &&
+          (item as any).institute_id === undefined &&
+          (isSeedId((item as any).id) || isSeedId((item as any).receipt_number))
+        ) {
+          (item as any).institute_id = 'inst-myerp-hub';
+          (item as any).institute_name = (item as any).institute_name || 'MyERP Hub';
+        }
+      }
+    }
+  }
+
   public reconcileAuthoritativeStaffProfiles(): void {
     if (!this.users) this.users = [];
+
+    // Ensure seeded default staff profiles preserve production institute scope defaults
+    for (const u of this.users) {
+      if (u.role === 'super_admin') {
+        if (u.tenant_wide_access === undefined) u.tenant_wide_access = true;
+      } else if (
+        !u.institute_id &&
+        (!Array.isArray(u.allowed_institutes) || u.allowed_institutes.length === 0) &&
+        u.tenant_wide_access === undefined &&
+        (u.id.startsWith('usr-') ||
+          u.id === '33333333-3333-3333-3333-333333333333' ||
+          u.id === '44444444-4444-4444-4444-444444444444' ||
+          u.email?.toLowerCase().endsWith('@next-generpsolutions.com'))
+      ) {
+        u.institute_id = 'inst-myerp-hub';
+        u.allowed_institutes = ['inst-myerp-hub'];
+        u.tenant_wide_access = false;
+      }
+    }
 
     // Ensure the 5 authoritative sales staff profiles exist
     for (const staff of InstituteDataStore.AUTHORITATIVE_SALES_STAFF) {
@@ -1333,6 +1405,11 @@ class InstituteDataStore {
         existing.role = staff.role;
         existing.is_active = true;
         existing.tenant_id = staff.tenant_id || 'default';
+        if (!existing.institute_id) existing.institute_id = staff.institute_id;
+        if (!Array.isArray(existing.allowed_institutes) || existing.allowed_institutes.length === 0) {
+          existing.allowed_institutes = staff.allowed_institutes;
+        }
+        if (existing.tenant_wide_access === undefined) existing.tenant_wide_access = staff.tenant_wide_access;
       } else {
         this.users.push({ ...staff });
       }

@@ -27,6 +27,7 @@ describe('TASK 1, 2, 3: TeleCRM Duplicate Prevention, Enrollment Counsellor & Fe
     full_name: 'Ananya Desai',
     role: 'counsellor',
     is_active: true,
+    tenant_wide_access: true,
     created_at: '',
     updated_at: '',
   };
@@ -38,6 +39,7 @@ describe('TASK 1, 2, 3: TeleCRM Duplicate Prevention, Enrollment Counsellor & Fe
     full_name: 'Vikram Joshi',
     role: 'counsellor',
     is_active: true,
+    tenant_wide_access: true,
     created_at: '',
     updated_at: '',
   };
@@ -49,6 +51,7 @@ describe('TASK 1, 2, 3: TeleCRM Duplicate Prevention, Enrollment Counsellor & Fe
     full_name: 'Pooja Hegde',
     role: 'counsellor_lead',
     is_active: true,
+    tenant_wide_access: true,
     created_at: '',
     updated_at: '',
   };
@@ -60,6 +63,7 @@ describe('TASK 1, 2, 3: TeleCRM Duplicate Prevention, Enrollment Counsellor & Fe
     full_name: 'System Admin',
     role: 'admin',
     is_active: true,
+    tenant_wide_access: true,
     created_at: '',
     updated_at: '',
   };

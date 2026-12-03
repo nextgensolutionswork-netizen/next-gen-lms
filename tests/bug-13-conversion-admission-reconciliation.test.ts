@@ -24,6 +24,7 @@ const vineethaa: UserProfile = {
   id: VINEETHAA_ID,
   role: 'counsellor',
   tenant_id: 'default',
+  tenant_wide_access: true,
   is_active: true,
   full_name: 'Vineethaa',
   email: 'vineethaa.myerp@gmail.com',

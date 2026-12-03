@@ -14,19 +14,22 @@ describe('Institute Propagation, Vineethaa Admissions Visibility & CRM Conversio
     store.hydrateFromDisk();
   });
 
-  const makeCounsellor = (id: string, name: string, email: string): UserProfile => ({
+  const makeCounsellor = (id: string, name: string, email: string, overrides: Partial<UserProfile> = {}): UserProfile => ({
     id,
     full_name: name,
     email,
     role: 'counsellor',
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
+    allowed_institutes: ['inst-myerp-hub'],
     is_active: true,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
+    ...overrides,
   });
 
   it('propagates institute_id and institute_name through Lead -> Admission -> Student -> FeeAccount -> Payment -> Receipt for MyERP Hub, NextGen, and Tecopad', async () => {
-    const counsellor = makeCounsellor('7ead8be8-7101-4a59-bec6-7a01a1c98f09', 'Vineethaa', 'vineethaa.myerp@gmail.com');
+    const counsellor = makeCounsellor('7ead8be8-7101-4a59-bec6-7a01a1c98f09', 'Vineethaa', 'vineethaa.myerp@gmail.com', { tenant_wide_access: true });
     store.users = [
       ...store.users.filter((u) => u.id !== counsellor.id),
       counsellor,
@@ -128,7 +131,10 @@ describe('Institute Propagation, Vineethaa Admissions Visibility & CRM Conversio
     const vineethaaId = '7ead8be8-7101-4a59-bec6-7a01a1c98f09';
     const otherCounsellorId = '33dc6980-d1a6-4e70-8386-932aae1cf672';
     const vineethaa = makeCounsellor(vineethaaId, 'Vineethaa', 'vineethaa.myerp@gmail.com');
-    const otherCounsellor = makeCounsellor(otherCounsellorId, 'Other Counsellor', 'other@myerp.local');
+    const otherCounsellor = makeCounsellor(otherCounsellorId, 'Other Counsellor', 'other@myerp.local', {
+      institute_id: 'inst-nextgen',
+      allowed_institutes: ['inst-nextgen'],
+    });
 
     const admNumbers = [
       'ADM-2026-0004',
@@ -204,6 +210,7 @@ describe('Institute Propagation, Vineethaa Admissions Visibility & CRM Conversio
       institute_name: 'NextGen',
     });
 
+    store.leads = vineethaaLeads;
     store.admissions = seededAdmissions;
 
     // 1. Vineethaa sees all 6 of her admissions and NONE of otherCounsellor's

@@ -24,10 +24,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // 1. Skip static assets, images, and next internal files
+  // 1. Skip static assets, images, and next internal files (never skip /api routes even if path has dots)
   if (
     pathname.startsWith('/_next') ||
-    pathname.includes('.') ||
+    (!pathname.startsWith('/api') && pathname.includes('.')) ||
     pathname === '/favicon.ico'
   ) {
     return NextResponse.next();
@@ -90,13 +90,19 @@ export async function middleware(request: NextRequest) {
   let userRole: string | null = null;
   let userId: string | null = null;
   let isActiveUser: boolean = true;
+  let supabaseAuthRejected: boolean = false;
 
   // 4. Verify live Supabase session first if enabled
   if (isSupabaseLive) {
     try {
       const { data: { user }, error } = await supabase.auth.getUser();
       if (error) {
-        // No live Supabase session cookie found or network error; fall through to signed cookie verification
+        // AUD-013: Any Supabase session error (expired/revoked/network/service failure) must FAIL CLOSED
+        // rather than silently trusting stale 7-day application cookies.
+        supabaseAuthRejected = true;
+        isActiveUser = false;
+        response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+        response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
       } else if (user) {
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
@@ -107,6 +113,9 @@ export async function middleware(request: NextRequest) {
         if (profile && !profileError) {
           if (profile.is_active === false) {
             isActiveUser = false;
+            supabaseAuthRejected = true;
+            response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+            response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
           } else {
             userEmail = user.email || null;
             userId = user.id;
@@ -115,15 +124,20 @@ export async function middleware(request: NextRequest) {
           }
         } else {
           isActiveUser = false;
+          supabaseAuthRejected = true;
         }
       }
     } catch {
-      // Network/Supabase service error -> fallback to signed cookie check
+      // Fail closed on Supabase verification exception
+      supabaseAuthRejected = true;
+      isActiveUser = false;
+      response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+      response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
     }
   }
 
-  // 5. If not authenticated via live session, verify HMAC-signed auth cookie (next_gen_auth_user)
-  if (!userId && !userEmail && isActiveUser) {
+  // 5. If not authenticated via live session (and Supabase did not reject/error), verify HMAC-signed auth cookie
+  if (!supabaseAuthRejected && !userId && !userEmail && isActiveUser) {
     const rawHeaderCookie = request.headers.get('cookie')?.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${AUTH_COOKIE_NAME}=`))?.slice(AUTH_COOKIE_NAME.length + 1);
     const authCookie = request.cookies.get(AUTH_COOKIE_NAME)?.value || (rawHeaderCookie ? decodeURIComponent(rawHeaderCookie) : undefined);
     const sigCookie = request.cookies.get(AUTH_SIG_COOKIE_NAME)?.value;
@@ -189,6 +203,49 @@ export async function middleware(request: NextRequest) {
                 userId = target.id || null;
               }
             }
+
+            // Re-verify live DB status/role for UUID HMAC sessions in live Supabase when service key is present
+            const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+            const isValidServiceKey = Boolean(
+              serviceRoleKey &&
+              !serviceRoleKey.includes('mock') &&
+              !serviceRoleKey.includes('placeholder')
+            );
+            if (isSupabaseLive && isActiveUser && userId && isValidServiceKey) {
+              const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+              if (isUuid) {
+                try {
+                  const res = await fetch(
+                    `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=role,is_active`,
+                    {
+                      headers: {
+                        apikey: serviceRoleKey!,
+                        Authorization: `Bearer ${serviceRoleKey!}`,
+                      },
+                      cache: 'no-store',
+                    }
+                  );
+                  if (!res.ok) {
+                    isActiveUser = false;
+                  } else {
+                    const rows = (await res.json()) as Array<{ role?: string; is_active?: boolean }>;
+                    const liveProf = rows?.[0];
+                    if (!liveProf || liveProf.is_active === false || !liveProf.role) {
+                      isActiveUser = false;
+                      userEmail = null;
+                      userRole = null;
+                      userId = null;
+                      response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+                      response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+                    } else {
+                      userRole = liveProf.role;
+                    }
+                  }
+                } catch {
+                  isActiveUser = false;
+                }
+              }
+            }
           }
         } catch {
           // Corrupt JSON in cookie -> unauthenticated
@@ -218,7 +275,7 @@ export async function middleware(request: NextRequest) {
       pathname === '/api/auth/login' ||
       pathname === '/api/database/health' ||
       (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
-      pathname.startsWith('/api/storage/signed');
+      pathname === '/api/storage/signed';
 
     // B. Signed / Authenticated External Webhooks (delegated to handler HMAC & token checks)
     const isWebhookApi = pathname.startsWith('/api/webhooks/');
@@ -317,7 +374,7 @@ export async function middleware(request: NextRequest) {
     if (!isAllowedOnboarding) {
       if (userRole === 'student') return createRedirect('/portal');
       if (userRole === 'accountant') return createRedirect('/accounts/fees');
-      if (userRole === 'counsellor') return createRedirect('/crm/leads');
+      if (userRole === 'counsellor' || userRole === 'counsellor_lead') return createRedirect('/crm/leads');
       if (userRole === 'trainer') return createRedirect('/academics/courses');
       if (userRole === 'placement_coordinator') return createRedirect('/placement');
       if (userRole === 'support') return createRedirect('/support');

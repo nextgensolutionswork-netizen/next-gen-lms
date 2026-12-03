@@ -31,6 +31,7 @@ describe('BUG-11: CRM Conversion, Admission Persistence & Student Synchronizatio
     full_name: 'Ananya Deshmukh',
     role: 'counsellor',
     is_active: true,
+    tenant_wide_access: true,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -42,6 +43,7 @@ describe('BUG-11: CRM Conversion, Admission Persistence & Student Synchronizatio
     full_name: 'System Admin',
     role: 'admin',
     is_active: true,
+    tenant_wide_access: true,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

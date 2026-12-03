@@ -17,7 +17,7 @@ import {
 } from '@/lib/auth/admission-access';
 import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { recordAuditLog } from '@/lib/services/audit-service';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, getActorAllowedInstitutes, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
@@ -203,13 +203,21 @@ export async function POST(request: NextRequest) {
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
+    const targetInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? (!isActorUnrestrictedInstitute(actor) ? actor.institute_id : undefined);
+    if (!isActorUnrestrictedInstitute(actor)) {
+      const allowedInsts = getActorAllowedInstitutes(actor);
+      if (allowedInsts.length === 0 || (targetInstituteId && !allowedInsts.includes(targetInstituteId))) {
+        throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+      }
+    }
+
     const data = await paymentTransaction(actor, async () => {
       const result = await createAdmissionWorkflow(
         {
           ...input,
           counsellor_id: assignedCounsellorId,
           counsellor_name: assignedCounsellorName,
-          institute_id: input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined,
+          institute_id: targetInstituteId ?? undefined,
           institute_name: input.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
         },
         actor.id,

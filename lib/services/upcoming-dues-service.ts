@@ -1,5 +1,5 @@
 import { store } from '@/lib/services/data-store';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
 import { getInstituteTimezone, getTodayInInstituteTimezone, stepDate } from '@/lib/utils/schedule-date';
 import type {
   UserProfile,
@@ -585,6 +585,24 @@ export function getAllPaymentDues(
   }
 
   unscheduledDues.sort((a, b) => a.student_name.localeCompare(b.student_name));
+
+  // Enforce multi-institute boundary across dues (resolved from student / admission relationship)
+  if (!isActorUnrestrictedInstitute(actor)) {
+    const allowedDueItem = (d: UpcomingPaymentDueItem) => {
+      const stu = (store.students || []).find((s) => s.id === d.student_id);
+      const adm = (store.admissions || []).find((a) => a.id === stu?.admission_id || a.admission_number === d.admission_number);
+      return canAccessInstituteRecord(actor, {
+        tenant_id: tenantId(actor),
+        institute_id: stu?.institute_id || adm?.institute_id || null,
+      });
+    };
+    for (let i = allDues.length - 1; i >= 0; i--) {
+      if (!allowedDueItem(allDues[i])) allDues.splice(i, 1);
+    }
+    for (let i = unscheduledDues.length - 1; i >= 0; i--) {
+      if (!allowedDueItem(unscheduledDues[i])) unscheduledDues.splice(i, 1);
+    }
+  }
 
   // 5. Compute summary metrics across all authorized outstanding dues
   const overdueItems = allDues.filter((d) => d.due_status === 'Overdue');

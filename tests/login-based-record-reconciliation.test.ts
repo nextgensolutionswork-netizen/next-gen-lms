@@ -27,6 +27,8 @@ function makeActor(overrides: Partial<UserProfile>): UserProfile {
     email: overrides.email || 'test@myerphub.com',
     role: overrides.role || 'counsellor',
     tenant_id: overrides.tenant_id || 'default',
+    institute_id: overrides.institute_id ?? 'inst-myerp-hub',
+    allowed_institutes: overrides.allowed_institutes ?? ['inst-myerp-hub'],
     is_active: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',

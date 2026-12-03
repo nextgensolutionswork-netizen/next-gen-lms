@@ -1,7 +1,7 @@
 import type { Receipt } from '@/types';
 import { store } from './data-store';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { generateReceiptPdfBuffer } from './pdf-service';
 import { sendResendEmail, type EmailAttachment } from './notification-service';
 import {
@@ -341,13 +341,25 @@ export async function resolvePaymentEmailContext(
         if (dbAdm) admission = { ...admission, ...dbAdm };
       }
 
-      if (targetStudentId) {
-        const { data: dbFeeAcc } = await db
+      if (payment?.fee_account_id) {
+        const { data: dbFeeAccById } = await db
+          .from('student_fee_accounts')
+          .select('*')
+          .eq('id', payment.fee_account_id)
+          .limit(1);
+        if (dbFeeAccById && dbFeeAccById[0]) {
+          feeAccount = { ...feeAccount, ...dbFeeAccById[0] };
+        }
+      } else if (targetStudentId) {
+        const { data: dbFeeAccRows } = await db
           .from('student_fee_accounts')
           .select('*')
           .eq('student_id', targetStudentId)
-          .maybeSingle();
-        if (dbFeeAcc) feeAccount = { ...feeAccount, ...dbFeeAcc };
+          .order('created_at', { ascending: false })
+          .limit(1);
+        if (dbFeeAccRows && dbFeeAccRows[0]) {
+          feeAccount = { ...feeAccount, ...dbFeeAccRows[0] };
+        }
       }
     } catch (err) {
       console.warn('[PaymentEmailService] Authoritative DB enrichment warning:', err);
@@ -454,6 +466,7 @@ export async function resolvePaymentEmailContext(
 
   const totalAmountPaid = Number(
     feeAccount?.total_paid ??
+      feeAccount?.collected_amount ??
       studentFee?.paid_amount ??
       (sumVerifiedFromStore > 0 ? sumVerifiedFromStore : isAddonPayment ? 0 : amountReceived)
   );
@@ -461,6 +474,7 @@ export async function resolvePaymentEmailContext(
   const outstandingBalance = Number(
     receipt?.remaining_balance ??
       feeAccount?.balance_due ??
+      feeAccount?.outstanding_balance ??
       studentFee?.outstanding_amount ??
       Math.max(0, totalCourseFee - totalAmountPaid)
   );
@@ -734,13 +748,24 @@ export async function dispatchPaymentConfirmationEmail(
   }
 
   const { subject, html, text } = buildPaymentConfirmationEmailContent(ctx);
-  const sendResult = await sendResendEmail({
+  const rawSendResult = await sendResendEmail({
     to: ctx.studentEmail,
     subject,
     html,
     text,
     attachments,
   });
+
+  const simulatedBlockedInProd = Boolean(rawSendResult.simulated && isProductionEnvironment());
+  const sendResult = simulatedBlockedInProd
+    ? {
+        success: false,
+        id: undefined,
+        simulated: true,
+        error:
+          'Email delivery provider (RESEND_API_KEY) is not configured in production; simulated delivery rejected.',
+      }
+    : rawSendResult;
 
   if (sendResult.success) {
     const sentDelivery = await saveDeliveryAndLog(
@@ -758,7 +783,14 @@ export async function dispatchPaymentConfirmationEmail(
         idempotency_key: triggerType === 'auto' ? autoIdempotencyKey : existing?.idempotency_key || null,
         provider: 'resend',
         provider_message_id: sendResult.id || null,
-        error_message: pdfError ? `Sent without PDF attachment: ${pdfError}` : null,
+        error_message:
+          sendResult.simulated
+            ? pdfError
+              ? `Simulated in non-production without PDF attachment: ${pdfError}`
+              : 'Simulated in non-production environment (RESEND_API_KEY unset).'
+            : pdfError
+              ? `Sent without PDF attachment: ${pdfError}`
+              : null,
         attempt_count: nextAttemptNumber,
         max_attempts: MAX_EMAIL_ATTEMPTS,
         next_retry_at: null,

@@ -15,6 +15,24 @@ export async function GET(req: NextRequest) {
     );
   }
   store.hydrateFromDisk();
+  if (!['super_admin', 'admin', 'accountant'].includes(authUser.role)) {
+    const {
+      bank_name,
+      bank_account_name,
+      bank_account_no,
+      bank_account_number,
+      bank_ifsc,
+      bank_branch,
+      upi_id,
+      authorized_bank_accounts,
+      gst_number,
+      ...nonSensitiveSettings
+    } = store.settings as any;
+    return NextResponse.json({
+      success: true,
+      settings: nonSensitiveSettings,
+    });
+  }
   return NextResponse.json({
     success: true,
     settings: store.settings,

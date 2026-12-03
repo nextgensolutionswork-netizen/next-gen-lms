@@ -7,7 +7,7 @@ import {
   getAuthCookieSecret,
   generateAuthCookieSignature,
 } from '@/lib/security/auth-cookie';
-import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
+import { checkRateLimit, getClientIp, validateCsrfOrigin } from '@/lib/security/rate-limiter';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -31,6 +31,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.redirect(new URL('/login?error=csrf_failed', request.url), {
       status: 303,
     });
+  }
+
+  // 1b. Rate limit login attempts cleanly (fail-closed brute-force defense)
+  const loginIp = getClientIp(request);
+  const limitPerWindow = process.env.NODE_ENV === 'test' ? 500 : 15;
+  const loginRate = checkRateLimit(`auth-login:${loginIp}`, limitPerWindow, 60);
+  if (!loginRate.allowed) {
+    if (request.headers.get('accept')?.includes('application/json')) {
+      return NextResponse.json(
+        { success: false, error: 'Too many sign-in attempts. Please wait before trying again.' },
+        { status: 429, headers: { 'Retry-After': String(loginRate.resetSeconds) } }
+      );
+    }
+    return NextResponse.redirect(new URL('/login?error=too_many_attempts', request.url), { status: 303 });
   }
 
   // 2. Parse Credentials from either Form Data (HTML Form POST) or JSON
@@ -96,6 +110,9 @@ export async function POST(request: NextRequest) {
       role: user.role,
       is_active: user.is_active,
       tenant_id: user.tenant_id,
+      institute_id: user.institute_id,
+      allowed_institutes: user.allowed_institutes,
+      tenant_wide_access: user.tenant_wide_access,
       phone: user.phone,
       branch_id: user.branch_id,
       avatar_url: user.avatar_url,

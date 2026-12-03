@@ -1,5 +1,6 @@
 import type { Lead, UserProfile } from '@/types';
 import { assertLeadAccess, leadScope, requireCrmActor, type LeadScope } from '@/lib/auth/lead-access';
+import { getActorAllowedInstitutes, isActorUnrestrictedInstitute } from '@/lib/auth/tenant';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from './data-store';
@@ -43,6 +44,14 @@ export const localTeamMembers: { tenant_id: string; leader_id: string; member_id
 
 export function scopeLeadQuery(query: any, scope: LeadScope): any {
   query = query.eq('tenant_id', scope.actor.tenant_id);
+  if (!isActorUnrestrictedInstitute(scope.actor)) {
+    const allowedInstitutes = getActorAllowedInstitutes(scope.actor);
+    if (allowedInstitutes.length === 0) {
+      query = query.eq('institute_id', '__NONE__');
+    } else {
+      query = query.in('institute_id', allowedInstitutes);
+    }
+  }
   if (scope.creatorIds === null) return query;
 
   if (scope.actor.role === 'counsellor') {

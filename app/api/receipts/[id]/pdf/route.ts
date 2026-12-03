@@ -1,6 +1,6 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { generateReceiptPdfBuffer, ReceiptPdfDataError } from '@/lib/services/pdf-service';
@@ -60,6 +60,8 @@ export async function GET(
         if (!dbErr && dbReceipt) {
           receipt = {
             id: dbReceipt.id,
+            tenant_id: dbReceipt.tenant_id || 'default',
+            institute_id: dbReceipt.institute_id || null,
             receipt_number: dbReceipt.receipt_number,
             payment_id: dbReceipt.payment_id,
             student_id: dbReceipt.student_id,
@@ -115,6 +117,12 @@ export async function GET(
 
     if (actor.role !== 'super_admin' && tenantId(receipt) !== tenantId(actor)) {
       return NextResponse.json({ error: 'Cross-tenant receipt access denied.' }, { status: 403 });
+    }
+    if (isStaff && actor.role !== 'super_admin') {
+      const receiptStudent = store.students.find((s) => s.id === receipt!.student_id);
+      if (!canAccessInstituteRecord(actor, { tenant_id: tenantId(receipt), institute_id: (receipt as any).institute_id || receiptStudent?.institute_id })) {
+        return NextResponse.json({ error: 'Cross-institute receipt access denied.' }, { status: 403 });
+      }
     }
 
     // Recover absent legacy amounts only from the exact payment for this student

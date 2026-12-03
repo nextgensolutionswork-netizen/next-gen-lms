@@ -25,6 +25,8 @@ const VINEETHAA: UserProfile = {
   role: 'counsellor',
   is_active: true,
   tenant_id: 'default',
+  institute_id: 'inst-myerp-hub',
+  allowed_institutes: ['inst-myerp-hub'],
   created_at: '2026-11-28T08:33:08Z',
   updated_at: '2026-11-28T08:33:08Z',
 };
@@ -36,6 +38,8 @@ const MOHAN: UserProfile = {
   role: 'counsellor',
   is_active: true,
   tenant_id: 'default',
+  institute_id: 'inst-myerp-hub',
+  allowed_institutes: ['inst-myerp-hub'],
   created_at: '2026-11-28T08:33:08Z',
   updated_at: '2026-11-28T08:33:08Z',
 };
@@ -47,6 +51,7 @@ const OTHER_TENANT_ADMIN: UserProfile = {
   role: 'admin',
   is_active: true,
   tenant_id: 'tenant-other',
+  tenant_wide_access: true,
   created_at: '2026-11-28T08:33:08Z',
   updated_at: '2026-11-28T08:33:08Z',
 };

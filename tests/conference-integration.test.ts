@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { generateAuthCookieSignatureSync, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 import {
   createZoomMeeting,
   createGoogleMeetSession,
@@ -81,6 +82,21 @@ describe('Live Class Conference Integration & Automated Attendance Tracking', ()
   });
 
   describe('2. POST /api/conference/create-meeting API Route Handler', () => {
+    const staffCookie = (() => {
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          id: 'usr-admin',
+          email: 'admin@next-generpsolutions.com',
+          role: 'admin',
+          is_active: true,
+          tenant_id: 'default',
+          institute_id: 'inst-myerp-hub',
+        })
+      );
+      const sig = generateAuthCookieSignatureSync(payload);
+      return `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}`;
+    })();
+
     it('returns 200 and generated Zoom meeting when valid payload is passed', async () => {
       const payload = {
         topic: 'SAP SD Pricing Procedure',
@@ -92,6 +108,11 @@ describe('Live Class Conference Integration & Automated Attendance Tracking', ()
 
       const req = new NextRequest('http://localhost:3000/api/conference/create-meeting', {
         method: 'POST',
+        headers: {
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: JSON.stringify(payload),
       });
 
@@ -109,6 +130,11 @@ describe('Live Class Conference Integration & Automated Attendance Tracking', ()
       const payload = { topic: 'SAP Incomplete' };
       const req = new NextRequest('http://localhost:3000/api/conference/create-meeting', {
         method: 'POST',
+        headers: {
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: JSON.stringify(payload),
       });
 

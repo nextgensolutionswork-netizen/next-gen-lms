@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { getAllPaymentDues } from '@/lib/services/upcoming-dues-service';
 
 export const runtime = 'nodejs';
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const result = getAllPaymentDues(actor, {
+    const result = await paymentTransaction(actor, () => getAllPaymentDues(actor, {
       scope,
       search,
       statusFilter,
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
       page,
       pageSize,
       baseDate,
-    });
+    }), true, true);
 
     return NextResponse.json(result, {
       headers: {

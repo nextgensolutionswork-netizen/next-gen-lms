@@ -37,19 +37,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Resolve Student Record
+    // 2. Resolve Student Record strictly without unsafe store.students[0] fallback
     let student = store.students.find(
-      (s) => s.user_id === user.id || s.id === user.id || s.email?.toLowerCase() === user.email?.toLowerCase()
+      (s) => s.user_id === user.id || s.id === user.id || (user.email && s.email?.toLowerCase() === user.email.toLowerCase())
     );
 
-    if (!student && user.role !== 'student') {
-      // In staff preview mode, match target student if passed in body or default to student 0
-      student = (body.student_id ? store.students.find((s) => s.id === body.student_id) : store.students[0]) || undefined;
+    if (user.role === 'student' && body.student_id && student && body.student_id !== student.id) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Students may only submit assessments for their own account.' },
+        { status: 403 }
+      );
+    }
+
+    if (!student && ['super_admin', 'admin', 'trainer'].includes(user.role) && typeof body.student_id === 'string' && body.student_id.trim()) {
+      const target = store.students.find((s) => s.id === body.student_id.trim());
+      if (target && (target.tenant_id || 'default') === (user.tenant_id || 'default')) {
+        student = target;
+      }
     }
 
     if (!student) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: No active student record found for this user.' },
+        { success: false, error: 'Forbidden: No authorized student record found for quiz submission.' },
         { status: 403 }
       );
     }

@@ -43,16 +43,19 @@ export async function GET(req: NextRequest) {
     const authUser = auth.user;
 
     // 2. Fetch from Supabase if configured, otherwise serve durable local store
+    const actorTenant = tenantId(authUser);
+    let sourceLogs = store.auditLogs || [];
     if (isLiveSupabaseEnabled()) {
       try {
-        const supabase = getDb();
-        const { data, error } = await supabase
-          .from('audit_logs')
-          .select('*')
-          .order('created_at', { ascending: false });
+        const supabase = getAuditLogSupabaseClient();
+        let q = supabase.from('audit_logs').select('*').order('created_at', { ascending: false });
+        if (authUser.role !== 'super_admin') {
+          q = q.eq('tenant_id', actorTenant);
+        }
+        const { data, error } = await q;
 
-        if (!error && data && data.length > 0) {
-          store.auditLogs = data as AuditLog[];
+        if (!error && data) {
+          sourceLogs = data as AuditLog[];
         }
       } catch (err) {
         console.warn('[AuditLogs API] Supabase query warning, falling back to local store:', err);
@@ -60,7 +63,15 @@ export async function GET(req: NextRequest) {
     }
 
     const allowedLeadIds = new Set((await getLeads({}, authUser)).map(l => l.id));
-    const visibleLogs = (store.auditLogs || []).filter(l => l.module?.toUpperCase() !== 'CRM' || allowedLeadIds.has(l.record_id));
+    const visibleLogs = sourceLogs.filter((l) => {
+      if (authUser.role !== 'super_admin' && tenantId(l) !== actorTenant) {
+        return false;
+      }
+      if (l.module?.toUpperCase() === 'CRM') {
+        return allowedLeadIds.has(l.record_id);
+      }
+      return true;
+    });
     const pageParam = req.nextUrl.searchParams.get('page');
     const pageSizeParam = req.nextUrl.searchParams.get('page_size');
     if (pageParam !== null || pageSizeParam !== null) {

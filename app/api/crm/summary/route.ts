@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canAccessInstituteRecord } from '@/lib/auth/tenant';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { getLeads, getLeadAdmission, classifyLeadConversion } from '@/lib/services/crm-service';
 import { resolveLeadScope } from '@/lib/services/lead-security';
@@ -10,13 +11,16 @@ export async function GET(request: NextRequest) {
   try {
     const scope = await resolveLeadScope(await authenticatePaymentRequest(request));
     const leads = await getLeads(Object.fromEntries(request.nextUrl.searchParams), scope.actor);
-    let users = store.users.filter(u => u.tenant_id === scope.actor.tenant_id && (!scope.creatorIds || scope.creatorIds.includes(u.id)))
-      .map(u => ({ id: u.id, full_name: u.full_name }));
+    let users: any[] = store.users.filter(u => u.tenant_id === scope.actor.tenant_id && (!scope.creatorIds || scope.creatorIds.includes(u.id)));
+    if (!['super_admin'].includes(scope.actor.role) && !scope.actor.tenant_wide_access) {
+      users = users.filter((u) => canAccessInstituteRecord(scope.actor, u));
+    }
+    users = users.map(u => ({ id: u.id, full_name: u.full_name }));
     let teams: { id: string; name: string; memberIds: string[] }[] = [];
-    let admissions = store.admissions;
+    let admissions = store.admissions.filter((a) => canAccessInstituteRecord(scope.actor, a));
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
-      let q = db.from('profiles').select('id,full_name').eq('tenant_id', scope.actor.tenant_id!);
+      let q = db.from('profiles').select('id,full_name,tenant_id,institute_id,allowed_institutes,tenant_wide_access').eq('tenant_id', scope.actor.tenant_id!);
       if (scope.creatorIds) q = q.in('id', scope.creatorIds);
       const [result, admResult] = await Promise.all([
         q,
@@ -24,8 +28,10 @@ export async function GET(request: NextRequest) {
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
       if (admResult.error) throw new Error('CRM admissions lookup unavailable.');
-      users = result.data || [];
-      admissions = admResult.data || [];
+      users = (result.data || [])
+        .filter((u: any) => scope.actor.role === 'super_admin' || scope.actor.tenant_wide_access || canAccessInstituteRecord(scope.actor, u))
+        .map((u: any) => ({ id: u.id, full_name: u.full_name }));
+      admissions = (admResult.data || []).filter((a: any) => canAccessInstituteRecord(scope.actor, a));
       if (scope.actor.role !== 'counsellor') {
         let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', scope.actor.tenant_id!);
         if (scope.creatorIds) tq = tq.eq('leader_id', scope.actor.id);

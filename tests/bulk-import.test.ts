@@ -260,11 +260,22 @@ describe('12. Excel / CSV Bulk Data Imports & CI/CD Pipeline Tests', () => {
   // 5. API ROUTE HANDLERS
   // ==========================================
   describe('Bulk Import API Routes', () => {
+    const adminCookie = encodeURIComponent(
+      JSON.stringify({ role: 'admin', id: 'usr-admin', is_active: true, tenant_id: 'default', institute_id: 'inst-myerp-hub' })
+    );
+    const adminSig = generateAuthCookieSignatureSync(adminCookie);
+    const adminCookieHeader = `next_gen_auth_user=${adminCookie}; next_gen_auth_user_sig=${adminSig}`;
+
     it('POST /api/bulk-import/preview returns validation preview', async () => {
       const csv = 'full_name,email,phone,course_code\nTest Person,test.p@domain.com,+91 99999 12345,crs-fico-01';
       const req = new NextRequest('http://localhost:3000/api/bulk-import/preview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: adminCookieHeader,
+        },
         body: JSON.stringify({ entityType: 'students', csvContent: csv }),
       });
 
@@ -277,16 +288,14 @@ describe('12. Excel / CSV Bulk Data Imports & CI/CD Pipeline Tests', () => {
     });
 
     it('POST /api/bulk-import/execute commits data via API', async () => {
-      const adminCookie = encodeURIComponent(
-        JSON.stringify({ role: 'admin', id: 'usr-admin', is_active: true })
-      );
-      const adminSig = generateAuthCookieSignatureSync(adminCookie);
       const csv = 'full_name,email,phone,lead_source,stage\nAPI Lead,api.lead@domain.com,+91 99999 54321,Website,New';
       const req = new NextRequest('http://localhost:3000/api/bulk-import/execute', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          cookie: `next_gen_auth_user=${adminCookie}; next_gen_auth_user_sig=${adminSig}`,
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: adminCookieHeader,
         },
         body: JSON.stringify({ entityType: 'leads', csvContent: csv }),
       });
@@ -299,7 +308,9 @@ describe('12. Excel / CSV Bulk Data Imports & CI/CD Pipeline Tests', () => {
     });
 
     it('GET /api/bulk-import/template returns attachment CSV', async () => {
-      const req = new NextRequest('http://localhost:3000/api/bulk-import/template?entity=students');
+      const req = new NextRequest('http://localhost:3000/api/bulk-import/template?entity=students', {
+        headers: { cookie: adminCookieHeader },
+      });
       const res = await templateRoute(req);
 
       expect(res.status).toBe(200);

@@ -105,13 +105,13 @@ describe('SEC-BUG-01: Storage Security & Policy Verification Suite', () => {
     expect(json.error).toContain('Malformed signed URL');
   });
 
-  it('6. verifies unauthorized direct upload to payment-proofs is blocked with HTTP 403 Forbidden', async () => {
+  it('6. verifies unauthorized direct upload to payment-proofs is blocked (401 unauthenticated, 403 authenticated)', async () => {
     const formData = new FormData();
     const blob = new Blob(['sample pdf content'], { type: 'application/pdf' });
     formData.append('file', blob, 'proof.pdf');
     formData.append('bucket', 'payment-proofs');
 
-    const req = new NextRequest(new URL('http://localhost:3000/api/upload', 'http://localhost:3000'), {
+    const unauthReq = new NextRequest(new URL('http://localhost:3000/api/upload', 'http://localhost:3000'), {
       method: 'POST',
       headers: {
         host: 'localhost:3000',
@@ -119,8 +119,24 @@ describe('SEC-BUG-01: Storage Security & Policy Verification Suite', () => {
       },
       body: formData,
     });
+    const unauthRes = await uploadPost(unauthReq);
+    expect(unauthRes.status).toBe(401);
 
-    const res = await uploadPost(req);
+    const authReq = createMockAuthRequest('http://localhost:3000/api/upload', 'POST', 'student', undefined, {
+      userId: 'usr-student-01',
+      email: 'amit.gupta@student.next-gen.com',
+    });
+    const authedFormReq = new NextRequest(new URL('http://localhost:3000/api/upload', 'http://localhost:3000'), {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        cookie: authReq.headers.get('cookie') || '',
+      },
+      body: formData,
+    });
+
+    const res = await uploadPost(authedFormReq);
     expect(res.status).toBe(403);
     const json = await res.json();
     expect(json.success).toBe(false);

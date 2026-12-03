@@ -343,8 +343,11 @@ export function getSafeRedirectUrl(
   role: UserRole | string | undefined | null,
   target?: string | null
 ): string {
-  const safeRole = (role && (role in DEFAULT_ROLE_ROUTES)) ? (role as UserRole) : 'admin';
-  const defaultRoute = DEFAULT_ROLE_ROUTES[safeRole] || '/dashboard';
+  if (!role || !(role in DEFAULT_ROLE_ROUTES)) {
+    return '/login';
+  }
+  const safeRole = role as UserRole;
+  const defaultRoute = DEFAULT_ROLE_ROUTES[safeRole] || '/login';
 
   if (!target || typeof target !== 'string') {
     return defaultRoute;
@@ -407,7 +410,7 @@ export function getSafeRedirectUrl(
   }
 
   // 7. Sensitive Admin Settings, Security Audit Logs, and User RBAC Management
-  const adminOnlyPaths = ['/settings', '/audit-logs', '/users'];
+  const adminOnlyPaths = ['/settings', '/audit-logs', '/audit', '/users'];
   if (adminOnlyPaths.some((p) => pathname === p || pathname.startsWith(p + '/'))) {
     if (safeRole === 'super_admin' || safeRole === 'admin') {
       return cleanTarget;

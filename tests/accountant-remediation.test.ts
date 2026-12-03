@@ -31,6 +31,9 @@ describe('Role 4 Accounts / Accountant Remediation Verification', () => {
     role: 'accountant',
     is_active: true,
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
+    allowed_institutes: ['inst-myerp-hub'],
+    tenant_wide_access: true,
   };
 
   const counsellorUser = {
@@ -39,6 +42,8 @@ describe('Role 4 Accounts / Accountant Remediation Verification', () => {
     role: 'counsellor',
     is_active: true,
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
+    allowed_institutes: ['inst-myerp-hub'],
   };
 
   const studentUser = {
@@ -47,6 +52,7 @@ describe('Role 4 Accounts / Accountant Remediation Verification', () => {
     role: 'student',
     is_active: true,
     tenant_id: 'default',
+    institute_id: 'inst-myerp-hub',
   };
 
   beforeEach(() => {

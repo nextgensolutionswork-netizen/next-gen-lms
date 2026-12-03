@@ -23,6 +23,7 @@ const makeUser = (id: string, role: UserProfile['role']): UserProfile => ({
   id,
   role,
   tenant_id: 'default',
+  tenant_wide_access: role !== 'student',
   email: `${id}@example.test`,
   full_name: id,
   is_active: true,

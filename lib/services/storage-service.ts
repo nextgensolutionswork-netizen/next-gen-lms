@@ -1,5 +1,9 @@
 import crypto from 'crypto';
-import { getDb, isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
+import { store } from '@/lib/services/data-store';
+import type { UserProfile } from '@/types';
 
 export type StorageBucket =
   | 'payment-proofs'
@@ -50,7 +54,7 @@ export const STORAGE_BUCKETS: Record<StorageBucket, BucketConfig> = {
   },
   assignments: {
     name: 'assignments',
-    public: true,
+    public: false,
     maxSizeBytes: 25 * 1024 * 1024, // 25MB
     allowedMimes: [
       'application/pdf',
@@ -65,7 +69,7 @@ export const STORAGE_BUCKETS: Record<StorageBucket, BucketConfig> = {
   },
   'doubt-attachments': {
     name: 'doubt-attachments',
-    public: true,
+    public: false,
     maxSizeBytes: 15 * 1024 * 1024, // 15MB
     allowedMimes: [
       'image/png',
@@ -116,7 +120,7 @@ export const STORAGE_BUCKETS: Record<StorageBucket, BucketConfig> = {
   },
   documents: {
     name: 'documents',
-    public: true,
+    public: false,
     maxSizeBytes: 20 * 1024 * 1024, // 20MB
     allowedMimes: [
       'application/pdf',
@@ -152,20 +156,184 @@ export function validateFile(
   }
 
   // 2. Validate file extension
-  const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-  const hasValidExt = config.allowedExtensions.includes(ext);
+  const lastDot = file.name.lastIndexOf('.');
+  const ext = lastDot >= 0 ? file.name.slice(lastDot).toLowerCase() : '';
+  const hasValidExt = Boolean(ext && config.allowedExtensions.includes(ext));
 
-  // 3. Validate MIME type if provided
-  const hasValidMime = !file.type || config.allowedMimes.includes(file.type.toLowerCase());
+  // 3. Validate BOTH extension and MIME type (when MIME type is declared)
+  const cleanMime = (file.type || '').trim().toLowerCase();
+  const hasValidMime = !cleanMime || config.allowedMimes.includes(cleanMime);
 
-  if (!hasValidExt && !hasValidMime) {
+  if (!hasValidExt || !hasValidMime) {
     return {
       valid: false,
-      error: `Invalid file format "${ext}". Allowed types: ${config.allowedExtensions.join(', ')}`,
+      error: `Invalid file format "${ext || cleanMime}". Allowed types: ${config.allowedExtensions.join(', ')}`,
     };
   }
 
   return { valid: true };
+}
+
+export function normalizeAndValidateStoragePath(rawPath: string): { valid: true; cleanPath: string } | { valid: false; error: string } {
+  if (!rawPath || typeof rawPath !== 'string') {
+    return { valid: false, error: 'Storage object path is required.' };
+  }
+  const cleanPath = rawPath.trim().replace(/^\/+/, '');
+  if (
+    !cleanPath ||
+    cleanPath.length > 512 ||
+    cleanPath.includes('..') ||
+    cleanPath.includes('\\') ||
+    cleanPath.includes('//') ||
+    /[\u0000-\u001F\u007F]/.test(cleanPath)
+  ) {
+    return { valid: false, error: 'Invalid or unsafe storage object path.' };
+  }
+  return { valid: true, cleanPath };
+}
+
+export function getStorageSigningSecret(): string {
+  const configured = process.env.STORAGE_SIGNING_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (!isProductionEnvironment() && process.env.NODE_ENV === 'test') {
+    return 'test-storage-signing-secret-only-for-vitest-2026';
+  }
+  throw new Error('Server configuration error: STORAGE_SIGNING_SECRET environment variable is required.');
+}
+
+export function authorizeStorageAccess(
+  actor: UserProfile,
+  bucket: StorageBucket,
+  cleanPath: string,
+  mode: 'read' | 'write',
+  entityId?: string
+): { allowed: true } | { allowed: false; status: 403; error: string } {
+  if (!actor || actor.is_active === false) {
+    return { allowed: false, status: 403, error: 'Forbidden: Active user account required.' };
+  }
+  if (bucket === 'payment-proofs') {
+    return { allowed: false, status: 403, error: 'Use the authenticated payment proof endpoint.' };
+  }
+
+  const scopeSegment = (cleanPath.split('/')[0] || entityId || '').trim();
+  const studentRecord =
+    actor.role === 'student'
+      ? (store.students || []).find(
+          (s) =>
+            s.user_id === actor.id ||
+            s.id === actor.id ||
+            (actor.email && s.email?.toLowerCase() === actor.email.toLowerCase())
+        )
+      : undefined;
+
+  const targetStudent = scopeSegment
+    ? (store.students || []).find((s) => s.id === scopeSegment || s.user_id === scopeSegment || s.student_code === scopeSegment)
+    : undefined;
+
+  if (targetStudent && actor.role !== 'super_admin' && actor.role !== 'student') {
+    if (!canAccessInstituteRecord(actor, targetStudent)) {
+      return { allowed: false, status: 403, error: 'Forbidden: Cross-tenant or cross-institute storage access denied.' };
+    }
+  }
+
+  const ownsPathPrefix = (): boolean => {
+    const ownedPrefixes = [actor.id, studentRecord?.id, studentRecord?.student_code].filter(
+      (v): v is string => Boolean(v && v.trim())
+    );
+    return ownedPrefixes.some((p) => cleanPath === p || cleanPath.startsWith(`${p}/`));
+  };
+
+  if (mode === 'write') {
+    if (bucket === 'receipts') {
+      if (!['super_admin', 'admin', 'accountant'].includes(actor.role)) {
+        return { allowed: false, status: 403, error: 'Forbidden: Role not permitted to upload fee receipts.' };
+      }
+      return { allowed: true };
+    }
+    if (bucket === 'resumes') {
+      if (['super_admin', 'admin', 'placement_coordinator'].includes(actor.role)) return { allowed: true };
+      if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: You may only upload resumes under your own student scope.' };
+    }
+    if (bucket === 'student-photos' || bucket === 'documents') {
+      if (['super_admin', 'admin', 'counsellor', 'counsellor_lead', 'onboarding_team'].includes(actor.role)) return { allowed: true };
+      if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: Insufficient privileges for student documents/photos upload.' };
+    }
+    if (bucket === 'assignments') {
+      if (['super_admin', 'admin', 'trainer'].includes(actor.role)) return { allowed: true };
+      if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: You may only upload assignment submissions to your own folder.' };
+    }
+    if (bucket === 'doubt-attachments' || bucket === 'screenshots') {
+      if (['super_admin', 'admin', 'trainer', 'support'].includes(actor.role)) return { allowed: true };
+      if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: You may only upload support attachments to your own folder.' };
+    }
+    if (bucket === 'avatars') {
+      if (['super_admin', 'admin'].includes(actor.role) || ownsPathPrefix()) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: You may only update your own avatar.' };
+    }
+  }
+
+  // READ / SIGN checks
+  if (bucket === 'receipts') {
+    if (['super_admin', 'admin', 'accountant', 'counsellor', 'counsellor_lead'].includes(actor.role)) {
+      const matchedReceipt = (store.receipts || []).find(
+        (r) => cleanPath.includes(r.receipt_number) || cleanPath.includes(r.id)
+      );
+      if (matchedReceipt && actor.role !== 'super_admin') {
+        const stu = (store.students || []).find((s) => s.id === matchedReceipt.student_id);
+        if (!canAccessInstituteRecord(actor, { tenant_id: tenantId(matchedReceipt), institute_id: (matchedReceipt as any).institute_id || stu?.institute_id })) {
+          return { allowed: false, status: 403, error: 'Forbidden: Cross-institute receipt access denied.' };
+        }
+      }
+      return { allowed: true };
+    }
+    if (actor.role === 'student') {
+      const ownReceiptMatch = (store.receipts || []).some(
+        (r) =>
+          (studentRecord ? r.student_id === studentRecord.id : r.student_id === actor.id) &&
+          (cleanPath.includes(r.receipt_number) || cleanPath.includes(r.id))
+      );
+      if (ownsPathPrefix() || ownReceiptMatch) return { allowed: true };
+      return { allowed: false, status: 403, error: 'Forbidden: You may only access your own receipts.' };
+    }
+    return { allowed: false, status: 403, error: 'Forbidden: Receipt access restricted to authorized finance staff and receipt owner.' };
+  }
+
+  if (bucket === 'resumes') {
+    if (['super_admin', 'admin', 'placement_coordinator'].includes(actor.role)) return { allowed: true };
+    if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+    return { allowed: false, status: 403, error: 'Forbidden: You may only access your own resume.' };
+  }
+
+  if (bucket === 'student-photos' || bucket === 'documents') {
+    if (['super_admin', 'admin', 'counsellor', 'counsellor_lead', 'accountant', 'onboarding_team', 'trainer', 'support'].includes(actor.role)) {
+      return { allowed: true };
+    }
+    if (actor.role === 'student' && ownsPathPrefix()) return { allowed: true };
+    return { allowed: false, status: 403, error: 'Forbidden: Access to student document denied.' };
+  }
+
+  if (bucket === 'assignments' || bucket === 'doubt-attachments' || bucket === 'screenshots') {
+    if (['super_admin', 'admin', 'trainer', 'support'].includes(actor.role)) return { allowed: true };
+    if (
+      actor.role === 'student' &&
+      (ownsPathPrefix() || cleanPath.startsWith('courses/') || cleanPath.startsWith('samples/') || cleanPath.startsWith('batch-'))
+    ) {
+      return { allowed: true };
+    }
+    return { allowed: false, status: 403, error: 'Forbidden: Academic storage access denied.' };
+  }
+
+  if (bucket === 'avatars') {
+    return { allowed: true };
+  }
+
+  return { allowed: false, status: 403, error: 'Forbidden: Storage bucket access denied.' };
 }
 
 /**
@@ -221,10 +389,10 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
 
   const storagePath = options.path || generateStoragePath(bucket, fileName, entityId);
 
-  // Live Supabase Storage Integration
+  // Live Supabase Storage Integration (server admin client for private buckets)
   if (isLiveSupabaseEnabled()) {
     try {
-      const db = getDb();
+      const db = createAdminClient();
       const { data, error } = await db.storage
         .from(bucket)
         .upload(storagePath, file, {
@@ -237,7 +405,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
       }
 
       const { data: publicUrlData } = db.storage.from(bucket).getPublicUrl(data.path);
-      const signedRes = await createSignedUrl(bucket, data.path, 86400);
+      const signedRes = bucket === 'payment-proofs' ? { signedUrl: undefined } : await createSignedUrl(bucket, data.path, 86400);
 
       return {
         url: publicUrlData.publicUrl,
@@ -249,6 +417,9 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
         isMock: false,
       };
     } catch (err: any) {
+      if (isProductionEnvironment()) {
+        throw new Error(`Supabase Storage upload failed for [${bucket}]: ${err?.message || err}`);
+      }
       console.warn(`Supabase Storage upload to [${bucket}] failed, falling back to local simulation:`, err?.message || err);
     }
   }
@@ -283,7 +454,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
 export async function deleteFile(bucket: StorageBucket, path: string): Promise<boolean> {
   if (isLiveSupabaseEnabled()) {
     try {
-      const db = getDb();
+      const db = createAdminClient();
       const { error } = await db.storage.from(bucket).remove([path]);
       if (error) throw error;
       return true;
@@ -300,7 +471,7 @@ export async function deleteFile(bucket: StorageBucket, path: string): Promise<b
  */
 export function getStoragePublicUrl(bucket: StorageBucket, path: string): string {
   if (isLiveSupabaseEnabled()) {
-    const db = getDb();
+    const db = createAdminClient();
     const { data } = db.storage.from(bucket).getPublicUrl(path);
     return data.publicUrl;
   }
@@ -309,7 +480,7 @@ export function getStoragePublicUrl(bucket: StorageBucket, path: string): string
 
 /**
  * Generates a time-limited cryptographically signed URL for secure download access.
- * Supported for buckets: resumes, assignments, doubt-attachments, receipts.
+ * Supported private/shared buckets: resumes, assignments, doubt-attachments, receipts, student-photos, documents.
  */
 export async function createSignedUrl(
   bucket: StorageBucket,
@@ -317,30 +488,35 @@ export async function createSignedUrl(
   expiresInSeconds: number = 3600
 ): Promise<{ signedUrl: string; token?: string; expiresAt?: number; error?: string }> {
   if (bucket === 'payment-proofs') throw new Error('Use the authenticated payment proof endpoint.');
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const db = getDb();
-      const { data, error } = await db.storage
-        .from(bucket)
-        .createSignedUrl(path, expiresInSeconds);
+  const pathCheck = normalizeAndValidateStoragePath(path);
+  if (!pathCheck.valid) throw new Error(pathCheck.error);
+  const cleanPath = pathCheck.cleanPath;
 
-      if (error) throw error;
-      if (data?.signedUrl) {
-        return {
-          signedUrl: data.signedUrl,
-          token: data.signedUrl.split('token=').pop() || '',
-          expiresAt: Math.floor(Date.now() / 1000) + expiresInSeconds,
-        };
+  const ttl = Math.min(86400, Math.max(60, Math.floor(Number(expiresInSeconds) || 3600)));
+
+  if (isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const { data, error } = await db.storage
+      .from(bucket)
+      .createSignedUrl(cleanPath, ttl);
+
+    if (error || !data?.signedUrl) {
+      if (isProductionEnvironment()) {
+        throw new Error(`Supabase createSignedUrl failed for [${bucket}/${cleanPath}]: ${error?.message || 'Unknown error'}`);
       }
-    } catch (err: any) {
-      console.warn(`Supabase createSignedUrl error for [${bucket}/${path}]:`, err?.message || err);
+      console.warn(`Supabase createSignedUrl error for [${bucket}/${cleanPath}]:`, error?.message);
+    } else {
+      return {
+        signedUrl: data.signedUrl,
+        token: data.signedUrl.split('token=').pop() || '',
+        expiresAt: Math.floor(Date.now() / 1000) + ttl,
+      };
     }
   }
 
-  // Cryptographically signed URL with HMAC-SHA256 signature and timestamp expiry
-  const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
-  const secret = process.env.STORAGE_SIGNING_SECRET || 'erp_lms_secure_storage_token_2026';
-  const cleanPath = path.replace(/^\/+/, '');
+  // Cryptographically signed URL with HMAC-SHA256 signature and timestamp expiry (fail closed if secret absent)
+  const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+  const secret = getStorageSigningSecret();
   const payload = `${bucket}:${cleanPath}:${expiresAt}`;
   const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
 
@@ -350,6 +526,7 @@ export async function createSignedUrl(
 
 /**
  * Validates a signed storage URL token signature and expiration timestamp.
+ * Fails closed when parameters are invalid, expired, or STORAGE_SIGNING_SECRET is unavailable.
  */
 export function verifySignedUrlToken(
   bucket: string,
@@ -358,15 +535,17 @@ export function verifySignedUrlToken(
   signature: string
 ): boolean {
   if (!bucket || !path || !expires || !signature) return false;
+  const pathCheck = normalizeAndValidateStoragePath(path);
+  if (!pathCheck.valid) return false;
+
   const now = Math.floor(Date.now() / 1000);
   if (now > expires) return false; // Token expired
 
-  const secret = process.env.STORAGE_SIGNING_SECRET || 'erp_lms_secure_storage_token_2026';
-  const cleanPath = path.replace(/^\/+/, '');
-  const payload = `${bucket}:${cleanPath}:${expires}`;
-  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-
   try {
+    const secret = getStorageSigningSecret();
+    const payload = `${bucket}:${pathCheck.cleanPath}:${expires}`;
+    const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+
     const a = Buffer.from(signature, 'utf8');
     const b = Buffer.from(expectedSig, 'utf8');
     if (a.length !== b.length) return false;
@@ -377,13 +556,13 @@ export function verifySignedUrlToken(
 }
 
 /**
- * Auto-creates the required public storage buckets in Supabase if they do not yet exist.
+ * Auto-creates the required storage buckets in Supabase if they do not yet exist.
  */
 export async function ensureStorageBuckets(): Promise<void> {
   if (!isLiveSupabaseEnabled()) return;
 
   try {
-    const db = getDb();
+    const db = createAdminClient();
     const { data: existingBuckets, error: listError } = await db.storage.listBuckets();
     if (listError) throw listError;
 

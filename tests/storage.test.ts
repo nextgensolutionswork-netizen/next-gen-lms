@@ -12,12 +12,28 @@ import { uploadStudentResume, getPlacementProfileForStudent } from '@/lib/servic
 import { createAssignment, submitAssignment } from '@/lib/services/academics-service';
 import { store } from '@/lib/services/data-store';
 import { NextRequest } from 'next/server';
+import { generateAuthCookieSignatureSync, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 import { POST as uploadRouteHandler } from '@/app/api/upload/route';
 import { POST as createSignedUrlHandler } from '@/app/api/storage/signed-url/route';
 import { GET as getSignedFileHandler } from '@/app/api/storage/signed/route';
 
 describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', () => {
+  const staffCookie = (() => {
+    const payload = encodeURIComponent(
+      JSON.stringify({
+        id: 'usr-admin',
+        email: 'admin@next-generpsolutions.com',
+        role: 'admin',
+        is_active: true,
+        tenant_id: 'default',
+        institute_id: 'inst-myerp-hub',
+      })
+    );
+    return `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${generateAuthCookieSignatureSync(payload)}`;
+  })();
+
   beforeEach(() => {
+    process.env.STORAGE_SIGNING_SECRET = 'test-storage-signing-secret-phase-a';
     // Reset test student
     const student = store.students[0];
     if (student) {
@@ -220,6 +236,11 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
 
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
+        headers: {
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: formData,
       });
 
@@ -240,6 +261,11 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
 
       const req = new NextRequest('http://localhost:3000/api/upload', {
         method: 'POST',
+        headers: {
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: formData,
       });
 
@@ -297,7 +323,12 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
     it('creates signed URL via POST /api/storage/signed-url', async () => {
       const req = new NextRequest('http://localhost:3000/api/storage/signed-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: JSON.stringify({
           bucket: 'assignments',
           path: 'batch-01/assignment-spec.pdf',
@@ -316,7 +347,12 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
     it('rejects request with missing bucket or path', async () => {
       const req = new NextRequest('http://localhost:3000/api/storage/signed-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: staffCookie,
+        },
         body: JSON.stringify({
           bucket: 'assignments',
         }),

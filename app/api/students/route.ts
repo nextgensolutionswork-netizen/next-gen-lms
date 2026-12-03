@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { resolveAuthorizedInstituteFilter } from '@/lib/auth/tenant';
 import {
   STUDENT_DIRECTORY_ROLES,
   canAccessStudent,
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
     const batchId = searchParams.get('batch_id') || undefined;
     const status = searchParams.get('status') || undefined;
     const instituteId = searchParams.get('institute_id') || undefined;
+    const allowedInstitutes = resolveAuthorizedInstituteFilter(actor, instituteId);
     const search = searchParams.get('search')?.trim().toLowerCase() || undefined;
 
     const teamMembers =
@@ -71,7 +73,13 @@ export async function GET(request: NextRequest) {
       if (status && status !== 'All') {
         students = students.filter((s) => s.status === status);
       }
-      if (instituteId && instituteId !== 'All') {
+      if (allowedInstitutes !== null) {
+        if (allowedInstitutes.length === 0) {
+          students = [];
+        } else {
+          students = students.filter((s) => s.institute_id && allowedInstitutes.includes(s.institute_id));
+        }
+      } else if (instituteId && instituteId !== 'All') {
         students = students.filter((s) => s.institute_id === instituteId);
       }
       if (search) {

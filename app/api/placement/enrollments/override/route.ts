@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
-import { overridePlacementEligibility } from '@/lib/services/placement-service';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
+import { assertInstituteAccess, assertSameTenant } from '@/lib/auth/tenant';
+import {
+  getPlacementEnrollments,
+  overridePlacementEligibility,
+} from '@/lib/services/placement-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
+
     const auth = await authenticateApiRequest(request, {
       allowedRoles: ['super_admin', 'admin', 'placement_coordinator'],
     });
@@ -30,6 +39,20 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Mandatory justification reason is required for administrative eligibility override.' },
         { status: 400 }
       );
+    }
+
+    const enrollments = await getPlacementEnrollments();
+    const targetEnrollment = enrollments.find((e) => e.id === enrollment_id);
+    if (targetEnrollment) {
+      try {
+        assertSameTenant(auth.user, targetEnrollment);
+        assertInstituteAccess(auth.user, targetEnrollment);
+      } catch (accessErr: any) {
+        return NextResponse.json(
+          { success: false, error: accessErr?.message || 'Forbidden: cross-tenant or cross-institute override denied.' },
+          { status: 403 }
+        );
+      }
     }
 
     const updated = await overridePlacementEligibility(

@@ -3,6 +3,7 @@ import { store } from './data-store';
 import { resolveActiveInstitute } from './institute-service';
 import { Lead, LeadStage, Admission, UserProfile } from '@/types';
 import { assertLeadAccess, leadScope, canAccessLead, requireCrmActor } from '@/lib/auth/lead-access';
+import { canAccessInstituteRecord, resolveAuthorizedInstituteFilter } from '@/lib/auth/tenant';
 import { leadFields } from './lead-input';
 import { authorizedLead, resolveLeadScope, scopeLeadQuery, validateLeadAssignment, teamCreators } from './lead-security';
 import { matchesCourseId, resolveCanonicalCourseUuid } from '@/lib/services/academics-service';
@@ -350,7 +351,14 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
       lead.interested_course_name = undefined;
     }
   }
-  return leads.filter(l => (!teamIds || Boolean(l.created_by && teamIds.includes(l.created_by))) && (!filters.stage || filters.stage === 'All' || l.stage === filters.stage)
+  const allowedInstitutes = resolveAuthorizedInstituteFilter(scope.actor, (filters as any).institute_id);
+  return leads.filter(l => {
+    if (allowedInstitutes !== null) {
+      if (allowedInstitutes.length === 0 || !l.institute_id || !allowedInstitutes.includes(l.institute_id)) {
+        return false;
+      }
+    }
+    return (!teamIds || Boolean(l.created_by && teamIds.includes(l.created_by))) && (!filters.stage || filters.stage === 'All' || l.stage === filters.stage)
     && (!filters.training_preference || l.training_preference === filters.training_preference)
     && (!filters.lead_source || l.lead_source === filters.lead_source)
     && (!filters.counsellor_id || l.counsellor_id === filters.counsellor_id)
@@ -359,8 +367,8 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
     && (!(filters as any).institute_id || (filters as any).institute_id === 'All' || ((filters as any).institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === (filters as any).institute_id || l.institute_name === (filters as any).institute_id)))
     && (!filters.from || l.created_at.slice(0, 10) >= filters.from)
     && (!filters.to || l.created_at.slice(0, 10) <= filters.to)
-    && (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some(v => (v || '').toLowerCase().includes(filters.search!.toLowerCase()))))
-    .map(l => ({ ...l })).sort(compareLeadsConvertedLast);
+    && (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some(v => (v || '').toLowerCase().includes(filters.search!.toLowerCase())));
+  }).map(l => ({ ...l })).sort(compareLeadsConvertedLast);
 }
 
 export async function getLeadById(id: string, actor?: UserProfile): Promise<Lead | undefined> {
@@ -398,7 +406,12 @@ export async function createLead(
         institute_id: data.institute_id,
         institute_name: data.institute_name,
       });
+      if (!canAccessInstituteRecord(actor, { tenant_id: actor.tenant_id, institute_id: resolvedInst.institute_id })) {
+        throw new Error('Forbidden: Cannot create a lead for an unauthorized institute.');
+      }
       data = { ...data, institute_id: resolvedInst.institute_id, institute_name: resolvedInst.institute_name };
+    } else if (actor.institute_id) {
+      data = { ...data, institute_id: actor.institute_id };
     }
     if (data.experience !== undefined && data.experience.trim() === '') {
       throw new Error('Experience is required and cannot be empty.');

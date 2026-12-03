@@ -11,19 +11,22 @@ import { NextRequest } from 'next/server';
 import { POST as createOrderRouteHandler } from '@/app/api/payments/create-order/route';
 import { POST as verifyRouteHandler } from '@/app/api/payments/verify/route';
 import { POST as webhookRouteHandler } from '@/app/api/webhooks/razorpay/route';
-import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
+import { generateAuthCookieSignatureSync, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 
 describe('10. Razorpay / Cashfree Gateway & Webhook Reconciliation Tests', () => {
   const secretKey = 'test_secret_key_123456';
   const webhookSecret = 'test_webhook_secret_654321';
 
   beforeEach(() => {
+    store.reconcileSeedInstituteDefaults();
     // Ensure test student fee account has predictable balance
     const feeAccount = store.feeAccounts[0];
     if (feeAccount) {
       feeAccount.net_payable = 75000;
       feeAccount.paid_amount = 40000;
+      (feeAccount as any).collected_amount = 40000;
       feeAccount.outstanding_amount = 35000;
+      (feeAccount as any).outstanding_balance = 35000;
       feeAccount.status = 'Partially Paid';
     }
   });
@@ -189,12 +192,39 @@ describe('10. Razorpay / Cashfree Gateway & Webhook Reconciliation Tests', () =>
 
   describe('Payment API Endpoints', () => {
     it('creates order via POST /api/payments/create-order', async () => {
-      const student = store.students[0];
-      const feeAccount = store.feeAccounts[0];
+      store.hydrateFromDisk();
+      store.reconcileSeedInstituteDefaults();
+      const student = store.students.find((s) => s.user_id === 'usr-student-01') || store.students[0];
+      const feeAccount = store.feeAccounts.find((f) => f.student_id === student.id) || store.feeAccounts[0];
+      if (feeAccount) {
+        feeAccount.student_id = student.id;
+        feeAccount.institute_id = student.institute_id || 'inst-myerp-hub';
+        feeAccount.net_payable = 75000;
+        feeAccount.paid_amount = 40000;
+        feeAccount.outstanding_amount = 35000;
+        (feeAccount as any).outstanding_balance = 35000;
+        store.persistSync();
+      }
+      const adminPayload = encodeURIComponent(
+        JSON.stringify({
+          id: 'usr-admin',
+          email: 'admin@next-generpsolutions.com',
+          role: 'admin',
+          is_active: true,
+          tenant_id: 'default',
+          institute_id: 'inst-myerp-hub',
+        })
+      );
+      const adminCookie = `${AUTH_COOKIE_NAME}=${adminPayload}; ${AUTH_SIG_COOKIE_NAME}=${generateAuthCookieSignatureSync(adminPayload)}`;
 
       const req = new NextRequest('http://localhost:3000/api/payments/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost:3000',
+          host: 'localhost:3000',
+          cookie: adminCookie,
+        },
         body: JSON.stringify({
           amount: 5000,
           student_id: student.id,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getLeads } from '@/lib/services/crm-service';
-import { CRM_ROLES } from '@/lib/auth/lead-access';
+import { canAccessInstituteRecord, isActorUnrestrictedInstitute, resolveAuthorizedInstituteFilter } from '@/lib/auth/tenant';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { store } from '@/lib/services/data-store';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
@@ -64,7 +64,14 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('start_date') || undefined;
     const endDate = searchParams.get('end_date') || undefined;
     const courseId = searchParams.get('course_id') || 'All';
-    const instituteId = searchParams.get('institute_id') || 'All';
+    const rawInstituteParam = searchParams.get('institute_id') || 'All';
+    const authorizedInstitutes = resolveAuthorizedInstituteFilter(actor, rawInstituteParam);
+    const instituteId =
+      authorizedInstitutes === null
+        ? rawInstituteParam
+        : authorizedInstitutes.length === 1
+        ? authorizedInstitutes[0]
+        : 'All';
     const timeZone = getInstituteTimezone();
 
     let customRange: DateRange | null = null;
@@ -154,12 +161,21 @@ export async function GET(request: NextRequest) {
 
     const tenantId = actor.tenant_id;
     const filterTenant = <T extends Record<string, any>>(records: readonly T[]): T[] => {
-      if (!tenantId) return records as T[];
-      return records.filter((r) => !r.tenant_id || r.tenant_id === tenantId) as T[];
+      if (!tenantId) return [];
+      return records.filter((r) => r.tenant_id === tenantId) as T[];
     };
 
+    const scopeJobsByTenantAndInstitute = (jobs: readonly any[]): any[] =>
+      jobs.filter((j) => {
+        if (j.tenant_id && tenantId && j.tenant_id !== tenantId) return false;
+        if (j.institute_id && !canAccessInstituteRecord(actor, { tenant_id: j.tenant_id || tenantId, institute_id: j.institute_id })) {
+          return false;
+        }
+        return true;
+      });
+
     let leads: any[] = [];
-    if (CRM_ROLES.includes(actor.role)) {
+    if (['super_admin', 'admin', 'counsellor_lead', 'counsellor'].includes(actor.role)) {
       try {
         leads = await getLeads({}, actor);
       } catch (leadErr: any) {
@@ -167,6 +183,14 @@ export async function GET(request: NextRequest) {
         unavailableModules.push('leads');
       }
     }
+
+    const canViewInstitutionalExpenses = ['super_admin', 'admin', 'accountant'].includes(actor.role);
+    const filterInstRecords = <T extends Record<string, any>>(rows: readonly T[]): T[] => {
+      if (isActorUnrestrictedInstitute(actor)) return [...rows];
+      if (authorizedInstitutes === null) return [...rows];
+      if (authorizedInstitutes.length === 0) return [];
+      return rows.filter((r) => Boolean(r.institute_id && authorizedInstitutes.includes(r.institute_id)));
+    };
 
     const aggregated = computeExecutiveDashboardMetrics({
       period,
@@ -176,19 +200,19 @@ export async function GET(request: NextRequest) {
       tenantId: tenantId || 'default',
       timeZone,
       courses: liveCourses,
-      students: scopedSnapshot.students || [],
-      admissions: scopedSnapshot.admissions || [],
-      feeAccounts: scopedSnapshot.feeAccounts || [],
-      payments: scopedSnapshot.payments || [],
-      studentPayments: scopedSnapshot.studentPayments || [],
-      studentFees: scopedSnapshot.studentFees || [],
-      receipts: scopedSnapshot.receipts || [],
-      expenses: filterTenant(liveExpenses),
+      students: filterInstRecords(scopedSnapshot.students || []),
+      admissions: filterInstRecords(scopedSnapshot.admissions || []),
+      feeAccounts: filterInstRecords(scopedSnapshot.feeAccounts || []),
+      payments: filterInstRecords(scopedSnapshot.payments || []),
+      studentPayments: filterInstRecords(scopedSnapshot.studentPayments || []),
+      studentFees: filterInstRecords(scopedSnapshot.studentFees || []),
+      receipts: filterInstRecords(scopedSnapshot.receipts || []),
+      expenses: canViewInstitutionalExpenses ? filterTenant(liveExpenses) : [],
       leads,
       batches: liveBatches,
       batchStudents: liveBatchStudents,
-      sapAllocations: store.sapAllocations || [],
-      jobOpenings: liveJobOpenings,
+      sapAllocations: filterInstRecords(store.sapAllocations || []),
+      jobOpenings: scopeJobsByTenantAndInstitute(liveJobOpenings),
     });
 
     const boundaries = getPeriodDateBoundaries(period, customRange, new Date(), timeZone);
@@ -211,11 +235,15 @@ export async function GET(request: NextRequest) {
             periodCollections: aggregated.periodCollections,
             transactionCount: aggregated.periodApprovedPayments.length,
           },
-          expenses: {
-            periodExpenses: aggregated.periodExpenses,
-            count: aggregated.periodExpensesList.length,
-          },
-          netOperatingBalance: aggregated.netOperatingBalance,
+          ...(canViewInstitutionalExpenses
+            ? {
+                expenses: {
+                  periodExpenses: aggregated.periodExpenses,
+                  count: aggregated.periodExpensesList.length,
+                },
+                netOperatingBalance: aggregated.netOperatingBalance,
+              }
+            : {}),
           outstandingFees: {
             totalOutstanding: aggregated.totalOutstanding,
             pendingAmountInPeriod: aggregated.pendingAmountInPeriod,
@@ -243,7 +271,9 @@ export async function GET(request: NextRequest) {
         courses: liveCourses.map((c: any) => ({ id: c.id, course_name: c.course_name })),
         recentVerifiedCollections: aggregated.recentVerifiedCollections,
         recentAdmissions: aggregated.periodAdmissions.slice(0, 5),
-        recentExpenses: aggregated.periodExpensesList.slice(0, 5),
+        ...(canViewInstitutionalExpenses
+          ? { recentExpenses: aggregated.periodExpensesList.slice(0, 5) }
+          : {}),
       },
       {
         headers: {

@@ -26,10 +26,27 @@ interface RouteParams {
  */
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
+    const authUser = await getAuthenticatedUserFromRequest(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Valid session required.' },
+        { status: 401 }
+      );
+    }
+    if (authUser.is_active === false || authUser.role === 'accountant') {
+      return NextResponse.json(
+        { success: false, error: `Forbidden: Role '${authUser.role}' cannot access academic courses.` },
+        { status: 403 }
+      );
+    }
+
     const { id } = await params;
     const course = await getCourseById(id);
     if (!course) {
       return NextResponse.json({ success: false, error: `Course not found: ${id}` }, { status: 404 });
+    }
+    if (!['super_admin', 'admin'].includes(authUser.role) && course.status !== 'Published') {
+      return NextResponse.json({ success: false, error: 'Forbidden: Draft or archived courses require administrator access.' }, { status: 403 });
     }
     return NextResponse.json({ success: true, course });
   } catch (err: any) {

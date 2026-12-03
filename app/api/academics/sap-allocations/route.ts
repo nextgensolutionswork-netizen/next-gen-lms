@@ -222,14 +222,19 @@ export async function GET(request: NextRequest) {
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
-      const [allocRes, stuRes] = await Promise.all([
-        db.from('sap_server_allocations').select('*').order('created_at', { ascending: false }),
-        db.from('students').select('id, user_id, batch_id, tenant_id, institute_id'),
-      ]);
+      const safeCols =
+        'id, student_id, enrollment_id, system_id, sap_user_id, server_type, status, provisioning_status, provisioning_reference, sap_provisioned_at, activated_at, start_date, valid_from, valid_to, is_complimentary, complimentary_consumed, entitlement_amount, entitlement_months, entitlement_key, applied_payment_ids, renewal_count, last_payment_id, last_renewed_at, tenant_id, institute_id, institute_name, created_at, updated_at';
+      let allocQuery = db.from('sap_server_allocations').select(safeCols).order('created_at', { ascending: false });
+      let stuQuery = db.from('students').select('id, user_id, batch_id, tenant_id, institute_id');
+      if (actor.role !== 'super_admin') {
+        allocQuery = allocQuery.eq('tenant_id', tenantId(actor));
+        stuQuery = stuQuery.eq('tenant_id', tenantId(actor));
+      }
+      const [allocRes, stuRes] = await Promise.all([allocQuery, stuQuery]);
       if (allocRes.error) {
         return NextResponse.json({ success: false, error: 'Failed to load SAP allocations.' }, { status: 500 });
       }
-      allocations = (allocRes.data || []) as SapServerAllocation[];
+      allocations = (allocRes.data || []) as unknown as SapServerAllocation[];
       if (!stuRes.error && Array.isArray(stuRes.data)) {
         students = stuRes.data as Student[];
       }

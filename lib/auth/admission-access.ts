@@ -1,7 +1,8 @@
 import type { Admission, Course, Student, UserProfile } from '@/types';
-import { tenantId } from './tenant';
+import { canAccessInstituteRecord, tenantId } from './tenant';
 import { resolveCanonicalCounsellorId, validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { localTeamMembers } from '@/lib/services/lead-security';
+import { store } from '@/lib/services/data-store';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
@@ -123,11 +124,37 @@ export async function resolveAdmissionScope(
   }
 
   if (actor.role === 'onboarding_team') {
+    let resolvedIds = onboardingStudentIds;
+    if (!resolvedIds) {
+      resolvedIds = new Set<string>();
+      if (isLiveSupabaseEnabled()) {
+        try {
+          const { data: cases } = await createAdminClient()
+            .from('onboarding_cases')
+            .select('student_id, admission_id')
+            .eq('tenant_id', tenant)
+            .eq('assigned_staff_id', actor.id);
+          for (const c of cases || []) {
+            if (c.student_id) resolvedIds.add(c.student_id);
+            if (c.admission_id) resolvedIds.add(c.admission_id);
+          }
+        } catch (err) {
+          console.warn('[admission-access] Failed to resolve onboarding scope:', err);
+        }
+      } else {
+        for (const c of store.onboardingCases || []) {
+          if (tenantId(c) === tenant && c.assigned_staff_id === actor.id) {
+            if (c.student_id) resolvedIds.add(c.student_id);
+            if (c.admission_id) resolvedIds.add(c.admission_id);
+          }
+        }
+      }
+    }
     return {
       actor,
       counsellorIds: null,
       tenant,
-      onboardingStudentIds: onboardingStudentIds || new Set<string>(),
+      onboardingStudentIds: resolvedIds,
     };
   }
 
@@ -139,7 +166,7 @@ export async function resolveAdmissionScope(
  */
 export function canAccessAdmission(
   scope: AdmissionScope,
-  admission: Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id'> | null | undefined
+  admission: Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id' | 'institute_id'> | null | undefined
 ): boolean {
   if (!admission) return false;
 
@@ -151,12 +178,20 @@ export function canAccessAdmission(
     }
   }
 
+  // Multi-institute isolation
+  if (!canAccessInstituteRecord(scope.actor, admission)) {
+    return false;
+  }
+
   // Onboarding staff access check
   if (scope.actor.role === 'onboarding_team') {
     if (!scope.onboardingStudentIds || scope.onboardingStudentIds.size === 0) {
       return false;
     }
-    return Boolean(admission.student_id && scope.onboardingStudentIds.has(admission.student_id));
+    return Boolean(
+      (admission.student_id && scope.onboardingStudentIds.has(admission.student_id)) ||
+      scope.onboardingStudentIds.has(admission.id)
+    );
   }
 
   // Admin and Super Admin have full tenant access
@@ -354,6 +389,23 @@ export function canAccessStudent(
     );
   }
 
+  if (actor.role === 'onboarding_team') {
+    if (!scope.onboardingStudentIds || scope.onboardingStudentIds.size === 0) {
+      return false;
+    }
+    if (!canAccessInstituteRecord(actor, linkedAdmission || student)) {
+      return false;
+    }
+    return (
+      scope.onboardingStudentIds.has(student.id) ||
+      (Boolean(student.admission_id) && scope.onboardingStudentIds.has(student.admission_id))
+    );
+  }
+
+  if (!canAccessInstituteRecord(actor, linkedAdmission || student)) {
+    return false;
+  }
+
   if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
     const allowedIds = scope.counsellorIds || [actor.id];
     const allowedCanonicalIds = new Set(
@@ -370,16 +422,6 @@ export function canAccessStudent(
       allowedCanonicalIds.has(effectiveCounsellorId) ||
       allowedCanonicalIds.has(canonicalEffectiveId)
     );
-  }
-
-  if (actor.role === 'onboarding_team') {
-    if (scope.onboardingStudentIds && scope.onboardingStudentIds.size > 0) {
-      return (
-        scope.onboardingStudentIds.has(student.id) ||
-        (Boolean(student.admission_id) && scope.onboardingStudentIds.has(student.admission_id))
-      );
-    }
-    return true;
   }
 
   return STUDENT_DIRECTORY_ROLES.includes(actor.role as any);

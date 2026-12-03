@@ -1,5 +1,5 @@
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import {
@@ -41,7 +41,9 @@ export async function GET(request: NextRequest) {
     if (isAdmin) {
       staffPerformance = await getOnboardingStaffPerformance(user);
       unbackfilledCount = await getUnbackfilledAdmissionsCount(user);
-      eligibleStaff = (await getEligibleOnboardingStaff()).filter((u) => tenantId(u) === tenantId(user));
+      eligibleStaff = (await getEligibleOnboardingStaff()).filter(
+        (u) => tenantId(u) === tenantId(user) && canAccessInstituteRecord(user, u)
+      );
     }
 
     return NextResponse.json({

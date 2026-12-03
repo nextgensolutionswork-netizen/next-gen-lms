@@ -6,7 +6,13 @@ export * from '@/lib/services/crm-service';
 // Explicit actors for legacy unit fixtures. Production services never infer these.
 export function fixtureActor(id?: string): UserProfile {
   const found = store.users.find(u => u.id === id);
-  return { ...(found || { id: id || 'fixture-admin', role: 'admin', email: 'fixture@example.test', full_name: 'Fixture Admin', is_active: true, created_at: '', updated_at: '' }), tenant_id: found?.tenant_id || 'default' } as UserProfile;
+  const base = found || { id: id || 'fixture-admin', role: 'admin', email: 'fixture@example.test', full_name: 'Fixture Admin', is_active: true, created_at: '', updated_at: '' };
+  const hasExplicitInst = Boolean(found?.institute_id || (Array.isArray(found?.allowed_institutes) && found.allowed_institutes.length > 0));
+  return {
+    ...base,
+    tenant_id: found?.tenant_id || 'default',
+    tenant_wide_access: found?.tenant_wide_access ?? !hasExplicitInst,
+  } as UserProfile;
 }
 export const createLead = (data: Parameters<typeof crm.createLead>[0]) => crm.createLead(data, fixtureActor(data.counsellor_id));
 export const getLeads = (filters?: Parameters<typeof crm.getLeads>[0]) => crm.getLeads(filters, fixtureActor());

@@ -51,6 +51,8 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
       role: 'counsellor_lead',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
       created_at: '2026-11-28T08:33:08.290Z',
       updated_at: '2026-11-28T08:33:08.290Z',
     };
@@ -118,12 +120,19 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
     ];
 
     for (const actor of roles) {
+      const storeUser = store.users.find((u) => u.id === actor.id);
+      if (storeUser) {
+        storeUser.institute_id = actor.institute_id;
+        storeUser.allowed_institutes = [actor.institute_id];
+      }
       const cookie = await buildSignedCookieHeader({
         id: actor.id,
         email: actor.email,
         role: actor.role,
         is_active: true,
         tenant_id: 'default',
+        institute_id: actor.institute_id,
+        allowed_institutes: [actor.institute_id],
       });
       const req = new NextRequest('http://localhost:3000/api/crm/leads', {
         method: 'POST',
@@ -220,12 +229,19 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
   });
 
   it('prevents duplicate lead creation by mobile number', async () => {
+    const adm = store.users.find((u) => u.id === 'usr-admin');
+    if (adm) {
+      adm.institute_id = 'inst-myerp-hub';
+      adm.allowed_institutes = ['inst-myerp-hub'];
+    }
     const cookie = await buildSignedCookieHeader({
       id: 'usr-admin',
       email: 'admin@next-generpsolutions.com',
       role: 'admin',
       is_active: true,
       tenant_id: 'default',
+      institute_id: 'inst-myerp-hub',
+      allowed_institutes: ['inst-myerp-hub'],
     });
 
     const firstRes = await createLeadPost(

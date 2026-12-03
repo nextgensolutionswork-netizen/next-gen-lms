@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getActorAllowedInstitutes, isActorUnrestrictedInstitute } from '@/lib/auth/tenant';
 import { getAuthenticatedUserFromRequest } from '@/lib/auth/server-session';
 import { store } from '@/lib/services/data-store';
 import {
@@ -20,7 +21,14 @@ export async function GET(request: NextRequest) {
   }
   store.hydrateFromDisk();
   const activeOnly = request.nextUrl.searchParams.get('active_only') === 'true';
-  const institutes = getInstitutes({ activeOnly });
+  let institutes = getInstitutes({ activeOnly });
+  if (authUser.role === 'student') {
+    const allowed = getActorAllowedInstitutes(authUser);
+    institutes = allowed.length > 0 ? institutes.filter((i) => allowed.includes(i.id)) : [];
+  } else if (!isActorUnrestrictedInstitute(authUser)) {
+    const allowed = getActorAllowedInstitutes(authUser);
+    institutes = institutes.filter((i) => allowed.includes(i.id));
+  }
   return NextResponse.json({ success: true, institutes }, { headers: { 'Cache-Control': 'no-store' } });
 }
 

@@ -566,8 +566,7 @@ export default function StudentPortalPage() {
         (store.studentFees || []).find(
           (f) => f.student_id === student.id && f.approval_status === 'Approved' && f.outstanding_amount > 0
         ) ||
-        (store.studentFees || []).find((f) => f.student_id === student.id) ||
-        (store.studentFees || [])[0];
+        (store.studentFees || []).find((f) => f.student_id === student.id);
 
       if (!targetFee) {
         throw new Error('No active fee record found for payment allocation.');

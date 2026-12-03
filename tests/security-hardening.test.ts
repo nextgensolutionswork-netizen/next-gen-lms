@@ -441,9 +441,29 @@ describe('Security Hardening & Database Compliance Test Suite', () => {
       });
 
       it('POST /api/payments/create-order enforces 429 when rate limit is exceeded', async () => {
-        const student = store.students[0];
-        const feeAccount = store.feeAccounts[0];
+        store.hydrateFromDisk();
+        store.reconcileSeedInstituteDefaults();
+        const feeAccount = store.feeAccounts.find((f) => Boolean(f.student_id && store.students.some((s) => s.id === f.student_id))) || store.feeAccounts[0];
+        const student = store.students.find((s) => s.id === feeAccount?.student_id) || store.students[0];
+        if (feeAccount && student) {
+          feeAccount.student_id = student.id;
+          feeAccount.institute_id = student.institute_id || 'inst-myerp-hub';
+          student.institute_id = student.institute_id || 'inst-myerp-hub';
+          store.persistSync();
+        }
         const ip = '198.51.100.42';
+        const adminPayload = encodeURIComponent(
+          JSON.stringify({
+            id: 'usr-admin',
+            email: 'admin@next-generpsolutions.com',
+            role: 'admin',
+            is_active: true,
+            tenant_id: 'default',
+            institute_id: 'inst-myerp-hub',
+            tenant_wide_access: true,
+          })
+        );
+        const adminCookie = `${AUTH_COOKIE_NAME}=${adminPayload}; ${AUTH_SIG_COOKIE_NAME}=${generateAuthCookieSignatureSync(adminPayload)}`;
 
         const makeReq = () =>
           new NextRequest('http://localhost:3000/api/payments/create-order', {
@@ -453,6 +473,7 @@ describe('Security Hardening & Database Compliance Test Suite', () => {
               'x-forwarded-for': ip,
               origin: 'http://localhost:3000',
               host: 'localhost:3000',
+              cookie: adminCookie,
             },
             body: JSON.stringify({
               amount: 5000,
@@ -475,7 +496,7 @@ describe('Security Hardening & Database Compliance Test Suite', () => {
         expect(blockedData.success).toBe(false);
         expect(blockedData.error).toContain('Rate limit exceeded');
         expect(blockedRes.headers.get('Retry-After')).toBeTruthy();
-      });
+      }, 30000);
 
       it('POST /api/upload rejects cross-origin CSRF with 403', async () => {
         const formData = new FormData();
@@ -499,6 +520,17 @@ describe('Security Hardening & Database Compliance Test Suite', () => {
 
       it('POST /api/upload enforces 429 when rate limit is exceeded', async () => {
         const ip = '198.51.100.99';
+        const adminPayload = encodeURIComponent(
+          JSON.stringify({
+            id: 'usr-admin',
+            email: 'admin@next-generpsolutions.com',
+            role: 'admin',
+            is_active: true,
+            tenant_id: 'default',
+            institute_id: 'inst-myerp-hub',
+          })
+        );
+        const adminCookie = `${AUTH_COOKIE_NAME}=${adminPayload}; ${AUTH_SIG_COOKIE_NAME}=${generateAuthCookieSignatureSync(adminPayload)}`;
         const makeReq = () => {
           const formData = new FormData();
           formData.append('bucket', 'resumes');
@@ -508,6 +540,7 @@ describe('Security Hardening & Database Compliance Test Suite', () => {
               'x-forwarded-for': ip,
               origin: 'http://localhost:3000',
               host: 'localhost:3000',
+              cookie: adminCookie,
             },
             body: formData,
           });

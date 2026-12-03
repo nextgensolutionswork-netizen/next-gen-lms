@@ -1,4 +1,5 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import {
@@ -6,7 +7,8 @@ import {
   resolveAdmissionScope,
   assertAdmissionAccess,
 } from '@/lib/auth/admission-access';
-import { isLiveSupabaseEnabled, createClient } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import type { Admission } from '@/types';
 
 export const runtime = 'nodejs';
@@ -40,18 +42,30 @@ export async function GET(
         a.student_unique_id?.toLowerCase() === cleanId.toLowerCase()
     );
 
-    // 2. Check Supabase if live database enabled
+    // 2. Check Supabase safely if live database enabled (prevents .or() DSL injection and UUID cast errors)
     if (!admission && isLiveSupabaseEnabled()) {
       try {
-        const supabase = createClient();
-        const { data, error } = await supabase
-          .from('admissions')
-          .select('*')
-          .or(`id.eq.${cleanId},admission_number.ilike.${cleanId}`)
-          .maybeSingle();
+        const supabase = createAdminClient();
+        const actorTenant = tenantId(actor);
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+        const safeCode = /^[a-zA-Z0-9_-]{1,100}$/.test(cleanId) ? cleanId : null;
 
-        if (!error && data) {
-          admission = data as Admission;
+        if (isUuid) {
+          const { data } = await supabase
+            .from('admissions')
+            .select('*')
+            .eq('tenant_id', actorTenant)
+            .eq('id', cleanId)
+            .maybeSingle();
+          if (data) admission = data as Admission;
+        } else if (safeCode) {
+          const { data } = await supabase
+            .from('admissions')
+            .select('*')
+            .eq('tenant_id', actorTenant)
+            .ilike('admission_number', safeCode)
+            .maybeSingle();
+          if (data) admission = data as Admission;
         }
       } catch (err) {
         console.warn('[AdmissionsGetById] Database query failed:', err);

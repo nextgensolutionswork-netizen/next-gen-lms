@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { tenantId } from '@/lib/auth/tenant';
 import {
   STUDENT_DIRECTORY_ROLES,
   assertStudentAccess,
@@ -71,23 +72,34 @@ export async function GET(
           (isSnehaKulkarni && (s.id === 'stu-02' || s.id === '51000000-0000-0000-0000-000000000002'))
       );
 
-      // If not present in memory and live Supabase is enabled, query database
+      // If not present in memory and live Supabase is enabled, query database safely (no unescaped .or() DSL injection)
       if (!student && isLiveSupabaseEnabled()) {
         try {
           const adminClient = createAdminClient();
+          const actorTenant = tenantId(actor);
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId);
-          let query = adminClient.from('students').select('*');
+          const safeLookupToken = /^[a-zA-Z0-9_.+-@]{1,160}$/.test(targetId) ? targetId : null;
+          let dbStudent: any = null;
+
           if (isUuid) {
-            query = query.eq('id', targetId);
+            const { data } = await adminClient.from('students').select('*').eq('tenant_id', actorTenant).eq('id', targetId).maybeSingle();
+            dbStudent = data;
           } else if (isAmitGupta) {
-            query = query.eq('id', '51000000-0000-0000-0000-000000000001');
+            const { data } = await adminClient.from('students').select('*').eq('tenant_id', actorTenant).eq('id', '51000000-0000-0000-0000-000000000001').maybeSingle();
+            dbStudent = data;
           } else if (isSnehaKulkarni) {
-            query = query.eq('id', '51000000-0000-0000-0000-000000000002');
-          } else {
-            query = query.or(`student_code.ilike.${targetId},admission_number.ilike.${targetId},email.ilike.${targetId}`);
+            const { data } = await adminClient.from('students').select('*').eq('tenant_id', actorTenant).eq('id', '51000000-0000-0000-0000-000000000002').maybeSingle();
+            dbStudent = data;
+          } else if (safeLookupToken) {
+            for (const col of ['student_code', 'admission_number', 'email'] as const) {
+              const { data } = await adminClient.from('students').select('*').eq('tenant_id', actorTenant).ilike(col, safeLookupToken).maybeSingle();
+              if (data) {
+                dbStudent = data;
+                break;
+              }
+            }
           }
-          const { data: dbStudent, error: dbErr } = await query.maybeSingle();
-          if (!dbErr && dbStudent) {
+          if (dbStudent) {
             student = dbStudent as any;
             if (!store.students.some((s) => s.id === student!.id)) {
               store.students.push(student!);
@@ -166,23 +178,32 @@ export async function GET(
         feeAccount.outstanding_amount = authFin.outstandingDue;
       }
 
+      const canViewStudentFinance = [
+        'super_admin',
+        'admin',
+        'accountant',
+        'counsellor',
+        'counsellor_lead',
+        'student',
+      ].includes(actor.role);
+
       return {
         student,
         admission,
         course,
         batch,
-        feeAccount,
-        payments,
-        receipts,
+        feeAccount: canViewStudentFinance ? feeAccount : null,
+        payments: canViewStudentFinance ? payments : [],
+        receipts: canViewStudentFinance ? receipts : [],
         attendance,
         submissions,
         quizAttempts,
         placement,
         certificate,
         transfers,
-        studentFees,
-        studentPayments,
-        studentLedger,
+        studentFees: canViewStudentFinance ? studentFees : [],
+        studentPayments: canViewStudentFinance ? studentPayments : [],
+        studentLedger: canViewStudentFinance ? studentLedger : [],
         jobApplications,
         doubts,
         onboardingCase,

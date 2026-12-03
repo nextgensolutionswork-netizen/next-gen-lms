@@ -277,6 +277,7 @@ describe('BUG-15: Fix Course Registry Across the Entire LMS', () => {
         role: 'admin',
         is_active: true,
         tenant_id: 'default',
+        tenant_wide_access: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };

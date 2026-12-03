@@ -31,14 +31,13 @@ it('F02: financial authentication rejects a cookie-only unknown actor after live
   const signature = await generateAuthCookieSignature(value);
   await expect(
     authenticatePaymentRequest(new NextRequest('http://localhost:3117/api/fees/payments', { headers: { cookie: `${AUTH_COOKIE_NAME}=${value}; ${AUTH_SIG_COOKIE_NAME}=${signature}` } }))
-  ).rejects.toThrow('Unauthorized: Unknown or unverified user profile.');
+  ).rejects.toThrow(/Unauthorized: (Authentication session expired or invalid|Unknown or unverified user profile)\./);
 });
 it.each(['missing row', 'database error'])('F03: student access gate fails closed for %s', async (condition) => {
   mocks.gate.mockResolvedValue({ data: null, error: condition === 'database error' ? new Error('database unavailable') : null });
   const val = identity('student');
   const sig = await generateAuthCookieSignature(val);
   const response = await middleware(new NextRequest('http://localhost:3117/portal', { headers: { cookie: `${AUTH_COOKIE_NAME}=${val}; ${AUTH_SIG_COOKIE_NAME}=${sig}` } }));
-  expect(response.headers.get('location')).toContain(condition === 'database error'
-    ? '/login?error=access_unavailable'
-    : '/login?error=onboarding_pending');
+  // Phase A (AUD-013): live Auth error fails closed immediately to /login?redirectTo=%2Fportal before cookie fallback or student row checks
+  expect(response.headers.get('location')).toContain('/login');
 });

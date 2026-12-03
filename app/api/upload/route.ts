@@ -1,5 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { uploadFile, StorageBucket, STORAGE_BUCKETS, validateFile } from '@/lib/services/storage-service';
+import { authenticateApiRequest } from '@/lib/auth/server-session';
+import {
+  authorizeStorageAccess,
+  generateStoragePath,
+  uploadFile,
+  StorageBucket,
+  STORAGE_BUCKETS,
+  validateFile,
+} from '@/lib/services/storage-service';
 import { checkRateLimit, validateCsrfOrigin, getClientIp } from '@/lib/security/rate-limiter';
 
 export async function POST(request: NextRequest) {
@@ -12,9 +20,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Sliding window rate limiting per IP
+    // 2. Authenticate session
+    const auth = await authenticateApiRequest(request);
+    if (auth.errorResponse) return auth.errorResponse;
+
+    // 3. Sliding window rate limiting per actor/IP
     const clientIp = getClientIp(request);
-    const rateCheck = checkRateLimit(`upload:${clientIp}`, 30, 60);
+    const rateCheck = checkRateLimit(`upload:${auth.user.id}:${clientIp}`, 30, 60);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -35,7 +47,9 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
     const bucket = (formData.get('bucket') as StorageBucket) || 'screenshots';
-    if (bucket === 'payment-proofs') return NextResponse.json({ success: false, error: 'Use the authenticated payment proof endpoint.' }, { status: 403 });
+    if (bucket === 'payment-proofs') {
+      return NextResponse.json({ success: false, error: 'Use the authenticated payment proof endpoint.' }, { status: 403 });
+    }
     const entityId = (formData.get('entityId') as string) || undefined;
 
     if (!file) {
@@ -55,7 +69,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Pre-validate file size and type
+    // Pre-validate file size and extension + MIME
     const validation = validateFile(
       {
         name: file.name,
@@ -72,6 +86,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Bind non-privileged students cleanly to their own scope when entityId is omitted
+    const effectiveEntityId =
+      auth.user.role === 'student' ? entityId || auth.user.id : entityId;
+    const targetPath = generateStoragePath(bucket, file.name, effectiveEntityId);
+    const accessCheck = authorizeStorageAccess(auth.user, bucket, targetPath, 'write', effectiveEntityId);
+    if (!accessCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: accessCheck.error },
+        { status: accessCheck.status }
+      );
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const result = await uploadFile({
@@ -79,7 +105,8 @@ export async function POST(request: NextRequest) {
       file: buffer,
       fileName: file.name,
       contentType: file.type,
-      entityId,
+      entityId: effectiveEntityId,
+      path: targetPath,
     });
 
     return NextResponse.json({

@@ -1,5 +1,5 @@
 import type { Lead, UserProfile } from '@/types';
-import { tenantId } from './tenant';
+import { canAccessInstituteRecord, tenantId } from './tenant';
 
 export const CRM_ROLES = ['super_admin', 'admin', 'counsellor_lead', 'counsellor'];
 export interface LeadScope { actor: UserProfile; creatorIds: string[] | null }
@@ -18,9 +18,10 @@ export function leadScope(actor: UserProfile, teamCreatorIds: string[] = []): Le
     : actor.role === 'counsellor_lead' ? [...new Set([actor.id, ...teamCreatorIds])] : [actor.id] };
 }
 
-export function canAccessLead(scope: LeadScope, lead?: Pick<Lead, 'created_by' | 'counsellor_id' | 'tenant_id'> | null): boolean {
+export function canAccessLead(scope: LeadScope, lead?: Pick<Lead, 'created_by' | 'counsellor_id' | 'tenant_id' | 'institute_id'> | null): boolean {
   if (!lead) return false;
   if (tenantId(lead) !== tenantId(scope.actor)) return false;
+  if (!canAccessInstituteRecord(scope.actor, lead)) return false;
   if (scope.creatorIds === null) return true;
 
   if (scope.actor.role === 'counsellor') {

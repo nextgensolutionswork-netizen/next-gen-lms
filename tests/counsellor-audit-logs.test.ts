@@ -43,7 +43,7 @@ describe('BUG-CO-001: Audit Telemetry Ingestion (POST /api/audit-logs)', () => {
   beforeEach(() => {
     store.hydrateFromDisk();
     const actorId = 'usr-counsellor-01';
-    store.users.unshift({ id: actorId, full_name: 'Audit fixture counsellor', email: 'audit.fixture@example.invalid', role: 'counsellor', is_active: true, tenant_id: 'default', created_at: '', updated_at: '' });
+    store.users.unshift({ id: actorId, full_name: 'Audit fixture counsellor', email: 'audit.fixture@example.invalid', role: 'counsellor', is_active: true, tenant_id: 'default', tenant_wide_access: true, created_at: '', updated_at: '' });
     for (const id of ['lead-test-001','lead-test-002','lead-idem-01']) store.leads.push({ id, created_by: actorId, tenant_id: 'default', lead_code: id, full_name: 'Fixture', phone: '9876543210', email: 'fixture@local.invalid', stage: 'New', created_at: '', updated_at: '' });
     store.persistSync();
     if (!store.auditLogs) store.auditLogs = [];

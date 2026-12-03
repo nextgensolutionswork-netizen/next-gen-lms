@@ -15,7 +15,7 @@ import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } f
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import { StudentFee, UserProfile } from '@/types';
 
-const profile = (id: string, role: UserProfile['role'], tenant_id = 'default'): UserProfile => ({ id, role, tenant_id, email: `${id}@example.test`, full_name: id, is_active: true, created_at: '2026-10-12', updated_at: '2026-10-12' });
+const profile = (id: string, role: UserProfile['role'], tenant_id = 'default'): UserProfile => ({ id, role, tenant_id, institute_id: 'inst-myerp-hub', allowed_institutes: ['inst-myerp-hub'], tenant_wide_access: role !== 'student', email: `${id}@example.test`, full_name: id, is_active: true, created_at: '2026-10-12', updated_at: '2026-10-12' });
 const counsellor = profile('submitter', 'counsellor');
 const accountant = profile('approver', 'accountant');
 const onboarding = profile('onboarding', 'onboarding_team');

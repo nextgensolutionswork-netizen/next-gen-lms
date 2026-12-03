@@ -28,7 +28,7 @@ vi.mock('@/lib/supabase/admin',()=>({createAdminClient:()=>({from:(table:string)
   }
  };return q;
 }})}));
-const actor:UserProfile={id:'owner',role:'counsellor',tenant_id:'default',is_active:true,email:'owner@example.com',full_name:'Owner',created_at:'',updated_at:''};
+const actor:UserProfile={id:'owner',role:'counsellor',tenant_id:'default',tenant_wide_access:true,is_active:true,email:'owner@example.com',full_name:'Owner',created_at:'',updated_at:''};
 beforeEach(()=>{
  state.calls=[];state.fail=false;store.admissions=[];
  state.tables={profiles:[actor],leads:[{id:'own',created_by:'owner',tenant_id:'default',full_name:'Own',phone:'9876543210',email:'o@example.com',stage:'New',created_at:'2026-01-01',updated_at:''},

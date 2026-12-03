@@ -153,8 +153,16 @@ describe('PDF Generation Service & API Routes', () => {
   });
 
   describe('GET /api/receipts/[id]/pdf Route Handler', () => {
+    const getSeededReceipt = () => {
+      const r = store.receipts.find((item) => item.id === 'rcpt-01' || item.receipt_number === 'REC-2026-0001') || store.receipts[0];
+      if (r && !r.institute_id) {
+        (r as any).institute_id = 'inst-myerp-hub';
+      }
+      return r;
+    };
+
     it('downloads a legacy receipt using its linked payment without changing stored data', async () => {
-      const receipt = store.receipts[0];
+      const receipt = getSeededReceipt();
       const before = structuredClone(receipt);
       const payment = store.payments.find((p) => p.id === receipt.payment_id)!;
       expect(payment).toBeDefined();
@@ -172,7 +180,7 @@ describe('PDF Generation Service & API Routes', () => {
     });
 
     it('returns 422 when neither receipt nor linked payment provides an amount', async () => {
-      const receipt = store.receipts[0];
+      const receipt = getSeededReceipt();
       const before = structuredClone(receipt);
       try {
         delete (receipt as Partial<typeof receipt>).payment_amount;
@@ -183,7 +191,7 @@ describe('PDF Generation Service & API Routes', () => {
       } finally { store.receipts = store.receipts.map((r) => r.id === before.id ? before : r); }
     });
     it('returns 200 with inline application/pdf for a valid receipt ID', async () => {
-      const receipt = store.receipts[0];
+      const receipt = getSeededReceipt();
       const req = receiptRequest(`http://localhost:3000/api/receipts/${receipt.id}/pdf`);
       const res = await getReceiptPdfRoute(req, { params: Promise.resolve({ id: receipt.id }) });
 
@@ -198,7 +206,7 @@ describe('PDF Generation Service & API Routes', () => {
     });
 
     it('returns attachment disposition when download=true is requested', async () => {
-      const receipt = store.receipts[0];
+      const receipt = getSeededReceipt();
       const req = receiptRequest(`http://localhost:3000/api/receipts/${receipt.id}/pdf?download=true`);
       const res = await getReceiptPdfRoute(req, { params: Promise.resolve({ id: receipt.id }) });
 
@@ -208,7 +216,7 @@ describe('PDF Generation Service & API Routes', () => {
     });
 
     it('looks up receipt by receipt_number as well', async () => {
-      const receipt = store.receipts[0];
+      const receipt = getSeededReceipt();
       const req = receiptRequest(`http://localhost:3000/api/receipts/${receipt.receipt_number}/pdf`);
       const res = await getReceiptPdfRoute(req, { params: Promise.resolve({ id: receipt.receipt_number }) });
 

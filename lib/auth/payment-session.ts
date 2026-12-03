@@ -18,7 +18,11 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
       cookies: { getAll: () => request.cookies.getAll(), setAll: () => {} },
     });
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
+    const hasSupabaseCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
     const { data, error } = await client.auth.getUser(token);
+    if (error && (token || hasSupabaseCookie || !/session missing/i.test(error.message))) {
+      throw new Error('Unauthorized: Authentication session expired or invalid.');
+    }
     if (!error && data?.user) {
       const profile = await createAdminClient().from('profiles').select('*').eq('id', data.user.id).single();
       if (profile.error) {
@@ -67,7 +71,12 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
       throw new Error('Unauthorized: Unknown or unverified user profile.');
     }
     user = matchedUser;
-    if (user && !user.tenant_id) user.tenant_id = 'default';
+    if (user && !user.tenant_id) {
+      if (isLiveSupabaseEnabled()) {
+        throw new Error('Forbidden: Tenant membership is not configured.');
+      }
+      user.tenant_id = 'default';
+    }
   }
   if (!user || user.is_active === false) throw new Error('Unauthorized: Active user required.');
   return user;

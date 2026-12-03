@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authenticateApiRequest } from '@/lib/auth/server-session';
 import {
   generateCsvTemplate,
   BulkImportEntityType,
@@ -6,6 +7,11 @@ import {
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await authenticateApiRequest(req, {
+      allowedRoles: ['super_admin', 'admin'],
+    });
+    if (auth.errorResponse) return auth.errorResponse;
+
     const { searchParams } = new URL(req.url);
     const entity = (searchParams.get('entity') || 'students') as BulkImportEntityType;
 

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { recordPaymentAtomic } from './finance-service';
 import { recordAuditLog } from './audit-service';
 import { store } from './data-store';
+import { isProductionEnvironment } from '@/lib/supabase/db';
 import { Payment } from '@/types';
 
 export interface GatewayConfig {
@@ -11,24 +12,82 @@ export interface GatewayConfig {
 }
 
 export function getGatewayConfig(): GatewayConfig {
+  const isTest = !isProductionEnvironment() && process.env.NODE_ENV === 'test';
   return {
     razorpayKeyId:
       process.env.RAZORPAY_KEY_ID ||
       process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-      'rzp_test_mock_erp_key',
-    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || 'rzp_test_mock_erp_secret',
+      (isTest ? 'rzp_test_mock_erp_key' : ''),
+    razorpayKeySecret:
+      process.env.RAZORPAY_KEY_SECRET || (isTest ? 'rzp_test_mock_erp_secret' : ''),
     razorpayWebhookSecret:
-      process.env.RAZORPAY_WEBHOOK_SECRET || 'rzp_webhook_secret_2026',
+      process.env.RAZORPAY_WEBHOOK_SECRET || (isTest ? 'rzp_webhook_secret_2026' : ''),
   };
 }
 
 export function isLiveRazorpayConfigured(): boolean {
   const cfg = getGatewayConfig();
   return (
+    Boolean(cfg.razorpayKeyId && cfg.razorpayKeySecret) &&
     !cfg.razorpayKeyId.includes('mock') &&
     !cfg.razorpayKeySecret.includes('mock') &&
-    Boolean(process.env.RAZORPAY_KEY_ID)
+    Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
   );
+}
+
+export function isRazorpayWebhookSecretConfigured(): boolean {
+  const secret = getGatewayConfig().razorpayWebhookSecret;
+  return Boolean(secret && secret.trim().length > 0);
+}
+
+export interface ServerGatewayOrderRecord {
+  order_id: string;
+  amount_paise: number;
+  amount_inr: number;
+  currency: string;
+  student_id: string;
+  course_id: string;
+  fee_account_id: string;
+  tenant_id: string;
+  institute_id?: string | null;
+  gateway: 'Razorpay' | 'Cashfree';
+  created_at: number;
+}
+
+const serverGatewayOrders = new Map<string, ServerGatewayOrderRecord>();
+
+export function registerServerGatewayOrder(record: ServerGatewayOrderRecord): void {
+  serverGatewayOrders.set(record.order_id, record);
+}
+
+export function getServerGatewayOrder(orderId: string): ServerGatewayOrderRecord | undefined {
+  return serverGatewayOrders.get(orderId);
+}
+
+export async function fetchAuthoritativeRazorpayPayment(paymentId: string): Promise<{
+  id: string;
+  order_id: string;
+  amount_paise: number;
+  currency: string;
+  status: string;
+}> {
+  const cfg = getGatewayConfig();
+  const basicAuth = Buffer.from(`${cfg.razorpayKeyId}:${cfg.razorpayKeySecret}`).toString('base64');
+  const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+    headers: { Authorization: `Basic ${basicAuth}` },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error(`Unable to verify authoritative payment details from gateway (${res.status}).`);
+  }
+  const data = await res.json();
+  return {
+    id: data.id,
+    order_id: data.order_id,
+    amount_paise: Number(data.amount),
+    currency: String(data.currency || 'INR').toUpperCase(),
+    status: String(data.status || ''),
+  };
 }
 
 export interface CashfreeConfig {
@@ -258,6 +317,7 @@ export function verifyRazorpayPaymentSignature(
   if (!orderId || !paymentId || !signature) return false;
 
   const secret = secretOverride || getGatewayConfig().razorpayKeySecret;
+  if (!secret) return false;
   const payload = `${orderId}|${paymentId}`;
 
   const expectedSignature = crypto
@@ -288,6 +348,7 @@ export function verifyRazorpayWebhookSignature(
   if (!rawBody || !receivedSignature) return false;
 
   const webhookSecret = secretOverride || getGatewayConfig().razorpayWebhookSecret;
+  if (!webhookSecret) return false;
 
   const expectedSignature = crypto
     .createHmac('sha256', webhookSecret)

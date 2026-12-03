@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { canAccessInstituteRecord, getActorAllowedInstitutes, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/services/audit-service';
@@ -17,26 +19,42 @@ export async function GET(req: NextRequest) {
       requiredPermission: 'users:read',
     });
     if (auth.errorResponse) return auth.errorResponse;
+    const actor = auth.user;
+    const actorTenant = tenantId(actor);
 
+    let usersList: UserProfile[] = [];
     if (isLiveSupabaseEnabled()) {
-      try {
-        const adminClient = createAdminClient();
-        const { data: profiles, error } = await adminClient
-          .from('profiles')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && profiles && profiles.length > 0) {
-          store.users = profiles as UserProfile[];
-        }
-      } catch (err: any) {
-        console.warn('[Users API] Supabase query warning, serving local store:', err?.message);
+      const adminClient = createAdminClient();
+      let query = adminClient.from('profiles').select('*').order('created_at', { ascending: false });
+      if (actor.role !== 'super_admin') {
+        query = query.eq('tenant_id', actorTenant);
       }
+      const { data: profiles, error } = await query;
+      if (error) {
+        return NextResponse.json({ success: false, error: `Failed to fetch users: ${error.message}` }, { status: 500 });
+      }
+      usersList = (profiles || []) as UserProfile[];
+    } else {
+      store.hydrateFromDisk();
+      usersList = [...(store.users || [])];
+      if (actor.role !== 'super_admin') {
+        usersList = usersList.filter((u) => tenantId(u) === actorTenant);
+      }
+    }
+
+    if (!isActorUnrestrictedInstitute(actor)) {
+      const allowed = new Set(getActorAllowedInstitutes(actor));
+      usersList = usersList.filter((u) => {
+        if (u.id === actor.id) return true;
+        if (u.role === 'super_admin') return false;
+        if (u.institute_id && allowed.has(u.institute_id)) return true;
+        return Array.isArray(u.allowed_institutes) && u.allowed_institutes.some((i) => allowed.has(i));
+      });
     }
 
     return NextResponse.json({
       success: true,
-      users: store.users || [],
+      users: usersList,
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -48,14 +66,18 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!validateCsrfOrigin(req)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin', 'admin'],
       requiredPermission: 'users:write',
     });
     if (auth.errorResponse) return auth.errorResponse;
+    const actorTenant = tenantId(auth.user);
 
     const body = await req.json();
-    const { email, full_name, role, phone, assigned_course_ids, password } = body;
+    const { email, full_name, role, phone, assigned_course_ids, institute_id, allowed_institutes, tenant_wide_access } = body;
 
     // Privilege Escalation Defense: Only Super Administrators can create Super Admin accounts
     if (role === 'super_admin' && auth.user.role !== 'super_admin') {
@@ -110,6 +132,28 @@ export async function POST(req: NextRequest) {
       normalizedPhone = pCheck.normalized || phone;
     }
 
+    const resolvedInstituteId: string | undefined =
+      typeof institute_id === 'string' && institute_id.trim()
+        ? institute_id.trim()
+        : auth.user.institute_id || undefined;
+    const resolvedAllowedInstitutes: string[] = Array.isArray(allowed_institutes)
+      ? Array.from(new Set(allowed_institutes.filter((v: any) => typeof v === 'string' && v.trim()).map((v: string) => v.trim())))
+      : resolvedInstituteId
+      ? [resolvedInstituteId]
+      : [];
+    const resolvedTenantWide = Boolean(tenant_wide_access && isActorUnrestrictedInstitute(auth.user));
+
+    if (!isActorUnrestrictedInstitute(auth.user)) {
+      const actorInsts = new Set(getActorAllowedInstitutes(auth.user));
+      const requestedInsts = [resolvedInstituteId, ...resolvedAllowedInstitutes].filter(Boolean) as string[];
+      if (requestedInsts.some((inst) => !actorInsts.has(inst)) || tenant_wide_access === true) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cannot assign institute scopes or tenant-wide access outside your own authority.' },
+          { status: 403 }
+        );
+      }
+    }
+
     let authUserId = `usr-${Date.now()}`;
 
     // 1. Supabase Auth Admin creation if live database is enabled
@@ -121,9 +165,6 @@ export async function POST(req: NextRequest) {
           {
             data: {
               full_name: full_name.trim(),
-              role: role || 'trainer',
-              phone: normalizedPhone || '',
-              assigned_course_ids: assigned_course_ids || [],
             },
           }
         );
@@ -138,13 +179,23 @@ export async function POST(req: NextRequest) {
 
         if (created?.user) {
           authUserId = created.user.id;
+          // Persist authoritative role & tenant in server-only app_metadata (never raw_user_meta_data)
+          await adminClient.auth.admin.updateUserById(authUserId, {
+            app_metadata: {
+              role: role || 'trainer',
+              tenant_id: actorTenant,
+            },
+          });
           const { error: profileUpsertError } = await adminClient.from('profiles').upsert({
             id: authUserId,
             email: email.trim().toLowerCase(),
             full_name: full_name.trim(),
             role: role || 'trainer',
             phone: normalizedPhone || null,
-            tenant_id: auth.user.tenant_id || 'default',
+            tenant_id: actorTenant,
+            institute_id: resolvedInstituteId || null,
+            allowed_institutes: resolvedAllowedInstitutes,
+            tenant_wide_access: resolvedTenantWide,
             assigned_course_ids: assigned_course_ids || [],
             is_active: true,
             updated_at: new Date().toISOString(),
@@ -168,10 +219,14 @@ export async function POST(req: NextRequest) {
     // 2. Commit to store
     const newUser: UserProfile = {
       id: authUserId,
+      tenant_id: actorTenant,
       email: email.trim().toLowerCase(),
       full_name: full_name.trim(),
       role: (role as UserRole) || 'trainer',
       phone: normalizedPhone || undefined,
+      institute_id: resolvedInstituteId,
+      allowed_institutes: resolvedAllowedInstitutes,
+      tenant_wide_access: resolvedTenantWide,
       is_active: true,
       assigned_course_ids: assigned_course_ids || [],
       created_at: new Date().toISOString(),
@@ -206,14 +261,18 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    if (!validateCsrfOrigin(req)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin', 'admin'],
       requiredPermission: 'users:write',
     });
     if (auth.errorResponse) return auth.errorResponse;
+    const actorTenant = tenantId(auth.user);
 
     const body = await req.json();
-    const { id, full_name, email, phone, role, is_active, assigned_course_ids } = body;
+    const { id, full_name, email, phone, role, is_active, assigned_course_ids, institute_id, allowed_institutes, tenant_wide_access } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -222,15 +281,29 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const idx = (store.users || []).findIndex((u) => u.id === id);
-    if (idx === -1) {
+    let targetUser: UserProfile | undefined;
+    if (isLiveSupabaseEnabled()) {
+      const { data } = await createAdminClient().from('profiles').select('*').eq('id', id).maybeSingle();
+      targetUser = data as UserProfile | undefined;
+    } else {
+      store.hydrateFromDisk();
+      targetUser = (store.users || []).find((u) => u.id === id);
+    }
+
+    if (!targetUser) {
       return NextResponse.json(
         { success: false, error: 'User record not found.' },
         { status: 404 }
       );
     }
 
-    const targetUser = store.users[idx];
+    // Tenant boundary enforcement
+    if (auth.user.role !== 'super_admin' && tenantId(targetUser) !== actorTenant) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Cross-tenant user modification prohibited.' },
+        { status: 403 }
+      );
+    }
 
     // Defense 1: Non-Super-Admin cannot modify, edit, or deactivate a Super Admin account
     if (auth.user.role !== 'super_admin' && targetUser.role === 'super_admin') {
@@ -247,6 +320,35 @@ export async function PATCH(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    // Institute boundary enforcement for institute-scoped admins
+    if (!isActorUnrestrictedInstitute(auth.user) && targetUser.id !== auth.user.id) {
+      if (!canAccessInstituteRecord(auth.user, { tenant_id: tenantId(targetUser), institute_id: targetUser.institute_id })) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cross-institute user modification prohibited.' },
+          { status: 403 }
+        );
+      }
+      if (tenant_wide_access === true) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Only super_admin or tenant-wide admins may grant tenant-wide access.' },
+          { status: 403 }
+        );
+      }
+      const actorInsts = new Set(getActorAllowedInstitutes(auth.user));
+      const requestedInsts = [
+        typeof institute_id === 'string' ? institute_id.trim() : undefined,
+        ...(Array.isArray(allowed_institutes) ? allowed_institutes : []),
+      ].filter((v): v is string => Boolean(v && v.trim()));
+      if (requestedInsts.some((inst) => !actorInsts.has(inst))) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cannot grant access to institutes outside your own scope.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const idx = (store.users || []).findIndex((u) => u.id === id);
 
     // Defense 3: Admin self-demotion & self-role-change defense
     // Admin cannot change their own role to any other role (demotion or promotion)
@@ -274,7 +376,7 @@ export async function PATCH(req: NextRequest) {
       normalizedPhone = pCheck.normalized || phone;
     }
 
-    let normalizedEmail = store.users[idx].email;
+    let normalizedEmail = targetUser.email;
     if (email !== undefined) {
       const emailCheck = validateEmailAddress(email, 'Email address', true);
       if (!emailCheck.isValid) {
@@ -286,46 +388,65 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    const oldUser = { ...store.users[idx] };
+    const oldUser = { ...targetUser };
     const updatedUser: UserProfile = {
-      ...store.users[idx],
-      full_name: full_name !== undefined ? full_name : store.users[idx].full_name,
+      ...targetUser,
+      full_name: full_name !== undefined ? full_name : targetUser.full_name,
       email: normalizedEmail,
-      phone: phone !== undefined ? normalizedPhone : store.users[idx].phone,
-      role: role !== undefined ? (role as UserRole) : store.users[idx].role,
-      is_active: is_active !== undefined ? is_active : store.users[idx].is_active,
-      assigned_course_ids: assigned_course_ids !== undefined ? assigned_course_ids : store.users[idx].assigned_course_ids,
+      phone: phone !== undefined ? normalizedPhone : targetUser.phone,
+      role: role !== undefined ? (role as UserRole) : targetUser.role,
+      is_active: is_active !== undefined ? is_active : targetUser.is_active,
+      assigned_course_ids: assigned_course_ids !== undefined ? assigned_course_ids : targetUser.assigned_course_ids,
+      institute_id: institute_id !== undefined ? (institute_id || undefined) : targetUser.institute_id,
+      allowed_institutes: allowed_institutes !== undefined ? allowed_institutes : targetUser.allowed_institutes,
+      tenant_wide_access: tenant_wide_access !== undefined ? Boolean(tenant_wide_access) : targetUser.tenant_wide_access,
       updated_at: new Date().toISOString(),
     };
 
-    // 1. Supabase Auth update if live
+    // 1. Supabase Auth & DB profile update if live
     if (isLiveSupabaseEnabled()) {
-      try {
-        const adminClient = createAdminClient();
-        const authUpdates: any = {};
-        if (email) authUpdates.email = email.trim().toLowerCase();
-        authUpdates.user_metadata = {
-          full_name: updatedUser.full_name,
+      const adminClient = createAdminClient();
+      const authUpdates: any = {
+        app_metadata: {
           role: updatedUser.role,
-          phone: updatedUser.phone,
-          assigned_course_ids: updatedUser.assigned_course_ids,
-        };
-        await adminClient.auth.admin.updateUserById(id, authUpdates);
+          tenant_id: tenantId(updatedUser),
+        },
+        user_metadata: {
+          full_name: updatedUser.full_name,
+        },
+      };
+      if (email) authUpdates.email = normalizedEmail;
+      const { error: authErr } = await adminClient.auth.admin.updateUserById(id, authUpdates);
+      if (authErr) {
+        return NextResponse.json({ success: false, error: `Auth update failed: ${authErr.message}` }, { status: 500 });
+      }
 
-        await adminClient.from('profiles').update({
-          email: updatedUser.email,
-          full_name: updatedUser.full_name,
-          role: updatedUser.role,
-          phone: updatedUser.phone,
-          is_active: updatedUser.is_active,
-          updated_at: updatedUser.updated_at,
-        }).eq('id', id);
-      } catch (err: any) {
-        console.warn('[Users API] Supabase updateUser warning:', err?.message);
+      const { error: profErr } = await adminClient.from('profiles').update({
+        email: updatedUser.email,
+        full_name: updatedUser.full_name,
+        role: updatedUser.role,
+        phone: updatedUser.phone,
+        is_active: updatedUser.is_active,
+        institute_id: updatedUser.institute_id || null,
+        allowed_institutes: updatedUser.allowed_institutes || [],
+        tenant_wide_access: Boolean(updatedUser.tenant_wide_access),
+        assigned_course_ids: updatedUser.assigned_course_ids || [],
+        updated_at: updatedUser.updated_at,
+      }).eq('id', id);
+      if (profErr) {
+        return NextResponse.json({ success: false, error: `Profile update failed: ${profErr.message}` }, { status: 500 });
+      }
+
+      if (updatedUser.is_active === false || updatedUser.role !== oldUser.role) {
+        await adminClient.auth.admin.signOut(id, 'global').catch(() => {});
       }
     }
 
-    store.users[idx] = updatedUser;
+    if (idx !== -1) {
+      store.users[idx] = updatedUser;
+    } else {
+      store.users.push(updatedUser);
+    }
     store.persistSync();
 
     const action = is_active !== undefined && is_active !== oldUser.is_active
