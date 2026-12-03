@@ -3,6 +3,8 @@ import { SapServerAllocation, SapServerSystem } from '@/types';
 import { recordAuditLog } from './audit-service';
 import { emitSyncEvent } from './sync-events';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { tenantId } from '@/lib/auth/tenant';
+import { generateSecureSapPassword, generateUniqueSapUserId } from './sap-entitlement-service';
 import {
   getEffectiveSapAllocationStatus,
   getSystemCapacityMetrics,
@@ -175,13 +177,14 @@ export async function provisionSapAccess(
   validToDate.setMonth(validToDate.getMonth() + (input.valid_months || 3));
   const validTo = validToDate.toISOString().slice(0, 10);
 
-  const cleanFirstName = student.full_name.split(' ')[0].toUpperCase().replace(/[^A-Z]/g, '');
-  const userSequence = store.sapAllocations.length + 10;
-  const sap_user_id = input.sap_user_id || `SAP_${cleanFirstName}${userSequence}`;
-  const sap_password = input.sap_password || `Welcome#${Math.floor(1000 + Math.random() * 9000)}`;
+  const sap_user_id = input.sap_user_id || generateUniqueSapUserId(student.full_name, system.sid, store.sapAllocations);
+  const sap_password = input.sap_password || generateSecureSapPassword();
 
   const newAllocation: SapServerAllocation = {
     id: `alloc-${Date.now()}`,
+    tenant_id: tenantId(student),
+    institute_id: student.institute_id || undefined,
+    institute_name: student.institute_name || undefined,
     student_id: student.id,
     student_name: student.full_name,
     admission_number: student.admission_number,
@@ -358,7 +361,7 @@ export async function resetSapPassword(
   const alloc = store.sapAllocations.find((a) => a.id === allocationId);
   if (!alloc) throw new Error('Allocation not found');
 
-  const generatedPassword = newPassword || `Welcome#${Math.floor(1000 + Math.random() * 9000)}`;
+  const generatedPassword = newPassword || generateSecureSapPassword();
   alloc.sap_password = generatedPassword;
   alloc.updated_at = new Date().toISOString();
   store.persist();

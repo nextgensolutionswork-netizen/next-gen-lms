@@ -1,4 +1,5 @@
 import { store } from './data-store';
+import { recordAuditLog } from './audit-service';
 import { addCalendarMonthsYmd, getSapServerTypeLabel, normalizePaymentCategory, type SapServerTypeCode } from '@/lib/utils/payment-categories';
 import { getEffectiveSapAllocationStatus, isEffectiveActiveSapStatus } from '@/lib/utils/sap-server-status';
 import { isPaymentApproved } from '@/lib/utils/dashboard-metrics';
@@ -15,12 +16,178 @@ const COMPLIMENTARY_PLANS: Array<{
   { server_type: 'SAP_S4HANA', months: 1, amount: 0 },
 ];
 
+export function generateSecureSapPassword(length = 14): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@$%^&*-_';
+  const all = upper + lower + digits + symbols;
+  const randomBytes = new Uint32Array(length);
+  globalThis.crypto.getRandomValues(randomBytes);
+
+  const chars: string[] = [
+    upper[randomBytes[0] % upper.length],
+    lower[randomBytes[1] % lower.length],
+    digits[randomBytes[2] % digits.length],
+    symbols[randomBytes[3] % symbols.length],
+  ];
+  for (let i = 4; i < length; i++) {
+    chars.push(all[randomBytes[i] % all.length]);
+  }
+  // Fisher-Yates shuffle using crypto randomness
+  const shuffleBytes = new Uint32Array(chars.length);
+  globalThis.crypto.getRandomValues(shuffleBytes);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = shuffleBytes[i] % (i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+export function generateUniqueSapUserId(
+  fullName: string | undefined,
+  sid: string | undefined,
+  existingAllocations: Array<Pick<SapServerAllocation, 'sap_user_id'>> = store.sapAllocations || []
+): string {
+  const cleanFirstName =
+    (fullName || 'STU')
+      .split(' ')[0]
+      .toUpperCase()
+      .replace(/[^A-Z]/g, '')
+      .slice(0, 8) || 'STU';
+  const cleanSid = (sid || 'SAP').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SAP';
+  const used = new Set(
+    existingAllocations
+      .map((a) => a.sap_user_id?.trim().toUpperCase())
+      .filter((u): u is string => Boolean(u && u !== 'PENDING'))
+  );
+
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const bytes = new Uint32Array(5);
+    globalThis.crypto.getRandomValues(bytes);
+    let suffix = '';
+    for (let i = 0; i < bytes.length; i++) {
+      suffix += alphabet[bytes[i] % alphabet.length];
+    }
+    const candidate = `SAP_${cleanFirstName}_${cleanSid}_${suffix}`;
+    if (!used.has(candidate.toUpperCase())) {
+      return candidate;
+    }
+  }
+  throw new Error('Unable to generate a unique SAP username.');
+}
+
+export interface SapProvisioningConfirmationOptions {
+  sapProvisionedConfirmed?: boolean;
+  provisioningReference?: string;
+}
+
+function hasConfirmedSapProvisioning(
+  alloc?: Pick<SapServerAllocation, 'status' | 'sap_user_id' | 'provisioning_status' | 'sap_provisioned_at'>,
+  options?: SapProvisioningConfirmationOptions
+): boolean {
+  if (options?.sapProvisionedConfirmed === true) return true;
+  if (!alloc) return false;
+  if (alloc.provisioning_status === 'provisioned' && Boolean(alloc.sap_provisioned_at)) return true;
+  // Already-provisioned active/expired accounts with real SAP user IDs do not require re-provisioning on renewal
+  return alloc.status !== 'Pending Allocation' && Boolean(alloc.sap_user_id && alloc.sap_user_id !== 'PENDING');
+}
+
+export function canActorAccessSapAllocation(
+  actor:
+    | {
+        id?: string;
+        role?: string;
+        tenant_id?: string;
+        institute_id?: string;
+        allowed_institutes?: string[];
+        tenant_wide_access?: boolean;
+      }
+    | null
+    | undefined,
+  alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id'>,
+  studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
+): boolean {
+  if (!actor || !actor.role) return false;
+  if (actor.role === 'super_admin') return true;
+
+  const actorTenant = tenantId(actor as any);
+  const allocTenant = tenantId(alloc as any);
+  if (actorTenant !== allocTenant) return false;
+
+  if (actor.role === 'student') {
+    if (!studentRecord) return false;
+    if (studentRecord.id !== alloc.student_id || studentRecord.user_id !== actor.id) return false;
+    if (alloc.institute_id || studentRecord.institute_id) {
+      return Boolean(alloc.institute_id && studentRecord.institute_id && alloc.institute_id === studentRecord.institute_id);
+    }
+    return true;
+  }
+
+  if (actor.role !== 'admin' && actor.role !== 'trainer') {
+    return false;
+  }
+
+  // Explicitly authorized tenant-wide admin access within the same tenant
+  if (actor.role === 'admin' && actor.tenant_wide_access === true) {
+    return true;
+  }
+
+  // Strict institute-level isolation: missing institute references never grant unrestricted access
+  const actorInstitutes = new Set(
+    [actor.institute_id, ...(actor.allowed_institutes || [])].filter(
+      (v): v is string => Boolean(v && v.trim())
+    )
+  );
+  if (actorInstitutes.size === 0 || !alloc.institute_id) {
+    return false;
+  }
+  return actorInstitutes.has(alloc.institute_id);
+}
+
+export function canActorRevealSapCredentials(
+  actor:
+    | {
+        id?: string;
+        role?: string;
+        tenant_id?: string;
+        institute_id?: string;
+        allowed_institutes?: string[];
+        tenant_wide_access?: boolean;
+      }
+    | null
+    | undefined,
+  alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id' | 'status' | 'provisioning_status'>,
+  studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
+): boolean {
+  if (alloc.status === 'Pending Allocation') return false;
+  return canActorAccessSapAllocation(actor, alloc, studentRecord);
+}
+
+function hasUsableSapCredentials(
+  alloc: Pick<SapServerAllocation, 'sap_user_id' | 'sap_password'>
+): boolean {
+  return Boolean(
+    alloc.sap_user_id &&
+      alloc.sap_user_id !== 'PENDING' &&
+      alloc.sap_password &&
+      !alloc.sap_password.startsWith('Welcome#')
+  );
+}
+
 function resolveSystemForServerType(serverType: SapServerTypeCode): SapServerSystem {
   if (!store.sapSystems) store.sapSystems = [];
+  const targetSid = serverType === 'SAP_ECC' ? 'DEV' : 'S4H';
+  const bySid = store.sapSystems.find((sys) => sys.sid?.toUpperCase() === targetSid);
+  if (bySid) return bySid;
+
   const matched = store.sapSystems.find((sys) =>
     serverType === 'SAP_ECC'
-      ? sys.sid?.toUpperCase() === 'DEV' || sys.system_name?.toUpperCase().includes('ECC')
-      : sys.sid?.toUpperCase() === 'S4H' || sys.system_name?.toUpperCase().includes('S/4HANA') || sys.system_name?.toUpperCase().includes('S4H')
+      ? sys.system_name?.toUpperCase().includes('ECC')
+      : sys.system_name?.toUpperCase().includes('S/4HANA') || sys.system_name?.toUpperCase().includes('S4H')
   );
   if (matched) return matched;
   return {
@@ -58,27 +225,40 @@ export function grantComplimentaryServerEntitlements(
 
   const created: SapServerAllocation[] = [];
   const nowIso = new Date().toISOString();
-  const cleanFirstName =
-    (student.full_name || admission.student_name || 'STU')
-      .split(' ')[0]
-      .toUpperCase()
-      .replace(/[^A-Z]/g, '') || 'STU';
+  const resolvedTenantId = tenantId(admission) || tenantId(student);
+  const resolvedInstituteId = admission.institute_id || student.institute_id || undefined;
+  const resolvedInstituteName = admission.institute_name || student.institute_name || undefined;
 
   for (const plan of COMPLIMENTARY_PLANS) {
+    const sys = resolveSystemForServerType(plan.server_type);
     const entitlementKey = `${admission.id}::${plan.server_type}`;
     const existing = store.sapAllocations.find(
       (a) =>
         a.entitlement_key === entitlementKey ||
+        (a.enrollment_id === admission.id && a.server_type === plan.server_type) ||
         (a.student_id === student.id &&
-          (a.enrollment_id === admission.id || a.admission_number === admission.admission_number) &&
-          a.server_type === plan.server_type)
+          !a.enrollment_id &&
+          (a.server_type === plan.server_type ||
+            a.sid?.toUpperCase() === sys.sid?.toUpperCase() ||
+            a.system_id === sys.id))
     );
-    if (existing) continue;
+    if (existing) {
+      // Reconcile missing linkage metadata on legacy allocations without altering status, dates, or credentials
+      if (!existing.enrollment_id) existing.enrollment_id = admission.id;
+      if (!existing.server_type) existing.server_type = plan.server_type;
+      if (!existing.tenant_id) existing.tenant_id = resolvedTenantId;
+      if (!existing.institute_id && resolvedInstituteId) existing.institute_id = resolvedInstituteId;
+      if (!existing.institute_name && resolvedInstituteName) {
+        existing.institute_name = resolvedInstituteName;
+      }
+      continue;
+    }
 
-    const sys = resolveSystemForServerType(plan.server_type);
-    const seq = store.sapAllocations.length + 10;
     const alloc: SapServerAllocation = {
       id: `alloc-comp-${admission.id.slice(-8)}-${plan.server_type.toLowerCase()}`,
+      tenant_id: resolvedTenantId,
+      institute_id: resolvedInstituteId,
+      institute_name: resolvedInstituteName,
       student_id: student.id,
       enrollment_id: admission.id,
       student_name: student.full_name || admission.student_name,
@@ -91,14 +271,15 @@ export function grantComplimentaryServerEntitlements(
       sid: sys.sid,
       instance_number: sys.instance_number,
       client_number: sys.default_client,
-      sap_user_id: `SAP_${cleanFirstName}${seq}`,
-      sap_password: `Welcome#${Math.floor(1000 + Math.random() * 9000)}`,
+      sap_user_id: 'PENDING',
+      sap_password: '',
       server_type: plan.server_type,
       is_complimentary: true,
       entitlement_amount: 0,
       entitlement_months: plan.months,
       entitlement_key: entitlementKey,
       complimentary_consumed: false,
+      provisioning_status: 'pending',
       valid_from: '',
       valid_to: '',
       status: 'Pending Allocation',
@@ -115,11 +296,13 @@ export function grantComplimentaryServerEntitlements(
 
 /**
  * Activates a Pending Allocation complimentary entitlement from the actual activation date.
+ * Requires confirmed SAP system provisioning so credentials are never marked active in the LMS DB alone.
  */
 export function activateComplimentaryServerEntitlement(
   allocationId: string,
   activationDateYmd: string,
-  actorUserId: string
+  actorUserId: string,
+  options?: SapProvisioningConfirmationOptions
 ): SapServerAllocation {
   const alloc = (store.sapAllocations || []).find((a) => a.id === allocationId);
   if (!alloc) {
@@ -128,17 +311,111 @@ export function activateComplimentaryServerEntitlement(
   if (alloc.status !== 'Pending Allocation') {
     throw new Error(`Allocation is already in status "${alloc.status}".`);
   }
+  if (!hasConfirmedSapProvisioning(alloc, options)) {
+    throw new Error(
+      'Cannot activate SAP allocation: credentials must be provisioned and confirmed on the target SAP system first.'
+    );
+  }
   const months = alloc.entitlement_months || (alloc.server_type === 'SAP_ECC' ? 3 : 1);
   const validTo = addCalendarMonthsYmd(activationDateYmd, months);
   const nowIso = new Date().toISOString();
 
+  if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
+    alloc.sap_user_id = generateUniqueSapUserId(alloc.student_name, alloc.sid, store.sapAllocations);
+  }
+  if (!hasUsableSapCredentials(alloc)) {
+    alloc.sap_password = generateSecureSapPassword();
+  }
+
   alloc.valid_from = activationDateYmd;
   alloc.valid_to = validTo;
   alloc.activated_at = nowIso;
+  alloc.provisioning_status = 'provisioned';
+  alloc.sap_provisioned_at = alloc.sap_provisioned_at || nowIso;
+  if (options?.provisioningReference) {
+    alloc.provisioning_reference = options.provisioningReference;
+  }
   alloc.status = 'Active – Complimentary';
   alloc.complimentary_consumed = true;
   alloc.allocated_by = actorUserId;
   alloc.updated_at = nowIso;
+  const actor = (store.users || []).find((u) => u.id === actorUserId);
+  void recordAuditLog({
+    user_id: actorUserId,
+    user_name: actor?.full_name || 'Authorized Staff',
+    user_role: actor?.role || 'admin',
+    action: 'SAP_PROVISIONING_CONFIRMED',
+    module: 'ACADEMICS',
+    record_id: alloc.id,
+    tenant_id: alloc.tenant_id || 'default',
+    new_value: {
+      sap_user_id: alloc.sap_user_id,
+      provisioning_reference: alloc.provisioning_reference || null,
+      institute_id: alloc.institute_id || null,
+      status: alloc.status,
+      provisioning_status: alloc.provisioning_status,
+    },
+  });
+  return alloc;
+}
+
+/**
+ * Marks a Pending Allocation (complimentary or paid) as Active only after SAP system provisioning is confirmed.
+ */
+export function confirmSapSystemProvisioning(
+  allocationId: string,
+  actorUserId: string,
+  options: SapProvisioningConfirmationOptions & { activationDateYmd?: string } = {}
+): SapServerAllocation {
+  if (options.sapProvisionedConfirmed !== true) {
+    throw new Error('SAP system provisioning confirmation is required.');
+  }
+  const alloc = (store.sapAllocations || []).find((a) => a.id === allocationId);
+  if (!alloc) {
+    throw new Error(`SAP allocation ${allocationId} not found.`);
+  }
+  if (alloc.is_complimentary && alloc.status === 'Pending Allocation') {
+    return activateComplimentaryServerEntitlement(
+      allocationId,
+      options.activationDateYmd || getTodayInInstituteTimezone(),
+      actorUserId,
+      options
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
+    alloc.sap_user_id = generateUniqueSapUserId(alloc.student_name, alloc.sid, store.sapAllocations);
+  }
+  if (!hasUsableSapCredentials(alloc)) {
+    alloc.sap_password = generateSecureSapPassword();
+  }
+  alloc.provisioning_status = 'provisioned';
+  alloc.sap_provisioned_at = alloc.sap_provisioned_at || nowIso;
+  if (options.provisioningReference) {
+    alloc.provisioning_reference = options.provisioningReference;
+  }
+  alloc.activated_at = alloc.activated_at || nowIso;
+  alloc.status = alloc.is_complimentary ? 'Active – Complimentary' : 'Active – Paid';
+  alloc.allocated_by = actorUserId;
+  alloc.updated_at = nowIso;
+  const actor = (store.users || []).find((u) => u.id === actorUserId);
+  void recordAuditLog({
+    user_id: actorUserId,
+    user_name: actor?.full_name || 'Authorized Staff',
+    user_role: actor?.role || 'admin',
+    action: 'SAP_PROVISIONING_CONFIRMED',
+    module: 'ACADEMICS',
+    record_id: alloc.id,
+    tenant_id: alloc.tenant_id || 'default',
+    new_value: {
+      sap_user_id: alloc.sap_user_id,
+      provisioning_reference: alloc.provisioning_reference || null,
+      institute_id: alloc.institute_id || null,
+      status: alloc.status,
+      provisioning_status: alloc.provisioning_status,
+    },
+  });
   return alloc;
 }
 
@@ -152,7 +429,8 @@ export function activateComplimentaryServerEntitlement(
 export function applyVerifiedServerFeePayment(
   payment: StudentPaymentRecord,
   fee: StudentFee,
-  verifierUserId: string
+  verifierUserId: string,
+  options?: SapProvisioningConfirmationOptions
 ): SapServerAllocation | undefined {
   const serverType = payment.server_type;
   const validMonths = payment.server_validity_months;
@@ -191,11 +469,44 @@ export function applyVerifiedServerFeePayment(
     if (!isCurrentlyActive) {
       existing.valid_from = baseStart;
     }
+    const provisioned = hasConfirmedSapProvisioning(existing, options);
+    if (provisioned) {
+      if (!existing.sap_user_id || existing.sap_user_id === 'PENDING') {
+        existing.sap_user_id = generateUniqueSapUserId(
+          existing.student_name || fee.student_name,
+          existing.sid || sys.sid,
+          store.sapAllocations
+        );
+      }
+      if (!hasUsableSapCredentials(existing)) {
+        existing.sap_password = generateSecureSapPassword();
+      }
+      existing.provisioning_status = 'provisioned';
+      existing.sap_provisioned_at = existing.sap_provisioned_at || existing.activated_at || nowIso;
+      if (options?.provisioningReference) {
+        existing.provisioning_reference = options.provisioningReference;
+      }
+      existing.status = 'Active – Paid';
+      existing.activated_at = existing.activated_at || nowIso;
+    } else {
+      existing.sap_user_id = 'PENDING';
+      existing.sap_password = '';
+      existing.provisioning_status = 'pending';
+      existing.status = 'Pending Allocation';
+    }
+    const student = store.students.find((s) => s.id === payment.student_id);
+    if (!existing.tenant_id) {
+      existing.tenant_id = tenantId(payment) || (student ? tenantId(student) : 'default');
+    }
+    if (!existing.institute_id && (payment.institute_id || student?.institute_id)) {
+      existing.institute_id = payment.institute_id || student?.institute_id || undefined;
+    }
+    if (!existing.institute_name && (payment.institute_name || student?.institute_name)) {
+      existing.institute_name = payment.institute_name || student?.institute_name || undefined;
+    }
     existing.valid_to = newValidTo;
-    existing.status = 'Active – Paid';
     existing.is_complimentary = false;
     existing.complimentary_consumed = true;
-    existing.activated_at = existing.activated_at || nowIso;
     existing.updated_at = nowIso;
     existing.applied_payment_ids = [...(existing.applied_payment_ids || []), payment.id];
 
@@ -207,15 +518,13 @@ export function applyVerifiedServerFeePayment(
   const student = store.students.find((s) => s.id === payment.student_id);
   const startDate = payment.server_start_date || today;
   const expiryDate = addCalendarMonthsYmd(startDate, validMonths);
-  const cleanFirstName =
-    (student?.full_name || fee.student_name || 'STU')
-      .split(' ')[0]
-      .toUpperCase()
-      .replace(/[^A-Z]/g, '') || 'STU';
-  const seq = store.sapAllocations.length + 10;
+  const provisioned = options?.sapProvisionedConfirmed === true;
 
   const newAllocation: SapServerAllocation = {
     id: `alloc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    tenant_id: tenantId(payment) || (student ? tenantId(student) : 'default'),
+    institute_id: payment.institute_id || student?.institute_id || undefined,
+    institute_name: payment.institute_name || student?.institute_name || undefined,
     student_id: payment.student_id,
     enrollment_id: payment.enrollment_id || student?.admission_id,
     student_name: student?.full_name || fee.student_name,
@@ -228,16 +537,21 @@ export function applyVerifiedServerFeePayment(
     sid: sys.sid,
     instance_number: sys.instance_number,
     client_number: sys.default_client,
-    sap_user_id: `SAP_${cleanFirstName}${seq}`,
-    sap_password: `Welcome#${Math.floor(1000 + Math.random() * 9000)}`,
+    sap_user_id: provisioned
+      ? generateUniqueSapUserId(student?.full_name || fee.student_name, sys.sid, store.sapAllocations)
+      : 'PENDING',
+    sap_password: provisioned ? generateSecureSapPassword() : '',
     server_type: serverType,
     is_complimentary: false,
     complimentary_consumed: true,
-    activated_at: nowIso,
+    provisioning_status: provisioned ? 'provisioned' : 'pending',
+    sap_provisioned_at: provisioned ? nowIso : undefined,
+    provisioning_reference: options?.provisioningReference,
+    activated_at: provisioned ? nowIso : undefined,
     applied_payment_ids: [payment.id],
     valid_from: startDate,
     valid_to: expiryDate,
-    status: 'Active – Paid',
+    status: provisioned ? 'Active – Paid' : 'Pending Allocation',
     allocated_by: verifierUserId,
     created_at: nowIso,
     updated_at: nowIso,

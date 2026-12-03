@@ -67,6 +67,54 @@ export function mergeWorkflowSnapshot(snapshot: Partial<WorkflowSnapshot>, tenan
   }
 }
 
+function filterStudentsByAuthorizedAdmissions(
+  students: WorkflowSnapshot['students'],
+  allTenantAdmissions: WorkflowSnapshot['admissions'],
+  allowedAdmissionIds: Set<string>,
+  allowedCounsellorIds: Set<string>,
+  actorTenant: string
+) {
+  const admissionsById = new Map(allTenantAdmissions.map((a) => [a.id, a]));
+  const admissionsByNumber = new Map(
+    allTenantAdmissions
+      .filter((a) => Boolean(a.admission_number))
+      .map((a) => [a.admission_number, a])
+  );
+
+  return students.filter((s) => {
+    if (tenantId(s) !== actorTenant) return false;
+
+    const hasAdmissionId = Boolean(s.admission_id);
+    const hasAdmissionNumber = Boolean(s.admission_number);
+
+    if (hasAdmissionId || hasAdmissionNumber) {
+      const admById = hasAdmissionId ? admissionsById.get(s.admission_id) : undefined;
+      const admByNumber = hasAdmissionNumber
+        ? admissionsByNumber.get(s.admission_number)
+        : undefined;
+
+      // Deny if an explicit admission reference does not resolve in this tenant
+      if (hasAdmissionId && !admById) return false;
+      if (hasAdmissionNumber && !admByNumber) return false;
+
+      // Deny conflicting admission references on the same student record
+      if (admById && admByNumber && admById.id !== admByNumber.id) return false;
+
+      const resolvedAdmission = admById || admByNumber;
+      return Boolean(resolvedAdmission && allowedAdmissionIds.has(resolvedAdmission.id));
+    }
+
+    // Legacy counsellor_id fallback ONLY for genuinely unlinked student records
+    const canonicalStudentCounsellorId =
+      resolveCanonicalCounsellorId(s.counsellor_id) || s.counsellor_id;
+    return (
+      (Boolean(s.counsellor_id) && allowedCounsellorIds.has(s.counsellor_id)) ||
+      (Boolean(canonicalStudentCounsellorId) &&
+        allowedCounsellorIds.has(canonicalStudentCounsellorId))
+    );
+  });
+}
+
 export function visibleWorkflowSnapshot(
   actor: UserProfile,
   explicitTeamMembers?: string[]
@@ -111,10 +159,13 @@ export function visibleWorkflowSnapshot(
     result.auditLogs = [];
     result.onboardingAuditLogs = [];
   } else if (actor.role === 'counsellor') {
+    const actorTenant = tenantId(actor);
     const canonicalActorId = resolveCanonicalCounsellorId(actor.id) || actor.id;
+    const allowedCounsellorIds = new Set([actor.id, canonicalActorId]);
+    const allTenantAdmissions = (result.admissions || []).filter((a) => tenantId(a) === actorTenant);
 
     // Strict role-based isolation: Counsellors see ONLY admissions assigned to their counsellor_id
-    result.admissions = (result.admissions || []).filter((a) => {
+    result.admissions = allTenantAdmissions.filter((a) => {
       const canonicalAdmCounsellorId =
         resolveCanonicalCounsellorId(a.counsellor_id) || a.counsellor_id;
       return canonicalAdmCounsellorId === canonicalActorId || a.counsellor_id === actor.id;
@@ -125,17 +176,13 @@ export function visibleWorkflowSnapshot(
       result.admissions.map((a) => a.admission_number).filter(Boolean)
     );
 
-    result.students = (result.students || []).filter((s) => {
-      if (allowedAdmissionIds.has(s.admission_id) || allowedAdmissionNumbers.has(s.admission_number)) {
-        return true;
-      }
-      if (!s.admission_id && s.counsellor_id) {
-        const canonicalStuCounsellorId =
-          resolveCanonicalCounsellorId(s.counsellor_id) || s.counsellor_id;
-        return canonicalStuCounsellorId === canonicalActorId || s.counsellor_id === actor.id;
-      }
-      return false;
-    });
+    result.students = filterStudentsByAuthorizedAdmissions(
+      result.students || [],
+      allTenantAdmissions,
+      allowedAdmissionIds,
+      allowedCounsellorIds,
+      actorTenant
+    );
     const allowedStudentIds = new Set(result.students.map((s) => s.id));
 
     result.studentPayments = (result.studentPayments || []).filter(
@@ -170,11 +217,12 @@ export function visibleWorkflowSnapshot(
         result.studentPayments.some((p: any) => p.id === a.record_id)
     );
   } else if (actor.role === 'counsellor_lead') {
+    const actorTenant = tenantId(actor);
     // Sales Lead sees own admissions + admissions assigned to verified team members
     const teamMembers =
       explicitTeamMembers ||
       localTeamMembers
-        .filter((m) => m.tenant_id === actor.tenant_id && m.leader_id === actor.id)
+        .filter((m) => m.tenant_id === actorTenant && m.leader_id === actor.id)
         .map((m) => m.member_id);
 
     const allowedCounsellorIds = new Set([
@@ -184,7 +232,9 @@ export function visibleWorkflowSnapshot(
       ...teamMembers.map((id) => resolveCanonicalCounsellorId(id) || id),
     ]);
 
-    result.admissions = (result.admissions || []).filter((a) => {
+    const allTenantAdmissions = (result.admissions || []).filter((a) => tenantId(a) === actorTenant);
+
+    result.admissions = allTenantAdmissions.filter((a) => {
       const canonicalAdmCounsellorId =
         resolveCanonicalCounsellorId(a.counsellor_id) || a.counsellor_id;
       return Boolean(
@@ -198,20 +248,13 @@ export function visibleWorkflowSnapshot(
       result.admissions.map((a) => a.admission_number).filter(Boolean)
     );
 
-    result.students = (result.students || []).filter((s) => {
-      if (allowedAdmissionIds.has(s.admission_id) || allowedAdmissionNumbers.has(s.admission_number)) {
-        return true;
-      }
-      if (!s.admission_id && s.counsellor_id) {
-        const canonicalStuCounsellorId =
-          resolveCanonicalCounsellorId(s.counsellor_id) || s.counsellor_id;
-        return Boolean(
-          allowedCounsellorIds.has(s.counsellor_id) ||
-            (canonicalStuCounsellorId && allowedCounsellorIds.has(canonicalStuCounsellorId))
-        );
-      }
-      return false;
-    });
+    result.students = filterStudentsByAuthorizedAdmissions(
+      result.students || [],
+      allTenantAdmissions,
+      allowedAdmissionIds,
+      allowedCounsellorIds,
+      actorTenant
+    );
     const allowedStudentIds = new Set(result.students.map((s) => s.id));
 
     for (const key of [

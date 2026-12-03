@@ -43,6 +43,10 @@ import {
   getSapAllocationStatusCounts,
   getSystemCapacityMetrics,
 } from '@/lib/services/sap-lab-service';
+import {
+  canActorAccessSapAllocation,
+  canActorRevealSapCredentials,
+} from '@/lib/services/sap-entitlement-service';
 import { SapServerAllocation, SapServerSystem } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
 
@@ -93,14 +97,16 @@ export default function SapServersPage() {
     );
   }, [user]);
 
-  // Role-based password access verification
+  // Role-, tenant-, and institute-based password access verification
   const canRevealPassword = React.useCallback(
     (alloc: SapServerAllocation) => {
-      if (role === 'admin' || role === 'super_admin' || role === 'trainer') return true;
-      if (isStudent && currentStudent && alloc.student_id === currentStudent.id) return true;
-      return false;
+      return canActorRevealSapCredentials(
+        user ? { ...user, role: role || user.role } : null,
+        alloc,
+        currentStudent
+      );
     },
-    [role, isStudent, currentStudent]
+    [user, role, currentStudent]
   );
 
   // Form State
@@ -382,11 +388,9 @@ export default function SapServersPage() {
 
   // Scoped allocations
   const scopedAllocations = React.useMemo(() => {
-    if (isStudent && currentStudent) {
-      return allocations.filter((a) => a.student_id === currentStudent.id);
-    }
-    return allocations;
-  }, [allocations, isStudent, currentStudent]);
+    const actor = user ? { ...user, role: role || user.role } : null;
+    return allocations.filter((a) => canActorAccessSapAllocation(actor, a, currentStudent));
+  }, [allocations, user, role, currentStudent]);
 
   // Unified status counts using authoritative effective-status calculation
   const statusCounts = React.useMemo(() => {

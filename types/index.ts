@@ -21,6 +21,9 @@ export interface UserProfile {
   is_active: boolean;
   status?: string;
   branch_id?: string;
+  institute_id?: string;
+  allowed_institutes?: string[];
+  tenant_wide_access?: boolean;
   assigned_course_ids?: string[];
   permissions?: Permission[];
   can_assign_admissions?: boolean;
@@ -1083,6 +1086,9 @@ export interface SapServerSystem {
 
 export interface SapServerAllocation {
   id: string;
+  tenant_id?: string;
+  institute_id?: string;
+  institute_name?: string;
   student_id: string;
   enrollment_id?: string;
   student_name: string;
@@ -1105,6 +1111,9 @@ export interface SapServerAllocation {
   complimentary_consumed?: boolean;
   activated_at?: string;
   applied_payment_ids?: string[];
+  provisioning_status?: 'pending' | 'provisioned' | 'failed';
+  sap_provisioned_at?: string;
+  provisioning_reference?: string;
   valid_from: string;
   valid_to: string;
   status:

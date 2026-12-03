@@ -69,8 +69,9 @@ VALUES
   )
 ON CONFLICT (id) DO NOTHING;
 
--- 4. Idempotent backfill of complimentary entitlements for existing Confirmed enrollments
---    Validity remains NULL until actual server activation. Never duplicates existing entitlements.
+-- 4. Idempotent backfill of complimentary entitlements for existing Confirmed enrollments.
+--    Validity and usable credentials remain unset until actual server activation.
+--    Reconciles legacy allocations and handles multiple student rows per admission deterministically.
 INSERT INTO public.sap_server_allocations (
   student_id,
   enrollment_id,
@@ -109,8 +110,8 @@ SELECT
   sys.sid,
   sys.instance_number,
   sys.default_client AS client_number,
-  'SAP_' || UPPER(REGEXP_REPLACE(SPLIT_PART(s.full_name, ' ', 1), '[^A-Za-z0-9]', '', 'g')) || '_' || RIGHT(REPLACE(s.id::text, '-', ''), 4) || '_' || sys.sid AS sap_user_id,
-  'Welcome#2026' AS sap_password,
+  'PENDING' AS sap_user_id,
+  '' AS sap_password,
   plan.server_type,
   true AS is_complimentary,
   0 AS entitlement_amount,
@@ -121,18 +122,36 @@ SELECT
   NULL AS valid_to,
   'Pending Allocation' AS status
 FROM public.admissions a
-JOIN public.students s ON s.admission_id = a.id
+JOIN LATERAL (
+  SELECT st.id, st.full_name, st.course_id
+  FROM public.students st
+  WHERE st.admission_id = a.id
+  ORDER BY st.created_at ASC NULLS LAST, st.id ASC
+  LIMIT 1
+) s ON true
 LEFT JOIN public.courses c ON c.id = COALESCE(s.course_id, a.course_id)
 CROSS JOIN (
   VALUES
     ('SAP_ECC'::text, 3, 'DEV'::text),
     ('SAP_S4HANA'::text, 1, 'S4H'::text)
 ) AS plan(server_type, months, target_sid)
-JOIN public.sap_server_systems sys ON sys.sid = plan.target_sid
+JOIN LATERAL (
+  SELECT sy.id, sy.system_name, sy.server_host, sy.sid, sy.instance_number, sy.default_client
+  FROM public.sap_server_systems sy
+  WHERE UPPER(sy.sid) = plan.target_sid
+  ORDER BY sy.created_at ASC NULLS LAST, sy.id ASC
+  LIMIT 1
+) sys ON true
 WHERE a.status = 'Confirmed'
   AND NOT EXISTS (
     SELECT 1
     FROM public.sap_server_allocations existing
     WHERE existing.entitlement_key = (a.id::text || '::' || plan.server_type)
-       OR (existing.student_id = s.id AND existing.enrollment_id = a.id AND existing.server_type = plan.server_type)
+       OR (
+         existing.student_id = s.id
+         AND (
+           existing.server_type = plan.server_type
+           OR UPPER(existing.sid) = plan.target_sid
+         )
+       )
   );

@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 import { POST as paymentsRoute } from '@/app/api/fees/payments/route';
+import { GET as sapAllocationsGet, POST as sapAllocationsPost } from '@/app/api/academics/sap-allocations/route';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { isPaymentApproved, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { isNonCourseAddonPayment, normalizePaymentCategory, calculateServerFeeAmount } from '@/lib/utils/payment-categories';
@@ -10,6 +11,9 @@ import { buildPaymentConfirmationEmailContent, resolvePaymentEmailContext } from
 import {
   grantComplimentaryServerEntitlements,
   activateComplimentaryServerEntitlement,
+  confirmSapSystemProvisioning,
+  canActorAccessSapAllocation,
+  canActorRevealSapCredentials,
   dispatchServerExpiryReminders,
   computeSapServerMetrics,
 } from '@/lib/services/sap-entitlement-service';
@@ -601,14 +605,25 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(s4hAlloc.status).toBe('Pending Allocation');
     expect(s4hAlloc.entitlement_months).toBe(1);
 
-    // 2. Activate ECC complimentary on actual activation date (2026-04-10, NOT enrollment date 2026-02-01)
-    const activatedEcc = activateComplimentaryServerEntitlement(eccAlloc.id, '2026-04-10', ACCOUNTANT_ID);
+    // 2. Unconfirmed activation must fail; confirmed SAP provisioning activates ECC on actual activation date
+    expect(() => activateComplimentaryServerEntitlement(eccAlloc.id, '2026-04-10', ACCOUNTANT_ID)).toThrow(
+      /provisioned and confirmed/i
+    );
+    const activatedEcc = activateComplimentaryServerEntitlement(eccAlloc.id, '2026-04-10', ACCOUNTANT_ID, {
+      sapProvisionedConfirmed: true,
+      provisioningReference: 'SAP-SU01-ECC-01',
+    });
     expect(activatedEcc.status).toBe('Active – Complimentary');
+    expect(activatedEcc.provisioning_status).toBe('provisioned');
     expect(activatedEcc.valid_from).toBe('2026-04-10');
     expect(activatedEcc.valid_to).toBe('2026-07-10');
 
-    // 3. Mark S/4HANA as Expired and renew it -> starts from renewal activation date (2026-08-01)
+    // 3. Mark S/4HANA as Expired (already provisioned earlier) and renew it -> starts from renewal activation date (2026-08-01)
     s4hAlloc.status = 'Expired';
+    s4hAlloc.sap_user_id = 'SAP_TEST_S4H_OLD';
+    s4hAlloc.sap_password = 'OldProvisionedPass!1';
+    s4hAlloc.provisioning_status = 'provisioned';
+    s4hAlloc.sap_provisioned_at = '2026-03-01T00:00:00Z';
     s4hAlloc.valid_from = '2026-03-01';
     s4hAlloc.valid_to = '2026-04-01';
     const renewS4hRes = await paymentsRoute(makePostRequest(counsellor, {
@@ -658,5 +673,259 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(sapMetrics.activePaidServers).toBe(1);
     expect(sapMetrics.expiringServers).toBe(1);
     expect(sapMetrics.s4hanaRenewalCollections).toBe(1000);
+  });
+
+  it('hardens SAP credentials, reconciles legacy allocations, prevents multi-student duplicates, and preserves tenant/institute isolation', async () => {
+    const admission = store.admissions.find((a) => a.id === ADMISSION_ID)!;
+    const student = store.students.find((s) => s.id === STUDENT_ID)!;
+
+    // 1. Tenant & institute inheritance on a separate tenant/institute admission
+    const scopedAdmission: Admission = {
+      ...admission,
+      id: 'adm-scoped-alpha',
+      admission_number: 'ADM-2026-ALPHA-01',
+      tenant_id: 'tenant-alpha',
+      institute_id: 'inst-hyd',
+      institute_name: 'Hyderabad Campus',
+    };
+    const scopedStudent: Student = {
+      ...student,
+      id: 'stu-scoped-alpha',
+      admission_id: scopedAdmission.id,
+      admission_number: scopedAdmission.admission_number,
+      tenant_id: 'tenant-alpha',
+      institute_id: 'inst-hyd',
+      institute_name: 'Hyderabad Campus',
+    };
+    const scopedGranted = grantComplimentaryServerEntitlements(scopedAdmission, scopedStudent, ACCOUNTANT_ID);
+    expect(scopedGranted).toHaveLength(2);
+    for (const alloc of scopedGranted) {
+      expect(alloc.status).toBe('Pending Allocation');
+      expect(alloc.sap_user_id).toBe('PENDING');
+      expect(alloc.sap_password).toBe('');
+      expect(alloc.tenant_id).toBe('tenant-alpha');
+      expect(alloc.institute_id).toBe('inst-hyd');
+      expect(alloc.institute_name).toBe('Hyderabad Campus');
+    }
+
+    // Multiple student records sharing the same admission must NOT create duplicate entitlements
+    const duplicateScopedStudent: Student = {
+      ...scopedStudent,
+      id: 'stu-scoped-alpha-dup',
+    };
+    expect(grantComplimentaryServerEntitlements(scopedAdmission, duplicateScopedStudent, ACCOUNTANT_ID)).toHaveLength(0);
+
+    // Activating Pending S/4HANA provisions a cryptographically random non-Welcome# password
+    const s4hPending = scopedGranted.find((a) => a.server_type === 'SAP_S4HANA')!;
+    const activatedS4h = activateComplimentaryServerEntitlement(s4hPending.id, '2026-04-01', ACCOUNTANT_ID, {
+      sapProvisionedConfirmed: true,
+      provisioningReference: 'SAP-SU01-S4H-ALPHA',
+    });
+    expect(activatedS4h.status).toBe('Active – Complimentary');
+    expect(activatedS4h.provisioning_status).toBe('provisioned');
+    expect(activatedS4h.sap_user_id).not.toBe('PENDING');
+    expect(activatedS4h.sap_password.length).toBeGreaterThanOrEqual(12);
+    expect(activatedS4h.sap_password.startsWith('Welcome#')).toBe(false);
+
+    // Consecutive activation of another Pending Allocation for the same student name produces a unique SAP username
+    const eccPending = scopedGranted.find((a) => a.server_type === 'SAP_ECC')!;
+    const repeatAdmission: Admission = {
+      ...scopedAdmission,
+      id: 'adm-scoped-alpha-repeat',
+      admission_number: 'ADM-2026-ALPHA-02',
+    };
+    const repeatGranted = grantComplimentaryServerEntitlements(repeatAdmission, scopedStudent, ACCOUNTANT_ID);
+    expect(repeatGranted).toHaveLength(2); // Repeat enrollment receives its own 2 complimentary entitlements
+    const repeatS4h = repeatGranted.find((a) => a.server_type === 'SAP_S4HANA')!;
+    const activatedRepeatS4h = activateComplimentaryServerEntitlement(repeatS4h.id, '2026-05-01', ACCOUNTANT_ID, {
+      sapProvisionedConfirmed: true,
+      provisioningReference: 'SAP-SU01-S4H-REPEAT',
+    });
+    expect(activatedRepeatS4h.sap_user_id).not.toBe(activatedS4h.sap_user_id);
+    expect(eccPending.status).toBe('Pending Allocation');
+    const confirmedEcc = confirmSapSystemProvisioning(eccPending.id, ACCOUNTANT_ID, {
+      sapProvisionedConfirmed: true,
+      provisioningReference: 'SAP-SU01-ECC-CONFIRMED',
+      activationDateYmd: '2026-05-02',
+    });
+    expect(confirmedEcc.status).toBe('Active – Complimentary');
+    expect(confirmedEcc.provisioning_status).toBe('provisioned');
+    expect(confirmedEcc.sap_user_id).not.toBe(activatedS4h.sap_user_id);
+
+    // Institute-level & role-based credential access restrictions
+    expect(
+      canActorRevealSapCredentials(
+        { id: 'adm-hyd', role: 'admin', tenant_id: 'tenant-alpha', institute_id: 'inst-hyd' },
+        activatedS4h
+      )
+    ).toBe(true);
+    expect(
+      canActorRevealSapCredentials(
+        { id: 'adm-blr', role: 'admin', tenant_id: 'tenant-alpha', institute_id: 'inst-blr' },
+        activatedS4h
+      )
+    ).toBe(false);
+    expect(
+      canActorAccessSapAllocation(
+        { id: 'trn-blr', role: 'trainer', tenant_id: 'tenant-alpha', institute_id: 'inst-blr' },
+        activatedS4h
+      )
+    ).toBe(false);
+    expect(
+      canActorAccessSapAllocation(
+        { id: 'adm-unscoped', role: 'admin', tenant_id: 'tenant-alpha' },
+        activatedS4h
+      )
+    ).toBe(false);
+    expect(
+      canActorAccessSapAllocation(
+        { id: 'adm-tw', role: 'admin', tenant_id: 'tenant-alpha', tenant_wide_access: true },
+        activatedS4h
+      )
+    ).toBe(true);
+    expect(
+      canActorRevealSapCredentials(
+        { id: COUNSELLOR_ID, role: 'counsellor', tenant_id: 'tenant-alpha', institute_id: 'inst-hyd' },
+        activatedS4h
+      )
+    ).toBe(false);
+    expect(
+      canActorRevealSapCredentials(
+        { id: 'sup-1', role: 'super_admin', tenant_id: 'default' },
+        activatedS4h
+      )
+    ).toBe(true);
+
+    // API-level protection & audit logging on /api/academics/sap-allocations
+    const makeSapReq = (actor: UserProfile, method: 'GET' | 'POST', body?: Record<string, unknown>) => {
+      const payload = encodeURIComponent(JSON.stringify(actor));
+      const sig = generateAuthCookieSignatureSync(payload);
+      return new NextRequest('http://localhost:3000/api/academics/sap-allocations', {
+        method,
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}`,
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    };
+
+    const unscopedAdmin = makeActor({ id: 'adm-unscoped', role: 'admin', tenant_id: 'tenant-alpha', email: 'unscoped@myerphub.com' });
+    const hydAdmin = makeActor({ id: 'adm-hyd', role: 'admin', tenant_id: 'tenant-alpha', institute_id: 'inst-hyd', email: 'hyd.admin@myerphub.com' });
+    const alphaCounsellor = makeActor({ id: COUNSELLOR_ID, role: 'counsellor', tenant_id: 'tenant-alpha', institute_id: 'inst-hyd' });
+    store.users.push(unscopedAdmin, hydAdmin);
+
+    const counsellorGet = await sapAllocationsGet(makeSapReq(alphaCounsellor, 'GET'));
+    expect(counsellorGet.status).toBe(403);
+    const unscopedGet = await sapAllocationsGet(makeSapReq(unscopedAdmin, 'GET'));
+    expect(unscopedGet.status).toBe(200);
+    expect((await unscopedGet.json()).allocations).toHaveLength(0);
+
+    const hydGet = await sapAllocationsGet(makeSapReq(hydAdmin, 'GET'));
+    expect(hydGet.status).toBe(200);
+    const hydList = (await hydGet.json()).allocations;
+    expect(hydList.length).toBeGreaterThanOrEqual(1);
+
+    // Unauthorized staff cannot confirm SAP provisioning via API
+    const repeatEcc = repeatGranted.find((a) => a.server_type === 'SAP_ECC')!;
+    const counsellorPost = await sapAllocationsPost(
+      makeSapReq(alphaCounsellor, 'POST', {
+        action: 'confirm_provisioning',
+        allocationId: repeatEcc.id,
+        sap_provisioned_confirmed: true,
+        provisioning_reference: 'SAP-SU01-UNAUTH',
+      })
+    );
+    expect(counsellorPost.status).toBe(403);
+
+    // Authorized same-institute admin confirms provisioning and writes audit log
+    const auditBefore = store.auditLogs.length;
+    const hydPost = await sapAllocationsPost(
+      makeSapReq(hydAdmin, 'POST', {
+        action: 'confirm_provisioning',
+        allocationId: repeatEcc.id,
+        sap_provisioned_confirmed: true,
+        provisioning_reference: 'SAP-SU01-API-01',
+        activation_date: '2026-05-03',
+      })
+    );
+    expect(hydPost.status).toBe(200);
+    expect(store.auditLogs.length).toBeGreaterThan(auditBefore);
+    const sapAudit = store.auditLogs.find((l) => l.action === 'SAP_PROVISIONING_CONFIRMED' && l.record_id === repeatEcc.id);
+    expect(sapAudit).toBeDefined();
+    expect(JSON.stringify(sapAudit)).not.toContain(repeatEcc.sap_password);
+
+    // 2. Pre-existing legacy active ECC allocation for STUDENT_ID (no enrollment_id/server_type yet)
+    store.sapAllocations.push({
+      id: 'alloc-legacy-ecc-1',
+      student_id: STUDENT_ID,
+      student_name: student.full_name,
+      admission_number: admission.admission_number,
+      course_id: student.course_id,
+      course_name: student.course_name || 'SAP FICO',
+      system_id: 'sap-sys-02',
+      system_name: 'SAP ECC 6.0 EHP8 Production Simulation',
+      server_host: 'ecc.lab.next-generpsolutions.com',
+      sid: 'DEV',
+      instance_number: '01',
+      client_number: '100',
+      sap_user_id: 'SAP_LEGACY01',
+      sap_password: 'ExistingStrongPassword!99',
+      valid_from: '2026-01-15',
+      valid_to: '2099-05-15',
+      status: 'Active',
+      allocated_by: ACCOUNTANT_ID,
+      created_at: '2026-01-15T00:00:00Z',
+      updated_at: '2026-01-15T00:00:00Z',
+    });
+
+    // Grant complimentary entitlements: ECC must reconcile with legacy allocation (not duplicate!)
+    const granted = grantComplimentaryServerEntitlements(admission, student, ACCOUNTANT_ID);
+    expect(granted).toHaveLength(1);
+    expect(granted[0].server_type).toBe('SAP_S4HANA');
+
+    // Legacy ECC allocation must preserve its existing status, dates, and password while linking metadata
+    const legacyEcc = store.sapAllocations.find((a) => a.id === 'alloc-legacy-ecc-1')!;
+    expect(legacyEcc.status).toBe('Active');
+    expect(legacyEcc.valid_to).toBe('2099-05-15');
+    expect(legacyEcc.sap_password).toBe('ExistingStrongPassword!99');
+    expect(legacyEcc.enrollment_id).toBe(ADMISSION_ID);
+    expect(legacyEcc.tenant_id).toBe('default');
+    expect(legacyEcc.institute_id).toBe('inst-myerp-hub');
+
+    // Paid renewal on legacy ECC preserves ExistingStrongPassword!99 and extends from 2026-05-15
+    const counsellor = makeActor({ role: 'counsellor' });
+    const accountant = makeActor({ id: ACCOUNTANT_ID, role: 'accountant' });
+
+    const renewRes = await paymentsRoute(makePostRequest(counsellor, {
+      action: 'record',
+      input: {
+        fee_id: FEE_ID,
+        student_id: STUDENT_ID,
+        enrollment_id: ADMISSION_ID,
+        amount_paid: 1000,
+        payment_mode: 'UPI',
+        payment_date: '2026-04-20',
+        transaction_reference: '88888',
+        payment_proof_url: '/api/fees/proof?path=ecc-legacy-renew.png',
+        payment_category: 'SERVER_FEE',
+        server_type: 'SAP_ECC',
+        server_validity_months: 3,
+        server_start_date: '2026-04-20',
+        idempotency_key: 'idem-ecc-legacy-renew',
+      },
+    }));
+    expect(renewRes.status).toBe(200);
+    const renewBody = await renewRes.json();
+
+    await paymentsRoute(makePostRequest(accountant, {
+      action: 'approve',
+      paymentId: renewBody.payment.id,
+      verification: { reference: '88888', amount: '1000', payment_date: '2026-04-20' },
+    }));
+    expect(legacyEcc.status).toBe('Active – Paid');
+    expect(legacyEcc.valid_to).toBe('2099-08-15');
+    expect(legacyEcc.sap_user_id).toBe('SAP_LEGACY01');
+    expect(legacyEcc.sap_password).toBe('ExistingStrongPassword!99');
   });
 });

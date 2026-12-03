@@ -88,4 +88,66 @@ describe('Three-Role Audit Remediation Regression Suite', () => {
     expect(ROLE_PERMISSIONS.admin).toContain('vendors:read');
     expect(ROLE_PERMISSIONS.admin).toContain('vendors:write');
   });
+
+  it('enforces authoritative admission ownership over conflicting student counsellor_id, admission_number, and cross-tenant records', async () => {
+    const originalStudents = [...store.students];
+    const originalAdmissions = [...store.admissions];
+    const originalUsers = [...store.users];
+
+    store.users = [
+      ...store.users,
+      {
+        id: 'counsellor-1',
+        email: 'sales@example.com',
+        full_name: 'Sales User',
+        role: 'counsellor',
+        is_active: true,
+        tenant_id: 'default',
+        created_at: new Date().toISOString(),
+      } as any,
+    ];
+    store.admissions = [
+      { id: 'adm-own', admission_number: 'ADM-OWN-1', counsellor_id: 'counsellor-1', tenant_id: 'default' } as any,
+      { id: 'adm-other', admission_number: 'ADM-OTHER-1', counsellor_id: 'counsellor-2', tenant_id: 'default' } as any,
+      { id: 'adm-cross', admission_number: 'ADM-CROSS-1', counsellor_id: 'counsellor-1', tenant_id: 'other-tenant' } as any,
+    ];
+    store.students = [
+      // Authorized via admission_id
+      { id: 'stu-auth-id', admission_id: 'adm-own', admission_number: 'ADM-OWN-1', counsellor_id: 'counsellor-2', tenant_id: 'default' } as any,
+      // Conflicting: student counsellor_id is counsellor-1, but admission_id belongs to counsellor-2 -> MUST DENY
+      { id: 'stu-conflict', admission_id: 'adm-other', admission_number: 'ADM-OTHER-1', counsellor_id: 'counsellor-1', tenant_id: 'default' } as any,
+      // Conflicting admission_number pointing to unauthorized admission -> MUST DENY
+      { id: 'stu-conflict-num', admission_id: 'adm-own', admission_number: 'ADM-OTHER-1', counsellor_id: 'counsellor-1', tenant_id: 'default' } as any,
+      // Missing admission_id, authorized admission_number -> ALLOWED
+      { id: 'stu-by-num', admission_number: 'ADM-OWN-1', tenant_id: 'default' } as any,
+      // Genuinely unlinked legacy student -> ALLOWED via counsellor_id
+      { id: 'stu-legacy', counsellor_id: 'counsellor-1', tenant_id: 'default' } as any,
+      // Cross-tenant record -> MUST DENY
+      { id: 'stu-cross', admission_id: 'adm-cross', counsellor_id: 'counsellor-1', tenant_id: 'other-tenant' } as any,
+    ];
+
+    try {
+      const headers = await makeSignedHeaders({
+        id: 'counsellor-1',
+        email: 'sales@example.com',
+        full_name: 'Sales User',
+        role: 'counsellor',
+        is_active: true,
+        tenant_id: 'default',
+      });
+      const req = new NextRequest('http://localhost:3000/api/fees/receipts', { headers });
+      const res = await getReceipts(req);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.snapshot.students.map((s: any) => s.id)).toEqual([
+        'stu-auth-id',
+        'stu-by-num',
+        'stu-legacy',
+      ]);
+    } finally {
+      store.students = originalStudents;
+      store.admissions = originalAdmissions;
+      store.users = originalUsers;
+    }
+  });
 });
