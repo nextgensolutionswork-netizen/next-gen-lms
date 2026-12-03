@@ -462,7 +462,8 @@ class InstituteDataStore {
           student_phone: matchingStudent?.phone || matchingAdm?.phone,
           counsellor_id: matchingAdm?.counsellor_id || matchingFee?.counsellor_id,
           counsellor_name: matchingAdm?.counsellor_name || matchingFee?.counsellor_name,
-          fee_category: matchingFee?.fee_category || 'Course Fee',
+          payment_category: p.payment_category,
+          fee_category: p.fee_category || matchingFee?.fee_category || 'Course Fee',
           amount_paid: p.amount,
           payment_date: p.payment_date,
           payment_mode: p.payment_mode,
@@ -504,6 +505,8 @@ class InstituteDataStore {
         legacyP.amount = sp.amount_paid;
         legacyP.payment_date = sp.payment_date;
         legacyP.payment_mode = sp.payment_mode;
+        legacyP.payment_category = sp.payment_category ?? legacyP.payment_category;
+        legacyP.fee_category = sp.fee_category ?? legacyP.fee_category;
         legacyP.transaction_reference = sp.payment_mode === 'Cash' ? null : sp.transaction_reference || sp.bank_upi_reference || legacyP.transaction_reference;
         if (sp.our_bank_name) legacyP.our_bank_name = sp.our_bank_name;
         if (sp.our_bank_account_name) legacyP.our_bank_account_name = sp.our_bank_account_name;
@@ -524,6 +527,8 @@ class InstituteDataStore {
           installment_id: sp.installment_id,
           course_id: matchingFa?.course_id || matchingFee?.course_id || 'crs-general',
           course_name: matchingFa?.course_name || matchingFee?.course_name || sp.fee_category,
+          payment_category: sp.payment_category,
+          fee_category: sp.fee_category,
           amount: sp.amount_paid,
           payment_date: sp.payment_date,
           payment_mode: sp.payment_mode,
@@ -542,10 +547,14 @@ class InstituteDataStore {
       }
     }
 
-    // 5. Ensure Student Profile balances match verified payments
+    // 5. Ensure Student Profile balances match verified course payments (exclude Server Fee / Rejoining Fee)
     for (const student of this.students || []) {
       const studentPaid = this.payments
-        .filter((p) => p.student_id === student.id && p.status === 'Success')
+        .filter((p) => {
+          if (p.student_id !== student.id || p.status !== 'Success') return false;
+          const cat = String(p.payment_category || p.fee_category || '').trim().toUpperCase();
+          return cat !== 'SERVER_FEE' && cat !== 'SERVER FEE' && cat !== 'REJOINING_FEE' && cat !== 'REJOINING FEE';
+        })
         .reduce((sum, p) => sum + p.amount, 0);
       const studentFeeAcc = this.feeAccounts.find((fa) => fa.student_id === student.id);
       if (studentFeeAcc) {

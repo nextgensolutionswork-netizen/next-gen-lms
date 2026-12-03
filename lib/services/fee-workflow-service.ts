@@ -13,6 +13,12 @@ import { forwardApprovedPaymentToOnboarding, forwardSubmittedPaymentToOnboarding
 import { receiptAmounts } from './receipt-amounts';
 import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import {
+  getPaymentCategoryLabel,
+  isNonCourseAddonPayment,
+  normalizePaymentCategory,
+  type PaymentCategoryCode,
+} from '@/lib/utils/payment-categories';
+import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_LOGO_PATH,
   OFFICIAL_RECEIPT_TERMS_TEXT,
@@ -935,6 +941,8 @@ export class FeeWorkflowService {
       our_bank_account_name?: string;
       our_bank_account_id?: string;
       our_upi_details?: string;
+      payment_category?: PaymentCategoryCode;
+      fee_category?: string;
     },
     recorderUserId: string,
     recorderRole = 'counsellor'
@@ -980,7 +988,19 @@ export class FeeWorkflowService {
     if (!Number.isFinite(amountPaid) || amountPaid <= 0 || Math.abs(amountPaid * 100 - Math.round(amountPaid * 100)) > 0.000001) {
       throw new Error('Payment amount must be greater than zero.');
     }
-    this.validatePaymentDetails(fee, amountPaid, input.transaction_reference || input.bank_upi_reference);
+    const paymentCategory = normalizePaymentCategory(input.payment_category || input.fee_category);
+    const isAddonCategory = paymentCategory === 'SERVER_FEE' || paymentCategory === 'REJOINING_FEE';
+    const effectiveFeeCategory = isAddonCategory
+      ? getPaymentCategoryLabel(paymentCategory)
+      : fee.fee_category;
+
+    this.validatePaymentDetails(
+      fee,
+      amountPaid,
+      input.transaction_reference || input.bank_upi_reference,
+      undefined,
+      isAddonCategory
+    );
     validatePaymentEntry(input);
 
     const recorderUser = store.users.find((u) => u.id === recorderUserId);
@@ -989,7 +1009,7 @@ export class FeeWorkflowService {
     const paymentDate = input.payment_date || actualPaymentDate();
     const remainingAfterPayment = Math.max(0, Number((fee.outstanding_amount - amountPaid).toFixed(2)));
     const validatedNextDueDate =
-      'next_due_date' in input
+      !isAddonCategory && 'next_due_date' in input
         ? validateNextDueDate({
             nextDueDate: input.next_due_date,
             paymentDate,
@@ -1045,7 +1065,8 @@ export class FeeWorkflowService {
       student_phone: student.phone || matchedAdmission?.phone,
       counsellor_id: matchedAdmission?.counsellor_id || fee.counsellor_id,
       counsellor_name: matchedAdmission?.counsellor_name || fee.counsellor_name,
-      fee_category: fee.fee_category,
+      payment_category: paymentCategory,
+      fee_category: effectiveFeeCategory,
       amount_paid: amountPaid,
       payment_date: paymentDate,
       ...(validatedNextDueDate !== undefined ? { next_due_date: validatedNextDueDate } : {}),
@@ -1123,9 +1144,14 @@ export class FeeWorkflowService {
     if (!fee) throw new Error('Associated fee not found.');
     updates = normalizePaymentFields({ ...updates, payment_mode: updates.payment_mode || payment.payment_mode });
     validatePaymentEntry({ ...payment, ...updates });
-    this.validatePaymentDetails(fee, updates.amount_paid ?? payment.amount_paid,
+    const isAddonCategory = isNonCourseAddonPayment(payment);
+    this.validatePaymentDetails(
+      fee,
+      updates.amount_paid ?? payment.amount_paid,
       updates.payment_mode === 'Cash' ? undefined : updates.transaction_reference ?? payment.transaction_reference ?? updates.bank_upi_reference ?? payment.bank_upi_reference,
-      payment.id);
+      payment.id,
+      isAddonCategory
+    );
 
     const updaterUser = store.users.find((u) => u.id === updaterUserId);
     const updaterName = updaterUser?.full_name || 'Counsellor';
@@ -1137,7 +1163,7 @@ export class FeeWorkflowService {
         throw new Error('Payment amount must be greater than zero.');
       }
       const fee = this.getStudentFeeById(payment.fee_id);
-      if (fee && amt > fee.final_payable) {
+      if (fee && !isAddonCategory && amt > fee.final_payable) {
         throw new Error(`Payment amount (₹${amt}) cannot exceed net payable course fee (₹${fee.final_payable}).`);
       }
       payment.amount_paid = amt;
@@ -1273,7 +1299,13 @@ export class FeeWorkflowService {
     if (!fee) throw new Error(`Associated fee ${payment.fee_id} not found.`);
     assertSameTenant(accountantUser, payment);
     assertSameTenant(accountantUser, fee);
-    this.validatePaymentDetails(fee, payment.amount_paid, payment.payment_mode === 'Cash' ? undefined : payment.transaction_reference || payment.bank_upi_reference, payment.id);
+    this.validatePaymentDetails(
+      fee,
+      payment.amount_paid,
+      payment.payment_mode === 'Cash' ? undefined : payment.transaction_reference || payment.bank_upi_reference,
+      payment.id,
+      isNonCourseAddonPayment(payment)
+    );
     if (store.receipts.some((r) => r.payment_id === payment.id) || store.studentFinancialLedgers.some((l) => l.reference_id === payment.id && l.entry_type === 'Payment Verified')) throw new Error('Payment already has financial entries.');
     const enteredVerification = validateManualPaymentVerification(payment, verification);
     const before = structuredClone(payment);
@@ -1398,12 +1430,18 @@ export class FeeWorkflowService {
   /**
    * Finalize a verified payment: update fee paid/outstanding, ledger, and issue a payment receipt
    */
-  private validatePaymentDetails(fee: StudentFee, amount: number, reference?: string, excludeId?: string): void {
+  private validatePaymentDetails(
+    fee: StudentFee,
+    amount: number,
+    reference?: string,
+    excludeId?: string,
+    isAddonCategory = false
+  ): void {
     const student = store.students.find((s) => s.id === fee.student_id);
     if (!student || tenantId(student) !== tenantId(fee)) throw new Error('Student does not belong to this tenant.');
     if (!fee.is_payable || fee.approval_status !== 'Approved') throw new Error('Fee must be approved before collecting payment.');
     if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error('Payment amount must be positive with at most two decimal places.');
-    if (amount > Number((fee.final_payable - fee.paid_amount).toFixed(2))) throw new Error('Payment exceeds the outstanding fee balance.');
+    if (!isAddonCategory && amount > Number((fee.final_payable - fee.paid_amount).toFixed(2))) throw new Error('Payment exceeds the outstanding fee balance.');
     const normalizedRef = reference?.trim().toLowerCase();
     if (normalizedRef && store.studentPayments.some((p) => p.id !== excludeId && tenantId(p) === tenantId(fee) && p.verification_status !== 'Rejected' && (p.transaction_reference || p.bank_upi_reference)?.trim().toLowerCase() === normalizedRef)) throw new Error('Duplicate transaction reference.');
 
@@ -1416,11 +1454,14 @@ export class FeeWorkflowService {
     verifierName: string
   ): void {
     const now = new Date().toISOString();
+    const isAddonFee = isNonCourseAddonPayment(payment);
 
-    // 1. Update StudentFee balances
-    fee.paid_amount = Number((fee.paid_amount + payment.amount_paid).toFixed(2));
-    fee.outstanding_amount = Math.max(0, Number((fee.final_payable - fee.paid_amount).toFixed(2)));
-    fee.updated_at = now;
+    // 1. Update StudentFee balances (ONLY for course admission fees; Server Fee / Rejoining Fee do not reduce course balance)
+    if (!isAddonFee) {
+      fee.paid_amount = Number((fee.paid_amount + payment.amount_paid).toFixed(2));
+      fee.outstanding_amount = Math.max(0, Number((fee.final_payable - fee.paid_amount).toFixed(2)));
+      fee.updated_at = now;
+    }
 
     // 1b. Synchronize with Legacy StudentFeeAccount
     if (!store.feeAccounts) store.feeAccounts = [];
@@ -1433,10 +1474,12 @@ export class FeeWorkflowService {
     );
 
     if (feeAccount) {
-      feeAccount.paid_amount = Number((feeAccount.paid_amount + payment.amount_paid).toFixed(2));
-      feeAccount.outstanding_amount = Math.max(0, Number((feeAccount.net_payable - feeAccount.paid_amount).toFixed(2)));
-      feeAccount.status = feeAccount.outstanding_amount === 0 ? 'Paid' : 'Partially Paid';
-      feeAccount.updated_at = now;
+      if (!isAddonFee) {
+        feeAccount.paid_amount = Number((feeAccount.paid_amount + payment.amount_paid).toFixed(2));
+        feeAccount.outstanding_amount = Math.max(0, Number((feeAccount.net_payable - feeAccount.paid_amount).toFixed(2)));
+        feeAccount.status = feeAccount.outstanding_amount === 0 ? 'Paid' : 'Partially Paid';
+        feeAccount.updated_at = now;
+      }
     } else {
       feeAccount = {
         tenant_id: tenantId(fee),
@@ -1453,7 +1496,7 @@ export class FeeWorkflowService {
         paid_amount: fee.paid_amount,
         outstanding_amount: fee.outstanding_amount,
         payment_plan: fee.payment_plan,
-        status: fee.outstanding_amount === 0 ? 'Paid' : 'Partially Paid',
+        status: fee.outstanding_amount === 0 ? 'Paid' : (fee.paid_amount > 0 ? 'Partially Paid' : 'Unpaid'),
         created_at: fee.created_at,
         updated_at: now,
       };
@@ -1462,7 +1505,7 @@ export class FeeWorkflowService {
 
     // 1c. Reconcile Installments (B06)
     if (!store.installments) store.installments = [];
-    if (payment.installment_id) {
+    if (!isAddonFee && payment.installment_id) {
       const targetInst = store.installments.find(
         (i) =>
           i.id === payment.installment_id &&
@@ -1481,7 +1524,7 @@ export class FeeWorkflowService {
 
     // 1d. Synchronize with Student Profile
     const student = store.students.find((s) => s.id === fee.student_id);
-    if (student) {
+    if (student && !isAddonFee) {
       student.paid_amount = Number(((student.paid_amount || 0) + payment.amount_paid).toFixed(2));
       student.outstanding_amount = Math.max(0, Number(((student.outstanding_amount || 0) - payment.amount_paid).toFixed(2)));
       student.updated_at = now;
@@ -1496,7 +1539,7 @@ export class FeeWorkflowService {
         (student?.admission_id && a.id === student.admission_id) ||
         (fee.admission_number && a.admission_number === fee.admission_number)
     );
-    if (fee.outstanding_amount <= 0) {
+    if (!isAddonFee && fee.outstanding_amount <= 0) {
       fee.next_due_date = null;
       if (feeAccount) {
         feeAccount.next_due_date = null;
@@ -1597,7 +1640,11 @@ export class FeeWorkflowService {
       student_id: fee.student_id,
       student_name: fee.student_name,
       admission_number: fee.admission_number,
-      course_name: fee.course_name || fee.sap_module || fee.fee_category,
+      payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
+      fee_category: payment.fee_category || fee.fee_category,
+      course_name: isAddonFee
+        ? `${fee.course_name || fee.sap_module || fee.fee_category} — ${payment.fee_category || getPaymentCategoryLabel(payment.payment_category)}`
+        : fee.course_name || fee.sap_module || fee.fee_category,
       payment_amount: payment.amount_paid,
       payment_mode: payment.payment_mode,
       transaction_reference: payment.payment_mode === 'Cash' ? null : payment.transaction_reference || payment.bank_upi_reference,
@@ -1659,6 +1706,8 @@ export class FeeWorkflowService {
         installment_id: undefined,
         course_id: fee.course_id || feeAccount.course_id,
         course_name: fee.course_name || feeAccount.course_name,
+        payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
+        fee_category: payment.fee_category || fee.fee_category,
         amount: payment.amount_paid,
         payment_date: payment.payment_date,
         payment_mode: payment.payment_mode,
@@ -1677,6 +1726,8 @@ export class FeeWorkflowService {
     } else {
       Object.assign(existingLegacyPayment, {
         amount: payment.amount_paid, receipt_number: receiptNumber, status: 'Success',
+        payment_category: payment.payment_category || normalizePaymentCategory(payment.fee_category),
+        fee_category: payment.fee_category || fee.fee_category,
         payment_mode: payment.payment_mode, payment_date: payment.payment_date,
         transaction_reference: payment.payment_mode === 'Cash' ? null : payment.transaction_reference || payment.bank_upi_reference,
         our_bank_name: payment.verified_our_bank_name || payment.our_bank_name,
@@ -1692,12 +1743,12 @@ export class FeeWorkflowService {
       student_id: fee.student_id,
       entry_date: payment.payment_date,
       entry_type: 'Payment Verified',
-      fee_category: fee.fee_category,
+      fee_category: payment.fee_category || fee.fee_category,
       reference_type: fee.reference_type,
       reference_id: payment.id,
       debit: 0,
       credit: payment.amount_paid,
-      description: `Verified ${payment.payment_mode} payment (${receiptNumber}) for ${fee.fee_category}`,
+      description: `Verified ${payment.payment_mode} payment (${receiptNumber}) for ${payment.fee_category || fee.fee_category}`,
       recorded_by: verifierUserId,
       receipt_id: receipt.id,
     });
@@ -2107,19 +2158,20 @@ export class FeeWorkflowService {
       legacyPayment.notes = `Reversed ₹${reverseAmount} via Credit Note ${creditNoteNumber}: ${reason}`;
     }
 
-    // 2. Reverse balances on StudentFee & StudentFeeAccount
+    // 2. Reverse balances on StudentFee & StudentFeeAccount (skip for Server Fee / Rejoining Fee)
+    const isAddonReversal = isNonCourseAddonPayment(studentPayment || receipt);
     const fee = studentPayment
       ? (store.studentFees || []).find((f) => f.id === studentPayment.fee_id)
       : (store.studentFees || []).find((f) => f.student_id === receipt.student_id);
 
-    if (fee) {
+    if (fee && !isAddonReversal) {
       fee.paid_amount = Math.max(0, Number((fee.paid_amount - reverseAmount).toFixed(2)));
       fee.outstanding_amount = Number((fee.final_payable - fee.paid_amount).toFixed(2));
       fee.updated_at = now;
     }
 
     const feeAccount = (store.feeAccounts || []).find((fa) => fa.student_id === receipt.student_id);
-    if (feeAccount) {
+    if (feeAccount && !isAddonReversal) {
       const netPayable = feeAccount.net_payable ?? (feeAccount.paid_amount + feeAccount.outstanding_amount);
       feeAccount.paid_amount = Math.max(0, Number((feeAccount.paid_amount - reverseAmount).toFixed(2)));
       feeAccount.outstanding_amount = Number((netPayable - feeAccount.paid_amount).toFixed(2));
@@ -2128,7 +2180,7 @@ export class FeeWorkflowService {
     }
 
     const student = (store.students || []).find((s) => s.id === receipt.student_id);
-    if (student) {
+    if (student && !isAddonReversal) {
       student.paid_amount = Math.max(0, Number(((student.paid_amount || 0) - reverseAmount).toFixed(2)));
       student.outstanding_amount = Number(((student.outstanding_amount || 0) + reverseAmount).toFixed(2));
       student.updated_at = now;

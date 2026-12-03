@@ -56,6 +56,7 @@ import { validateAlternatePhoneNumber, validatePhoneNumber, parseStoredPhone } f
 import { useAuth } from '@/components/providers/auth-provider';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
+import { getPaymentCategoryLabel } from '@/lib/utils/payment-categories';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch } from '@/lib/services/academics-service';
 import { issueCertificate } from '@/lib/services/certificate-service';
@@ -408,7 +409,16 @@ export default function StudentDetailsPage() {
     setPayLoading(true);
     setPayError(null);
     try {
-      let feeIdToUse = payFeeId;
+      const isServerFee = payFeeId === 'SERVER_FEE';
+      const isRejoiningFee = payFeeId === 'REJOINING_FEE';
+      const isAddonCategory = isServerFee || isRejoiningFee;
+      const selectedPaymentCategory = isServerFee
+        ? 'SERVER_FEE'
+        : isRejoiningFee
+        ? 'REJOINING_FEE'
+        : 'COURSE_FEE';
+
+      let feeIdToUse = isAddonCategory ? (studentFees[0]?.id || '') : payFeeId;
       if (!feeIdToUse && studentFees.length > 0) {
         feeIdToUse = studentFees[0].id;
       }
@@ -465,6 +475,8 @@ export default function StudentDetailsPage() {
           bank_upi_reference: payBankUpiRef.trim() || undefined,
           payment_proof_url: proofToUse,
           notes: payNotes.trim() || undefined,
+          payment_category: selectedPaymentCategory,
+          fee_category: isAddonCategory ? getPaymentCategoryLabel(selectedPaymentCategory) : undefined,
         },
         user.id,
         userRole
@@ -2320,12 +2332,19 @@ export default function StudentDetailsPage() {
                     Tuition Fee - {formatINR(feeAccount?.net_payable || 45000)} (Due: {formatINR(feeAccount?.outstanding_amount || 45000)})
                   </option>
                 )}
+                <option value="SERVER_FEE">Server Fee</option>
+                <option value="REJOINING_FEE">Rejoining Fee</option>
               </select>
             </div>
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
-                Payment Amount (₹) <span className="text-amber-600 font-normal">(Outstanding: {formatINR(authoritativeFinancials.outstandingDue)})</span>
+                Payment Amount (₹){' '}
+                <span className="text-amber-600 font-normal">
+                  {payFeeId === 'SERVER_FEE' || payFeeId === 'REJOINING_FEE'
+                    ? `(Manual entry — Course Due remains ${formatINR(authoritativeFinancials.outstandingDue)})`
+                    : `(Outstanding: ${formatINR(authoritativeFinancials.outstandingDue)})`}
+                </span>
               </label>
               <Input
                 type="number"

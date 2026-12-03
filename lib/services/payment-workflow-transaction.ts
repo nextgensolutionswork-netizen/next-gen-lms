@@ -137,6 +137,8 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     ...p,
                     amount: typeof row.amount === 'number' ? row.amount : p.amount,
                     receipt_number: row.receipt_number || p.receipt_number,
+                    payment_category: row.payment_category ?? p.payment_category,
+                    fee_category: row.fee_category ?? p.fee_category,
                   };
                 });
             }
@@ -151,6 +153,8 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                     ...r,
                     payment_amount: typeof row.amount === 'number' ? row.amount : r.payment_amount,
                     receipt_number: row.receipt_number || r.receipt_number,
+                    payment_category: row.payment_category ?? r.payment_category,
+                    fee_category: row.fee_category ?? r.fee_category,
                     institute_id: row.institute_id ?? r.institute_id ?? null,
                     institute_name: row.institute_name ?? r.institute_name ?? null,
                   };

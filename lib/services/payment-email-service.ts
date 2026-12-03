@@ -10,6 +10,7 @@ import {
   resolveReceiptTerms,
 } from '@/lib/constants/branding';
 import { isPaymentApproved } from '@/lib/utils/dashboard-metrics';
+import { getPaymentCategoryLabel, isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
 
 export type PaymentEmailStatus = 'pending' | 'sent' | 'failed' | 'retrying' | 'skipped';
 export type PaymentEmailTriggerType = 'auto' | 'manual_resend' | 'queue_retry';
@@ -382,12 +383,20 @@ export async function resolvePaymentEmailContext(
 
   const instituteName = resolveStudentInstituteBrand(rawInstitute);
 
+  const isAddonPayment = isNonCourseAddonPayment(payment) || isNonCourseAddonPayment(receipt);
+  const feeCategoryLabel = getPaymentCategoryLabel(
+    payment?.payment_category || receipt?.payment_category,
+    payment?.fee_category || receipt?.fee_category || studentFee?.fee_category
+  );
+
   const courseName =
     receipt?.course_name ||
-    studentFee?.course_name ||
-    admission?.course_name ||
-    studentFee?.fee_category ||
-    'Course Fee';
+    (isAddonPayment
+      ? `${studentFee?.course_name || admission?.course_name || 'Course'} — ${feeCategoryLabel}`
+      : studentFee?.course_name ||
+        admission?.course_name ||
+        studentFee?.fee_category ||
+        'Course Fee');
 
   const receiptNumber =
     receipt?.receipt_number ||
@@ -421,7 +430,8 @@ export async function resolvePaymentEmailContext(
   const verifiedPaymentsForStudent = (store.studentPayments || []).filter(
     (p) =>
       p.student_id === studentId &&
-      isPaymentApproved({ status: p.status, verification_status: p.verification_status })
+      isPaymentApproved({ status: p.status, verification_status: p.verification_status }) &&
+      !isNonCourseAddonPayment(p)
   );
   const sumVerifiedFromStore = verifiedPaymentsForStudent.reduce(
     (sum, p) => sum + Number(p.amount_paid || 0),
@@ -431,7 +441,7 @@ export async function resolvePaymentEmailContext(
   const totalAmountPaid = Number(
     feeAccount?.total_paid ??
       studentFee?.paid_amount ??
-      (sumVerifiedFromStore > 0 ? sumVerifiedFromStore : amountReceived)
+      (sumVerifiedFromStore > 0 ? sumVerifiedFromStore : isAddonPayment ? 0 : amountReceived)
   );
 
   const outstandingBalance = Number(

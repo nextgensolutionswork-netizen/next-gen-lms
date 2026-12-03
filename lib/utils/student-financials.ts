@@ -1,4 +1,5 @@
 import { isPaymentApproved, unifyDualLedgerPayments } from './dashboard-metrics';
+import { isNonCourseAddonPayment } from './payment-categories';
 
 export interface AuthoritativeStudentFinancials {
   totalPayable: number;
@@ -82,7 +83,12 @@ export function calculateAuthoritativeStudentFinancials(data: {
   const canonical = unifyDualLedgerPayments(payments, studentPayments, { receipts: data.receipts });
   const refunds = [...new Map((data.studentLedger || []).filter(e => e.entry_type === 'Refund Processed').map(e => [e.reference_id, e])).values()]
     .reduce((sum, e) => sum + Number(e.debit || 0) - Number(e.credit || 0), 0);
-  const verifiedPaidTotal = Math.max(0, canonical.filter(isPaymentApproved).reduce((sum, p) => sum + p.amount, 0) - refunds);
+  const verifiedPaidTotal = Math.max(
+    0,
+    canonical
+      .filter((p) => isPaymentApproved(p) && !isNonCourseAddonPayment(p))
+      .reduce((sum, p) => sum + p.amount, 0) - refunds
+  );
   const paidAmount = hasPaymentRecords ? Number(verifiedPaidTotal.toFixed(2))
     : approvedFees.length > 0 ? approvedFees.reduce((sum, f) => sum + (Number(f.paid_amount) || 0), 0)
     : Number(feeAccount?.paid_amount ?? student?.paid_amount ?? 0);

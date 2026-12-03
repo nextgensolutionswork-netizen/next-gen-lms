@@ -1,5 +1,6 @@
 import { Payment } from '@/types';
 import { getTodayInInstituteTimezone, isValidYMD, getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { getPaymentCategoryLabel, normalizePaymentCategory } from '@/lib/utils/payment-categories';
 
 export const UNASSIGNED_COURSE = '__unassigned__';
 
@@ -50,6 +51,7 @@ export interface UnifiedPaymentRecord extends Omit<Payment, 'status'> {
   receipt_status?: string;
   amount_paid?: number;
   fee_id?: string;
+  payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category?: string;
   enrollment_id?: string;
   raw_id?: string;
@@ -137,7 +139,8 @@ export function unifyDualLedgerPayments(
       recorded_by: p.collected_by,
       recorded_by_name: p.collected_by_name,
       recorded_by_role: 'accountant',
-      fee_category: p.course_name || 'Course Fee',
+      payment_category: p.payment_category || normalizePaymentCategory(p.fee_category),
+      fee_category: p.fee_category || (p.payment_category ? getPaymentCategoryLabel(p.payment_category) : p.course_name || 'Course Fee'),
       fee_id: p.fee_account_id,
       our_bank_profile_id: p.our_bank_profile_id,
       our_bank_name: p.our_bank_name,
@@ -235,7 +238,8 @@ export function unifyDualLedgerPayments(
       admission_number: sp.admission_number || existing?.admission_number || student?.admission_number || '',
       fee_id: sp.fee_id || existing?.fee_account_id || `fa-${sp.fee_id}`,
       fee_account_id: fee?.fee_account_id || existing?.fee_account_id || `fa-${sp.fee_id}`,
-      fee_category: sp.fee_category || course?.course_name || existing?.fee_category || 'Course Fee',
+      payment_category: sp.payment_category || existing?.payment_category || normalizePaymentCategory(sp.fee_category),
+      fee_category: sp.fee_category || (sp.payment_category ? getPaymentCategoryLabel(sp.payment_category) : course?.course_name || existing?.fee_category || 'Course Fee'),
       installment_id: sp.installment_id || existing?.installment_id,
       enrollment_id: sp.enrollment_id || existing?.enrollment_id,
       course_id: courseId,

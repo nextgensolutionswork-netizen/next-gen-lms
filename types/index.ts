@@ -678,6 +678,8 @@ export interface Payment {
   installment_id?: string;
   course_id: string;
   course_name?: string;
+  payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
+  fee_category?: string;
   amount: number;
   payment_date: string;
   payment_mode: PaymentMethod;
@@ -709,6 +711,8 @@ export interface Receipt {
   student_email?: string;
   admission_number: string;
   course_name: string;
+  payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
+  fee_category?: string;
   payment_amount: number;
   payment_mode: PaymentMethod;
   transaction_reference?: string | null;
@@ -1546,6 +1550,7 @@ export interface StudentPaymentRecord {
   student_phone?: string;
   counsellor_id?: string;
   counsellor_name?: string;
+  payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category: string;
   amount_paid: number;
   payment_date: string;

@@ -39,6 +39,8 @@ const details = z.object({
   our_bank_account_name: z.string().trim().max(200).optional(),
   our_bank_account_id: z.string().trim().max(200).optional(),
   our_upi_details: z.string().trim().max(200).optional(),
+  payment_category: z.enum(['COURSE_FEE', 'SERVER_FEE', 'REJOINING_FEE']).optional(),
+  fee_category: z.string().trim().max(100).optional(),
 });
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('record'), input: details.extend({ fee_id: z.string().min(1), student_id: z.string().optional(), enrollment_id: z.string().optional(), idempotency_key: z.string().min(1).max(200) }) }),

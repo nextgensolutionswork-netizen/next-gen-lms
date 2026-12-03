@@ -14,6 +14,7 @@ import {
   unifyDualLedgerPayments,
 } from '@/lib/utils/dashboard-metrics';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
 import type { Admission, Course, Lead, Student } from '@/types';
 
 export interface DashboardAggregationInput {
@@ -196,10 +197,10 @@ export function computeExecutiveDashboardMetrics(
     matchesCourse
   );
 
-  // Authoritative verified payments per student (pending/rejected payments never reduce outstanding fees)
+  // Authoritative verified course payments per student (pending/rejected and Server/Rejoining Fee payments never reduce course outstanding fees)
   const verifiedPaidByStudent = new Map<string, number>();
   for (const p of allUnifiedPayments) {
-    if (isPaymentApproved(p) && p.student_id) {
+    if (isPaymentApproved(p) && p.student_id && !isNonCourseAddonPayment(p)) {
       verifiedPaidByStudent.set(
         p.student_id,
         (verifiedPaidByStudent.get(p.student_id) || 0) + safeAmount(p.amount)

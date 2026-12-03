@@ -51,6 +51,11 @@ import { formatINR, formatDate, exportToCSV, maskBankAccountId } from '@/lib/uti
 import { exportCollectionsToExcel } from '@/lib/utils/excel-export';
 import { getAuthorizedBankAccounts, findBankAccountByHolder, formatBankAccountPresetLabel } from '@/lib/utils/bank-autofill';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
+import {
+  getPaymentCategoryLabel,
+  normalizePaymentCategory,
+  type PaymentCategoryCode,
+} from '@/lib/utils/payment-categories';
 
 function safeAmount(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -72,6 +77,7 @@ export default function PaymentsPage() {
   const [studentPayments, setStudentPayments] = React.useState<StudentPaymentRecord[]>([]);
   const [search, setSearch] = React.useState('');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
+  const [feeCategoryFilter, setFeeCategoryFilter] = React.useState<'ALL' | PaymentCategoryCode>('ALL');
   const [isCollectModalOpen, setIsCollectModalOpen] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [successReceiptId, setSuccessReceiptId] = React.useState<string | null>(null);
@@ -116,8 +122,10 @@ export default function PaymentsPage() {
   const [editNotes, setEditNotes] = React.useState<string>('');
 
   // Collect Payment Form State (Centralized Fee based)
+  const [selectedPaymentCategory, setSelectedPaymentCategory] = React.useState<PaymentCategoryCode>('COURSE_FEE');
+  const isAddonPaymentCategory = selectedPaymentCategory === 'SERVER_FEE' || selectedPaymentCategory === 'REJOINING_FEE';
   const approvedFees = (store.studentFees || []).filter(
-    (f) => f.approval_status === 'Approved' && f.outstanding_amount > 0
+    (f) => f.approval_status === 'Approved' && (isAddonPaymentCategory || f.outstanding_amount > 0)
   );
   const [selectedFeeId, setSelectedFeeId] = React.useState(approvedFees[0]?.id || '');
   const [amount, setAmount] = React.useState(15000);
@@ -147,8 +155,10 @@ export default function PaymentsPage() {
   const totalNetPayable = selectedFee?.final_payable ?? 0;
   const previouslyVerifiedPayments = selectedFee?.paid_amount ?? 0;
   const currentOutstanding = selectedFee?.outstanding_amount ?? Math.max(0, totalNetPayable - previouslyVerifiedPayments);
-  const remainingOutstandingAfterPayment = Math.max(0, Number((currentOutstanding - safeAmount(amount)).toFixed(2)));
-  const isFullPayment = Boolean(selectedFee) && remainingOutstandingAfterPayment <= 0;
+  const remainingOutstandingAfterPayment = isAddonPaymentCategory
+    ? currentOutstanding
+    : Math.max(0, Number((currentOutstanding - safeAmount(amount)).toFixed(2)));
+  const isFullPayment = isAddonPaymentCategory || (Boolean(selectedFee) && remainingOutstandingAfterPayment <= 0);
 
   const loadData = async () => {
     try { await paymentWorkflowClient.refresh(); } catch (error: any) { setErrorMessage(error.message); return; }
@@ -261,7 +271,14 @@ export default function PaymentsPage() {
   }, [selectedFeeId, selectedFee]);
 
   const filteredPayments = React.useMemo(() => {
-    const base = payments.filter((p) => matchesInstituteFilter(p, instituteFilter));
+    const base = payments.filter((p) => {
+      if (!matchesInstituteFilter(p, instituteFilter)) return false;
+      if (feeCategoryFilter !== 'ALL') {
+        const cat = normalizePaymentCategory(p.payment_category || p.fee_category);
+        if (cat !== feeCategoryFilter) return false;
+      }
+      return true;
+    });
     if (!search.trim()) return base;
     const q = search.toLowerCase();
     return base.filter(
@@ -270,12 +287,20 @@ export default function PaymentsPage() {
         p.student_name?.toLowerCase().includes(q) ||
         p.transaction_reference?.toLowerCase().includes(q) ||
         p.course_name?.toLowerCase().includes(q) ||
+        p.fee_category?.toLowerCase().includes(q) ||
         p.collected_by_name?.toLowerCase().includes(q)
     );
-  }, [payments, search, instituteFilter]);
+  }, [payments, search, instituteFilter, feeCategoryFilter]);
 
   const filteredStudentPayments = React.useMemo(() => {
-    const base = studentPayments.filter((p) => matchesInstituteFilter(p, instituteFilter));
+    const base = studentPayments.filter((p) => {
+      if (!matchesInstituteFilter(p, instituteFilter)) return false;
+      if (feeCategoryFilter !== 'ALL') {
+        const cat = normalizePaymentCategory(p.payment_category || p.fee_category);
+        if (cat !== feeCategoryFilter) return false;
+      }
+      return true;
+    });
     if (!search.trim()) return base;
     const q = search.toLowerCase();
     return base.filter(
@@ -288,7 +313,7 @@ export default function PaymentsPage() {
         p.bank_upi_reference?.toLowerCase().includes(q) ||
         p.recorded_by_name?.toLowerCase().includes(q)
     );
-  }, [studentPayments, search, instituteFilter]);
+  }, [studentPayments, search, instituteFilter, feeCategoryFilter]);
 
   // Handle Record Payment via centralized FeeWorkflowService
   const handleRecordFeePayment = async (e: React.FormEvent) => {
@@ -312,18 +337,20 @@ export default function PaymentsPage() {
     }
 
     let validatedNextDueDate: string | null = null;
-    try {
-      validatedNextDueDate = validateNextDueDate({
-        nextDueDate: isFullPayment ? null : nextDueDate,
-        paymentDate: date,
-        remainingOutstanding: remainingOutstandingAfterPayment,
-      });
-      setNextDueDateError(null);
-    } catch (dueErr: any) {
-      const msg = dueErr?.message || 'Invalid Next Payment Due Date.';
-      setNextDueDateError(msg);
-      setErrorMessage(msg);
-      return;
+    if (!isAddonPaymentCategory) {
+      try {
+        validatedNextDueDate = validateNextDueDate({
+          nextDueDate: isFullPayment ? null : nextDueDate,
+          paymentDate: date,
+          remainingOutstanding: remainingOutstandingAfterPayment,
+        });
+        setNextDueDateError(null);
+      } catch (dueErr: any) {
+        const msg = dueErr?.message || 'Invalid Next Payment Due Date.';
+        setNextDueDateError(msg);
+        setErrorMessage(msg);
+        return;
+      }
     }
 
     try {
@@ -340,6 +367,10 @@ export default function PaymentsPage() {
           bank_upi_reference: bankUpiRef,
           payment_proof_url: proofUrl,
           notes,
+          payment_category: selectedPaymentCategory,
+          fee_category: isAddonPaymentCategory
+            ? getPaymentCategoryLabel(selectedPaymentCategory)
+            : selectedFee.fee_category,
           our_bank_profile_id: paymentMode !== 'Cash' && selectedBankAccountId !== 'custom' ? selectedBankAccountId : undefined,
           our_bank_name: paymentMode !== 'Cash' ? ourBankName : undefined,
           our_bank_account_name: paymentMode !== 'Cash' ? ourBankAccountName : undefined,
@@ -680,7 +711,20 @@ export default function PaymentsPage() {
               className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
             />
           </div>
-          <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by Fee Category"
+              value={feeCategoryFilter}
+              onChange={(e) => setFeeCategoryFilter(e.target.value as 'ALL' | PaymentCategoryCode)}
+              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+            >
+              <option value="ALL">All Fee Categories</option>
+              <option value="COURSE_FEE">Course Admission Fee</option>
+              <option value="SERVER_FEE">Server Fee</option>
+              <option value="REJOINING_FEE">Rejoining Fee</option>
+            </select>
+            <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+          </div>
         </div>
       </Card>
 
@@ -1059,6 +1103,33 @@ export default function PaymentsPage() {
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+              Fee Category / Plan *
+            </label>
+            <select
+              value={selectedPaymentCategory}
+              onChange={(e) => {
+                const nextCat = e.target.value as PaymentCategoryCode;
+                setSelectedPaymentCategory(nextCat);
+                if (nextCat === 'SERVER_FEE' || nextCat === 'REJOINING_FEE') {
+                  setNextDueDate('');
+                  setNextDueDateError(null);
+                }
+              }}
+              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+            >
+              <option value="COURSE_FEE">Course Admission Fee</option>
+              <option value="SERVER_FEE">Server Fee</option>
+              <option value="REJOINING_FEE">Rejoining Fee</option>
+            </select>
+            {isAddonPaymentCategory && (
+              <p className="text-[11px] text-amber-700 mt-1">
+                {getPaymentCategoryLabel(selectedPaymentCategory)} is recorded as standalone verified revenue and does not reduce the student&apos;s outstanding course admission fee.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
               Select Approved Fee Account *
             </label>
             <select
@@ -1134,7 +1205,7 @@ export default function PaymentsPage() {
               label="Payment Amount (₹) *"
               type="number"
               min={1}
-              max={selectedFee?.outstanding_amount || 100000}
+              max={isAddonPaymentCategory ? undefined : selectedFee?.outstanding_amount || 100000}
               value={amount}
               onChange={(e) => {
                 const nextAmt = Number(e.target.value);
