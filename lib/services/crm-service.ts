@@ -284,6 +284,22 @@ export interface LeadFilters {
   created_by?: string; from?: string; to?: string; team_id?: string; training_preference?: string; lead_source?: string;
 }
 
+export function compareLeadsConvertedLast(a: Lead, b: Lead): number {
+  const aConverted = a.stage === 'Converted' || Boolean((a as any).conversion_info?.isConverted);
+  const bConverted = b.stage === 'Converted' || Boolean((b as any).conversion_info?.isConverted);
+  if (aConverted !== bConverted) {
+    return aConverted ? 1 : -1;
+  }
+  const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+  const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+  if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+    return timeB - timeA;
+  }
+  const cmp = (b.created_at || '').localeCompare(a.created_at || '');
+  if (cmp !== 0) return cmp;
+  return (a.id || '').localeCompare(b.id || '');
+}
+
 export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): Promise<Lead[]> {
   if (typeof window !== 'undefined') {
     const token = leadCacheToken();
@@ -344,7 +360,7 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
     && (!filters.from || l.created_at.slice(0, 10) >= filters.from)
     && (!filters.to || l.created_at.slice(0, 10) <= filters.to)
     && (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some(v => (v || '').toLowerCase().includes(filters.search!.toLowerCase()))))
-    .map(l => ({ ...l })).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    .map(l => ({ ...l })).sort(compareLeadsConvertedLast);
 }
 
 export async function getLeadById(id: string, actor?: UserProfile): Promise<Lead | undefined> {

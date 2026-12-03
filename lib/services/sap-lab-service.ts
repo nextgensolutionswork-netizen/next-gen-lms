@@ -475,6 +475,29 @@ export async function resetSapPassword(
   newPassword?: string,
   actionByUserId?: string
 ): Promise<{ allocation: SapServerAllocation; generatedPassword: string }> {
+  if (isBrowserOrigin()) {
+    const res = await fetch('/api/academics/sap-allocations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        action: 'reset_password',
+        allocationId,
+        sap_password: newPassword,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.allocation) {
+      throw new Error(json.error || `Failed to reset SAP password (HTTP ${res.status}).`);
+    }
+    const idx = store.sapAllocations.findIndex((a) => a.id === allocationId);
+    if (idx >= 0) store.sapAllocations[idx] = json.allocation as SapServerAllocation;
+    return {
+      allocation: json.allocation as SapServerAllocation,
+      generatedPassword: String(json.generatedPassword || newPassword || ''),
+    };
+  }
+
   const alloc = store.sapAllocations.find((a) => a.id === allocationId);
   if (!alloc) throw new Error('Allocation not found');
 

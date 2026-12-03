@@ -13,7 +13,7 @@ import type { SapServerAllocation, SapServerSystem, Student, UserProfile } from 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_VIEW_ROLES = ['super_admin', 'admin', 'trainer', 'student'];
+const ALLOWED_VIEW_ROLES = ['super_admin', 'admin', 'trainer', 'support', 'onboarding_team', 'accountant', 'student'];
 const ALLOWED_MANAGE_ROLES = ['super_admin', 'admin'];
 
 const createSystemSchema = z.object({

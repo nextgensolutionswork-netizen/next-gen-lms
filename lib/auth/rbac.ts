@@ -396,6 +396,7 @@ export function getSafeRedirectUrl(
     const isOnboardingAllowed =
       pathname === '/onboarding' ||
       pathname.startsWith('/onboarding/') ||
+      pathname === '/academics/sap-servers' ||
       pathname.startsWith('/certificate/verify');
     return isOnboardingAllowed ? cleanTarget : defaultRoute;
   }

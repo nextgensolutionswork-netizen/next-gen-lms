@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
   Server,
   Plus,
@@ -31,7 +32,6 @@ import {
   getSapSystems,
   getSapAllocations,
   provisionSapAccess,
-  extendSapAccess,
   revokeSapAccess,
   resetSapPassword,
   testSapConnection,
@@ -49,7 +49,17 @@ import {
 import {
   canActorAccessSapAllocation,
   canActorRevealSapCredentials,
+  generateSecureSapPassword,
+  generateUniqueSapUserId,
 } from '@/lib/services/sap-entitlement-service';
+import { isEffectiveActiveSapStatus } from '@/lib/utils/sap-server-status';
+import {
+  addCalendarMonthsYmd,
+  getSapServerTypeLabel,
+  SAP_SERVER_PRICING,
+  type SapServerTypeCode,
+} from '@/lib/utils/payment-categories';
+import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
 import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
 
@@ -84,8 +94,31 @@ export default function SapServersPage() {
   // Confirmation modal state for revocation
   const [revokeModalAlloc, setRevokeModalAlloc] = React.useState<SapServerAllocation | null>(null);
 
+  // Allocate & Activate modal state (Pending Allocation -> Active – Complimentary)
+  const [activateAlloc, setActivateAlloc] = React.useState<SapServerAllocation | null>(null);
+  const [activateUserId, setActivateUserId] = React.useState('');
+  const [activatePassword, setActivatePassword] = React.useState('');
+  const [activateShowPwd, setActivateShowPwd] = React.useState(false);
+  const [activateDate, setActivateDate] = React.useState(() => getTodayInInstituteTimezone());
+  const [activateProvRef, setActivateProvRef] = React.useState('');
+  const [activateConfirmed, setActivateConfirmed] = React.useState(false);
+  const [activateError, setActivateError] = React.useState<string | null>(null);
+  const [isActivating, setIsActivating] = React.useState(false);
+
+  // Paid Renewal modal state
+  const [renewAlloc, setRenewAlloc] = React.useState<SapServerAllocation | null>(null);
+  const [renewVerifiedPayments, setRenewVerifiedPayments] = React.useState<any[]>([]);
+  const [renewSelectedPaymentId, setRenewSelectedPaymentId] = React.useState('');
+  const [renewProvRef, setRenewProvRef] = React.useState('');
+  const [renewLoadingPayments, setRenewLoadingPayments] = React.useState(false);
+  const [renewError, setRenewError] = React.useState<string | null>(null);
+  const [isRenewing, setIsRenewing] = React.useState(false);
+
   const isStudent = role === 'student';
   const canManage = hasPermission('batches:write') || role === 'admin' || role === 'super_admin';
+  const canAllocateAndActivate = canManage || role === 'support' || role === 'trainer';
+  const canResetPassword = canManage || role === 'support' || role === 'trainer';
+  const canRenewPaid = canManage || role === 'accountant';
 
   // Current student resolution
   const currentStudent = React.useMemo(() => {
@@ -219,7 +252,7 @@ export default function SapServersPage() {
   };
 
   const handleResetPassword = async (alloc: SapServerAllocation) => {
-    if (!canManage) return;
+    if (!canResetPassword) return;
     if (!window.confirm(`Generate new random SAP sandbox password for ${alloc.student_name} (${alloc.sap_user_id})?`)) {
       return;
     }
@@ -342,18 +375,145 @@ export default function SapServersPage() {
     }
   };
 
-  const handleExtend = async (allocId: string) => {
-    if (!canManage) return;
-    const alloc = allocations.find((a) => a.id === allocId);
-    if (!alloc) return;
-    const current = new Date(alloc.valid_to);
-    current.setMonth(current.getMonth() + 1); // +30 days
+  const openAllocateActivateModal = (alloc: SapServerAllocation) => {
+    setActivateAlloc(alloc);
+    setActivateUserId(
+      alloc.sap_user_id && alloc.sap_user_id !== 'PENDING'
+        ? alloc.sap_user_id
+        : generateUniqueSapUserId(alloc.student_name, alloc.sid, allocations)
+    );
+    setActivatePassword(generateSecureSapPassword());
+    setActivateShowPwd(false);
+    setActivateDate(getTodayInInstituteTimezone());
+    setActivateProvRef('');
+    setActivateConfirmed(false);
+    setActivateError(null);
+  };
+
+  const handleConfirmAllocateActivate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activateAlloc || !canAllocateAndActivate) return;
+    setActivateError(null);
+
+    if (!activateUserId.trim() || activateUserId.trim().toUpperCase() === 'PENDING') {
+      setActivateError('Please enter a valid SAP User ID (cannot be PENDING).');
+      return;
+    }
+    if (!activatePassword.trim() || activatePassword.trim().length < 6) {
+      setActivateError('SAP Password must be at least 6 characters.');
+      return;
+    }
+    if (!activateProvRef.trim() || activateProvRef.trim().length < 3) {
+      setActivateError('Provisioning reference is required (minimum 3 characters).');
+      return;
+    }
+    if (!activateConfirmed) {
+      setActivateError('Please confirm that the SAP account has been created on the target SAP system.');
+      return;
+    }
+
+    setIsActivating(true);
     try {
-      await extendSapAccess(allocId, current.toISOString().slice(0, 10), currentActorId);
-      setStatusMessage({ type: 'success', text: `Validity extended by 30 days for ${alloc.student_name}.` });
-      refreshData();
+      const res = await fetch('/api/academics/sap-allocations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'confirm_provisioning',
+          allocationId: activateAlloc.id,
+          sap_provisioned_confirmed: true,
+          provisioning_reference: activateProvRef.trim(),
+          activation_date: activateDate,
+          sap_user_id: activateUserId.trim(),
+          sap_password: activatePassword.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Activation failed (HTTP ${res.status}).`);
+      }
+      setActivateAlloc(null);
+      setStatusMessage({
+        type: 'success',
+        text: `SAP access activated for ${activateAlloc.student_name} (${activateAlloc.sid}) — Active – Complimentary.`,
+      });
+      void refreshData();
     } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err?.message || 'Failed to extend access' });
+      setActivateError(err?.message || 'Failed to activate SAP allocation.');
+    } finally {
+      setIsActivating(false);
+    }
+  };
+
+  const openRenewModal = async (alloc: SapServerAllocation) => {
+    setRenewAlloc(alloc);
+    setRenewError(null);
+    setRenewProvRef(alloc.provisioning_reference || '');
+    setRenewSelectedPaymentId('');
+    setRenewVerifiedPayments([]);
+    setRenewLoadingPayments(true);
+    try {
+      const res = await fetch(`/api/fees/payments?student_id=${encodeURIComponent(alloc.student_id)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      const list: any[] = Array.isArray(json.payments) ? json.payments : [];
+      const appliedIds = new Set(alloc.applied_payment_ids || []);
+      const eligible = list.filter((p) => {
+        const st = String(p.approval_status || p.status || '').toLowerCase();
+        const isVerified = st.includes('approved') || st.includes('verified') || st === 'success';
+        const cat = String(p.payment_category || p.fee_category || '').toUpperCase();
+        const isServerFee = cat === 'SERVER_FEE' || cat.includes('SERVER');
+        const matchesType = !alloc.server_type || !p.server_type || p.server_type === alloc.server_type;
+        return isVerified && isServerFee && matchesType && !appliedIds.has(p.id);
+      });
+      setRenewVerifiedPayments(eligible);
+      if (eligible.length > 0) {
+        setRenewSelectedPaymentId(eligible[0].id);
+      }
+    } catch {
+      setRenewVerifiedPayments([]);
+    } finally {
+      setRenewLoadingPayments(false);
+    }
+  };
+
+  const handleConfirmRenew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renewAlloc || !canRenewPaid) return;
+    setRenewError(null);
+    if (!renewSelectedPaymentId) {
+      setRenewError('A verified Server Fee payment (₹1,000) is required before renewing SAP access.');
+      return;
+    }
+    setIsRenewing(true);
+    try {
+      const res = await fetch('/api/academics/sap-allocations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'renew_allocation',
+          allocationId: renewAlloc.id,
+          paymentId: renewSelectedPaymentId,
+          provisioning_reference: renewProvRef.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Renewal failed (HTTP ${res.status}).`);
+      }
+      setRenewAlloc(null);
+      setStatusMessage({
+        type: 'success',
+        text: `Paid SAP renewal applied for ${renewAlloc.student_name} (${renewAlloc.sid}).`,
+      });
+      void refreshData();
+    } catch (err: any) {
+      setRenewError(err?.message || 'Failed to renew SAP allocation.');
+    } finally {
+      setIsRenewing(false);
     }
   };
 
@@ -903,65 +1063,96 @@ export default function SapServersPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-slate-600">
-                          <p className="text-[11px]">
-                            {formatDate(alloc.valid_from)} &rarr;{' '}
-                            <strong className={isExpired ? 'text-rose-600' : 'text-slate-800'}>
-                              {formatDate(alloc.valid_to)}
-                            </strong>
-                          </p>
+                          {alloc.status === 'Pending Allocation' || !alloc.valid_from || !alloc.valid_to ? (
+                            <span className="text-[11px] text-slate-400 italic">Not Activated</span>
+                          ) : (
+                            <p className="text-[11px]">
+                              {formatDate(alloc.valid_from)} &rarr;{' '}
+                              <strong className={isExpired ? 'text-rose-600' : 'text-slate-800'}>
+                                {formatDate(alloc.valid_to)}
+                              </strong>
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <Badge
                             variant={
-                              effectiveStatus === 'Active'
+                              isEffectiveActiveSapStatus(effectiveStatus)
                                 ? 'success'
-                                : effectiveStatus === 'Expired'
+                                : effectiveStatus === 'Pending Allocation' || effectiveStatus === 'Expired'
                                 ? 'warning'
                                 : effectiveStatus === 'Future'
                                 ? 'outline'
                                 : 'destructive'
                             }
                           >
-                            {effectiveStatus}
+                            {alloc.status === 'Active – Complimentary' || alloc.status === 'Active – Paid'
+                              ? alloc.status
+                              : effectiveStatus}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end space-x-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleDownloadShortcut(alloc)}
-                              className="text-[11px] h-7 px-2 border-blue-200 text-blue-700 hover:bg-blue-50"
-                              title="Download 1-Click SAP GUI Shortcut (.sap file)"
-                            >
-                              <Download className="h-3 w-3 mr-1" />
-                              <span>Shortcut</span>
-                            </Button>
-
-                            {canManage && (
+                            {alloc.status === 'Pending Allocation' ? (
+                              canAllocateAndActivate && (
+                                <Button
+                                  type="button"
+                                  variant="sap"
+                                  size="sm"
+                                  onClick={() => openAllocateActivateModal(alloc)}
+                                  className="text-[11px] h-7 px-2.5 whitespace-nowrap"
+                                >
+                                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                                  <span>Allocate &amp; Activate</span>
+                                </Button>
+                              )
+                            ) : (
                               <>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleResetPassword(alloc)}
-                                  className="text-[11px] h-7 px-2 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
-                                  title="Reset SAP Password & notify student"
-                                >
-                                  <KeyRound className="h-3 w-3 mr-0.5" />
-                                  <span>Reset</span>
-                                </Button>
-
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleExtend(alloc.id)}
-                                  className="text-[11px] h-7 px-2 text-slate-600 hover:text-slate-900"
-                                >
-                                  +30 Days
-                                </Button>
-
-                                {alloc.status === 'Active' && (
+                                {isEffectiveActiveSapStatus(effectiveStatus) && (
                                   <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleDownloadShortcut(alloc)}
+                                    className="text-[11px] h-7 px-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+                                    title="Download 1-Click SAP GUI Shortcut (.sap file)"
+                                  >
+                                    <Download className="h-3 w-3 mr-1" />
+                                    <span>Shortcut</span>
+                                  </Button>
+                                )}
+
+                                {canResetPassword && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleResetPassword(alloc)}
+                                    className="text-[11px] h-7 px-2 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
+                                    title="Reset SAP Password & notify student"
+                                  >
+                                    <KeyRound className="h-3 w-3 mr-0.5" />
+                                    <span>Reset</span>
+                                  </Button>
+                                )}
+
+                                {canRenewPaid && (isEffectiveActiveSapStatus(effectiveStatus) || isExpired) && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void openRenewModal(alloc)}
+                                    className="text-[11px] h-7 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                                    title="Renew SAP Server Access (Requires Verified ₹1,000 Server Fee Payment)"
+                                  >
+                                    <RefreshCw className="h-3 w-3 mr-1" />
+                                    <span>Renew</span>
+                                  </Button>
+                                )}
+
+                                {canManage && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                  <Button
+                                    type="button"
                                     variant="outline"
                                     size="sm"
                                     onClick={() => setRevokeModalAlloc(alloc)}
@@ -1260,6 +1451,276 @@ export default function SapServersPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Allocate & Activate Modal (Pending Complimentary Entitlement) */}
+      {activateAlloc && (() => {
+        const months = activateAlloc.entitlement_months || (activateAlloc.server_type === 'SAP_ECC' ? 3 : 1);
+        const computedExpiry = activateDate ? addCalendarMonthsYmd(activateDate, months) : '—';
+        const serverLabel = activateAlloc.server_type
+          ? getSapServerTypeLabel(activateAlloc.server_type)
+          : activateAlloc.system_name;
+
+        return (
+          <Modal
+            isOpen={Boolean(activateAlloc)}
+            onClose={() => !isActivating && setActivateAlloc(null)}
+            title="Allocate & Activate SAP Server Access"
+            description="Confirm SAP user creation on the target SAP system before activating the student's complimentary entitlement."
+            maxWidth="lg"
+          >
+            <form onSubmit={handleConfirmAllocateActivate} className="space-y-4 text-xs">
+              {activateError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-center space-x-2">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>{activateError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Student</span>
+                  <p className="font-bold text-slate-900">{activateAlloc.student_name}</p>
+                  <p className="text-[11px] font-mono text-slate-500">{activateAlloc.admission_number}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Target SAP System</span>
+                  <p className="font-bold text-slate-900">
+                    {activateAlloc.sid} ({activateAlloc.instance_number}) — Client {activateAlloc.client_number}
+                  </p>
+                  <p className="text-[11px] text-slate-500">{serverLabel}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Allocation Type</span>
+                  <p className="font-semibold text-emerald-700">
+                    Complimentary – {months} {months === 1 ? 'Month' : 'Months'} Free
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Amount Payable</span>
+                  <p className="font-bold text-slate-900">₹0</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="SAP User ID *"
+                  value={activateUserId}
+                  onChange={(e) => setActivateUserId(e.target.value)}
+                  placeholder="e.g. SAP_BHARGAVI_DEV_01"
+                  required
+                />
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    SAP Password *
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type={activateShowPwd ? 'text' : 'password'}
+                      value={activatePassword}
+                      onChange={(e) => setActivatePassword(e.target.value)}
+                      required
+                      minLength={6}
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 pr-9 font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setActivateShowPwd((v) => !v)}
+                      className="absolute right-2.5 text-slate-400 hover:text-slate-700"
+                      title={activateShowPwd ? 'Hide Password' : 'Show Password'}
+                    >
+                      {activateShowPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Activation Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={activateDate}
+                    onChange={(e) => setActivateDate(e.target.value)}
+                    required
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Calculated Expiry Date
+                  </label>
+                  <div className="w-full text-xs bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-mono font-bold text-emerald-800">
+                    {computedExpiry} ({months} {months === 1 ? 'Month' : 'Months'})
+                  </div>
+                </div>
+              </div>
+
+              <Input
+                label="Provisioning Reference *"
+                placeholder="e.g. SU01-DEV-2026-016"
+                value={activateProvRef}
+                onChange={(e) => setActivateProvRef(e.target.value)}
+                required
+              />
+
+              <label className="flex items-start space-x-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={activateConfirmed}
+                  onChange={(e) => setActivateConfirmed(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-[#0A6ED1] focus:ring-[#0A6ED1]"
+                />
+                <span className="text-xs text-amber-950 font-medium">
+                  I confirm that this SAP user account has been created and verified on the target SAP system, and I authorize activating this complimentary entitlement.
+                </span>
+              </label>
+
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isActivating}
+                  onClick={() => setActivateAlloc(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="sap" size="sm" disabled={isActivating || !activateConfirmed}>
+                  {isActivating ? 'Activating...' : 'Confirm Provisioning & Activate'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        );
+      })()}
+
+      {/* Paid SAP Server Renewal Modal */}
+      {renewAlloc && (() => {
+        const plan = renewAlloc.server_type ? SAP_SERVER_PRICING[renewAlloc.server_type as SapServerTypeCode] : undefined;
+        const renewalMonths = plan?.unitMonths ?? (renewAlloc.server_type === 'SAP_ECC' ? 3 : 1);
+        const renewalAmount = plan?.pricePerUnit ?? 1000;
+        const effectiveSt = getEffectiveSapAllocationStatus(renewAlloc, { referenceDate: now });
+        const startBasis =
+          isEffectiveActiveSapStatus(effectiveSt) && renewAlloc.valid_to
+            ? renewAlloc.valid_to
+            : getTodayInInstituteTimezone();
+        const projectedExpiry = addCalendarMonthsYmd(startBasis, renewalMonths);
+
+        return (
+          <Modal
+            isOpen={Boolean(renewAlloc)}
+            onClose={() => !isRenewing && setRenewAlloc(null)}
+            title="Renew SAP Server Access (Paid Renewal)"
+            description="Paid SAP server renewals require a verified Server Fee payment before extending validity."
+            maxWidth="lg"
+          >
+            <form onSubmit={handleConfirmRenew} className="space-y-4 text-xs">
+              {renewError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-center space-x-2">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>{renewError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Student</span>
+                  <p className="font-bold text-slate-900">{renewAlloc.student_name}</p>
+                  <p className="text-[11px] font-mono text-slate-500">{renewAlloc.admission_number}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Renewal Plan</span>
+                  <p className="font-bold text-slate-900">
+                    ₹{renewalAmount.toLocaleString('en-IN')} for {renewalMonths} {renewalMonths === 1 ? 'Month' : 'Months'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {renewAlloc.sid} ({effectiveSt})
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Validity Basis</span>
+                  <p className="font-medium text-slate-800">
+                    {isEffectiveActiveSapStatus(effectiveSt)
+                      ? `Extends from current expiry (${startBasis})`
+                      : `Starts from reactivation (${startBasis})`}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">New Expiry Date</span>
+                  <p className="font-mono font-bold text-emerald-700">{projectedExpiry}</p>
+                </div>
+              </div>
+
+              {renewLoadingPayments ? (
+                <p className="text-slate-500 py-2">Checking verified Server Fee payments...</p>
+              ) : renewVerifiedPayments.length === 0 ? (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                  <p className="font-semibold text-amber-900">
+                    No unapplied verified Server Fee payment found for this student.
+                  </p>
+                  <p className="text-amber-800">
+                    Record and verify a ₹{renewalAmount.toLocaleString('en-IN')} Server Fee payment first — paid renewals never reduce course outstanding.
+                  </p>
+                  <Link
+                    href={`/accounts/payments?studentId=${encodeURIComponent(renewAlloc.student_id)}&category=SERVER_FEE${renewAlloc.server_type ? `&serverType=${encodeURIComponent(renewAlloc.server_type)}` : ''}`}
+                    className="inline-flex items-center px-3 py-1.5 rounded-md bg-[#0A6ED1] text-white font-semibold text-xs hover:bg-blue-700"
+                  >
+                    Record Server Fee Payment &rarr;
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Verified Server Fee Payment *
+                    </label>
+                    <select
+                      value={renewSelectedPaymentId}
+                      onChange={(e) => setRenewSelectedPaymentId(e.target.value)}
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                    >
+                      {renewVerifiedPayments.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.receipt_number || p.id} — ₹{p.amount_paid} ({p.server_validity_months || renewalMonths}m) • {p.payment_date}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <Input
+                    label="Provisioning / Renewal Reference"
+                    placeholder="e.g. SU01-REN-2026-001"
+                    value={renewProvRef}
+                    onChange={(e) => setRenewProvRef(e.target.value)}
+                  />
+                </>
+              )}
+
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isRenewing}
+                  onClick={() => setRenewAlloc(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="sap"
+                  size="sm"
+                  disabled={isRenewing || renewVerifiedPayments.length === 0 || !renewSelectedPaymentId}
+                >
+                  {isRenewing ? 'Applying Renewal...' : 'Apply Paid Renewal'}
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

@@ -83,6 +83,8 @@ export function generateUniqueSapUserId(
 export interface SapProvisioningConfirmationOptions {
   sapProvisionedConfirmed?: boolean;
   provisioningReference?: string;
+  sapUserId?: string;
+  sapPassword?: string;
 }
 
 function hasConfirmedSapProvisioning(
@@ -127,7 +129,7 @@ export function canActorAccessSapAllocation(
     return true;
   }
 
-  if (actor.role !== 'admin' && actor.role !== 'trainer') {
+  if (!['admin', 'trainer', 'support', 'onboarding_team', 'accountant'].includes(actor.role)) {
     return false;
   }
 
@@ -163,6 +165,9 @@ export function canActorRevealSapCredentials(
   alloc: Pick<SapServerAllocation, 'tenant_id' | 'institute_id' | 'student_id' | 'status' | 'provisioning_status' | 'valid_from' | 'valid_to'>,
   studentRecord?: Pick<Student, 'id' | 'user_id' | 'tenant_id' | 'institute_id'> | null
 ): boolean {
+  if (!actor?.role || !['super_admin', 'admin', 'trainer', 'support', 'student'].includes(actor.role)) {
+    return false;
+  }
   if (
     alloc.status === 'Pending Allocation' ||
     alloc.status === 'Revoked' ||
@@ -322,8 +327,22 @@ export function activateComplimentaryServerEntitlement(
   if (!alloc) {
     throw new Error(`SAP allocation ${allocationId} not found.`);
   }
-  if (alloc.status !== 'Pending Allocation') {
-    throw new Error(`Allocation is already in status "${alloc.status}".`);
+  if (alloc.status !== 'Pending Allocation' || alloc.provisioning_status === 'provisioned') {
+    throw new Error(`Allocation is already in status "${alloc.status}" and cannot be re-activated.`);
+  }
+  if (alloc.complimentary_consumed === true) {
+    throw new Error('Complimentary entitlement for this allocation has already been consumed.');
+  }
+  const siblingConsumed = (store.sapAllocations || []).some(
+    (other) =>
+      other.id !== alloc.id &&
+      other.student_id === alloc.student_id &&
+      other.server_type === alloc.server_type &&
+      (!alloc.enrollment_id || !other.enrollment_id || other.enrollment_id === alloc.enrollment_id) &&
+      other.complimentary_consumed === true
+  );
+  if (siblingConsumed) {
+    throw new Error(`Complimentary ${alloc.server_type || 'SAP'} entitlement has already been consumed for this student.`);
   }
   if (!hasConfirmedSapProvisioning(alloc, options)) {
     throw new Error(
@@ -334,10 +353,30 @@ export function activateComplimentaryServerEntitlement(
   const validTo = addCalendarMonthsYmd(activationDateYmd, months);
   const nowIso = new Date().toISOString();
 
-  if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
+  const requestedUserId = options?.sapUserId?.trim();
+  if (requestedUserId) {
+    if (requestedUserId.toUpperCase() === 'PENDING') {
+      throw new Error('SAP User ID cannot be PENDING.');
+    }
+    const collision = (store.sapAllocations || []).some(
+      (other) =>
+        other.id !== alloc.id &&
+        other.student_id !== alloc.student_id &&
+        other.sap_user_id &&
+        other.sap_user_id.trim().toUpperCase() === requestedUserId.toUpperCase()
+    );
+    if (collision) {
+      throw new Error(`SAP User ID "${requestedUserId}" is already assigned to another student.`);
+    }
+    alloc.sap_user_id = requestedUserId;
+  } else if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
     alloc.sap_user_id = generateUniqueSapUserId(alloc.student_name, alloc.sid, store.sapAllocations);
   }
-  if (!hasUsableSapCredentials(alloc)) {
+
+  const requestedPassword = options?.sapPassword?.trim();
+  if (requestedPassword) {
+    alloc.sap_password = requestedPassword;
+  } else if (!hasUsableSapCredentials(alloc)) {
     alloc.sap_password = generateSecureSapPassword();
   }
 
@@ -388,7 +427,10 @@ export function confirmSapSystemProvisioning(
   if (!alloc) {
     throw new Error(`SAP allocation ${allocationId} not found.`);
   }
-  if (alloc.is_complimentary && alloc.status === 'Pending Allocation') {
+  if (alloc.status !== 'Pending Allocation' || alloc.provisioning_status === 'provisioned') {
+    throw new Error(`Allocation is already in status "${alloc.status}" and cannot be re-activated.`);
+  }
+  if (alloc.is_complimentary) {
     return activateComplimentaryServerEntitlement(
       allocationId,
       options.activationDateYmd || getTodayInInstituteTimezone(),
@@ -398,10 +440,19 @@ export function confirmSapSystemProvisioning(
   }
 
   const nowIso = new Date().toISOString();
-  if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
+  const requestedUserId = options.sapUserId?.trim();
+  if (requestedUserId) {
+    if (requestedUserId.toUpperCase() === 'PENDING') {
+      throw new Error('SAP User ID cannot be PENDING.');
+    }
+    alloc.sap_user_id = requestedUserId;
+  } else if (!alloc.sap_user_id || alloc.sap_user_id === 'PENDING') {
     alloc.sap_user_id = generateUniqueSapUserId(alloc.student_name, alloc.sid, store.sapAllocations);
   }
-  if (!hasUsableSapCredentials(alloc)) {
+  const requestedPassword = options.sapPassword?.trim();
+  if (requestedPassword) {
+    alloc.sap_password = requestedPassword;
+  } else if (!hasUsableSapCredentials(alloc)) {
     alloc.sap_password = generateSecureSapPassword();
   }
   alloc.provisioning_status = 'provisioned';
@@ -469,10 +520,18 @@ export function applyVerifiedServerFeePayment(
   const existing = store.sapAllocations.find(
     (a) =>
       a.student_id === payment.student_id &&
-      (a.server_type === serverType || a.system_id === sys.id || a.sid === sys.sid)
+      tenantId(a as any) === tenantId(payment as any) &&
+      (a.server_type === serverType || (sys && (a.system_id === sys.id || a.sid === sys.sid)))
   );
 
   if (existing) {
+    if (
+      existing.status === 'Revoked' ||
+      existing.status === 'Suspended' ||
+      existing.status === 'Cancelled'
+    ) {
+      return undefined;
+    }
     const eff = getEffectiveSapAllocationStatus(existing);
     const isCurrentlyActive = isEffectiveActiveSapStatus(eff) && Boolean(existing.valid_to) && existing.valid_to >= today;
     const baseStart = payment.server_start_date || today;

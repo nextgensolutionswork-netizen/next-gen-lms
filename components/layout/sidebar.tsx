@@ -311,6 +311,19 @@ export function Sidebar({
           </div>
         )}
 
+        {/* SAP Lab Servers shortcut for Support, Onboarding Team, and Accounts Team */}
+        {!isTrainer && (isSupport || isOnboarding || isAccountant) && (
+          <Link
+            href="/academics/sap-servers"
+            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+              isActive('/academics/sap-servers') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4 text-amber-400" />
+            <span>SAP Lab Servers</span>
+          </Link>
+        )}
+
         {/* Accounts & Finance (Accountant, Admin, Super Admin, Counsellor) */}
         {canAccessAccountsSection && (
           <div>
