@@ -18,6 +18,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -33,8 +35,15 @@ export default function AuditLogsPage() {
   const [startDate, setStartDate] = React.useState('');
   const [endDate, setEndDate] = React.useState('');
   const [datePreset, setDatePreset] = React.useState<'all' | 'today' | '7days' | '30days' | 'custom'>('all');
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(15);
+  const { page: currentPage, pageSize, setPage: setCurrentPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 10 });
+  const isFirstAuditFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstAuditFilterRun.current) {
+      isFirstAuditFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [selectedModule, search, startDate, endDate, datePreset, resetPage]);
   const [selectedLog, setSelectedLog] = React.useState<AuditLog | null>(null);
   const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>(store.auditLogs || []);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -128,12 +137,12 @@ export default function AuditLogsPage() {
   }, [selectedModule, search, startDate, endDate, auditLogs]);
 
   // Pagination calculations
-  const totalRecords = filteredLogs.length;
-  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-  const safePage = Math.min(Math.max(1, currentPage), totalPages);
-  const startIndex = (safePage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalRecords);
-  const paginatedLogs = filteredLogs.slice(startIndex, endIndex);
+  const pagedAudit = React.useMemo(
+    () => paginateItems(filteredLogs, currentPage, pageSize),
+    [filteredLogs, currentPage, pageSize]
+  );
+  const totalRecords = pagedAudit.totalItems;
+  const paginatedLogs = pagedAudit.items;
   const { role: currentRole, hasPermission } = useAuth();
 
   const canAccessAudit =
@@ -277,8 +286,8 @@ export default function AuditLogsPage() {
         </div>
 
         {/* Module Filter Pills */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 pt-1 border-t border-slate-100">
-          <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Module:</span>
+        <div className="flex flex-wrap items-center gap-1.5 pb-1 pt-2 border-t border-slate-100">
+          <span className="text-xs text-slate-500 font-medium whitespace-nowrap mr-0.5">Module:</span>
           {modulesList.map((m) => (
             <button
               key={m}
@@ -359,80 +368,14 @@ export default function AuditLogsPage() {
           </div>
 
           {/* Pagination Controls Footer */}
-          <div className="px-4 py-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 bg-slate-50/50">
-            <div className="flex items-center space-x-3">
-              <span>
-                Showing <strong>{totalRecords === 0 ? 0 : startIndex + 1}</strong> to{' '}
-                <strong>{endIndex}</strong> of <strong>{totalRecords}</strong> events
-              </span>
-
-              <div className="flex items-center space-x-1.5 ml-2">
-                <span className="text-[11px] text-slate-500">Rows:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="bg-white border border-slate-200 rounded px-2 py-0.5 text-xs text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                >
-                  <option value={10}>10</option>
-                  <option value={15}>15</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage(1)}
-                disabled={safePage <= 1}
-                className="h-7 w-7 p-0"
-                title="First Page"
-              >
-                <ChevronsLeft className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={safePage <= 1}
-                className="h-7 w-7 p-0"
-                title="Previous Page"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-
-              <span className="px-2.5 text-xs font-semibold text-slate-700">
-                Page {safePage} of {totalPages}
-              </span>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage >= totalPages}
-                className="h-7 w-7 p-0"
-                title="Next Page"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={safePage >= totalPages}
-                className="h-7 w-7 p-0"
-                title="Last Page"
-              >
-                <ChevronsRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={pagedAudit.page}
+            pageSize={pagedAudit.pageSize}
+            totalItems={pagedAudit.totalItems}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="events"
+          />
         </CardContent>
       </Card>
 

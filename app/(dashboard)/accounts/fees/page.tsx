@@ -20,6 +20,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableSkeleton } from '@/components/ui/skeleton';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { store } from '@/lib/services/data-store';
@@ -78,6 +80,16 @@ export default function StudentFeesPage() {
   });
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, statusFilter, instituteFilter, resetPage]);
+  const pagedFees = React.useMemo(() => paginateItems(feeAccounts, page, pageSize), [feeAccounts, page, pageSize]);
 
   // Discontinued Student Adjustment Modal State
   const [selectedFeeForDiscontinue, setSelectedFeeForDiscontinue] = React.useState<StudentFeeAccount | null>(null);
@@ -341,7 +353,7 @@ export default function StudentFeesPage() {
                     </td>
                   </tr>
                 ) : (
-                  feeAccounts.map((fa) => {
+                  pagedFees.items.map((fa) => {
                     const effectiveStatus = getEffectiveFeeStatus(fa);
                     const dueDateStr = fa.outstanding_amount > 0 ? (fa.next_due_date || fa.due_date) : null;
                     return (
@@ -428,6 +440,14 @@ export default function StudentFeesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedFees.page}
+            pageSize={pagedFees.pageSize}
+            totalItems={pagedFees.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="fee accounts"
+          />
         </CardContent>
       </Card>
 

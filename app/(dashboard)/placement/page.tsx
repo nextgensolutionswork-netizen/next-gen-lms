@@ -25,6 +25,8 @@ import {
   UserX,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -185,6 +187,20 @@ export default function PlacementPage() {
       return matchesSearch && matchesStage && matchesInst;
     });
   }, [profiles, profileSearch, profileStageFilter, instituteFilter]);
+
+  const { page: jobPage, pageSize: jobPageSize, setPage: setJobPage, setPageSize: setJobPageSize, resetPage: resetJobPage } = usePagination({ paramPrefix: 'j_' });
+  const { page: profPage, pageSize: profPageSize, setPage: setProfPage, setPageSize: setProfPageSize, resetPage: resetProfPage } = usePagination({ paramPrefix: 'p_' });
+  const isFirstPlcFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstPlcFilterRun.current) {
+      isFirstPlcFilterRun.current = false;
+      return;
+    }
+    resetJobPage();
+    resetProfPage();
+  }, [jobSearch, jobStatusFilter, profileSearch, profileStageFilter, instituteFilter, resetJobPage, resetProfPage]);
+  const pagedJobs = React.useMemo(() => paginateItems(filteredJobs, jobPage, jobPageSize), [filteredJobs, jobPage, jobPageSize]);
+  const pagedProfiles = React.useMemo(() => paginateItems(filteredProfiles, profPage, profPageSize), [filteredProfiles, profPage, profPageSize]);
 
   // Derived application counts for current modal
   const allDriveApplicants = React.useMemo(() => {
@@ -503,7 +519,7 @@ export default function PlacementPage() {
               )}
             </div>
           ) : (
-            filteredJobs.map((j) => {
+            pagedJobs.items.map((j) => {
               // Authoritative applications count derived directly from authoritative applications dataset
               const driveApps = applications.filter((a) => a.job_id === j.id && a.status !== 'Withdrawn');
               const count = driveApps.length;
@@ -601,6 +617,18 @@ export default function PlacementPage() {
               );
             })
           )}
+          {filteredJobs.length > 0 && (
+            <Card className="overflow-hidden">
+              <Pagination
+                page={pagedJobs.page}
+                pageSize={pagedJobs.pageSize}
+                totalItems={pagedJobs.totalItems}
+                onPageChange={setJobPage}
+                onPageSizeChange={setJobPageSize}
+                itemLabel="job openings"
+              />
+            </Card>
+          )}
         </div>
       )}
 
@@ -646,6 +674,7 @@ export default function PlacementPage() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
+          <div className="w-full min-w-0 overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
               <tr>
@@ -689,7 +718,7 @@ export default function PlacementPage() {
                   </td>
                 </tr>
               ) : (
-                filteredProfiles.map((pp) => (
+                pagedProfiles.items.map((pp) => (
                   <tr key={pp.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-4 py-3 font-semibold text-slate-800">{pp.student_name}</td>
                     <td className="px-4 py-3">
@@ -766,6 +795,15 @@ export default function PlacementPage() {
               )}
             </tbody>
           </table>
+          </div>
+          <Pagination
+            page={pagedProfiles.page}
+            pageSize={pagedProfiles.pageSize}
+            totalItems={pagedProfiles.totalItems}
+            onPageChange={setProfPage}
+            onPageSizeChange={setProfPageSize}
+            itemLabel="profiles"
+          />
         </CardContent>
       </Card>
 

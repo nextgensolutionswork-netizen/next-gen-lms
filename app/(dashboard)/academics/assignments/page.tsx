@@ -19,6 +19,8 @@ import {
   Archive,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,6 +86,12 @@ export default function AssignmentsPage() {
     }
     return submissions;
   }, [submissions, isStudent, isTrainer, currentStudent, visibleAssignments]);
+
+  const { page, pageSize, setPage, setPageSize } = usePagination();
+  const pagedSubmissions = React.useMemo(
+    () => paginateItems(visibleSubmissions, page, pageSize),
+    [visibleSubmissions, page, pageSize]
+  );
 
   // Modals state
   const [isAddModal, setIsAddModal] = React.useState(false);
@@ -682,6 +690,7 @@ export default function AssignmentsPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
@@ -697,7 +706,7 @@ export default function AssignmentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visibleSubmissions.map((sub) => {
+                  {pagedSubmissions.items.map((sub) => {
                     const asg = getSubAssignment(sub.assignment_id);
                     const maxMarksVal = asg?.maximum_marks || 100;
 
@@ -754,6 +763,15 @@ export default function AssignmentsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={pagedSubmissions.page}
+              pageSize={pagedSubmissions.pageSize}
+              totalItems={pagedSubmissions.totalItems}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="submissions"
+            />
+            </>
           )}
         </CardContent>
       </Card>

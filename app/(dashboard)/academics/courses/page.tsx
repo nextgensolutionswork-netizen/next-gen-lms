@@ -31,6 +31,8 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,6 +90,12 @@ export default function CoursesPage() {
     }
     return courses.filter((c) => canAccessCourse(user, c.id));
   }, [courses, user, role]);
+
+  const { page: coursePage, pageSize: coursePageSize, setPage: setCoursePage, setPageSize: setCoursePageSize } = usePagination();
+  const pagedCourses = React.useMemo(
+    () => paginateItems(allowedCourses, coursePage, coursePageSize),
+    [allowedCourses, coursePage, coursePageSize]
+  );
 
   // Selected Course Resolution (Defensive: never crashes if courses array is empty)
   const selectedCourse = React.useMemo(() => {
@@ -572,8 +580,9 @@ export default function CoursesPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {allowedCourses.map((crs) => (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {pagedCourses.items.map((crs) => (
             <div
               key={crs.id}
               onClick={() => setSelectedCourseId(crs.id)}
@@ -600,6 +609,17 @@ export default function CoursesPage() {
               </div>
             </div>
           ))}
+          </div>
+          <Card className="overflow-hidden">
+            <Pagination
+              page={pagedCourses.page}
+              pageSize={pagedCourses.pageSize}
+              totalItems={pagedCourses.totalItems}
+              onPageChange={setCoursePage}
+              onPageSizeChange={setCoursePageSize}
+              itemLabel="courses"
+            />
+          </Card>
         </div>
       )}
 

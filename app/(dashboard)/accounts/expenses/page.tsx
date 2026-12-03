@@ -22,6 +22,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Expense, ExpenseCategory, ExpenseStatus, PaymentMethod } from '@/types';
@@ -64,6 +66,16 @@ export default function ExpensesPage() {
   const [search, setSearch] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstExpFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstExpFilterRun.current) {
+      isFirstExpFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [categoryFilter, statusFilter, search, resetPage]);
+  const pagedExpenses = React.useMemo(() => paginateItems(expenses, page, pageSize), [expenses, page, pageSize]);
   const [isAddModal, setIsAddModal] = React.useState(false);
 
   // New Category Modal State
@@ -447,7 +459,7 @@ export default function ExpensesPage() {
                     </td>
                   </tr>
                 ) : (
-                  expenses.map((exp) => (
+                  pagedExpenses.items.map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-3 font-semibold text-blue-600">{exp.expense_code}</td>
                       <td className="px-4 py-3 text-slate-500">{formatDate(exp.expense_date)}</td>
@@ -565,6 +577,14 @@ export default function ExpensesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedExpenses.page}
+            pageSize={pagedExpenses.pageSize}
+            totalItems={pagedExpenses.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="expenses"
+          />
         </CardContent>
       </Card>
 

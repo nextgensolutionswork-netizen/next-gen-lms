@@ -253,7 +253,7 @@ export default function DashboardPage() {
             <span className="hidden sm:inline">Period:</span>
           </div>
 
-          <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 max-w-full bg-slate-100 p-0.5 rounded-lg">
             {(['today', 'week', 'month', 'last_month', 'all'] as const).map((period) => (
               <button
                 key={period}

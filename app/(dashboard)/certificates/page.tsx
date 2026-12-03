@@ -15,6 +15,8 @@ import {
   Flag,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -31,6 +33,11 @@ import { useAuth } from '@/components/providers/auth-provider';
 export default function CertificatesPage() {
   const { user, role, hasPermission } = useAuth();
   const [certificates, setCertificates] = React.useState<Certificate[]>(store.certificates || []);
+  const { page, pageSize, setPage, setPageSize } = usePagination();
+  const pagedCertificates = React.useMemo(
+    () => paginateItems(certificates, page, pageSize),
+    [certificates, page, pageSize]
+  );
   const [isGenerateModal, setIsGenerateModal] = React.useState(false);
   const [studentId, setStudentId] = React.useState(store.students?.[0]?.id || '');
   const [courseId, setCourseId] = React.useState(
@@ -218,7 +225,7 @@ export default function CertificatesPage() {
                   </td>
                 </tr>
               ) : (
-                certificates.map((cert) => {
+                pagedCertificates.items.map((cert) => {
                   const isRevoked = cert.is_valid === false || cert.status === 'Revoked' || cert.status === 'Fraudulent';
                   const isFraudulent = cert.status === 'Fraudulent';
                   return (
@@ -305,6 +312,14 @@ export default function CertificatesPage() {
             </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedCertificates.page}
+            pageSize={pagedCertificates.pageSize}
+            totalItems={pagedCertificates.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="certificates"
+          />
         </CardContent>
       </Card>
 

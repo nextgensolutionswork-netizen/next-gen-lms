@@ -19,6 +19,8 @@ import {
   Users,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -70,6 +72,16 @@ export default function AttendancePage() {
 
   const batch = store.batches.find((b) => b.id === selectedBatchId);
   const students = store.students.filter((s) => s.batch_id === selectedBatchId);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstAttBatchRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstAttBatchRun.current) {
+      isFirstAttBatchRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [selectedBatchId, resetPage]);
+  const pagedStudents = React.useMemo(() => paginateItems(students, page, pageSize), [students, page, pageSize]);
   const sessions = store.classSessions.filter((cs) => cs.batch_id === selectedBatchId);
 
   // Load / refresh attendance records
@@ -525,7 +537,7 @@ export default function AttendancePage() {
                     </td>
                   </tr>
                 ) : (
-                  students.map((stu) => {
+                  pagedStudents.items.map((stu) => {
                   const currentStatus = attendanceMap[stu.id] || 'Present';
                   const record = recordsMap[stu.id];
                   const source = record?.source || 'Manual';
@@ -617,6 +629,14 @@ export default function AttendancePage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedStudents.page}
+            pageSize={pagedStudents.pageSize}
+            totalItems={pagedStudents.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="students"
+          />
         </CardContent>
       </Card>
 

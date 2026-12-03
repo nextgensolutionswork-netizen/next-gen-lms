@@ -23,6 +23,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import {
@@ -488,6 +490,20 @@ export default function SapServersPage() {
     });
   }, [scopedAllocations, statusFilter, search, now]);
 
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstSapFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstSapFilterRun.current) {
+      isFirstSapFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [statusFilter, search, resetPage]);
+  const pagedAllocations = React.useMemo(
+    () => paginateItems(filteredAllocations, page, pageSize),
+    [filteredAllocations, page, pageSize]
+  );
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -806,6 +822,7 @@ export default function SapServersPage() {
               </p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
@@ -821,7 +838,7 @@ export default function SapServersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredAllocations.map((alloc) => {
+                  {pagedAllocations.items.map((alloc) => {
                     const isAllowedToView = canRevealPassword(alloc);
                     const isRevealed = isAllowedToView && Boolean(revealedPasswords[alloc.id]);
                     const effectiveStatus = getEffectiveSapAllocationStatus(alloc, { referenceDate: now });
@@ -963,6 +980,15 @@ export default function SapServersPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={pagedAllocations.page}
+              pageSize={pagedAllocations.pageSize}
+              totalItems={pagedAllocations.totalItems}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="allocations"
+            />
+            </>
           )}
         </CardContent>
       </Card>

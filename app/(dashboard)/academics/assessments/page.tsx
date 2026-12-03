@@ -19,6 +19,8 @@ import {
   Filter,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,6 +90,12 @@ export default function AssessmentsPage() {
     }
     return attempts;
   }, [attempts, isStudent, isTrainer, currentStudent, visibleQuizzes]);
+
+  const { page, pageSize, setPage, setPageSize } = usePagination();
+  const pagedAttempts = React.useMemo(
+    () => paginateItems(visibleAttempts, page, pageSize),
+    [visibleAttempts, page, pageSize]
+  );
 
   // Modals state
   const [isAddQuizModal, setIsAddQuizModal] = React.useState(false);
@@ -695,6 +703,7 @@ export default function AssessmentsPage() {
           {visibleAttempts.length === 0 ? (
             <p className="p-4 text-xs text-slate-400 italic">No exam attempts recorded yet.</p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
@@ -708,7 +717,7 @@ export default function AssessmentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visibleAttempts.map((att) => (
+                  {pagedAttempts.items.map((att) => (
                     <tr key={att.id} className="hover:bg-slate-50 transition-colors">
                       {!isStudent && <td className="px-4 py-3 font-semibold text-slate-800">{att.student_name}</td>}
                       <td className="px-4 py-3 text-slate-700 font-medium">{att.quiz_title}</td>
@@ -725,6 +734,15 @@ export default function AssessmentsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={pagedAttempts.page}
+              pageSize={pagedAttempts.pageSize}
+              totalItems={pagedAttempts.totalItems}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="attempts"
+            />
+            </>
           )}
         </CardContent>
       </Card>

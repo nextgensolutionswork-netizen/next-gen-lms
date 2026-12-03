@@ -18,6 +18,8 @@ import {
   Search,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -96,6 +98,11 @@ export default function BatchesPage() {
       (b) => canAccessBatch(user, b.id) || matchesTrainerId(b.trainer_id, user?.id)
     );
   }, [batches, user]);
+
+  const { page: batchPage, pageSize: batchPageSize, setPage: setBatchPage, setPageSize: setBatchPageSize } = usePagination({ paramPrefix: 'b_' });
+  const { page: auditPage, pageSize: auditPageSize, setPage: setAuditPage, setPageSize: setAuditPageSize } = usePagination({ paramPrefix: 'a_' });
+  const pagedBatches = React.useMemo(() => paginateItems(visibleBatches, batchPage, batchPageSize), [visibleBatches, batchPage, batchPageSize]);
+  const pagedTransferAudits = React.useMemo(() => paginateItems(transferAudits, auditPage, auditPageSize), [transferAudits, auditPage, auditPageSize]);
 
   // New Batch form state
   const [batchCode, setBatchCode] = React.useState('');
@@ -458,8 +465,9 @@ export default function BatchesPage() {
           )}
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {visibleBatches.map((b) => (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {pagedBatches.items.map((b) => (
             <Card
               key={b.id}
               onClick={() => openRoster(b)}
@@ -573,6 +581,17 @@ export default function BatchesPage() {
               </CardContent>
             </Card>
           ))}
+          </div>
+          <Card className="overflow-hidden">
+            <Pagination
+              page={pagedBatches.page}
+              pageSize={pagedBatches.pageSize}
+              totalItems={pagedBatches.totalItems}
+              onPageChange={setBatchPage}
+              onPageSizeChange={setBatchPageSize}
+              itemLabel="batches"
+            />
+          </Card>
         </div>
       )}
 
@@ -591,6 +610,7 @@ export default function BatchesPage() {
           {transferAudits.length === 0 ? (
             <p className="p-4 text-xs text-slate-400 italic">No student transfers recorded yet.</p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
@@ -604,7 +624,7 @@ export default function BatchesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {transferAudits.map((aud) => (
+                  {pagedTransferAudits.items.map((aud) => (
                     <tr key={aud.id} className="hover:bg-slate-50/50">
                       <td className="px-4 py-2.5 font-bold text-slate-800">{aud.student_name}</td>
                       <td className="px-4 py-2.5 text-slate-600">{aud.from_batch_name}</td>
@@ -617,6 +637,15 @@ export default function BatchesPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={pagedTransferAudits.page}
+              pageSize={pagedTransferAudits.pageSize}
+              totalItems={pagedTransferAudits.totalItems}
+              onPageChange={setAuditPage}
+              onPageSizeChange={setAuditPageSize}
+              itemLabel="transfers"
+            />
+            </>
           )}
         </CardContent>
       </Card>

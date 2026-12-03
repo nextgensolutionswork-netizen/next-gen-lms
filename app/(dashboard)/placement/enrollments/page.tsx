@@ -33,6 +33,8 @@ import {
   Plus,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,6 +68,11 @@ import { useAuth } from '@/components/providers/auth-provider';
 export default function PlacementEnrollmentsPage() {
   const { user, role, hasPermission } = useAuth();
   const [enrollments, setEnrollments] = React.useState<PlacementEnrollment[]>([]);
+  const { page, pageSize, setPage, setPageSize } = usePagination();
+  const pagedEnrollments = React.useMemo(
+    () => paginateItems(enrollments, page, pageSize),
+    [enrollments, page, pageSize]
+  );
   const [loading, setLoading] = React.useState(true);
 
   const canManage =
@@ -669,7 +676,7 @@ export default function PlacementEnrollmentsPage() {
                   </td>
                 </tr>
               ) : (
-                enrollments.map((enr) => {
+                pagedEnrollments.items.map((enr) => {
                   const verifiedDocs = enr.documents?.filter((d) => d.is_verified).length || 0;
                   const totalDocs = enr.documents?.length || 0;
 
@@ -848,6 +855,14 @@ export default function PlacementEnrollmentsPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={pagedEnrollments.page}
+          pageSize={pagedEnrollments.pageSize}
+          totalItems={pagedEnrollments.totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="enrollments"
+        />
       </Card>
 
       {/* ========================================================================= */}

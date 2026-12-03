@@ -26,6 +26,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableSkeleton } from '@/components/ui/skeleton';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { PhoneInput } from '@/components/ui/phone-input';
@@ -97,7 +99,10 @@ export default function LeadsPage() {
   const router = useRouter();
   const { user, role, hasPermission } = useAuth();
   const [leadSnapshot, setLeadSnapshot] = React.useState<{ owner?: string; rows: Lead[] }>({ rows: [] });
-  const leads = leadSnapshot.owner === user?.id ? leadSnapshot.rows : [];
+  const leads = React.useMemo(
+    () => (leadSnapshot.owner === user?.id ? leadSnapshot.rows : []),
+    [leadSnapshot, user?.id]
+  );
   const [admissions, setAdmissions] = React.useState<Admission[]>(() => store.admissions || []);
   const [admissionsLoading, setAdmissionsLoading] = React.useState<boolean>(true);
   const [creatorFilter, setCreatorFilter] = React.useState('');
@@ -119,6 +124,29 @@ export default function LeadsPage() {
   const [selectedTrainingMode, setSelectedTrainingMode] = React.useState<string>('All');
   const [selectedSource, setSelectedSource] = React.useState<string>('All');
   const [selectedInstituteFilter, setSelectedInstituteFilter] = React.useState<string>('All');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [
+    debouncedSearch,
+    selectedStage,
+    selectedTrainingMode,
+    selectedSource,
+    selectedInstituteFilter,
+    creatorFilter,
+    salespersonFilter,
+    courseFilter,
+    teamFilter,
+    dateFrom,
+    dateTo,
+    resetPage,
+  ]);
+  const pagedLeads = React.useMemo(() => paginateItems(leads, page, pageSize), [leads, page, pageSize]);
   const [activeInstitutes, setActiveInstitutes] = React.useState<InstituteBrand[]>(() => getInstitutes({ activeOnly: true }));
   const [instituteId, setInstituteId] = React.useState<string>('');
   const [instituteError, setInstituteError] = React.useState<string>('');
@@ -951,10 +979,11 @@ export default function LeadsPage() {
   };
 
   const handleToggleSelectAll = () => {
-    if (leads.length > 0 && leads.every((l) => selectedLeadIds.includes(l.id))) {
-      setSelectedLeadIds([]);
+    const pageIds = pagedLeads.items.map((l) => l.id);
+    if (pageIds.length > 0 && pageIds.every((id) => selectedLeadIds.includes(id))) {
+      setSelectedLeadIds((prev) => prev.filter((id) => !pageIds.includes(id)));
     } else {
-      setSelectedLeadIds(leads.map((l) => l.id));
+      setSelectedLeadIds((prev) => Array.from(new Set([...prev, ...pageIds])));
     }
   };
 
@@ -1320,9 +1349,33 @@ export default function LeadsPage() {
       {/* Bulk Actions Toolbar */}
       {selectedLeadIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs">
-          <div className="flex items-center space-x-2 font-semibold text-blue-900">
+          <div className="flex flex-wrap items-center gap-2 font-semibold text-blue-900">
             <Users className="h-4 w-4 text-blue-600" />
-            <span>{selectedLeadIds.length} lead(s) selected</span>
+            <span>
+              {selectedLeadIds.length} lead(s) selected
+              {selectedLeadIds.length === leads.length && leads.length > pagedLeads.items.length
+                ? ' (all matching)'
+                : pagedLeads.items.length > 0 &&
+                  pagedLeads.items.every((l) => selectedLeadIds.includes(l.id))
+                ? ' (current page)'
+                : ''}
+            </span>
+            {leads.length > pagedLeads.items.length && selectedLeadIds.length < leads.length && (
+              <button
+                type="button"
+                onClick={() => setSelectedLeadIds(leads.map((l) => l.id))}
+                className="text-[#0A6ED1] hover:underline font-semibold"
+              >
+                Select all {leads.length} matching leads
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedLeadIds([])}
+              className="text-slate-500 hover:text-slate-800 underline font-normal"
+            >
+              Clear
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1388,16 +1441,17 @@ export default function LeadsPage() {
       )}
 
       {/* Leads Table */}
-      <Card>
+      <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="w-full min-w-0 overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="px-3.5 py-2.5 w-10">
                     <input
                       type="checkbox"
-                      checked={leads.length > 0 && leads.every((l) => selectedLeadIds.includes(l.id))}
+                      aria-label="Select all leads on current page"
+                      checked={pagedLeads.items.length > 0 && pagedLeads.items.every((l) => selectedLeadIds.includes(l.id))}
                       onChange={handleToggleSelectAll}
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-3.5 w-3.5"
                     />
@@ -1427,7 +1481,7 @@ export default function LeadsPage() {
                     </td>
                   </tr>
                 ) : (
-                  leads.map((lead) => {
+                  pagedLeads.items.map((lead) => {
                     const conversionInfo = (lead as any).conversion_info || classifyLeadConversion(lead, admissions);
                     const isSelected = selectedLeadIds.includes(lead.id);
                     const waCode = lead.whatsapp_country_code || lead.country_code || '+91';
@@ -1650,6 +1704,14 @@ export default function LeadsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedLeads.page}
+            pageSize={pagedLeads.pageSize}
+            totalItems={pagedLeads.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="leads"
+          />
         </CardContent>
       </Card>
 

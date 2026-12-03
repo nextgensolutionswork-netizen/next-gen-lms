@@ -23,6 +23,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
@@ -141,6 +143,17 @@ export default function ReceiptsListPage() {
       setVoidError(err.message || 'Failed to void receipt.');
     }
   };
+
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, resetPage]);
+  const pagedReceipts = React.useMemo(() => paginateItems(filteredReceipts, page, pageSize), [filteredReceipts, page, pageSize]);
 
   if (!canAccessReceipts) {
     return (
@@ -354,7 +367,7 @@ export default function ReceiptsListPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredReceipts.map((r) => {
+                  pagedReceipts.items.map((r) => {
                     const isVoid = r.status === 'Void';
                     return (
                       <tr key={r.id} className="hover:bg-slate-50 transition-colors">
@@ -475,6 +488,14 @@ export default function ReceiptsListPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedReceipts.page}
+            pageSize={pagedReceipts.pageSize}
+            totalItems={pagedReceipts.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="receipts"
+          />
         </CardContent>
       </Card>
 

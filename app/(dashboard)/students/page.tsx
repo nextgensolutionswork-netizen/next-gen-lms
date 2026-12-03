@@ -26,6 +26,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableSkeleton } from '@/components/ui/skeleton';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { BulkImportModal } from '@/components/bulk-import-modal';
 import { store } from '@/lib/services/data-store';
 import { Student } from '@/types';
@@ -66,8 +68,7 @@ export default function StudentsListPage() {
   const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
 
   // Pagination State
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(10);
+  const { page: currentPage, pageSize, setPage: setCurrentPage, setPageSize, resetPage } = usePagination();
 
   const refreshList = () => {
     void reload();
@@ -127,21 +128,21 @@ export default function StudentsListPage() {
   }, [allStudents, courseFilter, batchFilter, statusFilter, instituteFilter, search]);
 
   // Reset page to 1 when filters change
+  const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
-    const timer = setTimeout(() => {
-      setCurrentPage(1);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [search, courseFilter, batchFilter, statusFilter, pageSize]);
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, courseFilter, batchFilter, statusFilter, instituteFilter, resetPage]);
 
   // Pagination computations
-  const totalStudents = filteredStudents.length;
-  const totalPages = Math.ceil(totalStudents / pageSize) || 1;
-  const startIndex = (currentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, totalStudents);
-  const paginatedStudents = React.useMemo(() => {
-    return filteredStudents.slice(startIndex, startIndex + pageSize);
-  }, [filteredStudents, startIndex, pageSize]);
+  const paged = React.useMemo(
+    () => paginateItems(filteredStudents, currentPage, pageSize),
+    [filteredStudents, currentPage, pageSize]
+  );
+  const paginatedStudents = paged.items;
 
   // Available batches for current course filter
   const availableBatches = React.useMemo(() => {
@@ -522,61 +523,14 @@ export default function StudentsListPage() {
           </div>
 
           {/* Pagination Footer */}
-          {filteredStudents.length > 0 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-600 bg-slate-50/50">
-              <div className="flex flex-wrap items-center gap-2 max-w-full">
-                <span>
-                  Showing <strong>{startIndex + 1}</strong> to <strong>{endIndex}</strong> of{' '}
-                  <strong>{totalStudents}</strong> students
-                </span>
-                <span className="text-slate-300">|</span>
-                <div className="flex flex-wrap items-center gap-1 max-w-full">
-                  <span className="text-slate-500">Per page:</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="text-xs bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-700 font-medium"
-                  >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1 max-w-full">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="h-7 w-7 p-0 flex items-center justify-center"
-                  title="Previous Page"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </Button>
-
-                <span className="px-2 font-medium">
-                  Page {currentPage} of {totalPages}
-                </span>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="h-7 w-7 p-0 flex items-center justify-center"
-                  title="Next Page"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            page={paged.page}
+            pageSize={paged.pageSize}
+            totalItems={paged.totalItems}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="students"
+          />
         </CardContent>
       </Card>
 

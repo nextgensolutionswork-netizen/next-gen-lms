@@ -22,6 +22,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
@@ -82,8 +84,7 @@ export default function StudentPaymentDueDatesPage() {
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
   const [startDate, setStartDate] = React.useState<string>('');
   const [endDate, setEndDate] = React.useState<string>('');
-  const [page, setPage] = React.useState<number>(1);
-  const [pageSize, setPageSize] = React.useState<number>(10);
+  const { page, pageSize, setPage, setPageSize } = usePagination();
   const [refreshTick, setRefreshTick] = React.useState<number>(0);
 
   // Debounce search input
@@ -93,7 +94,7 @@ export default function StudentPaymentDueDatesPage() {
       setPage(1); // Reset to page 1 on new search
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, setPage]);
 
   // Reset page when filter changes
   const handleStatusFilterChange = (status: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled') => {
@@ -593,60 +594,14 @@ export default function StudentPaymentDueDatesPage() {
           )}
 
           {/* Pagination Controls */}
-          {pagination.totalPages > 1 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-3 text-xs">
-              <div className="text-slate-500">
-                Showing {(pagination.page - 1) * pagination.pageSize + 1} to{' '}
-                {Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of{' '}
-                {pagination.totalItems} obligations
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1 text-slate-500 mr-2">
-                  <span>Per page:</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setPage(1);
-                    }}
-                    aria-label="Items per page"
-                    className="border border-slate-200 rounded px-1.5 py-0.5 text-xs bg-white text-slate-700"
-                  >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                  </select>
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={pagination.page <= 1}
-                  className="h-7 px-2 text-xs"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Prev</span>
-                </Button>
-
-                <span className="px-2 font-medium text-slate-700">
-                  Page {pagination.page} of {pagination.totalPages}
-                </span>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-                  disabled={pagination.page >= pagination.totalPages}
-                  className="h-7 px-2 text-xs"
-                >
-                  <span className="hidden sm:inline">Next</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={pagination.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="obligations"
+          />
         </CardContent>
       </Card>
     </div>

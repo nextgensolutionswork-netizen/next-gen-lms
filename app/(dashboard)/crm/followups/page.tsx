@@ -34,6 +34,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage } from '@/types';
@@ -203,6 +205,21 @@ export default function FollowupsPage() {
       return dateA.localeCompare(dateB);
     });
   }, [filteredFollowups, getUrgency]);
+
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [stageFilter, urgencyFilter, counsellorFilter, search, resetPage]);
+
+  const pagedFollowups = React.useMemo(
+    () => paginateItems(filteredFollowups, page, pageSize),
+    [filteredFollowups, page, pageSize]
+  );
 
   const handleOpenLogModal = (lead: Lead) => {
     setSelectedLead(lead);
@@ -931,8 +948,9 @@ export default function FollowupsPage() {
         </Card>
       ) : (
         /* Cards View (Grid) */
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredFollowups.map((lead) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {pagedFollowups.items.map((lead) => {
             const urgency = getUrgency(lead);
             const isOverdue = urgency === 'overdue';
             const isToday = urgency === 'today';
@@ -1057,6 +1075,17 @@ export default function FollowupsPage() {
               </Card>
             );
           })}
+          </div>
+          <Card className="overflow-hidden">
+            <Pagination
+              page={pagedFollowups.page}
+              pageSize={pagedFollowups.pageSize}
+              totalItems={pagedFollowups.totalItems}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="follow-ups"
+            />
+          </Card>
         </div>
       )}
 

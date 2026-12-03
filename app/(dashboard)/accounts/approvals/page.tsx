@@ -12,6 +12,8 @@ import {
 } from '@/lib/services/payment-entry-rules';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
 import {
   IndianRupee,
@@ -463,6 +465,33 @@ export default function FeeApprovalsPage() {
       return true;
     });
   }, [payments, activePaymentTab, paymentSearchQuery]);
+
+  const { page: feePage, pageSize: feePageSize, setPage: setFeePage, setPageSize: setFeePageSize, resetPage: resetFeePage } = usePagination({ paramPrefix: 'f_' });
+  const { page: payPage, pageSize: payPageSize, setPage: setPayPage, setPageSize: setPayPageSize, resetPage: resetPayPage } = usePagination({ paramPrefix: 'p_' });
+  const isFirstFeeFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFeeFilterRun.current) {
+      isFirstFeeFilterRun.current = false;
+      return;
+    }
+    resetFeePage();
+  }, [activeTab, searchQuery, resetFeePage]);
+  const isFirstPayFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstPayFilterRun.current) {
+      isFirstPayFilterRun.current = false;
+      return;
+    }
+    resetPayPage();
+  }, [activePaymentTab, paymentSearchQuery, resetPayPage]);
+  const pagedFees = React.useMemo(
+    () => paginateItems(filteredFees, feePage, feePageSize),
+    [filteredFees, feePage, feePageSize]
+  );
+  const pagedPayments = React.useMemo(
+    () => paginateItems(filteredPayments, payPage, payPageSize),
+    [filteredPayments, payPage, payPageSize]
+  );
 
   // Separation of duties helper:
   // Is current user the creator/submitter of selected fee?
@@ -1387,7 +1416,7 @@ export default function FeeApprovalsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredFees.map((fee) => {
+                  pagedFees.items.map((fee) => {
                     const isOwnSubmission = isCreatorOfFee(fee);
                     const canAccountantAct = canApproveFees && !isOwnSubmission;
 
@@ -1622,6 +1651,14 @@ export default function FeeApprovalsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedFees.page}
+            pageSize={pagedFees.pageSize}
+            totalItems={pagedFees.totalItems}
+            onPageChange={setFeePage}
+            onPageSizeChange={setFeePageSize}
+            itemLabel="fee proposals"
+          />
         </CardContent>
       </Card>
     </div>
@@ -1778,7 +1815,7 @@ export default function FeeApprovalsPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredPayments.map((p) => {
+                      pagedPayments.items.map((p) => {
                         const isOwn = isOwnRecordedPayment(p);
                         const canAccountantVerify =
                           (role === 'accountant' || role === 'admin' || role === 'super_admin') &&
@@ -2175,6 +2212,14 @@ export default function FeeApprovalsPage() {
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                page={pagedPayments.page}
+                pageSize={pagedPayments.pageSize}
+                totalItems={pagedPayments.totalItems}
+                onPageChange={setPayPage}
+                onPageSizeChange={setPayPageSize}
+                itemLabel="payments"
+              />
             </CardContent>
           </Card>
         </div>

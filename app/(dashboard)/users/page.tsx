@@ -23,6 +23,8 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableSkeleton } from '@/components/ui/skeleton';
@@ -126,6 +128,20 @@ export default function UsersPage() {
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [users, search, roleFilter, statusFilter]);
+
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstUserFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstUserFilterRun.current) {
+      isFirstUserFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, roleFilter, statusFilter, resetPage]);
+  const pagedUsers = React.useMemo(
+    () => paginateItems(filteredUsers, page, pageSize),
+    [filteredUsers, page, pageSize]
+  );
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -559,7 +575,7 @@ export default function UsersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((u) => {
+                  pagedUsers.items.map((u) => {
                     const assignedCourses = (u.assigned_course_ids || [])
                       .map((id) => (store.courses || []).find((c) => c.id === id)?.course_name)
                       .filter(Boolean);
@@ -726,6 +742,14 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedUsers.page}
+            pageSize={pagedUsers.pageSize}
+            totalItems={pagedUsers.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="users"
+          />
         </CardContent>
       </Card>
 

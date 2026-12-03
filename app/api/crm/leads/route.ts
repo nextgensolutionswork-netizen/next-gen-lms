@@ -56,6 +56,24 @@ export async function GET(request: NextRequest) {
         { headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
+    const pageParam = request.nextUrl.searchParams.get('page');
+    const pageSizeParam = request.nextUrl.searchParams.get('page_size');
+    if (pageParam !== null || pageSizeParam !== null) {
+      const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 10));
+      const totalItems = leads.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
+      const startIndex = (page - 1) * pageSize;
+      const pagedLeads = leads.slice(startIndex, startIndex + pageSize);
+      return NextResponse.json(
+        {
+          success: true,
+          leads: pagedLeads,
+          pagination: { page, pageSize, totalItems, totalPages },
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
     return NextResponse.json({ success: true, leads }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err: any) {
     return failure(err);

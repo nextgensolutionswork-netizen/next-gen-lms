@@ -72,6 +72,8 @@ import {
   dispatchStudentWelcomeNotification,
 } from '@/lib/services/onboarding-client';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 
 export default function OnboardingPage() {
   const { user, role } = useAuth();
@@ -92,6 +94,16 @@ export default function OnboardingPage() {
   const [courseFilter, setCourseFilter] = React.useState<string>('All');
   const [staffFilter, setStaffFilter] = React.useState<string>('All');
   const [isLoading, setIsLoading] = React.useState(true);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, statusFilter, courseFilter, staffFilter, resetPage]);
+  const pagedCases = React.useMemo(() => paginateItems(cases, page, pageSize), [cases, page, pageSize]);
   const [activeViewTab, setActiveViewTab] = React.useState<'cases' | 'performance'>('cases');
   const [staffPerformance, setStaffPerformance] = React.useState<OnboardingStaffPerformance[]>([]);
   const [unbackfilledCount, setUnbackfilledCount] = React.useState<number>(0);
@@ -815,7 +827,7 @@ export default function OnboardingPage() {
                         </td>
                       </tr>
                     ) : (
-                      cases.map((c) => {
+                      pagedCases.items.map((c) => {
                         const checklistItems = Object.values(c.checklist);
                         const completedCount = checklistItems.filter((i) => i.completed).length;
                         const totalCount = checklistItems.length;
@@ -951,6 +963,14 @@ export default function OnboardingPage() {
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                page={pagedCases.page}
+                pageSize={pagedCases.pageSize}
+                totalItems={pagedCases.totalItems}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="cases"
+              />
             </CardContent>
           </Card>
         </>
@@ -1215,6 +1235,14 @@ export default function OnboardingPage() {
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                page={pagedCases.page}
+                pageSize={pagedCases.pageSize}
+                totalItems={pagedCases.totalItems}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="cases"
+              />
             </CardContent>
           </Card>
         </div>

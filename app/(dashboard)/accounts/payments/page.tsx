@@ -16,6 +16,8 @@ import {
   validateNextDueDate,
 } from '@/lib/services/payment-entry-rules';
 import { FileUpload } from '@/components/ui/file-upload';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
 import {
   CreditCard,
@@ -339,6 +341,26 @@ export default function PaymentsPage() {
         p.recorded_by_name?.toLowerCase().includes(q)
     );
   }, [studentPayments, search, instituteFilter, feeCategoryFilter]);
+
+  const { page: centPage, pageSize: centPageSize, setPage: setCentPage, setPageSize: setCentPageSize, resetPage: resetCentPage } = usePagination({ paramPrefix: 'c_' });
+  const { page: histPage, pageSize: histPageSize, setPage: setHistPage, setPageSize: setHistPageSize, resetPage: resetHistPage } = usePagination({ paramPrefix: 'h_' });
+  const isFirstPayFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstPayFilterRun.current) {
+      isFirstPayFilterRun.current = false;
+      return;
+    }
+    resetCentPage();
+    resetHistPage();
+  }, [search, instituteFilter, feeCategoryFilter, resetCentPage, resetHistPage]);
+  const pagedStudentPayments = React.useMemo(
+    () => paginateItems(filteredStudentPayments, centPage, centPageSize),
+    [filteredStudentPayments, centPage, centPageSize]
+  );
+  const pagedHistoricalPayments = React.useMemo(
+    () => paginateItems(filteredPayments, histPage, histPageSize),
+    [filteredPayments, histPage, histPageSize]
+  );
 
   // Handle Record Payment via centralized FeeWorkflowService
   const handleRecordFeePayment = async (e: React.FormEvent) => {
@@ -836,7 +858,7 @@ export default function PaymentsPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredStudentPayments.map((p) => {
+                    pagedStudentPayments.items.map((p) => {
                       const isAccountant =
                         role === 'accountant' || role === 'super_admin' || role === 'admin';
                       const isOwnRecorded =
@@ -988,6 +1010,14 @@ export default function PaymentsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={pagedStudentPayments.page}
+              pageSize={pagedStudentPayments.pageSize}
+              totalItems={pagedStudentPayments.totalItems}
+              onPageChange={setCentPage}
+              onPageSizeChange={setCentPageSize}
+              itemLabel="payments"
+            />
           </CardContent>
         </Card>
       )}
@@ -1021,7 +1051,7 @@ export default function PaymentsPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredPayments.map((p) => {
+                      pagedHistoricalPayments.items.map((p) => {
                         const receipt = (store.receipts || []).find(
                           (r) => r.payment_id === p.id || (p.receipt_number && r.receipt_number === p.receipt_number)
                         );
@@ -1106,6 +1136,14 @@ export default function PaymentsPage() {
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                page={pagedHistoricalPayments.page}
+                pageSize={pagedHistoricalPayments.pageSize}
+                totalItems={pagedHistoricalPayments.totalItems}
+                onPageChange={setHistPage}
+                onPageSizeChange={setHistPageSize}
+                itemLabel="transactions"
+              />
             </CardContent>
           </Card>
         </div>

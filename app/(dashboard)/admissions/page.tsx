@@ -39,6 +39,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { FileUpload } from '@/components/ui/file-upload';
@@ -137,6 +139,19 @@ export default function AdmissionsPage() {
     [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]
   );
   const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || counsellorFilter !== 'All' || periodFilter !== 'all');
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const isFirstFilterRun = React.useRef(true);
+  React.useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
+    resetPage();
+  }, [search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange, resetPage]);
+  const pagedAdmissions = React.useMemo(
+    () => paginateItems(admissions, page, pageSize),
+    [admissions, page, pageSize]
+  );
 
   const canAccessAdmissions =
     hasPermission('admissions:read') ||
@@ -1095,7 +1110,7 @@ export default function AdmissionsPage() {
                     </td>
                   </tr>
                 ) : (
-                  admissions.map((adm) => {
+                  pagedAdmissions.items.map((adm) => {
                   const resolved = resolveState(adm.state_code || adm.state || adm.city || adm.address);
                   const isIntra = resolved.code === '36';
                   const matchingStudent = (store.students || []).find(
@@ -1293,6 +1308,14 @@ export default function AdmissionsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pagedAdmissions.page}
+            pageSize={pagedAdmissions.pageSize}
+            totalItems={pagedAdmissions.totalItems}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="admissions"
+          />
         </CardContent>
       </Card>
 

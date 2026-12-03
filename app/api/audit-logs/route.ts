@@ -61,6 +61,21 @@ export async function GET(req: NextRequest) {
 
     const allowedLeadIds = new Set((await getLeads({}, authUser)).map(l => l.id));
     const visibleLogs = (store.auditLogs || []).filter(l => l.module?.toUpperCase() !== 'CRM' || allowedLeadIds.has(l.record_id));
+    const pageParam = req.nextUrl.searchParams.get('page');
+    const pageSizeParam = req.nextUrl.searchParams.get('page_size');
+    if (pageParam !== null || pageSizeParam !== null) {
+      const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 10));
+      const totalItems = visibleLogs.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
+      const startIndex = (page - 1) * pageSize;
+      return NextResponse.json({
+        success: true,
+        logs: visibleLogs.slice(startIndex, startIndex + pageSize),
+        total: totalItems,
+        pagination: { page, pageSize, totalItems, totalPages },
+      });
+    }
     return NextResponse.json({
       success: true,
       logs: visibleLogs,
