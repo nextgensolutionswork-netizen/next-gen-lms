@@ -59,6 +59,7 @@ export default function DashboardPage() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const reqId = ++requestSeqRef.current;
+    setIsMetricsLoading(true);
 
     const params = new URLSearchParams({
       period: filterPeriod,
@@ -95,8 +96,11 @@ export default function DashboardPage() {
   }, [user, filterPeriod, customDateRange, filterCourse, filterInstitute]);
 
   React.useEffect(() => {
-    loadDashboardData();
+    const timer = setTimeout(() => {
+      loadDashboardData();
+    }, 100);
     return () => {
+      clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
   }, [loadDashboardData]);

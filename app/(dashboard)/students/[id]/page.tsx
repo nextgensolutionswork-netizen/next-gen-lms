@@ -132,6 +132,25 @@ export default function StudentDetailsPage() {
   // Certificate Issuance state
   const [isIssuingCert, setIsIssuingCert] = React.useState(false);
   const [certMsg, setCertMsg] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [sapAllocations, setSapAllocations] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    const targetStudentId = data?.student?.id;
+    if (!targetStudentId) return;
+    let active = true;
+    fetch('/api/academics/sap-allocations', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.success || !Array.isArray(json.allocations)) return;
+        setSapAllocations(json.allocations.filter((a: any) => a.student_id === targetStudentId));
+      })
+      .catch(() => {
+        // Non-SAP roles (e.g. counsellor/accountant) do not have SAP credential API access
+      });
+    return () => {
+      active = false;
+    };
+  }, [data?.student?.id]);
 
   // Edit Personal Details Modal state (Alternate Mobile Number & Photo)
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = React.useState(false);
@@ -995,8 +1014,8 @@ export default function StudentDetailsPage() {
                 </div>
                 <div>
                   <p className="text-slate-400 uppercase font-semibold text-[10px]">Batch Assignment</p>
-                  <p className="text-slate-800 font-bold text-sm mt-0.5">{batch?.batch_name || 'SAP Morning Batch'}</p>
-                  <p className="text-slate-500 mt-0.5">Trainer: {batch?.trainer_name || 'Faculty Lead'}</p>
+                  <p className="text-slate-800 font-bold text-sm mt-0.5">{batch?.batch_name || 'Batch Not Assigned'}</p>
+                  <p className="text-slate-500 mt-0.5">Trainer: {batch?.trainer_name || 'Not Assigned'}</p>
                 </div>
               </div>
 
@@ -1015,7 +1034,9 @@ export default function StudentDetailsPage() {
                 </div>
                 <div className="p-3 bg-blue-50 border border-blue-100 rounded-lg">
                   <p className="text-blue-600 font-semibold text-[11px]">Training Mode</p>
-                  <p className="text-slate-800 font-bold mt-1 text-xs">{admission?.training_mode || 'Online'}</p>
+                  <p className="text-slate-800 font-bold mt-1 text-xs">
+                    {admission?.training_mode || student?.training_mode || 'Not Specified'}
+                  </p>
                 </div>
                 <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg">
                   <p className="text-purple-600 font-semibold text-[11px]">Education</p>
@@ -1071,6 +1092,59 @@ export default function StudentDetailsPage() {
                   </Button>
                 </Link>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-3">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between">
+              <CardTitle className="text-sm">SAP Server Entitlements</CardTitle>
+              <Badge variant="outline" className="text-[10px]">
+                {sapAllocations.length} Entitlement{sapAllocations.length === 1 ? '' : 's'}
+              </Badge>
+            </CardHeader>
+            <CardContent className="text-xs">
+              {sapAllocations.length === 0 ? (
+                <p className="text-slate-500 italic">
+                  No SAP server entitlements visible for this student or current role.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {sapAllocations.map((alloc: any) => {
+                    const todayYmd = new Date().toISOString().slice(0, 10);
+                    const daysLeft =
+                      alloc.valid_to && alloc.valid_to >= todayYmd
+                        ? Math.ceil((Date.parse(`${alloc.valid_to}T00:00:00Z`) - Date.parse(`${todayYmd}T00:00:00Z`)) / 86400000)
+                        : 0;
+                    const planLabel =
+                      alloc.server_type === 'SAP_ECC' || alloc.sid === 'DEV'
+                        ? 'SAP ECC (3 Months Complimentary)'
+                        : alloc.server_type === 'SAP_S4HANA' || alloc.sid === 'S4H'
+                        ? 'SAP S/4HANA (1 Month Complimentary)'
+                        : alloc.system_name || alloc.sid;
+                    return (
+                      <div key={alloc.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800">{planLabel}</span>
+                          <Badge variant={alloc.status === 'Pending Allocation' ? 'warning' : 'success'} className="text-[10px]">
+                            {alloc.status}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                          <span>Type: <strong>{alloc.is_complimentary ? 'Complimentary (₹0)' : 'Paid'}</strong></span>
+                          <span>Activation: <strong>{alloc.activated_at ? formatDate(alloc.activated_at) : alloc.valid_from ? formatDate(alloc.valid_from) : 'Pending Activation'}</strong></span>
+                          <span>Expiry: <strong>{alloc.valid_to ? formatDate(alloc.valid_to) : 'Pending'}</strong></span>
+                          <span>Remaining: <strong>{alloc.valid_to ? `${daysLeft}d` : `${alloc.entitlement_months || (alloc.sid === 'DEV' ? 3 : 1)}m unactivated`}</strong></span>
+                        </div>
+                        {Array.isArray(alloc.applied_payment_ids) && alloc.applied_payment_ids.length > 0 && (
+                          <p className="text-[10px] text-indigo-700">
+                            Renewals applied: {alloc.applied_payment_ids.length} payment(s)
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1187,7 +1261,9 @@ export default function StudentDetailsPage() {
                 <CardHeader className="pb-3 border-b border-slate-100">
                   <div className="flex items-center justify-between">
                     <div>
-                      <CardTitle className="text-base">10-Point Onboarding Verification Checklist</CardTitle>
+                      <CardTitle className="text-base">
+                        {Object.keys(onboardingCase.checklist).length}-Point Onboarding Verification Checklist
+                      </CardTitle>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Mandatory compliance and verification gates required before final academic handover.
                       </p>
@@ -1818,7 +1894,9 @@ export default function StudentDetailsPage() {
                 <h4 className="text-xl font-bold text-emerald-700 mt-1">
                   {formatINR(authoritativeFinancials.paidAmount)}
                 </h4>
-                <p className="text-[11px] text-emerald-600 mt-0.5 font-medium">Financially cleared</p>
+                <p className="text-[11px] text-emerald-600 mt-0.5 font-medium">
+                  {authoritativeFinancials.outstandingDue <= 0 ? 'Financially Cleared' : 'Course Fee Verified'}
+                </p>
               </CardContent>
             </Card>
 
@@ -2370,6 +2448,13 @@ export default function StudentDetailsPage() {
                     const defMonths = SAP_SERVER_PRICING[nextType].unitMonths;
                     setPayServerMonths(defMonths);
                     setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+                  } else if (val === 'REJOINING_FEE') {
+                    setPayServerType('');
+                    setPayAmount(0);
+                  } else {
+                    setPayServerType('');
+                    const matchedFee = studentFees.find((f: any) => f.id === val);
+                    setPayAmount(matchedFee ? matchedFee.outstanding_amount : 0);
                   }
                 }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
@@ -2430,7 +2515,7 @@ export default function StudentDetailsPage() {
                   >
                     {(payServerType ? SAP_SERVER_PRICING[payServerType].validityOptions : [3]).map((m) => (
                       <option key={m} value={m}>
-                        {m} Month{m > 1 ? 's' : ''} {payServerType ? `— ${formatINR(calculateServerFeeAmount(payServerType, m))}` : ''}
+                        {`${m} ${m === 1 ? 'Month' : 'Months'}`}{payServerType ? ` — ${formatINR(calculateServerFeeAmount(payServerType, m))}` : ''}
                       </option>
                     ))}
                   </select>

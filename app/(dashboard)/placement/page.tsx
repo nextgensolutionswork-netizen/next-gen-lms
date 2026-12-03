@@ -54,6 +54,7 @@ export default function PlacementPage() {
   const [profiles, setProfiles] = React.useState<PlacementProfile[]>([]);
   const [jobs, setJobs] = React.useState<JobOpening[]>([]);
   const [applications, setApplications] = React.useState<JobApplication[]>([]);
+  const [enrollmentsCount, setEnrollmentsCount] = React.useState<number>(0);
   const [isLoading, setIsLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
@@ -122,14 +123,22 @@ export default function PlacementPage() {
     setIsLoading(true);
     setFetchError(null);
     try {
-      const [jobList, appList, profileList] = await Promise.all([
+      const [jobList, appList, profileList, enrRes] = await Promise.all([
         getJobOpenings(),
         getJobApplications(),
         getPlacementProfiles(),
+        fetch('/api/placement/enrollments', { credentials: 'same-origin' }).catch(() => null),
       ]);
       setJobs(jobList);
       setApplications(appList);
       setProfiles(profileList);
+      if (enrRes && enrRes.ok) {
+        const enrData = await enrRes.json().catch(() => ({}));
+        const list = Array.isArray(enrData.enrollments) ? enrData.enrollments : [];
+        setEnrollmentsCount(list.length);
+      } else {
+        setEnrollmentsCount(0);
+      }
     } catch (err: any) {
       console.error('Error fetching placement data:', err);
       setFetchError(err.message || 'Failed to load corporate hiring drives and applicant records.');
@@ -145,22 +154,7 @@ export default function PlacementPage() {
   }, [loadData]);
 
   const refreshData = async () => {
-    try {
-      const [jobList, appList, profileList] = await Promise.all([
-        getJobOpenings(),
-        getJobApplications(),
-        getPlacementProfiles(),
-      ]);
-      setJobs(jobList);
-      setApplications(appList);
-      setProfiles(profileList);
-    } catch (err: any) {
-      console.warn('Failed to refresh placement data:', err);
-      // Fallback local memory state
-      setProfiles([...(store.placementProfiles || [])]);
-      setJobs([...(store.jobOpenings || [])]);
-      setApplications(deduplicateJobApplications(store.jobApplications || []));
-    }
+    await loadData();
   };
 
   const filteredJobs = React.useMemo(() => {
@@ -428,7 +422,7 @@ export default function PlacementPage() {
           <CheckCircle className="h-4 w-4 text-purple-600" />
           <span>Enrollments & Candidates</span>
           <Badge variant="secondary" className="ml-1 text-[10px]">
-            {store.placementEnrollments?.length || 0}
+            {enrollmentsCount}
           </Badge>
         </Link>
       </div>

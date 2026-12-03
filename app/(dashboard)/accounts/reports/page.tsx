@@ -26,7 +26,11 @@ import {
   exportExpensesToExcel,
 } from '@/lib/utils/excel-export';
 import { Payment, Expense } from '@/types';
-import { TemporalPeriod, getDateRangeForPeriod } from '@/lib/services/finance-service';
+import {
+  TemporalPeriod,
+  getDateRangeForPeriod,
+  getCurrentIndianFinancialYearPeriod,
+} from '@/lib/services/finance-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { isPaymentApproved, getCanonicalPaymentKey, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { computeSapServerMetrics } from '@/lib/services/sap-entitlement-service';
@@ -45,7 +49,7 @@ export default function FinanceReportsPage() {
     !isCounsellor &&
     (role === 'accountant' || role === 'admin' || role === 'super_admin');
 
-  const [period, setPeriod] = React.useState<TemporalPeriod>('FY_2025_26');
+  const [period, setPeriod] = React.useState<TemporalPeriod>(() => getCurrentIndianFinancialYearPeriod());
   const [customStart, setCustomStart] = React.useState('2026-01-01');
   const [customEnd, setCustomEnd] = React.useState(new Date().toISOString().slice(0, 10));
   const [refreshTick, setRefreshTick] = React.useState(0);

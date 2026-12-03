@@ -189,9 +189,10 @@ export default function CertificatesPage() {
       )}
 
       {/* Certificates Table */}
-      <Card>
+      <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <table className="w-full text-xs text-left">
+          <div className="w-full min-w-0 overflow-x-auto">
+            <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
               <tr>
                 <th className="px-4 py-3">Certificate ID</th>
@@ -302,7 +303,8 @@ export default function CertificatesPage() {
                 })
               )}
             </tbody>
-          </table>
+            </table>
+          </div>
         </CardContent>
       </Card>
 

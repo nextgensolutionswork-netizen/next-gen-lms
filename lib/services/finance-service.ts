@@ -1474,6 +1474,20 @@ export type TemporalPeriod =
   | 'Q4'
   | 'CUSTOM';
 
+export function getCurrentIndianFinancialYearPeriod(referenceDate: Date = new Date()): TemporalPeriod {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(referenceDate);
+  const year = Number(parts.find((p) => p.type === 'year')?.value || referenceDate.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === 'month')?.value || referenceDate.getUTCMonth() + 1);
+  const startYear = month >= 4 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  const candidate = `FY_${startYear}_${endShort}` as TemporalPeriod;
+  return candidate === 'FY_2025_26' || candidate === 'FY_2026_27' ? candidate : 'FY_2026_27';
+}
+
 export function getDateRangeForPeriod(
   period: TemporalPeriod,
   customStart?: string,

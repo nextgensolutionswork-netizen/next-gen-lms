@@ -141,17 +141,26 @@ export default function OnboardingPage() {
   const isAdmin = currentUserProfile.role === 'super_admin' || currentUserProfile.role === 'admin';
 
   const loadData = React.useCallback(async () => {
+    setPageErrorMsg(null);
     try {
-      const caseList = await getOnboardingCases(currentUserProfile, {
-        search,
-        status: statusFilter,
-        courseId: courseFilter,
-        staffId: staffFilter,
-      });
-      setCases(caseList);
+      const params = new URLSearchParams({ includeKpis: 'true' });
+      if (search.trim()) params.set('search', search.trim());
+      if (statusFilter && statusFilter !== 'all') params.set('status', statusFilter);
+      if (courseFilter && courseFilter !== 'all') params.set('courseId', courseFilter);
+      if (staffFilter && staffFilter !== 'all') params.set('staffId', staffFilter);
 
-      const kpiData = await getOnboardingKpis(currentUserProfile);
-      setKpis(kpiData);
+      const res = await fetch(`/api/onboarding/cases?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load onboarding cases (HTTP ${res.status}).`);
+      }
+      const data = await res.json();
+      setCases(Array.isArray(data.cases) ? data.cases : []);
+      if (data.kpis) {
+        setKpis(data.kpis);
+      }
 
       const staffList = await getEligibleOnboardingStaff();
       setEligibleStaff(staffList);
@@ -173,8 +182,8 @@ export default function OnboardingPage() {
           console.warn('Error fetching unbackfilled admissions count:', unbErr);
         }
       }
-    } catch (err) {
-      console.warn('Error loading onboarding cases:', err);
+    } catch (err: any) {
+      setPageErrorMsg(err?.message || 'Failed to load onboarding cases from database.');
     } finally {
       setIsLoading(false);
     }

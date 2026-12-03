@@ -292,9 +292,9 @@ export default function ReceiptsListPage() {
       </Card>
 
       {/* Receipts Table */}
-      <Card className="shadow-xs">
+      <Card className="shadow-xs overflow-hidden">
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="w-full min-w-0 overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
                 <tr>

@@ -55,6 +55,7 @@ import {
   addCalendarMonthsYmd,
   calculateServerFeeAmount,
   getPaymentCategoryLabel,
+  getSapServerTypeLabel,
   normalizePaymentCategory,
   SAP_SERVER_PRICING,
   type PaymentCategoryCode,
@@ -1162,7 +1163,13 @@ export default function PaymentsPage() {
                   setServerValidityMonths(defaultMonths);
                   setAmount(calculateServerFeeAmount(nextType, defaultMonths));
                 } else if (nextCat === 'REJOINING_FEE') {
+                  setServerType('');
+                  setAmount(0);
                   setNextDueDate('');
+                  setNextDueDateError(null);
+                } else {
+                  setServerType('');
+                  setAmount(selectedFee ? selectedFee.outstanding_amount : 0);
                   setNextDueDateError(null);
                 }
               }}
@@ -1224,7 +1231,7 @@ export default function PaymentsPage() {
                   >
                     {(serverType ? SAP_SERVER_PRICING[serverType].validityOptions : [3]).map((m) => (
                       <option key={m} value={m}>
-                        {m} Month{m > 1 ? 's' : ''} {serverType ? `— ${formatINR(calculateServerFeeAmount(serverType, m))}` : ''}
+                        {`${m} ${m === 1 ? 'Month' : 'Months'}`}{serverType ? ` — ${formatINR(calculateServerFeeAmount(serverType, m))}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1289,8 +1296,22 @@ export default function PaymentsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Fee Category:</span>
-                <span className="font-bold text-indigo-700">{selectedFee.fee_category}</span>
+                <span className="font-bold text-indigo-700">{getPaymentCategoryLabel(selectedPaymentCategory)}</span>
               </div>
+              {isServerFeeCategory && serverType && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Server Type:</span>
+                    <span className="font-semibold text-slate-800">{getSapServerTypeLabel(serverType)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Server Validity:</span>
+                    <span className="font-semibold text-slate-800">
+                      {`${serverValidityMonths} ${serverValidityMonths === 1 ? 'Month' : 'Months'}`} ({formatDateDDMMYYYY(serverStartDate)} → {formatDateDDMMYYYY(computedServerExpiryDate)})
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Total Net Payable:</span>
                 <span className="font-bold text-slate-800">{formatINR(totalNetPayable)}</span>
@@ -1300,25 +1321,33 @@ export default function PaymentsPage() {
                 <span className="font-bold text-emerald-700">{formatINR(previouslyVerifiedPayments)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Current Outstanding:</span>
+                <span className="text-slate-500">Current Course Outstanding:</span>
                 <span className="font-bold text-amber-700">{formatINR(currentOutstanding)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Current Payment Amount:</span>
-                <span className="font-bold text-[#0A6ED1]">{formatINR(safeAmount(amount))}</span>
+                <span className="font-bold text-[#0A6ED1]">
+                  {formatINR(isServerFeeCategory ? computedServerAmount : safeAmount(amount))}
+                </span>
               </div>
               <div className="flex justify-between pt-1 border-t border-blue-200/70">
-                <span className="font-semibold text-slate-700">Remaining Outstanding After Payment:</span>
-                <span className={`font-bold ${isFullPayment ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {formatINR(remainingOutstandingAfterPayment)}
+                <span className="font-semibold text-slate-700">
+                  {isAddonPaymentCategory ? 'Course Outstanding Impact:' : 'Remaining Outstanding After Payment:'}
+                </span>
+                <span className={`font-bold ${isAddonPaymentCategory ? 'text-slate-700' : isFullPayment ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {isAddonPaymentCategory
+                    ? `Unchanged (${formatINR(currentOutstanding)})`
+                    : formatINR(remainingOutstandingAfterPayment)}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Next Payment Due Date:</span>
-                <span className="font-semibold text-slate-800">
-                  {isFullPayment ? 'N/A (Paid in Full)' : nextDueDate ? formatDateDDMMYYYY(nextDueDate) : 'Not selected'}
-                </span>
-              </div>
+              {!isAddonPaymentCategory && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Next Payment Due Date:</span>
+                  <span className="font-semibold text-slate-800">
+                    {isFullPayment ? 'N/A (Paid in Full)' : nextDueDate ? formatDateDDMMYYYY(nextDueDate) : 'Not selected'}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

@@ -455,7 +455,7 @@ export default function FollowupsPage() {
         </div>
         <div className="flex items-center space-x-2">
           {/* View mode toggle: Cards, Timeline, Calendar */}
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+          <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
             <button
               type="button"
               onClick={() => setViewMode('grid')}

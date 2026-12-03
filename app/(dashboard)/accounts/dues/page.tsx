@@ -46,6 +46,14 @@ export default function StudentPaymentDueDatesPage() {
   const [summary, setSummary] = React.useState<AllPaymentDuesSummary>({
     totalOutstanding: 0,
     totalCount: 0,
+    scheduledAmount: 0,
+    scheduledCount: 0,
+    unscheduledAmount: 0,
+    unscheduledCount: 0,
+    totalCourseOutstanding: 0,
+    pendingPaymentsAmount: 0,
+    pendingPaymentsCount: 0,
+    verifiedCollectionsAmount: 0,
     overdueAmount: 0,
     overdueCount: 0,
     todayAmount: 0,
@@ -69,7 +77,7 @@ export default function StudentPaymentDueDatesPage() {
   // Filters
   const [search, setSearch] = React.useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = React.useState<string>('');
-  const [statusFilter, setStatusFilter] = React.useState<'all' | 'overdue' | 'today' | 'next3days' | 'upcoming'>('all');
+  const [statusFilter, setStatusFilter] = React.useState<'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled'>('all');
   const [courseFilter, setCourseFilter] = React.useState<string>('All');
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
   const [startDate, setStartDate] = React.useState<string>('');
@@ -88,7 +96,7 @@ export default function StudentPaymentDueDatesPage() {
   }, [search]);
 
   // Reset page when filter changes
-  const handleStatusFilterChange = (status: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming') => {
+  const handleStatusFilterChange = (status: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled') => {
     setStatusFilter(status);
     setPage(1);
   };
@@ -216,7 +224,7 @@ export default function StudentPaymentDueDatesPage() {
       </div>
 
       {/* KPI Metric Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Card 1: Total Outstanding */}
         <Card className="border-l-4 border-l-blue-600 shadow-xs">
           <CardContent className="p-3.5 flex flex-col justify-between">
@@ -224,70 +232,89 @@ export default function StudentPaymentDueDatesPage() {
               Total Outstanding
             </p>
             <h3 className="text-xl font-bold text-slate-900 mt-1">
-              {formatINR(summary.totalOutstanding)}
+              {formatINR(summary.totalCourseOutstanding ?? summary.totalOutstanding)}
             </h3>
             <p className="text-[11px] text-blue-600 font-medium mt-1">
-              {summary.totalCount} {summary.totalCount === 1 ? 'obligation' : 'obligations'}
+              {(summary.scheduledCount ?? summary.totalCount) + (summary.unscheduledCount ?? 0)}{' '}
+              {((summary.scheduledCount ?? summary.totalCount) + (summary.unscheduledCount ?? 0)) === 1 ? 'account' : 'accounts'}
             </p>
           </CardContent>
         </Card>
 
-        {/* Card 2: Overdue */}
+        {/* Card 2: Scheduled Dues */}
+        <Card className="border-l-4 border-l-indigo-500 shadow-xs">
+          <CardContent className="p-3.5 flex flex-col justify-between">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Scheduled Dues
+            </p>
+            <h3 className="text-xl font-bold text-indigo-700 mt-1">
+              {formatINR(summary.scheduledAmount ?? summary.totalOutstanding)}
+            </h3>
+            <p className="text-[11px] text-indigo-600 font-medium mt-1">
+              {summary.scheduledCount ?? summary.totalCount} with due date
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Card 3: Unscheduled Dues */}
+        <Card
+          className="border-l-4 border-l-amber-500 shadow-xs cursor-pointer hover:bg-amber-50/40 transition-colors"
+          onClick={() => handleStatusFilterChange('unscheduled')}
+        >
+          <CardContent className="p-3.5 flex flex-col justify-between">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Unscheduled Dues
+            </p>
+            <h3 className="text-xl font-bold text-amber-700 mt-1">
+              {formatINR(summary.unscheduledAmount ?? 0)}
+            </h3>
+            <p className="text-[11px] text-amber-600 font-medium mt-1">
+              {summary.unscheduledCount ?? 0} without due date
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Card 4: Overdue Amount */}
         <Card className="border-l-4 border-l-rose-500 shadow-xs">
           <CardContent className="p-3.5 flex flex-col justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Overdue Dues
+              Overdue Amount
             </p>
             <h3 className="text-xl font-bold text-rose-600 mt-1">
               {formatINR(summary.overdueAmount)}
             </h3>
             <p className="text-[11px] text-rose-500 font-medium mt-1">
-              {summary.overdueCount} {summary.overdueCount === 1 ? 'overdue' : 'overdue'}
+              {summary.overdueCount} overdue
             </p>
           </CardContent>
         </Card>
 
-        {/* Card 3: Due Today */}
-        <Card className="border-l-4 border-l-amber-500 shadow-xs">
-          <CardContent className="p-3.5 flex flex-col justify-between">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Due Today
-            </p>
-            <h3 className="text-xl font-bold text-amber-700 mt-1">
-              {formatINR(summary.todayAmount)}
-            </h3>
-            <p className="text-[11px] text-amber-600 font-medium mt-1">
-              {summary.todayCount} {summary.todayCount === 1 ? 'due today' : 'due today'}
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* Card 4: Next 3 Days */}
+        {/* Card 5: Pending Payments (Unverified) */}
         <Card className="border-l-4 border-l-purple-500 shadow-xs">
           <CardContent className="p-3.5 flex flex-col justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Next 3 Days Window
+              Pending Approval
             </p>
             <h3 className="text-xl font-bold text-purple-700 mt-1">
-              {formatINR(summary.next3DaysAmount)}
+              {formatINR(summary.pendingPaymentsAmount ?? 0)}
             </h3>
             <p className="text-[11px] text-purple-600 font-medium mt-1">
-              {summary.next3DaysCount} {summary.next3DaysCount === 1 ? 'due in 3 days' : 'due in 3 days'}
+              {summary.pendingPaymentsCount ?? 0} unverified (not deducted)
             </p>
           </CardContent>
         </Card>
 
-        {/* Card 5: Future Upcoming */}
-        <Card className="border-l-4 border-l-emerald-500 shadow-xs col-span-2 sm:col-span-1">
+        {/* Card 6: Verified Collections */}
+        <Card className="border-l-4 border-l-emerald-500 shadow-xs">
           <CardContent className="p-3.5 flex flex-col justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Future Upcoming
+              Verified Collections
             </p>
             <h3 className="text-xl font-bold text-emerald-700 mt-1">
-              {formatINR(summary.upcomingAmount)}
+              {formatINR(summary.verifiedCollectionsAmount ?? 0)}
             </h3>
             <p className="text-[11px] text-emerald-600 font-medium mt-1">
-              {summary.upcomingCount} {summary.upcomingCount === 1 ? 'upcoming' : 'upcoming'}
+              Approved receipts only
             </p>
           </CardContent>
         </Card>
@@ -334,11 +361,12 @@ export default function StudentPaymentDueDatesPage() {
             <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-lg text-xs">
               {(
                 [
-                  { id: 'all', label: 'All Dues' },
+                  { id: 'all', label: 'All Scheduled' },
                   { id: 'overdue', label: 'Overdue' },
                   { id: 'today', label: 'Due Today' },
                   { id: 'next3days', label: 'Next 3 Days' },
                   { id: 'upcoming', label: 'Upcoming' },
+                  { id: 'unscheduled', label: `Unscheduled (${summary.unscheduledCount ?? 0})` },
                 ] as const
               ).map((tab) => (
                 <button
@@ -497,7 +525,7 @@ export default function StudentPaymentDueDatesPage() {
                         <td className="px-4 py-3 font-medium text-slate-800">
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{formatDate(item.due_date)}</span>
+                            <span>{item.due_date ? formatDate(item.due_date) : 'Not Assigned'}</span>
                           </div>
                         </td>
 
@@ -505,7 +533,12 @@ export default function StudentPaymentDueDatesPage() {
                           <span className="font-medium text-slate-800">{formatINR(item.installment_amount)}</span>
                           {item.paid_amount > 0 && (
                             <span className="text-[11px] text-emerald-600 block">
-                              Paid: {formatINR(item.paid_amount)}
+                              Verified Paid: {formatINR(item.paid_amount)}
+                            </span>
+                          )}
+                          {(item.pending_amount ?? 0) > 0 && (
+                            <span className="text-[11px] text-amber-600 block">
+                              Pending Approval: {formatINR(item.pending_amount ?? 0)}
                             </span>
                           )}
                         </td>

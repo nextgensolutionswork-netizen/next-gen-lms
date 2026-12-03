@@ -142,7 +142,7 @@ export function classifyPaymentDueStatus(
 export interface PaymentDuesQueryOptions {
   scope?: 'next3days' | 'all';
   search?: string;
-  statusFilter?: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming';
+  statusFilter?: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled';
   courseId?: string;
   startDate?: string;
   endDate?: string;
@@ -427,6 +427,165 @@ export function getAllPaymentDues(
     return a.student_name.localeCompare(b.student_name);
   });
 
+  // 4b. Collect pending vs verified payment aggregates per authorized student (never reducing outstanding for pending)
+  const pendingByStudent = new Map<string, number>();
+  let pendingPaymentsAmount = 0;
+  let pendingPaymentsCount = 0;
+  let verifiedCollectionsAmount = 0;
+
+  for (const p of store.payments || []) {
+    if (tenantId(p) !== tenantId(actor)) continue;
+    if (actor.role === 'counsellor' && !isCounsellorAuthorizedForStudent(actor, p.student_id)) {
+      continue;
+    }
+    const amt = Number(p.amount) || 0;
+    if (amt <= 0) continue;
+    const pStatus = ((p.status as unknown as string) || '').toLowerCase().trim();
+    if (pStatus === 'pending approval' || pStatus === 'pending') {
+      pendingPaymentsAmount += amt;
+      pendingPaymentsCount += 1;
+      pendingByStudent.set(p.student_id, Number(((pendingByStudent.get(p.student_id) || 0) + amt).toFixed(2)));
+    } else if (pStatus === 'approved' || pStatus === 'verified' || pStatus === 'success') {
+      verifiedCollectionsAmount += amt;
+    }
+  }
+
+  for (const item of allDues) {
+    const pendingAmt = pendingByStudent.get(item.student_id) || 0;
+    if (pendingAmt > 0) {
+      item.pending_amount = pendingAmt;
+    }
+  }
+
+  // 4c. Collect Unscheduled Dues (authoritative outstanding balances without any assigned due date)
+  const scheduledStudentIds = new Set<string>(allDues.map((d) => d.student_id));
+  const scheduledFeeAccountIds = new Set<string>(
+    allDues.map((d) => d.fee_account_id).filter((id): id is string => Boolean(id))
+  );
+  const unscheduledDues: UpcomingPaymentDueItem[] = [];
+  const unscheduledSeenStudents = new Set<string>();
+
+  for (const fa of feeAccounts) {
+    if (tenantId(fa) !== tenantId(actor)) continue;
+    if (scheduledFeeAccountIds.has(fa.id) || scheduledStudentIds.has(fa.student_id)) continue;
+
+    const faStatus = (fa.status as unknown as string) || '';
+    const faStatusNorm = faStatus.toLowerCase().replace(/[-_]/g, ' ').trim();
+    if (
+      faStatusNorm.includes('discontinued') ||
+      faStatusNorm === 'waived' ||
+      faStatusNorm === 'void' ||
+      faStatusNorm === 'voided' ||
+      faStatusNorm === 'paid' ||
+      faStatusNorm === 'settled' ||
+      faStatusNorm === 'written off' ||
+      fa.discontinuation_record
+    ) {
+      continue;
+    }
+
+    const remaining = Number(fa.outstanding_amount) || 0;
+    if (remaining <= 0) continue;
+
+    if (actor.role === 'counsellor' && !isCounsellorAuthorizedForStudent(actor, fa.student_id)) {
+      continue;
+    }
+
+    if (unscheduledSeenStudents.has(fa.student_id)) continue;
+    unscheduledSeenStudents.add(fa.student_id);
+
+    const student = (store.students || []).find((s) => s.id === fa.student_id);
+    const admission = (store.admissions || []).find(
+      (a) => a.id === student?.admission_id || a.admission_number === student?.admission_number || a.id === fa.admission_id
+    );
+    const course = (store.courses || []).find(
+      (c) => c.id === fa.course_id || c.id === student?.course_id || c.id === admission?.course_id
+    );
+    const paidAmt = Number(fa.paid_amount ?? student?.paid_amount ?? 0);
+    const netPayable = Number(fa.net_payable ?? paidAmt + remaining);
+
+    unscheduledDues.push({
+      id: `unsched-fa-${fa.id}`,
+      student_id: fa.student_id,
+      student_name: student?.full_name || admission?.student_name || 'Enrolled Student',
+      admission_number: student?.admission_number || admission?.admission_number || '—',
+      course_id: course?.id || fa.course_id || '',
+      course_name: course?.course_name || student?.course_name || fa.course_name || 'Course Program',
+      installment_number: 1,
+      due_date: '',
+      installment_amount: netPayable,
+      paid_amount: paidAmt,
+      pending_amount: pendingByStudent.get(fa.student_id) || 0,
+      outstanding_amount: remaining,
+      due_status: 'Unscheduled',
+      fee_account_id: fa.id,
+      is_partial: paidAmt > 0,
+    });
+  }
+
+  for (const adm of admissions) {
+    if (tenantId(adm) !== tenantId(actor)) continue;
+    const admStatus = (adm.status as unknown as string) || '';
+    const admStatusNorm = admStatus.toLowerCase().replace(/[-_]/g, ' ').trim();
+    if (
+      admStatusNorm === 'cancelled' ||
+      admStatusNorm === 'void' ||
+      admStatusNorm === 'voided' ||
+      admStatusNorm === 'discontinued'
+    ) {
+      continue;
+    }
+
+    const feeDueDate = typeof adm.fee_due_date === 'string' ? adm.fee_due_date.trim() : '';
+    if (feeDueDate && /^\d{4}-\d{2}-\d{2}$/.test(feeDueDate)) continue;
+
+    const student = (store.students || []).find(
+      (s) => (adm.student_id ? s.id === adm.student_id : false) || s.admission_id === adm.id || s.admission_number === adm.admission_number
+    );
+    const studentId = student?.id || adm.student_id || adm.id;
+    if (scheduledStudentIds.has(studentId) || unscheduledSeenStudents.has(studentId)) continue;
+
+    const feeAccount = (store.feeAccounts || []).find(
+      (fa) => fa.student_id === studentId || fa.admission_id === adm.id
+    );
+    const netPayable = Number(feeAccount?.net_payable ?? adm.net_payable ?? adm.course_fee) || 0;
+    const paidAmount = Number(feeAccount?.paid_amount ?? student?.paid_amount ?? 0);
+    const outstanding =
+      feeAccount?.outstanding_amount !== undefined
+        ? Number(feeAccount.outstanding_amount)
+        : Math.max(0, netPayable - paidAmount);
+
+    if (outstanding <= 0) continue;
+    if (actor.role === 'counsellor' && !isCounsellorAuthorizedForStudent(actor, studentId)) {
+      continue;
+    }
+
+    unscheduledSeenStudents.add(studentId);
+    const course = (store.courses || []).find(
+      (c) => c.id === adm.course_id || c.id === student?.course_id || c.id === feeAccount?.course_id
+    );
+
+    unscheduledDues.push({
+      id: `unsched-adm-${adm.id}`,
+      student_id: studentId,
+      student_name: student?.full_name || adm.student_name,
+      admission_number: student?.admission_number || adm.admission_number,
+      course_id: course?.id || adm.course_id,
+      course_name: course?.course_name || student?.course_name || adm.course_name || 'Course Program',
+      installment_number: 1,
+      due_date: '',
+      installment_amount: netPayable,
+      paid_amount: paidAmount,
+      pending_amount: pendingByStudent.get(studentId) || 0,
+      outstanding_amount: outstanding,
+      due_status: 'Unscheduled',
+      fee_account_id: feeAccount?.id,
+      is_partial: paidAmount > 0,
+    });
+  }
+
+  unscheduledDues.sort((a, b) => a.student_name.localeCompare(b.student_name));
+
   // 5. Compute summary metrics across all authorized outstanding dues
   const overdueItems = allDues.filter((d) => d.due_status === 'Overdue');
   const todayItems = allDues.filter((d) => d.due_status === 'Due Today');
@@ -435,9 +594,21 @@ export function getAllPaymentDues(
   );
   const upcomingItems = allDues.filter((d) => d.due_status === 'Upcoming');
 
+  const scheduledAmount = Number(allDues.reduce((sum, item) => sum + item.outstanding_amount, 0).toFixed(2));
+  const unscheduledAmount = Number(unscheduledDues.reduce((sum, item) => sum + item.outstanding_amount, 0).toFixed(2));
+  const totalCourseOutstanding = Number((scheduledAmount + unscheduledAmount).toFixed(2));
+
   const summary: AllPaymentDuesSummary = {
-    totalOutstanding: Number(allDues.reduce((sum, item) => sum + item.outstanding_amount, 0).toFixed(2)),
+    totalOutstanding: scheduledAmount,
     totalCount: allDues.length,
+    scheduledAmount,
+    scheduledCount: allDues.length,
+    unscheduledAmount,
+    unscheduledCount: unscheduledDues.length,
+    totalCourseOutstanding,
+    pendingPaymentsAmount: Number(pendingPaymentsAmount.toFixed(2)),
+    pendingPaymentsCount,
+    verifiedCollectionsAmount: Number(verifiedCollectionsAmount.toFixed(2)),
     overdueAmount: Number(overdueItems.reduce((sum, item) => sum + item.outstanding_amount, 0).toFixed(2)),
     overdueCount: overdueItems.length,
     todayAmount: Number(todayItems.reduce((sum, item) => sum + item.outstanding_amount, 0).toFixed(2)),
@@ -449,7 +620,9 @@ export function getAllPaymentDues(
   };
 
   // 6. Apply Scope and Filters
-  let filteredDues = [...allDues];
+  let filteredDues = options?.statusFilter === 'unscheduled' && scope !== 'next3days'
+    ? [...unscheduledDues]
+    : [...allDues];
 
   if (scope === 'next3days') {
     // Restrict strictly to the 3 calendar dates
@@ -467,6 +640,8 @@ export function getAllPaymentDues(
       );
     } else if (statusFilter === 'upcoming') {
       filteredDues = filteredDues.filter((d) => d.due_status === 'Upcoming');
+    } else if (statusFilter === 'unscheduled') {
+      filteredDues = [...unscheduledDues];
     }
 
     // Search query filter

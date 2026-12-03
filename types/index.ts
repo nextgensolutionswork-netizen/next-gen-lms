@@ -595,7 +595,8 @@ export type PaymentDueStatus =
   | 'Due Today'
   | 'Due Tomorrow'
   | 'Due in 2 Days'
-  | 'Upcoming';
+  | 'Upcoming'
+  | 'Unscheduled';
 
 export interface UpcomingPaymentDueItem {
   id: string;
@@ -608,6 +609,7 @@ export interface UpcomingPaymentDueItem {
   due_date: string;
   installment_amount: number;
   paid_amount: number;
+  pending_amount?: number;
   outstanding_amount: number;
   due_status: PaymentDueStatus;
   fee_account_id?: string;
@@ -617,6 +619,14 @@ export interface UpcomingPaymentDueItem {
 export interface AllPaymentDuesSummary {
   totalOutstanding: number;
   totalCount: number;
+  scheduledAmount?: number;
+  scheduledCount?: number;
+  unscheduledAmount?: number;
+  unscheduledCount?: number;
+  totalCourseOutstanding?: number;
+  pendingPaymentsAmount?: number;
+  pendingPaymentsCount?: number;
+  verifiedCollectionsAmount?: number;
   overdueAmount: number;
   overdueCount: number;
   todayAmount: number;

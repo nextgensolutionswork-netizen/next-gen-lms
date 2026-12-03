@@ -48,15 +48,18 @@ import {
   canActorAccessSapAllocation,
   canActorRevealSapCredentials,
 } from '@/lib/services/sap-entitlement-service';
-import { SapServerAllocation, SapServerSystem } from '@/types';
+import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
 
 export default function SapServersPage() {
   const { user, role, hasPermission } = useAuth();
-  const [systems, setSystems] = React.useState<SapServerSystem[]>(store.sapSystems);
-  const [allocations, setAllocations] = React.useState<SapServerAllocation[]>(store.sapAllocations);
+  const [systems, setSystems] = React.useState<SapServerSystem[]>([]);
+  const [allocations, setAllocations] = React.useState<SapServerAllocation[]>([]);
+  const [eligibleStudents, setEligibleStudents] = React.useState<Student[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState<'All' | 'Active' | 'Expired' | 'Revoked'>('All');
+  const [statusFilter, setStatusFilter] = React.useState<'All' | 'Pending Allocation' | 'Active' | 'Expired' | 'Revoked'>('All');
   const [now, setNow] = React.useState<Date>(() => new Date());
 
   // Dynamic status refresh on interval (30s) and window focus / visibility change
@@ -85,8 +88,9 @@ export default function SapServersPage() {
   // Current student resolution
   const currentStudent = React.useMemo(() => {
     if (!isStudent) return null;
-    return store.students.find((s) => s.user_id === user?.id || s.email === user?.email) || null;
-  }, [isStudent, user]);
+    const pool = eligibleStudents.length > 0 ? eligibleStudents : store.students;
+    return pool.find((s) => s.user_id === user?.id || s.email === user?.email) || null;
+  }, [isStudent, user, eligibleStudents]);
 
   // Dynamic actor resolution (no hardcoded IDs)
   const currentActorId = React.useMemo(() => {
@@ -111,8 +115,8 @@ export default function SapServersPage() {
   );
 
   // Form State
-  const [selectedStudentId, setSelectedStudentId] = React.useState(store.students[0]?.id || '');
-  const [selectedSystemId, setSelectedSystemId] = React.useState(store.sapSystems[0]?.id || '');
+  const [selectedStudentId, setSelectedStudentId] = React.useState('');
+  const [selectedSystemId, setSelectedSystemId] = React.useState('');
   const [customClient, setCustomClient] = React.useState('800');
   const [validMonths, setValidMonths] = React.useState(3);
   const [customUserId, setCustomUserId] = React.useState('');
@@ -136,12 +140,58 @@ export default function SapServersPage() {
   const [serverStatus, setServerStatus] = React.useState<'Online' | 'Maintenance' | 'Offline'>('Online');
   const [serverError, setServerError] = React.useState<string | null>(null);
 
-  const refreshData = async () => {
-    const s = await getSapSystems();
-    const a = await getSapAllocations();
-    setSystems(s);
-    setAllocations(a);
-  };
+  const refreshData = React.useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [sysResult, allocRes, stuRes] = await Promise.all([
+        getSapSystems(),
+        fetch('/api/academics/sap-allocations', { credentials: 'same-origin' }),
+        isStudent ? Promise.resolve(null) : fetch('/api/students', { credentials: 'same-origin' }),
+      ]);
+
+      setSystems(sysResult);
+      if (sysResult.length > 0) {
+        setSelectedSystemId((prev) => prev || sysResult[0].id);
+      }
+
+      if (!allocRes.ok) {
+        const errBody = await allocRes.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load SAP allocations (HTTP ${allocRes.status}).`);
+      }
+      const allocData = await allocRes.json();
+      if (!allocData.success || !Array.isArray(allocData.allocations)) {
+        throw new Error(allocData.error || 'Invalid SAP allocations response.');
+      }
+      setAllocations(allocData.allocations);
+
+      if (stuRes) {
+        if (stuRes.ok) {
+          const stuData = await stuRes.json().catch(() => ({}));
+          const list = Array.isArray(stuData.students)
+            ? stuData.students
+            : Array.isArray(stuData.data)
+            ? stuData.data
+            : [];
+          setEligibleStudents(list);
+          if (list.length > 0) {
+            setSelectedStudentId((prev) => prev || list[0].id);
+          }
+        }
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load authoritative SAP server data.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isStudent]);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      void refreshData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [refreshData]);
 
   const handleTestConnection = async (sys: SapServerSystem) => {
     setTestingSysId(sys.id);
@@ -235,7 +285,7 @@ export default function SapServersPage() {
     if (!canManage) return;
     setErrorMessage(null);
 
-    const targetStudentId = selectedStudentId || store.students[0]?.id;
+    const targetStudentId = selectedStudentId || eligibleStudents[0]?.id;
     const targetSystemId = selectedSystemId || systems[0]?.id;
 
     if (!targetStudentId) {
@@ -468,8 +518,8 @@ export default function SapServersPage() {
               size="sm"
               onClick={() => {
                 setErrorMessage(null);
-                if (!selectedStudentId && store.students.length > 0) {
-                  setSelectedStudentId(store.students[0].id);
+                if (!selectedStudentId && eligibleStudents.length > 0) {
+                  setSelectedStudentId(eligibleStudents[0].id);
                 }
                 if (!selectedSystemId && systems.length > 0) {
                   setSelectedSystemId(systems[0].id);
@@ -657,6 +707,7 @@ export default function SapServersPage() {
             {(
               [
                 { id: 'All', label: `All (${statusCounts.all})` },
+                { id: 'Pending Allocation', label: `Pending (${statusCounts.pendingAllocation})` },
                 { id: 'Active', label: `Active (${statusCounts.active})` },
                 { id: 'Expired', label: `Expired (${statusCounts.expired})` },
                 { id: 'Revoked', label: `Revoked (${statusCounts.revoked})` },
@@ -692,7 +743,19 @@ export default function SapServersPage() {
       {/* Trainee SAP Allocations Table */}
       <Card>
         <CardContent className="p-0">
-          {filteredAllocations.length === 0 ? (
+          {isLoading ? (
+            <div className="p-12 text-center text-xs text-slate-500">
+              Loading authoritative SAP server allocations...
+            </div>
+          ) : loadError ? (
+            <div className="p-12 text-center">
+              <AlertTriangle className="h-10 w-10 text-rose-500 mx-auto mb-2" />
+              <p className="text-xs font-semibold text-rose-700">{loadError}</p>
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshData()}>
+                Retry
+              </Button>
+            </div>
+          ) : filteredAllocations.length === 0 ? (
             <div className="p-12 text-center">
               <Server className="h-10 w-10 text-slate-300 mx-auto mb-2" />
               <p className="text-xs text-slate-500 italic">
@@ -929,7 +992,7 @@ export default function SapServersPage() {
             </div>
           )}
 
-          {store.students.length === 0 && (
+          {eligibleStudents.length === 0 && (
             <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs">
               <div className="flex items-center space-x-1.5 font-bold">
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
@@ -946,15 +1009,15 @@ export default function SapServersPage() {
             <select
               value={selectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              disabled={store.students.length === 0}
+              disabled={eligibleStudents.length === 0}
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
             >
-              {store.students.length === 0 ? (
+              {eligibleStudents.length === 0 ? (
                 <option value="">-- No Enrolled Students --</option>
               ) : (
-                store.students.map((s) => (
+                eligibleStudents.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.full_name} ({s.student_code} - {s.course_name})
+                    {s.full_name} ({s.student_code || s.admission_number} - {s.course_name || 'SAP Program'})
                   </option>
                 ))
               )}

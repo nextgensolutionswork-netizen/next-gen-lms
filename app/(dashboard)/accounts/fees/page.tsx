@@ -208,7 +208,7 @@ export default function StudentFeesPage() {
             End-to-end fee structures, discounts, net payables, collected receipts, and balance tracking.
           </p>
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleExport} className="text-xs flex items-center space-x-1">
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>
@@ -266,7 +266,7 @@ export default function StudentFeesPage() {
 
       {discontinueSuccess && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs font-semibold flex items-center justify-between">
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
             <span>{discontinueSuccess}</span>
           </div>
@@ -311,9 +311,9 @@ export default function StudentFeesPage() {
       </Card>
 
       {/* Fee Ledger Table */}
-      <Card className="shadow-xs">
+      <Card className="shadow-xs overflow-hidden">
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="w-full min-w-0 overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-[11px] text-slate-600 uppercase border-b border-slate-100 font-semibold">
                 <tr>

@@ -382,7 +382,7 @@ export default function ExpensesPage() {
           </div>
 
           {/* Status Filter Pills */}
-          <div className="flex items-center space-x-1.5 overflow-x-auto w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <span className="text-xs text-slate-500 font-medium">Status:</span>
             {['All', 'Pending Approval', 'Approved', 'Settled', 'Draft', 'Rejected'].map((st) => (
               <button
@@ -401,7 +401,7 @@ export default function ExpensesPage() {
         </div>
 
         {/* Category Filter Pills */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto pt-2 border-t border-slate-100">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
           <span className="text-xs text-slate-500 font-medium">Category:</span>
           {['All', ...categories].map((cat) => (
             <button

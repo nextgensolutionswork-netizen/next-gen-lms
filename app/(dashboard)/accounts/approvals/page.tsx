@@ -95,6 +95,7 @@ export default function FeeApprovalsPage() {
   const [fees, setFees] = React.useState<StudentFee[]>([]);
   const [categories, setCategories] = React.useState<FeeCategoryItem[]>([]);
   const [payments, setPayments] = React.useState<StudentPaymentRecord[]>([]);
+  const [isLoading, setIsLoading] = React.useState<boolean>(true);
 
   // Fee Proposals filters
   const [activeTab, setActiveTab] = React.useState<string>('Pending Accountant Approval');
@@ -231,7 +232,8 @@ export default function FeeApprovalsPage() {
   const [newCatDesc, setNewCatDesc] = React.useState('');
 
   const loadData = React.useCallback(async () => {
-    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); return; }
+    setIsLoading(true);
+    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); setIsLoading(false); return; }
     if (canApproveFees) {
       paymentWorkflowClient.fetchPaymentEmailDeliveries()
         .then((deliveries) => {
@@ -307,6 +309,7 @@ export default function FeeApprovalsPage() {
       };
     });
     setPayments(spList);
+    setIsLoading(false);
   }, [canApproveFees]);
 
   React.useEffect(() => {
@@ -1222,6 +1225,11 @@ export default function FeeApprovalsPage() {
       )}
 
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
+      {isLoading && (
+        <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 font-medium">
+          Loading authoritative fee proposals and payment approvals...
+        </div>
+      )}
       {activeDesk === 'fee_proposals' && (
         <div className="space-y-6">
           {/* Summary KPI Cards */}
@@ -1634,9 +1642,9 @@ export default function FeeApprovalsPage() {
                   </p>
                   <Clock className="h-4 w-4 text-amber-500" />
                 </div>
-                <h3 className="text-2xl font-bold text-amber-700 mt-1">{pendingPaymentsCount}</h3>
+                <h3 className="text-2xl font-bold text-amber-700 mt-1">{isLoading ? '—' : pendingPaymentsCount}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Value: <span className="font-semibold text-slate-700">{formatINR(totalPendingPaymentsAmount)}</span>
+                  Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalPendingPaymentsAmount)}</span>
                 </p>
               </CardContent>
             </Card>
@@ -1649,9 +1657,9 @@ export default function FeeApprovalsPage() {
                   </p>
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 </div>
-                <h3 className="text-2xl font-bold text-emerald-700 mt-1">{verifiedPaymentsCount}</h3>
+                <h3 className="text-2xl font-bold text-emerald-700 mt-1">{isLoading ? '—' : verifiedPaymentsCount}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Value: <span className="font-semibold text-slate-700">{formatINR(totalVerifiedPaymentsAmount)}</span>
+                  Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalVerifiedPaymentsAmount)}</span>
                 </p>
               </CardContent>
             </Card>
@@ -1664,7 +1672,7 @@ export default function FeeApprovalsPage() {
                   </p>
                   <AlertTriangle className="h-4 w-4 text-rose-500" />
                 </div>
-                <h3 className="text-2xl font-bold text-rose-700 mt-1">{rejectedPaymentsCount}</h3>
+                <h3 className="text-2xl font-bold text-rose-700 mt-1">{isLoading ? '—' : rejectedPaymentsCount}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Discrepancies / Bounces</p>
               </CardContent>
             </Card>

@@ -46,6 +46,21 @@ import { getSafeRedirectUrl } from '@/lib/auth/rbac';
 // }
 
 
+function getValidatedSameOriginRedirect(rawRedirect: string | null, origin: string): string | null {
+  if (!rawRedirect) return null;
+  const trimmed = rawRedirect.trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  if (trimmed.includes('\\') || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed, origin);
+    if (parsed.origin !== origin) return null;
+    if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, user } = useAuth();
@@ -63,19 +78,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [targetRedirect, setTargetRedirect] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
-      const query = new URLSearchParams(window.location.search);
-      return query.get('redirectTo');
-    }
-    return null;
-  });
+  const [targetRedirect, setTargetRedirect] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       // Capture the callback before the auth client consumes its URL parameters.
       const query = new URLSearchParams(window.location.search);
-      // redirectTo query is read during initial state setup
+      const rawRedirect = query.get('redirectTo');
+      setTargetRedirect(getValidatedSameOriginRedirect(rawRedirect, window.location.origin));
 
       // Security Defense: Strip any sensitive credentials that may have leaked into URL query
       const sensitiveKeys = ['password', 'pass', 'pwd', 'secret', 'newPassword', 'confirmPassword'];

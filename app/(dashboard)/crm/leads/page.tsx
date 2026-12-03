@@ -1224,7 +1224,7 @@ export default function LeadsPage() {
               />
             </div>
 
-            <div className="flex items-center space-x-1.5 w-full sm:w-auto overflow-x-auto">
+            <div className="flex flex-wrap items-center gap-1.5 w-full">
               <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Stage:</span>
               {['All', 'New', 'Follow-up', 'Demo Scheduled', 'Interested', 'Converted', 'Lost'].map((st) => (
                 <button
