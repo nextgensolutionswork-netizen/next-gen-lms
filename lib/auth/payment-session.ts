@@ -4,13 +4,13 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, verifyAuthCookieSignature } from '@/lib/security/auth-cookie';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { UserProfile } from '@/types';
 
 /** Financial endpoints never accept a user ID, role, or tenant from request data. */
 export async function authenticatePaymentRequest(request: NextRequest): Promise<UserProfile> {
   if (request.method !== 'GET') {
-    const origin = request.headers.get('origin');
-    if (origin && origin !== request.nextUrl.origin) throw new Error('Forbidden: Invalid request origin.');
+    if (!validateCsrfOrigin(request)) throw new Error('Forbidden: Invalid request origin.');
   }
   let user: UserProfile | undefined;
   if (isLiveSupabaseEnabled()) {
