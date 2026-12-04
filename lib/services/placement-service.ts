@@ -11,12 +11,36 @@ import {
   PlacementDeclaration,
 } from '@/types';
 import { recordAuditLog } from './audit-service';
-import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function callPlacementJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.success === false) {
+    throw new Error(body?.error || `Placement request failed (${res.status})`);
+  }
+  return body as T;
+}
+
 export async function getPlacementProfiles(): Promise<PlacementProfile[]> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ profiles?: PlacementProfile[] }>('/api/placement/profiles');
+    if (Array.isArray(res.profiles)) {
+      store.placementProfiles = res.profiles;
+      return [...res.profiles];
+    }
+    return [...(store.placementProfiles || [])];
+  }
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = createAdminClient();
     const { data, error } = await supabase.from('placement_profiles').select('*');
     if (error) {
       throw new Error(`Failed to retrieve placement profiles: ${error.message}`);
@@ -29,32 +53,80 @@ export async function getPlacementProfiles(): Promise<PlacementProfile[]> {
 }
 
 export async function getPlacementProfileForStudent(studentId: string): Promise<PlacementProfile | undefined> {
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from('placement_profiles')
-        .select('*')
-        .eq('student_id', studentId)
-        .maybeSingle();
-
-      if (error) {
-        console.error('[placement-service] Supabase getPlacementProfileForStudent error:', error.message || error);
-        throw new Error(`Failed to retrieve authoritative placement profile: ${error.message || error}`);
-      }
-
-      if (data) {
-        return data as PlacementProfile;
-      }
-    } catch (err: any) {
-      if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
-        throw err;
-      }
-      console.warn('Supabase getPlacementProfileForStudent error, checking local store:', err);
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ profile?: PlacementProfile }>(
+      `/api/placement/profiles?student_id=${encodeURIComponent(studentId)}`
+    );
+    if (res.profile) {
+      if (!store.placementProfiles) store.placementProfiles = [];
+      const idx = store.placementProfiles.findIndex((p) => p.student_id === studentId);
+      if (idx >= 0) store.placementProfiles[idx] = res.profile;
+      else store.placementProfiles.push(res.profile);
     }
+    return res.profile;
   }
 
-  if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from('placement_profiles')
+      .select('*')
+      .eq('student_id', studentId)
+      .maybeSingle();
+
+    if (error) {
+      console.error('[placement-service] Supabase getPlacementProfileForStudent error:', error.message || error);
+      throw new Error(`Failed to retrieve authoritative placement profile: ${error.message || error}`);
+    }
+
+    if (data) {
+      return data as PlacementProfile;
+    }
+
+    const { data: studentRow } = await supabase
+      .from('students')
+      .select('id, full_name, tenant_id, institute_id')
+      .eq('id', studentId)
+      .maybeSingle();
+    if (studentRow) {
+      const nowIso = new Date().toISOString();
+      const created: PlacementProfile = {
+        id: crypto.randomUUID(),
+        student_id: studentRow.id,
+        student_name: studentRow.full_name,
+        resume_status: 'Not Uploaded',
+        mock_interview_status: 'Not Scheduled',
+        skills: ['SAP ERP', 'MS Excel', 'Problem Solving'],
+        experience_years: 0,
+        preferred_location: 'Hyderabad / Bengaluru / Pune',
+        expected_salary_lpa: 6.5,
+        placement_status: 'Not Started',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      const { error: insertErr } = await supabase.from('placement_profiles').insert({
+        id: created.id,
+        student_id: created.student_id,
+        tenant_id: studentRow.tenant_id || 'default',
+        institute_id: studentRow.institute_id || null,
+        resume_status: created.resume_status,
+        mock_interview_status: created.mock_interview_status,
+        skills: created.skills,
+        experience_years: created.experience_years,
+        preferred_location: created.preferred_location,
+        expected_salary_lpa: created.expected_salary_lpa,
+        placement_status: created.placement_status,
+        updated_at: nowIso,
+      });
+      if (insertErr) {
+        throw new Error(`Failed to initialize placement profile: ${insertErr.message}`);
+      }
+      return created;
+    }
+    return undefined;
+  }
+
+  if (isProductionEnvironment()) {
     return undefined;
   }
 
@@ -63,7 +135,7 @@ export async function getPlacementProfileForStudent(studentId: string): Promise<
     const student = (store.students || []).find((s) => s.id === studentId);
     if (student) {
       profile = {
-        id: `pp-${Date.now()}`,
+        id: crypto.randomUUID(),
         student_id: student.id,
         student_name: student.full_name,
         resume_status: 'Not Uploaded',
@@ -78,7 +150,7 @@ export async function getPlacementProfileForStudent(studentId: string): Promise<
       };
       if (!store.placementProfiles) store.placementProfiles = [];
       store.placementProfiles.push(profile);
-      store.persist();
+      store.persistSync();
     }
   }
   return profile;
@@ -89,6 +161,20 @@ export async function updatePlacementProfile(
   updates: Partial<PlacementProfile>,
   coordinatorUserId: string
 ): Promise<PlacementProfile> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ profile: PlacementProfile }>('/api/placement/profiles', {
+      method: 'PATCH',
+      body: JSON.stringify({ student_id: studentId, action: 'update_profile', ...updates }),
+    });
+    if (res.profile) {
+      if (!store.placementProfiles) store.placementProfiles = [];
+      const idx = store.placementProfiles.findIndex((p) => p.student_id === studentId);
+      if (idx >= 0) store.placementProfiles[idx] = res.profile;
+      else store.placementProfiles.push(res.profile);
+    }
+    return res.profile;
+  }
+
   const profile = await getPlacementProfileForStudent(studentId);
   if (!profile) throw new Error('Placement profile not found');
 
@@ -103,42 +189,55 @@ export async function updatePlacementProfile(
     }
   }
 
-  Object.assign(profile, updates, { updated_at: new Date().toISOString() });
+  const updatedAt = new Date().toISOString();
+  const nextProfile = { ...profile, ...updates, updated_at: updatedAt };
 
-  // Update in student profile if placement status changed
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('placement_profiles')
+      .upsert({
+        id: UUID_REGEX.test(nextProfile.id) ? nextProfile.id : crypto.randomUUID(),
+        student_id: nextProfile.student_id,
+        resume_url: nextProfile.resume_url ?? null,
+        is_resume_approved: nextProfile.resume_status === 'Approved',
+        resume_status: nextProfile.resume_status ?? 'Not Uploaded',
+        mock_interview_status: nextProfile.mock_interview_status ?? 'Not Scheduled',
+        mock_interview_score: nextProfile.technical_interview_score ?? (nextProfile as any).mock_interview_score ?? null,
+        mock_interview_feedback: (nextProfile as any).mock_interview_feedback ?? null,
+        technical_interview_score: nextProfile.technical_interview_score ?? null,
+        hr_interview_score: nextProfile.hr_interview_score ?? null,
+        skills: nextProfile.skills ?? [],
+        experience_years: nextProfile.experience_years ?? 0,
+        preferred_location: nextProfile.preferred_location ?? null,
+        expected_salary_lpa: nextProfile.expected_salary_lpa ?? null,
+        placement_status: nextProfile.placement_status ?? 'Not Started',
+        placed_company: nextProfile.placed_company ?? null,
+        placed_package_lpa: nextProfile.placed_package_lpa ?? null,
+        placed_date: nextProfile.placed_date ?? null,
+        is_placement_ready: Boolean(nextProfile.mock_interview_status === 'Cleared' || (nextProfile as any).is_placement_ready),
+        updated_at: updatedAt,
+      });
+    if (error) {
+      throw new Error(`Failed to persist placement profile: ${error.message}`);
+    }
+    if (updates.placement_status) {
+      const { error: stuErr } = await supabase
+        .from('students')
+        .update({ placement_status: updates.placement_status, updated_at: updatedAt })
+        .eq('id', studentId);
+      if (stuErr) {
+        throw new Error(`Failed to synchronize student placement status: ${stuErr.message}`);
+      }
+    }
+  }
+
+  Object.assign(profile, nextProfile);
   if (updates.placement_status) {
     const student = (store.students || []).find((s) => s.id === studentId);
     if (student) student.placement_status = updates.placement_status;
   }
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('placement_profiles')
-        .upsert({
-          id: profile.id,
-          student_id: profile.student_id,
-          resume_url: profile.resume_url,
-          resume_status: profile.resume_status,
-          mock_interview_status: profile.mock_interview_status,
-          technical_interview_score: profile.technical_interview_score,
-          hr_interview_score: profile.hr_interview_score,
-          skills: profile.skills,
-          experience_years: profile.experience_years,
-          preferred_location: profile.preferred_location,
-          expected_salary_lpa: profile.expected_salary_lpa,
-          placement_status: profile.placement_status,
-          placed_company: profile.placed_company,
-          placed_package_lpa: profile.placed_package_lpa,
-          placed_date: profile.placed_date,
-          updated_at: profile.updated_at,
-        });
-    } catch (err) {
-      console.warn('Supabase placement profile upsert direct query warning, preserved locally:', err);
-    }
-  }
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const coordinator = (store.users || []).find((u) => u.id === coordinatorUserId);
 
@@ -152,6 +251,8 @@ export async function updatePlacementProfile(
     new_value: updates,
   });
 
+  emitSyncEvent('placement', 'updated', { entity_id: profile.id, metadata: { student_id: studentId } });
+
   return profile;
 }
 
@@ -160,12 +261,51 @@ export async function uploadStudentResume(
   resumeUrl: string,
   uploadedByUserId?: string
 ): Promise<PlacementProfile> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ profile: PlacementProfile }>('/api/placement/profiles', {
+      method: 'PATCH',
+      body: JSON.stringify({ student_id: studentId, action: 'upload_resume', resume_url: resumeUrl }),
+    });
+    if (res.profile) {
+      if (!store.placementProfiles) store.placementProfiles = [];
+      const idx = store.placementProfiles.findIndex((p) => p.student_id === studentId);
+      if (idx >= 0) store.placementProfiles[idx] = res.profile;
+      else store.placementProfiles.push(res.profile);
+    }
+    return res.profile;
+  }
+
   const profile = await getPlacementProfileForStudent(studentId);
   if (!profile) throw new Error('Placement profile not found');
 
+  const updatedAt = new Date().toISOString();
+
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error: profErr } = await supabase
+      .from('placement_profiles')
+      .update({
+        resume_url: resumeUrl,
+        resume_status: 'Pending Review',
+        updated_at: updatedAt,
+      })
+      .eq('student_id', studentId);
+    if (profErr) {
+      throw new Error(`Failed to persist student resume: ${profErr.message}`);
+    }
+    await supabase
+      .from('placement_enrollments')
+      .update({
+        resume_url: resumeUrl,
+        resume_status: 'Pending Review',
+        updated_at: updatedAt,
+      })
+      .eq('student_id', studentId);
+  }
+
   profile.resume_url = resumeUrl;
   profile.resume_status = 'Pending Review';
-  profile.updated_at = new Date().toISOString();
+  profile.updated_at = updatedAt;
 
   const student = (store.students || []).find((s) => s.id === studentId);
   if (student) {
@@ -177,26 +317,10 @@ export async function uploadStudentResume(
   if (enrollment) {
     enrollment.resume_url = resumeUrl;
     enrollment.resume_status = 'Pending Review';
-    enrollment.updated_at = new Date().toISOString();
+    enrollment.updated_at = updatedAt;
   }
 
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('placement_profiles')
-        .update({
-          resume_url: resumeUrl,
-          resume_status: 'Pending Review',
-          updated_at: profile.updated_at,
-        })
-        .eq('student_id', studentId);
-    } catch (err) {
-      console.warn('Supabase resume_url update warning, preserved locally:', err);
-    }
-  }
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: uploadedByUserId || studentId,
@@ -386,14 +510,25 @@ export function getAuthoritativeJobApplications(
 }
 
 export async function getJobOpenings(): Promise<JobOpening[]> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ jobs?: JobOpening[] }>('/api/placement/jobs');
+    if (Array.isArray(res.jobs)) {
+      store.jobOpenings = res.jobs;
+      syncJobOpeningApplicationCounts();
+      return [...res.jobs];
+    }
+    return [...(store.jobOpenings || [])];
+  }
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = createAdminClient();
     const { data, error } = await supabase.from('job_openings').select('*').order('created_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job openings: ${error.message}`);
     }
     const mapped = (data || []).map((row: any) => ({
       id: row.id,
+      tenant_id: row.tenant_id || 'default',
+      institute_id: row.institute_id || undefined,
       company_name: row.company_name,
       job_title: row.job_title || row.position || '',
       position: row.position || row.job_title || '',
@@ -416,39 +551,55 @@ export async function getJobOpenings(): Promise<JobOpening[]> {
 }
 
 export async function createJobOpening(data: Omit<JobOpening, 'id' | 'applications_count' | 'created_at'>): Promise<JobOpening> {
-  const jobId = (data as any).id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `job-${Date.now()}`);
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ job: JobOpening }>('/api/placement/jobs', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (res.job) {
+      if (!store.jobOpenings) store.jobOpenings = [];
+      store.jobOpenings.unshift(res.job);
+    }
+    return res.job;
+  }
+
+  const rawId = (data as any).id;
+  const jobId = rawId && UUID_REGEX.test(rawId) ? rawId : crypto.randomUUID();
   const job: JobOpening = {
     ...data,
     id: jobId,
+    status: data.status || 'Open',
     applications_count: 0,
     created_at: new Date().toISOString(),
   };
-  if (!store.jobOpenings) store.jobOpenings = [];
-  store.jobOpenings.unshift(job);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('job_openings').insert({
-        id: job.id,
-        company_name: job.company_name,
-        job_title: job.job_title,
-        position: job.job_title,
-        module: job.module,
-        experience_required: job.experience_required,
-        location: job.location,
-        salary_range: job.salary_range,
-        description: job.description,
-        job_description: job.description,
-        application_deadline: job.application_deadline,
-        status: job.status,
-        created_at: job.created_at,
-      });
-    } catch (err) {
-      console.warn('Supabase createJobOpening direct query warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('job_openings').insert({
+      id: job.id,
+      tenant_id: (data as any).tenant_id || 'default',
+      institute_id: (data as any).institute_id || null,
+      company_name: job.company_name,
+      job_title: job.job_title,
+      position: job.job_title,
+      module: job.module,
+      experience_required: job.experience_required,
+      location: job.location,
+      salary_range: job.salary_range,
+      description: job.description,
+      job_description: job.description,
+      application_deadline: job.application_deadline,
+      status: job.status,
+      created_at: job.created_at,
+    });
+    if (error) {
+      throw new Error(`Failed to persist job opening in database: ${error.message}`);
     }
   }
+
+  if (!store.jobOpenings) store.jobOpenings = [];
+  store.jobOpenings.unshift(job);
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   emitSyncEvent('placement', 'created', {
     entity_id: job.id,
@@ -461,87 +612,125 @@ export async function updateJobOpening(
   jobId: string,
   updates: Partial<Omit<JobOpening, 'id' | 'applications_count' | 'created_at'>>
 ): Promise<JobOpening | null> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ job: JobOpening }>('/api/placement/jobs', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: jobId, ...updates }),
+    });
+    if (res.job) {
+      store.jobOpenings = (store.jobOpenings || []).map((j) => (j.id === jobId ? res.job : j));
+    }
+    return res.job || null;
+  }
+
   const job = (store.jobOpenings || []).find((j) => j.id === jobId);
   if (!job) return null;
-  Object.assign(job, updates);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const payload: Record<string, any> = {
-        updated_at: new Date().toISOString(),
-      };
-      if (updates.company_name !== undefined) payload.company_name = updates.company_name;
-      if (updates.job_title !== undefined) {
-        payload.job_title = updates.job_title;
-        payload.position = updates.job_title;
-      }
-      if (updates.module !== undefined) payload.module = updates.module;
-      if (updates.experience_required !== undefined) payload.experience_required = updates.experience_required;
-      if (updates.location !== undefined) payload.location = updates.location;
-      if (updates.salary_range !== undefined) payload.salary_range = updates.salary_range;
-      if (updates.description !== undefined) {
-        payload.description = updates.description;
-        payload.job_description = updates.description;
-      }
-      if (updates.application_deadline !== undefined) payload.application_deadline = updates.application_deadline;
-      if (updates.status !== undefined) payload.status = updates.status;
+    const supabase = createAdminClient();
+    const payload: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.company_name !== undefined) payload.company_name = updates.company_name;
+    if (updates.job_title !== undefined) {
+      payload.job_title = updates.job_title;
+      payload.position = updates.job_title;
+    }
+    if (updates.module !== undefined) payload.module = updates.module;
+    if (updates.experience_required !== undefined) payload.experience_required = updates.experience_required;
+    if (updates.location !== undefined) payload.location = updates.location;
+    if (updates.salary_range !== undefined) payload.salary_range = updates.salary_range;
+    if (updates.description !== undefined) {
+      payload.description = updates.description;
+      payload.job_description = updates.description;
+    }
+    if (updates.application_deadline !== undefined) payload.application_deadline = updates.application_deadline;
+    if (updates.status !== undefined) payload.status = updates.status;
 
-      await supabase.from('job_openings').update(payload).eq('id', jobId);
-    } catch (err) {
-      console.warn('Supabase updateJobOpening warning, preserved locally:', err);
+    const { error } = await supabase.from('job_openings').update(payload).eq('id', jobId);
+    if (error) {
+      throw new Error(`Failed to update job opening in database: ${error.message}`);
     }
   }
+
+  Object.assign(job, updates);
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   return job;
 }
 
 export async function updateJobOpeningStatus(jobId: string, status: 'Open' | 'Closed'): Promise<JobOpening | null> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ job: JobOpening }>('/api/placement/jobs', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: jobId, status }),
+    });
+    if (res.job) {
+      store.jobOpenings = (store.jobOpenings || []).map((j) => (j.id === jobId ? res.job : j));
+    }
+    return res.job || null;
+  }
+
   const job = (store.jobOpenings || []).find((j) => j.id === jobId);
   if (!job) return null;
-  job.status = status;
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('job_openings').update({ status, updated_at: new Date().toISOString() }).eq('id', jobId);
-    } catch (err) {
-      console.warn('Supabase updateJobOpeningStatus warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('job_openings').update({ status, updated_at: new Date().toISOString() }).eq('id', jobId);
+    if (error) {
+      throw new Error(`Failed to update job status in database: ${error.message}`);
     }
   }
+
+  job.status = status;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   return job;
 }
 
 export async function deleteJobOpening(jobId: string): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    await callPlacementJson<{ success: boolean }>(`/api/placement/jobs?id=${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+    });
+    store.jobOpenings = (store.jobOpenings || []).filter((j) => j.id !== jobId);
+    return true;
+  }
+
   const idx = (store.jobOpenings || []).findIndex((j) => j.id === jobId);
   if (idx === -1) return false;
-  if (!store.jobOpenings) store.jobOpenings = [];
-  store.jobOpenings.splice(idx, 1);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('job_openings').delete().eq('id', jobId);
-    } catch (err) {
-      console.warn('Supabase deleteJobOpening warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('job_openings').delete().eq('id', jobId);
+    if (error) {
+      throw new Error(`Failed to delete job opening in database: ${error.message}`);
     }
   }
+
+  if (!store.jobOpenings) store.jobOpenings = [];
+  store.jobOpenings.splice(idx, 1);
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   return true;
 }
 
 export async function getJobApplications(): Promise<JobApplication[]> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ applications?: JobApplication[] }>('/api/placement/applications?page_size=200');
+    if (Array.isArray(res.applications)) {
+      const deduped = deduplicateJobApplications(res.applications);
+      store.jobApplications = deduped;
+      syncJobOpeningApplicationCounts();
+      return [...deduped];
+    }
+  }
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = createAdminClient();
     const { data, error } = await supabase.from('job_applications').select('*').order('applied_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job applications: ${error.message}`);
     }
-    // Treat empty array [] as authoritative: display zero applications and clear stale records
     const deduped = deduplicateJobApplications((data || []) as JobApplication[]);
     store.jobApplications = deduped;
     syncJobOpeningApplicationCounts();
@@ -562,6 +751,25 @@ export async function applyForJob(
   studentId: string,
   appliedByUserId?: string
 ): Promise<JobApplication> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ application: JobApplication }>('/api/placement/applications', {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId, student_id: studentId }),
+    });
+    if (res.application) {
+      if (!store.jobApplications) store.jobApplications = [];
+      store.jobApplications.push(res.application);
+      syncJobOpeningApplicationCounts();
+    }
+    return res.application;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+    await getJobOpenings().catch(() => {});
+    await getJobApplications().catch(() => {});
+  }
+
   // Business Invariant: LMS Student -> Placement Enrolled -> Placement Eligible
   const enrollment = (store.placementEnrollments || []).find((e) => e.student_id === studentId);
   if (!enrollment || enrollment.enrollment_status === 'Not Enrolled') {
@@ -599,7 +807,7 @@ export async function applyForJob(
   }
 
   const application: JobApplication = {
-    id: `app-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: crypto.randomUUID(),
     job_id: jobId,
     job_title: job?.job_title,
     company_name: job?.company_name,
@@ -607,29 +815,32 @@ export async function applyForJob(
     student_name: student?.full_name,
     student_code: student?.student_code,
     student_email: student?.email,
+    tenant_id: student?.tenant_id || 'default',
+    institute_id: student?.institute_id ?? null,
     applied_at: new Date().toISOString(),
     status: 'Applied',
   };
 
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('job_applications').insert({
+      id: application.id,
+      job_id: application.job_id,
+      student_id: application.student_id,
+      applied_at: application.applied_at,
+      status: application.status,
+      tenant_id: application.tenant_id || 'default',
+      institute_id: application.institute_id ?? null,
+    });
+    if (error) {
+      throw new Error(`Failed to persist job application in database: ${error.message}`);
+    }
+  }
+
   if (!store.jobApplications) store.jobApplications = [];
   store.jobApplications.push(application);
   syncJobOpeningApplicationCounts();
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('job_applications').insert({
-        id: application.id,
-        job_id: application.job_id,
-        student_id: application.student_id,
-        applied_at: application.applied_at,
-        status: application.status,
-      });
-    } catch (err) {
-      console.warn('Supabase applyForJob direct query warning, preserved locally:', err);
-    }
-  }
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const actor = (store.users || []).find((u) => u.id === appliedByUserId);
   await recordAuditLog({
@@ -656,11 +867,37 @@ export async function applyForJob(
   return application;
 }
 
+export interface JobApplicationStageMetadata {
+  notes?: string;
+  interview_date?: string;
+  interview_round?: string;
+  interview_result?: string;
+  interview_feedback?: string;
+  offer_company?: string;
+  offer_package_lpa?: number;
+}
+
 export async function updateJobApplicationStatus(
   applicationId: string,
   status: JobApplication['status'],
-  updatedByUserId?: string
+  updatedByUserId?: string,
+  metadata?: JobApplicationStageMetadata
 ): Promise<JobApplication> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ application: JobApplication }>('/api/placement/applications', {
+      method: 'PATCH',
+      body: JSON.stringify({ application_id: applicationId, status, ...metadata }),
+    });
+    if (res.application) {
+      store.jobApplications = (store.jobApplications || []).map((a) => (a.id === applicationId ? res.application : a));
+      syncJobOpeningApplicationCounts();
+    }
+    return res.application;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getJobApplications().catch(() => {});
+  }
   const application = (store.jobApplications || []).find((a) => a.id === applicationId);
   if (!application) throw new Error('Job application not found');
 
@@ -669,21 +906,47 @@ export async function updateJobApplicationStatus(
     throw new Error('Unauthorized: Only Placement Coordinators or Administrators can update application status.');
   }
 
-  application.status = status;
-  syncJobOpeningApplicationCounts();
-  store.persist();
-
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('job_applications')
+      .update({
+        status,
+        ...(metadata?.notes !== undefined ? { notes: metadata.notes } : {}),
+        ...(metadata?.interview_date !== undefined ? { interview_date: metadata.interview_date } : {}),
+        ...(metadata?.interview_round !== undefined ? { interview_round: metadata.interview_round } : {}),
+        ...(metadata?.interview_result !== undefined ? { interview_result: metadata.interview_result } : {}),
+        ...(metadata?.interview_feedback !== undefined ? { interview_feedback: metadata.interview_feedback } : {}),
+        ...(metadata?.offer_company !== undefined ? { offer_company: metadata.offer_company } : {}),
+        ...(metadata?.offer_package_lpa !== undefined ? { offer_package_lpa: metadata.offer_package_lpa } : {}),
+      })
+      .eq('id', applicationId);
+    if (error) {
+      throw new Error(`Failed to update job application status in database: ${error.message}`);
+    }
+    if (status === 'Selected' || status === 'Offer Accepted' || status === 'Placed' as any) {
       await supabase
-        .from('job_applications')
-        .update({ status })
-        .eq('id', applicationId);
-    } catch (err) {
-      console.warn('Supabase updateJobApplicationStatus warning, preserved locally:', err);
+        .from('students')
+        .update({ placement_status: 'Placed', updated_at: new Date().toISOString() })
+        .eq('id', application.student_id);
+      await supabase
+        .from('placement_profiles')
+        .update({
+          placement_status: 'Placed',
+          ...(metadata?.offer_company ? { placed_company: metadata.offer_company } : {}),
+          ...(metadata?.offer_package_lpa !== undefined ? { placed_package_lpa: metadata.offer_package_lpa } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('student_id', application.student_id);
     }
   }
+
+  application.status = status;
+  if (metadata) {
+    Object.assign(application, metadata);
+  }
+  syncJobOpeningApplicationCounts();
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: updatedByUserId || 'usr-placement',
@@ -692,8 +955,10 @@ export async function updateJobApplicationStatus(
     action: 'JOB_APPLICATION_STATUS_UPDATED',
     module: 'PLACEMENT',
     record_id: applicationId,
-    new_value: { status },
+    new_value: { status, ...metadata },
   });
+
+  emitSyncEvent('placement', 'updated', { entity_id: applicationId, metadata: { status } });
 
   return application;
 }
@@ -707,6 +972,21 @@ export async function withdrawJobApplication(
   actorUserId: string,
   reason?: string
 ): Promise<JobApplication> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ application: JobApplication }>('/api/placement/applications', {
+      method: 'PATCH',
+      body: JSON.stringify({ application_id: applicationId, status: 'Withdrawn', reason }),
+    });
+    if (res.application) {
+      store.jobApplications = (store.jobApplications || []).map((a) => (a.id === applicationId ? res.application : a));
+      syncJobOpeningApplicationCounts();
+    }
+    return res.application;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getJobApplications().catch(() => {});
+  }
   const application = (store.jobApplications || []).find((a) => a.id === applicationId);
   if (!application) throw new Error('Job application not found');
 
@@ -740,34 +1020,35 @@ export async function withdrawJobApplication(
   if (application.status === 'Withdrawn') {
     if (reason && reason !== application.withdrawal_reason) {
       application.withdrawal_reason = reason;
-      store.persist();
+      if (!isLiveSupabaseEnabled()) store.persistSync();
     }
     return application;
   }
 
   const now = new Date().toISOString();
-  application.status = 'Withdrawn';
-  application.withdrawn_at = now;
-  application.withdrawal_reason = reason || 'Withdrawn by candidate';
-
-  syncJobOpeningApplicationCounts();
-  store.persist();
+  const withdrawalReason = reason || 'Withdrawn by candidate';
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('job_applications')
-        .update({
-          status: 'Withdrawn',
-          withdrawn_at: now,
-          withdrawal_reason: application.withdrawal_reason,
-        })
-        .eq('id', applicationId);
-    } catch (err) {
-      console.warn('Supabase withdrawJobApplication warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('job_applications')
+      .update({
+        status: 'Withdrawn',
+        withdrawn_at: now,
+        withdrawal_reason: withdrawalReason,
+      })
+      .eq('id', applicationId);
+    if (error) {
+      throw new Error(`Failed to withdraw job application in database: ${error.message}`);
     }
   }
+
+  application.status = 'Withdrawn';
+  application.withdrawn_at = now;
+  application.withdrawal_reason = withdrawalReason;
+
+  syncJobOpeningApplicationCounts();
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: actorUserId,
@@ -791,22 +1072,42 @@ export async function getPlacementEnrollments(filters?: {
   search?: string;
   module?: string;
 }): Promise<PlacementEnrollment[]> {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams();
+    if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
+    if (filters?.search && filters.search.trim()) params.set('search', filters.search.trim());
+    if (filters?.module && filters.module !== 'all') params.set('module', filters.module);
+    const qs = params.toString();
+    const res = await callPlacementJson<{ enrollments: PlacementEnrollment[] }>(
+      `/api/placement/enrollments${qs ? `?${qs}` : ''}`
+    );
+    if (Array.isArray(res.enrollments)) {
+      if (!qs) {
+        store.placementEnrollments = res.enrollments;
+      } else {
+        for (const item of res.enrollments) {
+          const idx = (store.placementEnrollments || []).findIndex((e) => e.id === item.id);
+          if (idx >= 0) store.placementEnrollments[idx] = item;
+          else (store.placementEnrollments ||= []).push(item);
+        }
+      }
+      return res.enrollments;
+    }
+    return [];
+  }
+
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase.from('placement_enrollments').select('*').order('created_at', { ascending: false });
-      if (error) {
-        console.error('[placement-service] Supabase placement enrollments query error:', error.message || error);
-        throw new Error(`Failed to retrieve authoritative placement enrollments: ${error.message || error}`);
-      }
-      if (Array.isArray(data)) {
-        store.placementEnrollments = data as PlacementEnrollment[];
-      }
-    } catch (err: any) {
-      if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
-        throw err;
-      }
-      console.warn('Supabase placement enrollments query error, falling back to local persistent store:', err);
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from('placement_enrollments')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) {
+      console.error('[placement-service] Supabase placement enrollments query error:', error.message || error);
+      throw new Error(`Failed to retrieve authoritative placement enrollments: ${error.message || error}`);
+    }
+    if (Array.isArray(data)) {
+      store.placementEnrollments = data as PlacementEnrollment[];
     }
   } else if (isProductionEnvironment()) {
     store.placementEnrollments = [];
@@ -854,16 +1155,88 @@ export const DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS: PlacementEligibilitySetting
 };
 
 export async function getPlacementEnrollmentByStudentId(studentId: string): Promise<PlacementEnrollment | undefined> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollments: PlacementEnrollment[] }>(
+      `/api/placement/enrollments?student_id=${encodeURIComponent(studentId)}`
+    );
+    const match = (res.enrollments || []).find((e) => e.student_id === studentId);
+    if (match) {
+      const idx = (store.placementEnrollments || []).findIndex((e) => e.id === match.id);
+      if (idx >= 0) store.placementEnrollments[idx] = match;
+      else (store.placementEnrollments ||= []).push(match);
+    }
+    return match;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    const { data, error } = await createAdminClient()
+      .from('placement_enrollments')
+      .select('*')
+      .eq('student_id', studentId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`Failed to load student placement enrollment: ${error.message}`);
+    }
+    return (data as PlacementEnrollment) || undefined;
+  }
+
   return (store.placementEnrollments || []).find((e) => e.student_id === studentId);
 }
 
 export async function getPlacementEnrollmentHistory(enrollmentId: string): Promise<PlacementEnrollmentStatusHistory[]> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ history: PlacementEnrollmentStatusHistory[] }>(
+      `/api/placement/enrollments?enrollment_id=${encodeURIComponent(enrollmentId)}&include_history=true`
+    );
+    return res.history || [];
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    const { data, error } = await createAdminClient()
+      .from('placement_enrollment_status_histories')
+      .select('*')
+      .eq('enrollment_id', enrollmentId)
+      .order('changed_at', { ascending: false });
+    if (error) {
+      throw new Error(`Failed to load placement enrollment history: ${error.message}`);
+    }
+    return (data as PlacementEnrollmentStatusHistory[]) || [];
+  }
+
   return (store.placementEnrollmentStatusHistories || [])
     .filter((h) => h.enrollment_id === enrollmentId)
     .sort((a, b) => new Date(b.changed_at).getTime() - new Date(a.changed_at).getTime());
 }
 
 export async function getPlacementEligibilitySettings(): Promise<PlacementEligibilitySettings> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ settings: PlacementEligibilitySettings }>('/api/placement/settings');
+    if (res.settings) {
+      store.placementEligibilitySettings = res.settings;
+      return res.settings;
+    }
+    return { ...DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS };
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    const { data, error } = await createAdminClient()
+      .from('placement_eligibility_settings')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`Failed to load placement eligibility settings: ${error.message}`);
+    }
+    if (data) {
+      store.placementEligibilitySettings = data as PlacementEligibilitySettings;
+      return data as PlacementEligibilitySettings;
+    }
+    return { ...DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS };
+  }
+
   return { ...(store.placementEligibilitySettings || DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS) };
 }
 
@@ -871,14 +1244,41 @@ export async function updatePlacementEligibilitySettings(
   updates: Partial<PlacementEligibilitySettings>,
   adminUserId: string
 ): Promise<PlacementEligibilitySettings> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ settings: PlacementEligibilitySettings }>('/api/placement/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    if (res.settings) {
+      store.placementEligibilitySettings = res.settings;
+    }
+    return res.settings;
+  }
+
+  const current = await getPlacementEligibilitySettings();
   const admin = (store.users || []).find((u) => u.id === adminUserId);
-  store.placementEligibilitySettings = {
-    ...(store.placementEligibilitySettings || DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS),
+  const nextSettings: PlacementEligibilitySettings = {
+    ...current,
     ...updates,
+    id: current.id || 'pes-default',
     updated_at: new Date().toISOString(),
     updated_by: adminUserId,
   };
-  store.persist();
+
+  if (isLiveSupabaseEnabled()) {
+    const { data, error } = await createAdminClient()
+      .from('placement_eligibility_settings')
+      .upsert(nextSettings, { onConflict: 'id' })
+      .select('*')
+      .single();
+    if (error) {
+      throw new Error(`Failed to persist placement eligibility settings: ${error.message}`);
+    }
+    store.placementEligibilitySettings = (data || nextSettings) as PlacementEligibilitySettings;
+  } else {
+    store.placementEligibilitySettings = nextSettings;
+    store.persistSync();
+  }
 
   await recordAuditLog({
     user_id: adminUserId,
@@ -976,10 +1376,41 @@ export function evaluateEnrollmentPrerequisites(studentId: string): EnrollmentPr
  * Evaluates candidate standing against institutional settings without hardcoded thresholds.
  */
 export async function evaluatePlacementEligibility(studentId: string): Promise<EligibilityEvaluationResult> {
-  const enrollment = (store.placementEnrollments || []).find((e) => e.student_id === studentId);
-  const student = (store.students || []).find((s) => s.id === studentId);
-  const profile = (store.placementProfiles || []).find((p) => p.student_id === studentId);
-  const settings = store.placementEligibilitySettings || DEFAULT_PLACEMENT_ELIGIBILITY_SETTINGS;
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ eligibility: EligibilityEvaluationResult; enrollment?: PlacementEnrollment }>(
+      '/api/placement/enrollments',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'EVALUATE_ELIGIBILITY', student_id: studentId }),
+      }
+    );
+    if (res.enrollment) {
+      const idx = (store.placementEnrollments || []).findIndex((e) => e.id === res.enrollment!.id);
+      if (idx >= 0) store.placementEnrollments[idx] = res.enrollment;
+      else (store.placementEnrollments ||= []).push(res.enrollment);
+    }
+    return res.eligibility;
+  }
+
+  let enrollment = (store.placementEnrollments || []).find((e) => e.student_id === studentId);
+  let student = (store.students || []).find((s) => s.id === studentId);
+  let profile = (store.placementProfiles || []).find((p) => p.student_id === studentId);
+  if (isLiveSupabaseEnabled()) {
+    const adminSb = createAdminClient();
+    if (!enrollment) {
+      const { data } = await adminSb.from('placement_enrollments').select('*').eq('student_id', studentId).maybeSingle();
+      if (data) enrollment = data as PlacementEnrollment;
+    }
+    if (!student) {
+      const { data } = await adminSb.from('students').select('*').eq('id', studentId).maybeSingle();
+      if (data) student = data as any;
+    }
+    if (!profile) {
+      const { data } = await adminSb.from('placement_profiles').select('*').eq('student_id', studentId).maybeSingle();
+      if (data) profile = data as PlacementProfile;
+    }
+  }
+  const settings = await getPlacementEligibilitySettings();
 
   if (!enrollment) {
     return {
@@ -1006,7 +1437,15 @@ export async function evaluatePlacementEligibility(studentId: string): Promise<E
     };
     enrollment.is_placement_eligible = true;
     enrollment.eligibility_reasons = [];
-    store.persist();
+    if (isLiveSupabaseEnabled()) {
+      const { error } = await createAdminClient()
+        .from('placement_enrollments')
+        .update({ is_placement_eligible: true, eligibility_reasons: [] })
+        .eq('id', enrollment.id);
+      if (error) throw new Error(`Failed to persist placement eligibility override: ${error.message}`);
+    } else {
+      store.persistSync();
+    }
     return result;
   }
 
@@ -1165,7 +1604,21 @@ export async function evaluatePlacementEligibility(studentId: string): Promise<E
     enrollment.enrollment_status = 'Enrollment Approved';
   }
 
-  store.persist();
+  if (isLiveSupabaseEnabled()) {
+    const { error } = await createAdminClient()
+      .from('placement_enrollments')
+      .update({
+        is_placement_eligible: enrollment.is_placement_eligible,
+        eligibility_reasons: enrollment.eligibility_reasons,
+        enrollment_status: enrollment.enrollment_status,
+      })
+      .eq('id', enrollment.id);
+    if (error) {
+      throw new Error(`Failed to persist placement eligibility evaluation: ${error.message}`);
+    }
+  } else {
+    store.persistSync();
+  }
 
   return {
     isEligible,
@@ -1181,7 +1634,31 @@ export async function createPlacementEnrollment(
   input: Partial<PlacementEnrollment>,
   studentUserId: string
 ): Promise<PlacementEnrollment> {
-  const student = (store.students || []).find((s) => s.id === input.student_id);
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    if (res.enrollment) {
+      if (!store.placementEnrollments) store.placementEnrollments = [];
+      store.placementEnrollments.unshift(res.enrollment);
+    }
+    return res.enrollment;
+  }
+
+  let student = (store.students || []).find((s) => s.id === input.student_id);
+  if (!student && isLiveSupabaseEnabled() && input.student_id) {
+    const { data: stuRow } = await createAdminClient()
+      .from('students')
+      .select('*')
+      .eq('id', input.student_id)
+      .maybeSingle();
+    if (stuRow) {
+      student = stuRow as any;
+      if (!store.students) store.students = [];
+      store.students.push(student!);
+    }
+  }
   if (!student) throw new Error('Student record not found in LMS');
 
   // Verify 7 mandatory declarations
@@ -1199,6 +1676,9 @@ export async function createPlacementEnrollment(
     throw new Error('All 7 terms and declarations must be accepted before submitting placement enrollment.');
   }
 
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   if (!store.placementEnrollmentStatusHistories) store.placementEnrollmentStatusHistories = [];
 
@@ -1208,7 +1688,7 @@ export async function createPlacementEnrollment(
     throw new Error(`An active placement enrollment already exists with status: ${existing.enrollment_status}`);
   }
 
-  const enrollmentId = `pe-${Date.now()}`;
+  const enrollmentId = crypto.randomUUID();
   const now = new Date().toISOString();
   const prereqAudit = evaluateEnrollmentPrerequisites(student.id);
   const initialEligibilityReasons = input.eligibility_overridden
@@ -1218,7 +1698,7 @@ export async function createPlacementEnrollment(
     : prereqAudit.unmet_criteria;
 
   const newEnrollment: PlacementEnrollment = {
-    tenant_id: student.tenant_id,
+    tenant_id: student.tenant_id || 'default',
     institute_id: student.institute_id ?? null,
     institute_name: student.institute_name ?? null,
     id: enrollmentId,
@@ -1290,20 +1770,8 @@ export async function createPlacementEnrollment(
     updated_at: now,
   };
 
-  if (existing) {
-    const idx = store.placementEnrollments.findIndex((e) => e.student_id === input.student_id);
-    if (idx !== -1) {
-      store.placementEnrollments[idx] = newEnrollment;
-    } else {
-      store.placementEnrollments.push(newEnrollment);
-    }
-  } else {
-    store.placementEnrollments.push(newEnrollment);
-  }
-
-  // Create initial status history entry
   const historyItem: PlacementEnrollmentStatusHistory = {
-    id: `pesh-${Date.now()}`,
+    id: crypto.randomUUID(),
     enrollment_id: newEnrollment.id,
     student_id: student.id,
     old_status: 'Not Enrolled',
@@ -1314,40 +1782,99 @@ export async function createPlacementEnrollment(
     changed_at: now,
     reason: 'Student submitted placement enrollment application form with accepted terms and declarations.',
   };
-  store.placementEnrollmentStatusHistories.push(historyItem);
-
-  // Update student placement status
-  student.placement_status = 'Resume Preparation';
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const isStudentUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(student.id);
-      if (isStudentUUID) {
-        await supabase.from('placement_enrollments').upsert({
-          id: newEnrollment.id,
-          tenant_id: (newEnrollment as any).tenant_id || 'default-tenant',
-          student_id: student.id,
-          student_name: newEnrollment.student_name,
-          admission_number: newEnrollment.admission_number,
-          student_code: newEnrollment.student_code,
-          email: newEnrollment.email,
-          mobile_number: newEnrollment.mobile_number,
-          sap_module: newEnrollment.sap_module,
-          enrollment_status: newEnrollment.enrollment_status,
-          is_placement_eligible: newEnrollment.is_placement_eligible,
-          eligibility_overridden: Boolean(newEnrollment.eligibility_overridden),
-          override_reason: newEnrollment.override_reason || null,
-          enrollment_date: newEnrollment.enrollment_date,
-          created_at: newEnrollment.created_at,
-          updated_at: newEnrollment.updated_at,
-        });
-      }
-    } catch (err) {
-      console.warn('Supabase createPlacementEnrollment upsert warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error: enrollErr } = await supabase.from('placement_enrollments').upsert({
+      id: newEnrollment.id,
+      tenant_id: newEnrollment.tenant_id || 'default',
+      institute_id: newEnrollment.institute_id || null,
+      institute_name: newEnrollment.institute_name || null,
+      student_id: student.id,
+      student_name: newEnrollment.student_name,
+      admission_number: newEnrollment.admission_number,
+      student_code: newEnrollment.student_code,
+      email: newEnrollment.email,
+      mobile_number: newEnrollment.mobile_number,
+      whatsapp_number: newEnrollment.whatsapp_number,
+      course_id: UUID_REGEX.test(newEnrollment.course_id || '') ? newEnrollment.course_id : null,
+      course_name: newEnrollment.course_name,
+      sap_module: newEnrollment.sap_module,
+      batch_id: UUID_REGEX.test(newEnrollment.batch_id || '') ? newEnrollment.batch_id : null,
+      batch_name: newEnrollment.batch_name || null,
+      trainer_id: UUID_REGEX.test(newEnrollment.trainer_id || '') ? newEnrollment.trainer_id : null,
+      trainer_name: newEnrollment.trainer_name || null,
+      enrollment_status: newEnrollment.enrollment_status,
+      is_placement_eligible: newEnrollment.is_placement_eligible,
+      eligibility_reasons: newEnrollment.eligibility_reasons || [],
+      eligibility_overridden: Boolean(newEnrollment.eligibility_overridden),
+      override_reason: newEnrollment.override_reason || null,
+      overridden_by: UUID_REGEX.test(newEnrollment.overridden_by || '') ? newEnrollment.overridden_by : null,
+      overridden_at: newEnrollment.overridden_at || null,
+      current_status: newEnrollment.current_status,
+      employment_status: newEnrollment.employment_status,
+      current_company: newEnrollment.current_company || null,
+      current_designation: newEnrollment.current_designation || null,
+      total_experience_years: newEnrollment.total_experience_years,
+      relevant_sap_experience_years: newEnrollment.relevant_sap_experience_years,
+      current_ctc_lpa: newEnrollment.current_ctc_lpa ?? null,
+      expected_ctc_lpa: newEnrollment.expected_ctc_lpa ?? null,
+      notice_period: newEnrollment.notice_period,
+      last_working_date: newEnrollment.last_working_date || null,
+      highest_qualification: newEnrollment.highest_qualification,
+      degree: newEnrollment.degree,
+      specialization: newEnrollment.specialization,
+      college_university: newEnrollment.college_university,
+      graduation_year: newEnrollment.graduation_year,
+      percentage_or_cgpa: newEnrollment.percentage_or_cgpa,
+      preferred_job_roles: newEnrollment.preferred_job_roles,
+      preferred_locations: newEnrollment.preferred_locations,
+      preferred_work_mode: newEnrollment.preferred_work_mode,
+      willing_to_relocate: newEnrollment.willing_to_relocate,
+      immediate_joiner: newEnrollment.immediate_joiner,
+      preferred_industry: newEnrollment.preferred_industry,
+      resume_url: newEnrollment.resume_url || null,
+      resume_name: newEnrollment.resume_name || null,
+      resume_status: newEnrollment.resume_status,
+      documents: newEnrollment.documents || [],
+      declaration: newEnrollment.declaration,
+      enrollment_date: newEnrollment.enrollment_date,
+      created_at: newEnrollment.created_at,
+      updated_at: newEnrollment.updated_at,
+    });
+    if (enrollErr) {
+      throw new Error(`Failed to persist placement enrollment in database: ${enrollErr.message}`);
     }
+
+    await supabase.from('placement_enrollment_status_histories').insert({
+      id: historyItem.id,
+      enrollment_id: historyItem.enrollment_id,
+      student_id: historyItem.student_id,
+      old_status: historyItem.old_status,
+      new_status: historyItem.new_status,
+      changed_by: UUID_REGEX.test(historyItem.changed_by) ? historyItem.changed_by : null,
+      changed_by_name: historyItem.changed_by_name,
+      changed_by_role: historyItem.changed_by_role,
+      reason: historyItem.reason,
+      changed_at: now,
+    });
+
+    await supabase
+      .from('students')
+      .update({ placement_status: 'Resume Preparation', updated_at: now })
+      .eq('id', student.id);
   }
+
+  if (existing) {
+    const idx = store.placementEnrollments.findIndex((e) => e.student_id === input.student_id);
+    if (idx !== -1) store.placementEnrollments[idx] = newEnrollment;
+    else store.placementEnrollments.push(newEnrollment);
+  } else {
+    store.placementEnrollments.push(newEnrollment);
+  }
+  store.placementEnrollmentStatusHistories.push(historyItem);
+  student.placement_status = 'Resume Preparation';
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: studentUserId || student.id,
@@ -1358,6 +1885,8 @@ export async function createPlacementEnrollment(
     record_id: newEnrollment.id,
     new_value: { status: 'Application Submitted', role: newEnrollment.preferred_job_roles },
   });
+
+  emitSyncEvent('placement', 'created', { entity_id: newEnrollment.id, metadata: { student_id: student.id } });
 
   return newEnrollment;
 }
@@ -1372,6 +1901,20 @@ export async function updatePlacementEnrollmentStatus(
   reason?: string,
   notes?: string
 ): Promise<PlacementEnrollment> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'UPDATE_STATUS', enrollment_id: enrollmentId, status: newStatus, reason, notes }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.id === enrollmentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   if (!store.placementEnrollmentStatusHistories) store.placementEnrollmentStatusHistories = [];
   const enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
@@ -1408,9 +1951,8 @@ export async function updatePlacementEnrollmentStatus(
     enrollment.is_placement_eligible = false;
   }
 
-  // Record status history - NEVER OVERWRITE
   const historyItem: PlacementEnrollmentStatusHistory = {
-    id: `pesh-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: crypto.randomUUID(),
     enrollment_id: enrollment.id,
     student_id: enrollment.student_id,
     old_status: oldStatus,
@@ -1424,31 +1966,43 @@ export async function updatePlacementEnrollmentStatus(
   };
   store.placementEnrollmentStatusHistories.push(historyItem);
 
-  // If approved, trigger dynamic eligibility evaluation
   if (newStatus === 'Enrollment Approved') {
     await evaluatePlacementEligibility(enrollment.student_id);
   }
 
-  store.persist();
-
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('placement_enrollments').update({
-        enrollment_status: newStatus,
-        is_placement_eligible: enrollment.is_placement_eligible,
-        rejection_reason: enrollment.rejection_reason || null,
-        hold_reason: enrollment.hold_reason || null,
-        withdrawal_reason: enrollment.withdrawal_reason || null,
-        more_info_required_notes: enrollment.more_info_required_notes || null,
-        reviewed_at: enrollment.reviewed_at,
-        reviewed_by: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorUserId) ? actorUserId : null,
-        reviewed_by_name: enrollment.reviewed_by_name,
-        updated_at: now,
-      }).eq('id', enrollment.id);
-    } catch (err) {
-      console.warn('Supabase updatePlacementEnrollmentStatus update warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('placement_enrollments').update({
+      enrollment_status: newStatus,
+      is_placement_eligible: enrollment.is_placement_eligible,
+      eligibility_reasons: enrollment.eligibility_reasons || [],
+      rejection_reason: enrollment.rejection_reason || null,
+      hold_reason: enrollment.hold_reason || null,
+      withdrawal_reason: enrollment.withdrawal_reason || null,
+      more_info_required_notes: enrollment.more_info_required_notes || null,
+      reviewed_at: enrollment.reviewed_at,
+      reviewed_by: UUID_REGEX.test(actorUserId) ? actorUserId : null,
+      reviewed_by_name: enrollment.reviewed_by_name,
+      updated_at: now,
+    }).eq('id', enrollment.id);
+    if (error) {
+      throw new Error(`Failed to persist enrollment status in database: ${error.message}`);
     }
+    await supabase.from('placement_enrollment_status_histories').insert({
+      id: historyItem.id,
+      enrollment_id: historyItem.enrollment_id,
+      student_id: historyItem.student_id,
+      old_status: historyItem.old_status,
+      new_status: historyItem.new_status,
+      changed_by: UUID_REGEX.test(actorUserId) ? actorUserId : null,
+      changed_by_name: historyItem.changed_by_name,
+      changed_by_role: historyItem.changed_by_role,
+      reason: historyItem.reason || null,
+      notes: historyItem.notes || null,
+      changed_at: now,
+    });
+  } else {
+    store.persistSync();
   }
 
   await recordAuditLog({
@@ -1462,6 +2016,8 @@ export async function updatePlacementEnrollmentStatus(
     new_value: { status: newStatus, reason, notes },
   });
 
+  emitSyncEvent('placement', 'updated', { entity_id: enrollment.id, metadata: { status: newStatus } });
+
   return enrollment;
 }
 
@@ -1474,14 +2030,44 @@ export async function assignPlacementOfficer(
   officerName: string,
   actorUserId: string
 ): Promise<PlacementEnrollment> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'ASSIGN_OFFICER', enrollment_id: enrollmentId, officer_id: officerId, officer_name: officerName }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.id === enrollmentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   const enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
   if (!enrollment) throw new Error('Placement enrollment not found');
 
+  const now = new Date().toISOString();
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('placement_enrollments')
+      .update({
+        assigned_placement_officer_id: UUID_REGEX.test(officerId) ? officerId : null,
+        assigned_placement_officer_name: officerName,
+        updated_at: now,
+      })
+      .eq('id', enrollmentId);
+    if (error) {
+      throw new Error(`Failed to assign placement officer in database: ${error.message}`);
+    }
+  }
+
   enrollment.assigned_placement_officer_id = officerId;
   enrollment.assigned_placement_officer_name = officerName;
-  enrollment.updated_at = new Date().toISOString();
-  store.persist();
+  enrollment.updated_at = now;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const actor = (store.users || []).find((u) => u.id === actorUserId);
   await recordAuditLog({
@@ -1505,6 +2091,20 @@ export async function addInternalNoteToEnrollment(
   note: string,
   actorUserId: string
 ): Promise<PlacementEnrollment> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'ADD_NOTE', enrollment_id: enrollmentId, notes: note }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.id === enrollmentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   const enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
   if (!note?.trim()) return enrollment!;
@@ -1512,10 +2112,23 @@ export async function addInternalNoteToEnrollment(
 
   const actor = (store.users || []).find((u) => u.id === actorUserId);
   const formattedNote = `[${new Date().toLocaleDateString('en-IN')} - ${actor?.full_name || 'Staff'}]: ${note.trim()}`;
+  const updatedNotes = [...(enrollment.internal_notes || []), formattedNote];
+  const now = new Date().toISOString();
 
-  enrollment.internal_notes = [...(enrollment.internal_notes || []), formattedNote];
-  enrollment.updated_at = new Date().toISOString();
-  store.persist();
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('placement_enrollments')
+      .update({ internal_notes: updatedNotes, updated_at: now })
+      .eq('id', enrollmentId);
+    if (error) {
+      throw new Error(`Failed to persist internal placement note: ${error.message}`);
+    }
+  }
+
+  enrollment.internal_notes = updatedNotes;
+  enrollment.updated_at = now;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: actorUserId,
@@ -1544,28 +2157,41 @@ export async function overridePlacementEligibility(
     throw new Error('Mandatory justification reason is required for administrative eligibility override.');
   }
 
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments/override', {
+      method: 'POST',
+      body: JSON.stringify({ enrollment_id: enrollmentId, reason: reason.trim() }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.id === enrollmentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
   if (!store.placementEnrollments) store.placementEnrollments = [];
   if (!store.placementEnrollmentStatusHistories) store.placementEnrollmentStatusHistories = [];
-  
+
   let enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
   if (!enrollment && isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data } = await supabase.from('placement_enrollments').select('*').eq('id', enrollmentId).maybeSingle();
-      if (data) {
-        enrollment = data as PlacementEnrollment;
-        store.placementEnrollments.push(enrollment);
-      }
-    } catch (err) {
-      console.warn('Error fetching enrollment from Supabase:', err);
+    const { data, error } = await createAdminClient()
+      .from('placement_enrollments')
+      .select('*')
+      .eq('id', enrollmentId)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`Failed to lookup placement enrollment: ${error.message}`);
+    }
+    if (data) {
+      enrollment = data as PlacementEnrollment;
+      store.placementEnrollments.push(enrollment);
     }
   }
 
   if (!enrollment) throw new Error('Placement enrollment not found');
 
   const actor = (store.users || []).find((u) => u.id === actorUserId);
-  const effectiveRole = actorRoleOverride || actor?.role || (actorUserId === 'usr-placement' || actorUserId === '66666666-6666-6666-6666-666666666666' ? 'placement_coordinator' : undefined);
-  const effectiveName = actorNameOverride || actor?.full_name || (effectiveRole === 'placement_coordinator' ? 'Placement Head' : 'Administrator');
+  const effectiveRole = actorRoleOverride || actor?.role;
+  const effectiveName = actorNameOverride || actor?.full_name || 'Administrator';
 
   if (!effectiveRole || !['super_admin', 'admin', 'placement_coordinator'].includes(effectiveRole)) {
     throw new Error('Unauthorized: Only Placement Coordinators or Administrators can override placement eligibility.');
@@ -1576,16 +2202,8 @@ export async function overridePlacementEligibility(
   const oldEligible = enrollment.is_placement_eligible;
   const oldOverridden = enrollment.eligibility_overridden;
 
-  enrollment.is_placement_eligible = true;
-  enrollment.eligibility_overridden = true;
-  enrollment.override_reason = reason.trim();
-  enrollment.overridden_by = actorUserId;
-  enrollment.overridden_at = now;
-  enrollment.enrollment_status = 'Placement Eligible';
-  enrollment.updated_at = now;
-
   const historyItem: PlacementEnrollmentStatusHistory = {
-    id: `pesh-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: crypto.randomUUID(),
     enrollment_id: enrollment.id,
     student_id: enrollment.student_id,
     old_status: oldStatus,
@@ -1596,28 +2214,45 @@ export async function overridePlacementEligibility(
     changed_at: now,
     reason: `Administrative Eligibility Override: ${reason.trim()}`,
   };
-  store.placementEnrollmentStatusHistories.push(historyItem);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorUserId);
-      const uuidActor = isUUID ? actorUserId : '66666666-6666-6666-6666-666666666666';
-
-      await supabase.from('placement_enrollments').update({
-        enrollment_status: 'Placement Eligible',
-        is_placement_eligible: true,
-        eligibility_overridden: true,
-        override_reason: reason.trim(),
-        overridden_by: uuidActor,
-        overridden_at: now,
-        updated_at: now,
-      }).eq('id', enrollment.id);
-    } catch (err) {
-      console.warn('Supabase placement enrollment override update warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const uuidActor = UUID_REGEX.test(actorUserId) ? actorUserId : null;
+    const { error } = await supabase.from('placement_enrollments').update({
+      enrollment_status: 'Placement Eligible',
+      is_placement_eligible: true,
+      eligibility_overridden: true,
+      override_reason: reason.trim(),
+      overridden_by: uuidActor,
+      overridden_at: now,
+      updated_at: now,
+    }).eq('id', enrollment.id);
+    if (error) {
+      throw new Error(`Failed to persist placement eligibility override: ${error.message}`);
     }
+    await supabase.from('placement_enrollment_status_histories').insert({
+      id: historyItem.id,
+      enrollment_id: historyItem.enrollment_id,
+      student_id: historyItem.student_id,
+      old_status: historyItem.old_status,
+      new_status: historyItem.new_status,
+      changed_by: uuidActor,
+      changed_by_name: historyItem.changed_by_name,
+      changed_by_role: historyItem.changed_by_role,
+      reason: historyItem.reason,
+      changed_at: now,
+    });
   }
+
+  enrollment.is_placement_eligible = true;
+  enrollment.eligibility_overridden = true;
+  enrollment.override_reason = reason.trim();
+  enrollment.overridden_by = actorUserId;
+  enrollment.overridden_at = now;
+  enrollment.enrollment_status = 'Placement Eligible';
+  enrollment.updated_at = now;
+  store.placementEnrollmentStatusHistories.push(historyItem);
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: actorUserId,
@@ -1629,6 +2264,8 @@ export async function overridePlacementEligibility(
     old_value: { enrollment_status: oldStatus, is_placement_eligible: oldEligible, eligibility_overridden: oldOverridden },
     new_value: { enrollment_status: 'Placement Eligible', is_placement_eligible: true, eligibility_overridden: true, reason: reason.trim(), overridden_by: effectiveName },
   });
+
+  emitSyncEvent('placement', 'updated', { entity_id: enrollment.id, metadata: { overridden: true } });
 
   return enrollment;
 }
@@ -1644,6 +2281,20 @@ export async function requestReEnrollment(
     throw new Error('Reason for re-enrollment request is required.');
   }
 
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'RE_ENROLL', student_id: studentId, reason: reason.trim() }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.student_id === studentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   if (!store.placementEnrollmentStatusHistories) store.placementEnrollmentStatusHistories = [];
   const enrollment = store.placementEnrollments.find((e) => e.student_id === studentId);
@@ -1652,11 +2303,8 @@ export async function requestReEnrollment(
   const oldStatus = enrollment.enrollment_status;
   const now = new Date().toISOString();
 
-  enrollment.enrollment_status = 'Re-enrollment Requested';
-  enrollment.updated_at = now;
-
   const historyItem: PlacementEnrollmentStatusHistory = {
-    id: `pesh-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: crypto.randomUUID(),
     enrollment_id: enrollment.id,
     student_id: enrollment.student_id,
     old_status: oldStatus,
@@ -1667,8 +2315,34 @@ export async function requestReEnrollment(
     changed_at: now,
     reason: `Student requested re-enrollment: ${reason.trim()}`,
   };
+
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('placement_enrollments')
+      .update({ enrollment_status: 'Re-enrollment Requested', updated_at: now })
+      .eq('id', enrollment.id);
+    if (error) {
+      throw new Error(`Failed to persist placement re-enrollment request: ${error.message}`);
+    }
+    await supabase.from('placement_enrollment_status_histories').insert({
+      id: historyItem.id,
+      enrollment_id: historyItem.enrollment_id,
+      student_id: historyItem.student_id,
+      old_status: historyItem.old_status,
+      new_status: historyItem.new_status,
+      changed_by: UUID_REGEX.test(studentId) ? studentId : null,
+      changed_by_name: historyItem.changed_by_name,
+      changed_by_role: historyItem.changed_by_role,
+      reason: historyItem.reason,
+      changed_at: now,
+    });
+  }
+
+  enrollment.enrollment_status = 'Re-enrollment Requested';
+  enrollment.updated_at = now;
   store.placementEnrollmentStatusHistories.push(historyItem);
-  store.persist();
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: studentId,
@@ -1693,6 +2367,20 @@ export async function verifyEnrollmentDocument(
   notes: string | undefined,
   actorUserId: string
 ): Promise<PlacementEnrollment> {
+  if (typeof window !== 'undefined') {
+    const res = await callPlacementJson<{ enrollment: PlacementEnrollment }>('/api/placement/enrollments', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'VERIFY_DOCUMENT', enrollment_id: enrollmentId, document_id: documentId, is_verified: isVerified, notes }),
+    });
+    if (res.enrollment) {
+      store.placementEnrollments = (store.placementEnrollments || []).map((e) => (e.id === enrollmentId ? res.enrollment : e));
+    }
+    return res.enrollment;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    await getPlacementEnrollments().catch(() => {});
+  }
   if (!store.placementEnrollments) store.placementEnrollments = [];
   const enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
   if (!enrollment) throw new Error('Placement enrollment not found');
@@ -1712,7 +2400,23 @@ export async function verifyEnrollmentDocument(
   // Re-run eligibility evaluation
   await evaluatePlacementEligibility(enrollment.student_id);
 
-  store.persist();
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('placement_enrollments')
+      .update({
+        documents: enrollment.documents || [],
+        is_placement_eligible: enrollment.is_placement_eligible,
+        eligibility_reasons: enrollment.eligibility_reasons || [],
+        updated_at: now,
+      })
+      .eq('id', enrollmentId);
+    if (error) {
+      throw new Error(`Failed to persist document verification: ${error.message}`);
+    }
+  } else {
+    store.persistSync();
+  }
 
   await recordAuditLog({
     user_id: actorUserId,

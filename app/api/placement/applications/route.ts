@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { canAccessInstituteRecord, tenantId as resolveTenantId } from '@/lib/auth/tenant';
 import {
+  getJobApplications,
   getAuthoritativeJobApplications,
   applyForJob,
   updateJobApplicationStatus,
@@ -22,6 +24,8 @@ export async function GET(request: NextRequest) {
     if (auth.errorResponse) {
       return auth.errorResponse;
     }
+
+    await getJobApplications();
 
     const { searchParams } = new URL(request.url);
     const jobId = searchParams.get('job_id') || undefined;
@@ -92,6 +96,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
+
     const auth = await authenticateApiRequest(request, {
       allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student'],
     });
@@ -145,6 +153,10 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
+
     const auth = await authenticateApiRequest(request, {
       allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student'],
     });
@@ -154,7 +166,18 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const { application_id, status, reason } = body;
+    const {
+      application_id,
+      status,
+      reason,
+      notes,
+      interview_date,
+      interview_round,
+      interview_result,
+      interview_feedback,
+      offer_company,
+      offer_package_lpa,
+    } = body;
 
     if (!application_id || !status) {
       return NextResponse.json(
@@ -173,7 +196,15 @@ export async function PATCH(request: NextRequest) {
           { status: 403 }
         );
       }
-      application = await updateJobApplicationStatus(application_id, status, auth.user.id);
+      application = await updateJobApplicationStatus(application_id, status, auth.user.id, {
+        notes,
+        interview_date,
+        interview_round,
+        interview_result,
+        interview_feedback,
+        offer_company,
+        offer_package_lpa,
+      });
     }
 
     return NextResponse.json({
@@ -197,6 +228,10 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
+
     const auth = await authenticateApiRequest(request, {
       allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student'],
     });

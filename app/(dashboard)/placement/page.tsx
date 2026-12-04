@@ -241,33 +241,48 @@ export default function PlacementPage() {
   const handleCreateJob = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !title) return;
-    await createJobOpening({
-      company_name: company,
-      job_title: title,
-      module,
-      experience_required: exp,
-      location,
-      salary_range: salary,
-      application_deadline: deadline,
-      description: desc,
-      status: 'Open',
-    });
-    setIsJobModalOpen(false);
-    setCompany('');
-    setTitle('');
-    await refreshData();
+    setFetchError(null);
+    try {
+      await createJobOpening({
+        company_name: company,
+        job_title: title,
+        module,
+        experience_required: exp,
+        location,
+        salary_range: salary,
+        application_deadline: deadline,
+        description: desc,
+        status: 'Open',
+      });
+      setIsJobModalOpen(false);
+      setCompany('');
+      setTitle('');
+      await refreshData();
+    } catch (err: any) {
+      setFetchError(err.message || 'Failed to publish corporate job drive.');
+    }
   };
 
   const handleToggleJobStatus = async (jobId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'Open' ? 'Closed' : 'Open';
-    await updateJobOpeningStatus(jobId, newStatus);
-    await refreshData();
+    setFetchError(null);
+    try {
+      await updateJobOpeningStatus(jobId, newStatus);
+      await refreshData();
+    } catch (err: any) {
+      setFetchError(err.message || 'Failed to update job drive status.');
+    }
   };
 
   const handleDeleteJob = async (jobId: string) => {
     if (confirm('Are you sure you want to delete this job opening?')) {
-      await deleteJobOpening(jobId);
-      await refreshData();
+      setFetchError(null);
+      try {
+        await deleteJobOpening(jobId);
+        await refreshData();
+      } catch (err: any) {
+        setFetchError(err.message || 'Failed to delete job drive.');
+      }
     }
   };
 
@@ -340,20 +355,25 @@ export default function PlacementPage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudentForProfile) return;
-    await updatePlacementProfile(
-      selectedStudentForProfile.student_id,
-      {
-        resume_url: resumeUrl || undefined,
-        resume_status: resumeStatus,
-        mock_interview_status: mockStatus,
-        technical_interview_score: techScore !== '' ? Number(techScore) : undefined,
-        hr_interview_score: hrScore !== '' ? Number(hrScore) : undefined,
-        placement_status: placeStatus,
-      },
-      coordinatorActorId
-    );
-    setSelectedStudentForProfile(null);
-    await refreshData();
+    setFetchError(null);
+    try {
+      await updatePlacementProfile(
+        selectedStudentForProfile.student_id,
+        {
+          resume_url: resumeUrl || undefined,
+          resume_status: resumeStatus,
+          mock_interview_status: mockStatus,
+          technical_interview_score: techScore !== '' ? Number(techScore) : undefined,
+          hr_interview_score: hrScore !== '' ? Number(hrScore) : undefined,
+          placement_status: placeStatus,
+        },
+        coordinatorActorId
+      );
+      setSelectedStudentForProfile(null);
+      await refreshData();
+    } catch (err: any) {
+      setFetchError(err.message || 'Failed to update student placement profile.');
+    }
   };
 
   const canAccess =

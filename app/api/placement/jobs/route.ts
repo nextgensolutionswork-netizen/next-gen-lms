@@ -73,6 +73,8 @@ export async function POST(request: NextRequest) {
     }
 
     const job = await createJobOpening({
+      tenant_id: auth.user.tenant_id || 'default',
+      institute_id: body.institute_id ?? auth.user.institute_id ?? undefined,
       company_name: body.company_name,
       job_title: body.job_title,
       module: body.module || 'SAP FICO',
@@ -82,7 +84,7 @@ export async function POST(request: NextRequest) {
       description: body.description || '',
       application_deadline: body.application_deadline || '2026-12-31',
       status: body.status || 'Open',
-    });
+    } as any);
 
     return NextResponse.json(
       {

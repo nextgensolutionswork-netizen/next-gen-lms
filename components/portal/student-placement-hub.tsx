@@ -147,13 +147,21 @@ export function StudentPlacementHub({ student, onOpenResumeModal }: StudentPlace
     declKeepUpdated;
 
   const refreshData = React.useCallback(async () => {
-    const enr = store.placementEnrollments.find((e) => e.student_id === student.id);
-    setEnrollment(enr);
-    setOpenings([...store.jobOpenings]);
-    setApplications(store.jobApplications.filter((a) => a.student_id === student.id));
-    if (enr) {
-      const evalRes = await evaluatePlacementEligibility(student.id);
-      setEvaluation(evalRes);
+    try {
+      const [enr, jobsList, appsList] = await Promise.all([
+        getPlacementEnrollmentByStudentId(student.id),
+        getJobOpenings(),
+        getJobApplications(),
+      ]);
+      setEnrollment(enr);
+      setOpenings(jobsList);
+      setApplications(appsList.filter((a) => a.student_id === student.id));
+      if (enr) {
+        const evalRes = await evaluatePlacementEligibility(student.id);
+        setEvaluation(evalRes);
+      }
+    } catch (err) {
+      console.error('[StudentPlacementHub] Failed to hydrate placement data:', err);
     }
   }, [student.id]);
 
