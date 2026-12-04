@@ -2,6 +2,12 @@ import { cachedLeads } from './lead-cache';
 import { getInstitutes } from './institute-service';
 import { matchesCourseId } from './academics-service';
 import { createLead } from './crm-service';
+import { createAdmissionWorkflow } from './admission-service';
+import { feeWorkflowService } from './fee-workflow-service';
+import { paymentTransaction } from './payment-workflow-transaction';
+import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
+import { detectPhoneValidationCountry, validatePhoneNumber } from '@/lib/utils/phone-validation';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from './data-store';
 import {
   Student,
@@ -211,7 +217,14 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function isValidPhone(phone: string): boolean {
-  const digits = phone.replace(/\D/g, '');
+  const trimmed = String(phone || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('+')) {
+    const country = detectPhoneValidationCountry(trimmed);
+    const res = validatePhoneNumber(country, trimmed, 'Phone number', true);
+    if (res.isValid) return true;
+  }
+  const digits = trimmed.replace(/\D/g, '');
   return digits.length >= 10 && digits.length <= 15;
 }
 
@@ -294,27 +307,43 @@ export function validateStudentRows(
       errors.push({ rowNumber, field: 'phone', message: msg, value: phone, severity: 'error' });
     }
 
-    // 4. Course validation
-    const course = (store.courses || []).find(
+    // 4. Course validation (never silently fall back to courses[0] when an unknown course was explicitly given)
+    const matchedCourse = (store.courses || []).find(
       (c) =>
         c.id.toLowerCase() === courseIdentifier.toLowerCase() ||
+        matchesCourseId(c.id, courseIdentifier) ||
         c.course_code.toLowerCase() === courseIdentifier.toLowerCase() ||
-        c.course_name.toLowerCase().includes(courseIdentifier.toLowerCase())
-    ) || (store.courses && store.courses.length > 0 ? store.courses[0] : undefined);
+        c.course_name.toLowerCase() === courseIdentifier.toLowerCase() ||
+        (courseIdentifier.trim().length >= 3 && c.course_name.toLowerCase().includes(courseIdentifier.toLowerCase()))
+    );
+    const course = courseIdentifier.trim()
+      ? matchedCourse
+      : (store.courses && store.courses.length > 0 ? store.courses[0] : undefined);
 
-    if (!courseIdentifier && course) {
+    if (courseIdentifier.trim() && !course) {
+      const msg = `Course not found for identifier "${courseIdentifier}"`;
+      rowErrors.push(msg);
+      errors.push({ rowNumber, field: 'course_code', message: msg, value: courseIdentifier, severity: 'error' });
+    } else if (!courseIdentifier && course) {
       const msg = `Course not specified, defaulting to "${course?.course_name}"`;
       rowWarnings.push(msg);
       errors.push({ rowNumber, field: 'course_code', message: msg, severity: 'warning' });
     }
 
-    // 5. Batch validation
-    const batch = (store.batches || []).find(
-      (b) =>
-        b.id.toLowerCase() === batchIdentifier.toLowerCase() ||
-        b.batch_code.toLowerCase() === batchIdentifier.toLowerCase() ||
-        b.batch_name.toLowerCase().includes(batchIdentifier.toLowerCase())
-    ) || (store.batches && store.batches.length > 0 ? store.batches[0] : undefined);
+    // 5. Batch validation (match within selected course and spare capacity when batchIdentifier omitted)
+    const cleanBatchRef = (batchIdentifier || '').trim().toLowerCase();
+    const batch = cleanBatchRef
+      ? (store.batches || []).find(
+          (b) =>
+            b.id.toLowerCase() === cleanBatchRef ||
+            b.batch_code.toLowerCase() === cleanBatchRef ||
+            b.batch_name.toLowerCase().includes(cleanBatchRef)
+        )
+      : (store.batches || []).find(
+          (b) =>
+            (!course || b.course_id === course.id) &&
+            (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
+        );
 
     // 6. Fee validation
     const feeNum = parseFloat(courseFeeRaw.replace(/[^0-9.]/g, '')) || 40000;
@@ -793,108 +822,192 @@ export async function executeBulkImport(
 
   const createdIds: string[] = [];
   const errors: BulkImportRowError[] = [...preview.errors.filter((e) => e.severity === 'error')];
+  const actingUser =
+    actor ||
+    (store.users || []).find((u) => u.id === userId && u.is_active !== false) ||
+    (store.users || []).find(
+      (u) => ['super_admin', 'admin'].includes(u.role) && u.is_active !== false
+    ) ||
+    ({
+      id: userId,
+      full_name: userName,
+      email: 'admin@erp.local',
+      role: 'admin',
+      tenant_id: 'default',
+      tenant_wide_access: true,
+      allowed_institutes: [],
+      is_active: true,
+    } as any);
+  const actingTenant = tenantId(actingUser);
+  const admissionActorId =
+    (store.users || []).find((u) => u.id === actingUser.id && u.is_active !== false)?.id ||
+    (store.users || []).find((u) => u.id === userId && u.is_active !== false)?.id ||
+    (store.users || []).find(
+      (u) => ['super_admin', 'admin', 'counsellor'].includes(u.role) && u.is_active !== false && tenantId(u) === actingTenant
+    )?.id ||
+    actingUser.id;
+
+  // Hydrate courses/batches/students from live PostgreSQL before bulk processing when running on serverless runtime
+  if (isLiveSupabaseEnabled()) {
+    const adminDb = createAdminClient();
+    const [{ data: dbCourses }, { data: dbBatches }, { data: dbStudents }, { data: dbAdmissions }] = await Promise.all([
+      adminDb.from('courses').select('*'),
+      adminDb.from('batches').select('*'),
+      adminDb.from('students').select('id, student_code, full_name, email, batch_id, institute_id, tenant_id').eq('tenant_id', actingTenant),
+      adminDb.from('admissions').select('id, admission_number, email, course_id, status, institute_id, tenant_id').eq('tenant_id', actingTenant),
+    ]);
+    if (Array.isArray(dbCourses) && dbCourses.length > 0) {
+      store.courses = dbCourses as any;
+    }
+    if (Array.isArray(dbBatches) && dbBatches.length > 0) {
+      store.batches = dbBatches as any;
+    }
+    if (Array.isArray(dbStudents)) {
+      for (const s of dbStudents as any[]) {
+        if (!store.students.some((existing) => existing.id === s.id)) {
+          store.students.push(s);
+        }
+      }
+    }
+    if (Array.isArray(dbAdmissions)) {
+      for (const a of dbAdmissions as any[]) {
+        if (!store.admissions.some((existing) => existing.id === a.id)) {
+          store.admissions.push(a);
+        }
+      }
+    }
+  }
 
   // Execute based on entity type
   if (entityType === 'students') {
     for (const row of rowsToImport) {
       const d = row.data;
-      const count = store.students.length + 1;
-      const studentCode = `STU-GEN-${String(count).padStart(3, '0')}`;
-      const admissionNumber = generateAdmissionNumber(store.admissions.length + 1);
+      try {
+        const created = await paymentTransaction(actingUser, async () => {
+          const courseObj = (store.courses || []).find((c) => c.id === d.course_id) || store.courses?.[0];
+          if (!d.course_id && !courseObj) {
+            throw new Error('No authoritative course available for bulk student import row.');
+          }
+          const resolvedCourseId = d.course_id || courseObj!.id;
+          const resolvedInstituteId =
+            (courseObj as any)?.institute_id ||
+            actingUser.institute_id ||
+            store.institutes?.[0]?.id ||
+            'inst-myerp-hub';
 
-      // 1. User profile
-      const userProfileId = `usr-stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      store.users.push({
-        id: userProfileId,
-        email: d.email,
-        full_name: d.full_name,
-        role: 'student',
-        phone: d.phone,
-        is_active: true,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+          if (!canAccessInstituteRecord(actingUser, { tenant_id: actingTenant, institute_id: resolvedInstituteId })) {
+            throw new Error(`Forbidden: Institute scope prohibits importing into institute "${resolvedInstituteId}".`);
+          }
 
-      // 2. Admission
-      const admissionId = `adm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const newAdmission: Admission = {
-        id: admissionId,
-        admission_number: admissionNumber,
-        student_name: d.full_name,
-        phone: d.phone,
-        email: d.email,
-        dob: '2000-01-01',
-        gender: 'Male',
-        address: d.address,
-        city: d.city,
-        education: "Bachelor's Degree",
-        experience_years: 0,
-        current_employment_status: 'Student',
-        course_id: d.course_id,
-        course_name: d.course_name,
-        batch_id: d.batch_id,
-        batch_name: d.batch_name,
-        training_mode: 'Online',
-        admission_date: new Date().toISOString().slice(0, 10),
-        course_fee: d.course_fee,
-        discount: 0,
-        net_payable: d.course_fee,
-        payment_plan: 'Full Payment',
-        status: 'Active',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      store.admissions.unshift(newAdmission);
+          // Duplicate prevention inside tenant
+          const normalizedEmail = String(d.email || '').trim().toLowerCase();
+          const duplicateAdm = (store.admissions || []).find(
+            (a) =>
+              tenantId(a) === actingTenant &&
+              (a.email || '').trim().toLowerCase() === normalizedEmail &&
+              a.course_id === resolvedCourseId &&
+              a.status === 'Confirmed'
+          );
+          if (duplicateAdm) {
+            throw new Error(
+              `Duplicate student admission: "${normalizedEmail}" already exists for course "${resolvedCourseId}" (${duplicateAdm.admission_number}).`
+            );
+          }
 
-      // 3. Student Record
-      const newStudent: Student = {
-        id: `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        user_id: userProfileId,
-        admission_id: admissionId,
-        student_code: studentCode,
-        admission_number: admissionNumber,
-        full_name: d.full_name,
-        email: d.email,
-        phone: d.phone,
-        address: d.address,
-        course_id: d.course_id,
-        course_name: d.course_name,
-        batch_id: d.batch_id,
-        batch_name: d.batch_name,
-        joining_date: new Date().toISOString().slice(0, 10),
-        status: 'Active',
-        total_fee: d.course_fee,
-        paid_amount: d.paid_amount,
-        outstanding_amount: Math.max(0, d.course_fee - d.paid_amount),
-        attendance_percentage: 100,
-        course_progress: 0,
-        placement_status: 'Not Started',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      store.students.unshift(newStudent);
+          // Ensure a corresponding local directory user profile exists when running offline/local mode
+          const userProfileId =
+            store.users.find((u) => u.email.toLowerCase() === normalizedEmail)?.id || crypto.randomUUID();
+          if (!isLiveSupabaseEnabled() && !store.users.some((u) => u.id === userProfileId)) {
+            store.users.push({
+              id: userProfileId,
+              email: normalizedEmail,
+              full_name: d.full_name,
+              role: 'student',
+              phone: d.phone,
+              tenant_id: actingTenant,
+              institute_id: resolvedInstituteId,
+              is_active: true,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            });
+          }
 
-      // 4. Fee Account
-      const newFeeAccount: StudentFeeAccount = {
-        id: `fa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        student_id: newStudent.id,
-        student_name: newStudent.full_name,
-        admission_id: admissionId,
-        course_id: d.course_id,
-        course_name: d.course_name,
-        original_fee: d.course_fee,
-        discount: 0,
-        net_payable: d.course_fee,
-        paid_amount: d.paid_amount,
-        outstanding_amount: Math.max(0, d.course_fee - d.paid_amount),
-        payment_plan: 'Full Payment',
-        status: d.paid_amount >= d.course_fee ? 'Paid' : d.paid_amount > 0 ? 'Partially Paid' : 'Unpaid',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      store.feeAccounts.unshift(newFeeAccount);
+          const feeNum = Number(d.course_fee || courseObj?.standard_fee || 40000);
+          const paidNum = Math.max(0, Number(d.paid_amount || 0));
+          const today = new Date().toISOString().slice(0, 10);
+          const txRef = paidNum > 0 ? String(90000 + (row.rowNumber % 9999)).slice(0, 5) : undefined;
 
-      createdIds.push(newStudent.id);
+          const res = await createAdmissionWorkflow(
+            {
+              student_name: d.full_name,
+              phone: d.phone,
+              email: normalizedEmail,
+              dob: '2000-01-01',
+              gender: 'Male',
+              address: d.address || 'Hyderabad, India',
+              city: d.city || 'Hyderabad',
+              education: "Bachelor's Degree",
+              experience_years: 0,
+              current_employment_status: 'Student',
+              course_id: resolvedCourseId,
+              batch_id: d.batch_id,
+              training_mode: 'Online',
+              admission_date: today,
+              course_fee: feeNum,
+              discount: 0,
+              payment_plan: 'Full Payment',
+              institute_id: resolvedInstituteId,
+              collect_initial_payment: paidNum > 0,
+              initial_payment_amount: paidNum > 0 ? paidNum : undefined,
+              payment_mode: paidNum > 0 ? 'Bank Transfer' : undefined,
+              payment_date: paidNum > 0 ? today : undefined,
+              transaction_reference: txRef,
+            },
+            admissionActorId,
+            true
+          );
+
+          const createdStudent = res.student;
+          if (createdStudent && !isLiveSupabaseEnabled()) {
+            createdStudent.user_id = userProfileId;
+            // In offline historical CSV import mode, reflect the imported historical paid balance
+            if (paidNum > 0) {
+              const stuPayment = (store.studentPayments || []).find((p) => p.enrollment_id === res.admission.id);
+              if (stuPayment) {
+                stuPayment.status = 'Approved';
+                stuPayment.verification_status = 'Verified';
+                stuPayment.verified_at = new Date().toISOString();
+                stuPayment.verification_notes = 'Verified via offline historical bulk CSV import';
+              }
+              const legacyPay = (store.payments || []).find(
+                (p) => p.student_id === createdStudent.id || p.enrollment_id === res.admission.id
+              );
+              if (legacyPay) {
+                legacyPay.status = 'Approved';
+                legacyPay.verification_status = 'Verified';
+              }
+              createdStudent.paid_amount = paidNum;
+              createdStudent.outstanding_amount = Math.max(0, feeNum - paidNum);
+              if (res.feeAccount) {
+                res.feeAccount.paid_amount = paidNum;
+                res.feeAccount.outstanding_amount = Math.max(0, feeNum - paidNum);
+                res.feeAccount.status = paidNum >= feeNum ? 'Paid' : 'Partially Paid';
+              }
+            }
+            store.persistSync();
+          }
+
+          return res;
+        });
+
+        createdIds.push(created.student?.id || created.admission.id);
+      } catch (rowErr: any) {
+        const msg = rowErr?.message || `Failed to import student row ${row.rowNumber}`;
+        errors.push({ rowNumber: row.rowNumber, field: 'student', message: msg, value: d.email, severity: 'error' });
+        if (!options.skipInvalidRows) {
+          throw new Error(`Bulk student import aborted on row ${row.rowNumber}: ${msg}`);
+        }
+      }
     }
   } else if (entityType === 'leads') {
     for (const row of rowsToImport) {
@@ -903,7 +1016,7 @@ export async function executeBulkImport(
       const leadCode = `LD-2026-${String(count).padStart(3, '0')}`;
 
       const newLead: Lead = {
-        id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: crypto.randomUUID(),
         lead_code: leadCode,
         full_name: d.full_name,
         phone: d.phone,
@@ -928,9 +1041,21 @@ export async function executeBulkImport(
   } else if (entityType === 'attendance') {
     for (const row of rowsToImport) {
       const d = row.data;
+      const studentObj = (store.students || []).find(
+        (s) => s.id === d.student_id || (d.student_code && s.student_code?.toLowerCase() === String(d.student_code).toLowerCase())
+      );
+      if (studentObj && !canAccessInstituteRecord(actingUser, studentObj as any)) {
+        const msg = `Forbidden: Institute scope prohibits attendance import for "${studentObj.full_name}".`;
+        errors.push({ rowNumber: row.rowNumber, field: 'student_code', message: msg, severity: 'error' });
+        if (!options.skipInvalidRows) throw new Error(msg);
+        continue;
+      }
+
       const existing = store.attendanceRecords.find(
         (a) => a.student_id === d.student_id && a.attendance_date === d.attendance_date
       );
+      const nowIso = new Date().toISOString();
+      let recordToSync: AttendanceRecord;
 
       if (existing) {
         existing.status = d.status;
@@ -938,11 +1063,12 @@ export async function executeBulkImport(
         existing.notes = d.notes;
         existing.marked_by = userId;
         existing.marked_by_name = userName;
-        existing.marked_at = new Date().toISOString();
+        existing.marked_at = nowIso;
+        recordToSync = existing;
         createdIds.push(existing.id);
       } else {
         const newRecord: AttendanceRecord = {
-          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: crypto.randomUUID(),
           student_id: d.student_id,
           student_name: d.student_name,
           batch_id: d.batch_id,
@@ -954,15 +1080,43 @@ export async function executeBulkImport(
           notes: d.notes,
           marked_by: userId,
           marked_by_name: userName,
-          marked_at: new Date().toISOString(),
+          marked_at: nowIso,
         };
         store.attendanceRecords.push(newRecord);
+        recordToSync = newRecord;
         createdIds.push(newRecord.id);
       }
 
-      // Recalculate student attendance percentage
       if (d.student_id) {
         await recalculateStudentAttendancePercentage(d.student_id);
+      }
+
+      if (isLiveSupabaseEnabled()) {
+        const adminDb = createAdminClient();
+        const { error: attErr } = await adminDb.from('attendance').upsert(
+          {
+            id: recordToSync.id,
+            tenant_id: actingTenant,
+            student_id: recordToSync.student_id,
+            batch_id: recordToSync.batch_id || null,
+            session_id: recordToSync.session_id || null,
+            attendance_date: recordToSync.attendance_date,
+            status: recordToSync.status,
+            notes: recordToSync.notes || null,
+          },
+          { onConflict: 'id' }
+        );
+        if (attErr) {
+          throw new Error(`Failed to persist bulk attendance record in PostgreSQL: ${attErr.message}`);
+        }
+        if (studentObj) {
+          await adminDb
+            .from('students')
+            .update({ attendance_percentage: studentObj.attendance_percentage })
+            .eq('id', studentObj.id);
+        }
+      } else {
+        store.persistSync();
       }
     }
   }

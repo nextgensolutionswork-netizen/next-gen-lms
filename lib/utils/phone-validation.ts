@@ -316,6 +316,31 @@ export function validatePhoneNumber(
 }
 
 /**
+ * Determines the country or dial code to validate a phone string against.
+ * Honors an explicit country/dial selection when provided, otherwise parses
+ * an international E.164 prefix (e.g. "+1 ...", "+44 ...") before defaulting
+ * local bare numbers to India ("IN").
+ */
+export function detectPhoneValidationCountry(
+  rawPhone?: string | null,
+  explicitCountryOrDial?: string | null
+): string {
+  if (explicitCountryOrDial && explicitCountryOrDial.trim()) {
+    return explicitCountryOrDial.trim();
+  }
+  const trimmed = String(rawPhone || '').trim();
+  if (trimmed.startsWith('+')) {
+    const parsed = parsePhoneNumberFromString(trimmed);
+    if (parsed) {
+      return parsed.country || `+${parsed.countryCallingCode}`;
+    }
+    const stored = parseStoredPhone(trimmed);
+    return stored.countryCode || stored.dialCode || 'IN';
+  }
+  return 'IN';
+}
+
+/**
  * Validates an optional alternate mobile number.
  * Returns valid if empty or whitespace.
  * If provided, strictly validates Indian or international format.

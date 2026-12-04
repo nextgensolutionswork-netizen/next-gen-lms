@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { tenantId } from '@/lib/auth/tenant';
 import {
   STUDENT_DIRECTORY_ROLES,
@@ -12,6 +13,12 @@ import { paymentTransaction } from '@/lib/services/payment-workflow-transaction'
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
+import { recordAuditLog } from '@/lib/services/audit-service';
+import {
+  detectPhoneValidationCountry,
+  validateAlternatePhoneNumber,
+  validatePhoneNumber,
+} from '@/lib/utils/phone-validation';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -224,6 +231,241 @@ export async function GET(
     );
   } catch (error: any) {
     const message = error instanceof Error ? error.message : 'Failed to retrieve student profile.';
+    return NextResponse.json(
+      { success: false, error: message },
+      {
+        status: message.startsWith('Unauthorized') ? 401 : message.startsWith('Forbidden') ? 403 : 500,
+        headers: { 'Cache-Control': 'private, no-store' },
+      }
+    );
+  }
+}
+
+const STUDENT_PROFILE_EDIT_ROLES = [
+  'super_admin',
+  'admin',
+  'counsellor_lead',
+  'counsellor',
+  'placement_coordinator',
+] as const;
+
+function isSafeMediaUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return trimmed.startsWith('data:image/');
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    if (!validateCsrfOrigin(request)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Cross-origin student profile update rejected by CSRF guard.' },
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    const actor = await authenticatePaymentRequest(request);
+    if (!STUDENT_PROFILE_EDIT_ROLES.includes(actor.role as any)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Insufficient privileges to update student personal details.' },
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    const resolvedParams = await params;
+    const rawTarget = decodeURIComponent(String(resolvedParams.id || '')).trim().toLowerCase();
+    if (!rawTarget) {
+      return NextResponse.json(
+        { success: false, error: 'Student ID is required.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request payload.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    if (body.photo_url !== undefined && body.photo_url !== null && !isSafeMediaUrl(String(body.photo_url))) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid photo URL protocol. Only HTTPS, HTTP, local paths, or image data URLs are allowed.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    let validatedAltPhone: string | null | undefined = undefined;
+    if (body.alternate_phone !== undefined) {
+      const rawAlt = body.alternate_phone === null ? '' : String(body.alternate_phone).trim();
+      if (!rawAlt) {
+        validatedAltPhone = null;
+      } else {
+        const altCountry = detectPhoneValidationCountry(rawAlt, body.alternate_phone_country_code);
+        const altRes = validatePhoneNumber(altCountry, rawAlt, 'Alternate mobile number', false);
+        if (!altRes.isValid) {
+          return NextResponse.json(
+            { success: false, error: altRes.error || 'Invalid alternate mobile number.' },
+            { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+          );
+        }
+        validatedAltPhone = altRes.normalized || rawAlt;
+      }
+    }
+
+    let validatedPhone: string | undefined = undefined;
+    if (body.phone !== undefined && String(body.phone).trim()) {
+      const rawPhone = String(body.phone).trim();
+      const phoneCountry = detectPhoneValidationCountry(rawPhone, body.phone_country_code);
+      const phoneRes = validatePhoneNumber(phoneCountry, rawPhone, 'Phone number', true);
+      if (!phoneRes.isValid) {
+        return NextResponse.json(
+          { success: false, error: phoneRes.error || 'Invalid phone number.' },
+          { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+      validatedPhone = phoneRes.normalized || rawPhone;
+    }
+
+    const teamMembers =
+      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    const scope = await resolveStudentScope(actor, teamMembers);
+
+    const updated = await paymentTransaction(actor, async () => {
+      store.reconcileAdmissionsAndStudents();
+
+      let targetStudent = (store.students || []).find(
+        (s) =>
+          s.id?.toLowerCase() === rawTarget ||
+          s.student_code?.toLowerCase() === rawTarget ||
+          s.student_unique_id?.toLowerCase() === rawTarget ||
+          s.admission_id?.toLowerCase() === rawTarget
+      );
+
+      if (!targetStudent && isLiveSupabaseEnabled()) {
+        const actorTenant = tenantId(actor);
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawTarget);
+        const adminDb = createAdminClient();
+        const { data: dbStu } = isUuid
+          ? await adminDb.from('students').select('*').eq('tenant_id', actorTenant).eq('id', rawTarget).maybeSingle()
+          : await adminDb.from('students').select('*').eq('tenant_id', actorTenant).ilike('student_code', rawTarget).maybeSingle();
+        if (dbStu) {
+          targetStudent = dbStu as any;
+          store.students.push(targetStudent!);
+        }
+      }
+
+      if (!targetStudent) {
+        return null;
+      }
+
+      const targetAdmission = (store.admissions || []).find(
+        (a) =>
+          a.id === targetStudent!.admission_id ||
+          (targetStudent!.admission_number && a.admission_number === targetStudent!.admission_number)
+      );
+
+      assertStudentAccess(scope, targetStudent, targetAdmission);
+
+      const now = new Date().toISOString();
+      const studentPatch: Record<string, any> = { updated_at: now };
+      const admissionPatch: Record<string, any> = { updated_at: now };
+
+      if (validatedAltPhone !== undefined) {
+        targetStudent.alternate_phone = validatedAltPhone || undefined;
+        studentPatch.alternate_phone = validatedAltPhone;
+        if (targetAdmission) {
+          targetAdmission.alternate_phone = validatedAltPhone || undefined;
+          admissionPatch.alternate_phone = validatedAltPhone;
+        }
+      }
+      if (body.photo_url !== undefined) {
+        const nextPhoto = body.photo_url ? String(body.photo_url).trim() : null;
+        targetStudent.photo_url = nextPhoto || undefined;
+        if (nextPhoto) {
+          targetStudent.profile_photo = nextPhoto;
+        }
+        studentPatch.photo_url = nextPhoto;
+        if (targetAdmission) {
+          targetAdmission.photo_url = nextPhoto || undefined;
+          admissionPatch.photo_url = nextPhoto;
+        }
+      }
+      if (validatedPhone !== undefined) {
+        targetStudent.phone = validatedPhone;
+        studentPatch.phone = validatedPhone;
+        if (targetAdmission) {
+          targetAdmission.phone = validatedPhone;
+          admissionPatch.phone = validatedPhone;
+        }
+      }
+      if (typeof body.address === 'string') {
+        targetStudent.address = body.address.trim();
+        studentPatch.address = body.address.trim();
+        if (targetAdmission) {
+          targetAdmission.address = body.address.trim();
+          admissionPatch.address = body.address.trim();
+        }
+      }
+
+      if (isLiveSupabaseEnabled()) {
+        const adminDb = createAdminClient();
+        const { error: stuErr } = await adminDb
+          .from('students')
+          .update(studentPatch)
+          .eq('id', targetStudent.id);
+        if (stuErr) {
+          throw new Error(`Failed to persist student profile update in PostgreSQL: ${stuErr.message}`);
+        }
+        if (targetAdmission) {
+          const { error: admErr } = await adminDb
+            .from('admissions')
+            .update(admissionPatch)
+            .eq('id', targetAdmission.id);
+          if (admErr) {
+            throw new Error(`Failed to sync admission personal details in PostgreSQL: ${admErr.message}`);
+          }
+        }
+      } else {
+        store.persistSync();
+      }
+
+      await recordAuditLog({
+        user_id: actor.id,
+        user_name: actor.full_name,
+        user_role: actor.role,
+        action: 'STUDENT_PROFILE_UPDATED',
+        module: 'ADMISSION',
+        record_id: targetStudent.id,
+        new_value: studentPatch,
+      });
+
+      return { student: targetStudent, admission: targetAdmission };
+    });
+
+    if (!updated) {
+      return NextResponse.json(
+        { success: false, error: 'Student profile not found.' },
+        { status: 404, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    return NextResponse.json(
+      { success: true, ...updated },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  } catch (error: any) {
+    const message = error instanceof Error ? error.message : 'Failed to update student profile.';
     return NextResponse.json(
       { success: false, error: message },
       {

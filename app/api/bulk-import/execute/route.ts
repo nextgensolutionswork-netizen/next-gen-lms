@@ -4,10 +4,21 @@ import {
   BulkImportEntityType,
 } from '@/lib/services/bulk-import-service';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { store } from '@/lib/services/data-store';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
+    if (!validateCsrfOrigin(req)) {
+      return NextResponse.json(
+        { error: 'Forbidden: Cross-origin bulk import mutation rejected by CSRF guard.' },
+        { status: 403 }
+      );
+    }
+
     // 1. RBAC Enforcement: Authenticate caller and require super_admin or admin
     const auth = await authenticateApiRequest(req, { allowedRoles: ['super_admin', 'admin'] });
     if (auth.errorResponse) {
@@ -47,9 +58,14 @@ export async function POST(req: NextRequest) {
     }
 
     store.hydrateFromDisk();
-    const result = await executeBulkImport(entityType, csvContent, userId, userName, {
-      skipInvalidRows,
-    }, auth.user);
+    const result = await executeBulkImport(
+      entityType,
+      csvContent,
+      userId,
+      userName,
+      { skipInvalidRows },
+      auth.user
+    );
 
     if (!result.success) {
       return NextResponse.json(

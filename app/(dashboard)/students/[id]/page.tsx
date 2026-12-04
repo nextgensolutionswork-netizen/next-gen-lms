@@ -331,11 +331,23 @@ export default function StudentDetailsPage() {
     setEditProfileSaving(true);
     setEditAltPhoneError('');
     try {
-      const studentId = student.id;
-      const studentCode = student.student_code;
-      const admissionId = student.admission_id || (admission && admission.id);
+      const response = await fetch(`/api/students/${encodeURIComponent(student.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          alternate_phone: normalizedAlt ?? null,
+          alternate_phone_country_code: editAltPhoneCountryCode,
+          photo_url: editPhotoUrl.trim() || null,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || `Failed to save student personal details (HTTP ${response.status}).`);
+      }
+
       const targetStudent = store.students.find(
-        (s) => s.id === studentId || s.student_code === studentCode
+        (s) => s.id === student.id || s.student_code === student.student_code
       );
       if (targetStudent) {
         targetStudent.alternate_phone = normalizedAlt;
@@ -344,14 +356,13 @@ export default function StudentDetailsPage() {
           targetStudent.profile_photo = editPhotoUrl.trim();
         }
       }
-      const targetAdmission = store.admissions.find(
-        (a) => a.id === admissionId
-      );
+      const admissionId = student.admission_id || (admission && admission.id);
+      const targetAdmission = store.admissions.find((a) => a.id === admissionId);
       if (targetAdmission) {
         targetAdmission.alternate_phone = normalizedAlt;
         targetAdmission.photo_url = editPhotoUrl.trim() || undefined;
       }
-      store.persist();
+
       setEditProfileSuccess('Student personal details updated.');
       setTimeout(() => {
         setIsEditProfileModalOpen(false);

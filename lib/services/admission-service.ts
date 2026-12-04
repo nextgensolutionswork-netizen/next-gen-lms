@@ -25,7 +25,11 @@ import { feeWorkflowService } from './fee-workflow-service';
 import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type { StudentPaymentRecord } from '@/types';
-import { validatePhoneNumber, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
+import {
+  validatePhoneNumber,
+  validateAlternatePhoneNumber,
+  detectPhoneValidationCountry,
+} from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { matchesCourseId } from '@/lib/services/academics-service';
 import {
@@ -448,11 +452,15 @@ export async function createAdmissionWorkflow(
   }
 
   // Validate Phone Numbers
-  const phoneValidation = validatePhoneNumber('IN', input.phone, 'Phone number', true);
+  const phoneCountry = detectPhoneValidationCountry(
+    input.phone,
+    (input as any).phone_country_code || (input as any).country_code
+  );
+  const phoneValidation = validatePhoneNumber(phoneCountry, input.phone, 'Phone number', true);
   if (!phoneValidation.isValid) {
     throw new Error(phoneValidation.error || 'Please enter a valid phone number.');
   }
-  const normalizedPhone = input.phone.trim().startsWith('+') ? input.phone.trim() : (phoneValidation.normalized || input.phone.trim());
+  const normalizedPhone = phoneValidation.normalized || input.phone.trim();
 
   let normalizedAltPhone: string | undefined = undefined;
   if (input.alternate_phone && input.alternate_phone.trim()) {
