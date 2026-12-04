@@ -122,6 +122,18 @@ const StudentPlacementHub = dynamic(
   }
 );
 
+const StudentPersonalTrainingPanel = dynamic(
+  () => import('@/components/portal/student-personal-training-panel').then((mod) => mod.StudentPersonalTrainingPanel),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-8 text-center text-slate-500 bg-white border border-slate-200 rounded-xl animate-pulse">
+        Loading 1-on-1 Personal Training...
+      </div>
+    ),
+  }
+);
+
 export default function StudentPortalPage() {
   const { user, logout } = useAuth();
   const mounted = React.useSyncExternalStore(
@@ -129,7 +141,7 @@ export default function StudentPortalPage() {
     () => true,
     () => false
   );
-  const [activePortalTab, setActivePortalTab] = React.useState<'curriculum' | 'placement'>('curriculum');
+  const [activePortalTab, setActivePortalTab] = React.useState<'curriculum' | 'placement' | 'personal_training'>('curriculum');
   const student = React.useMemo(() => {
     if (!user) return null;
     const found = (store.students || []).find(
@@ -821,6 +833,18 @@ export default function StudentPortalPage() {
               </span>
             )}
           </button>
+
+          <button
+            onClick={() => setActivePortalTab('personal_training')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 transition-all ${
+              activePortalTab === 'personal_training'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4 text-sky-400" />
+            <span>1-on-1 Personal Training</span>
+          </button>
         </div>
       </div>
 
@@ -924,6 +948,8 @@ export default function StudentPortalPage() {
             student={student}
             onOpenResumeModal={() => setIsResumeModalOpen(true)}
           />
+        ) : activePortalTab === 'personal_training' ? (
+          <StudentPersonalTrainingPanel />
         ) : (
           <>
         {/* LMS Interactive Video Player & Lesson Curriculum Section */}

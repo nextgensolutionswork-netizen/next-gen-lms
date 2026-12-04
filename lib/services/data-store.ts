@@ -262,6 +262,15 @@ class InstituteDataStore {
         if (Array.isArray((snapshot as any).institutes) && (snapshot as any).institutes.length > 0) this.institutes = (snapshot as any).institutes;
         if (snapshot.onboardingCases?.length) this.onboardingCases = snapshot.onboardingCases;
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
+        if (Array.isArray((snapshot as any).personalTrainingPlans)) {
+          this.personalTrainingPlans = (snapshot as any).personalTrainingPlans;
+        }
+        if (Array.isArray((snapshot as any).personalTrainingTopics)) {
+          this.personalTrainingTopics = (snapshot as any).personalTrainingTopics;
+        }
+        if (Array.isArray((snapshot as any).personalTrainingDailyUpdates)) {
+          this.personalTrainingDailyUpdates = (snapshot as any).personalTrainingDailyUpdates;
+        }
         this.reconcileAdmissionsAndStudents();
         this.reconcileSeedInstituteDefaults();
         this.reconcileDualLedgers();
@@ -2666,6 +2675,10 @@ class InstituteDataStore {
       updated_at: '2026-03-02T10:00:00Z',
     },
   ];
+
+  public personalTrainingPlans: any[] = [];
+  public personalTrainingTopics: any[] = [];
+  public personalTrainingDailyUpdates: any[] = [];
 
   public placementEnrollmentStatusHistories: PlacementEnrollmentStatusHistory[] = [
     {

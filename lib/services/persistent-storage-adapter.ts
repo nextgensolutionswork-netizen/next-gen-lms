@@ -53,6 +53,9 @@ export interface InstituteDataSnapshot {
   financeSettings?: any;
   onboardingCases?: any[];
   onboardingAuditLogs?: any[];
+  personalTrainingPlans?: any[];
+  personalTrainingTopics?: any[];
+  personalTrainingDailyUpdates?: any[];
 }
 
 function getPathModule(): any {
@@ -166,6 +169,9 @@ export class PersistentStorageAdapter {
       placementEligibilitySettings: (state as any).placementEligibilitySettings || null,
       onboardingCases: (state as any).onboardingCases || [],
       onboardingAuditLogs: (state as any).onboardingAuditLogs || [],
+      personalTrainingPlans: (state as any).personalTrainingPlans || [],
+      personalTrainingTopics: (state as any).personalTrainingTopics || [],
+      personalTrainingDailyUpdates: (state as any).personalTrainingDailyUpdates || [],
       feeCategories: (state as any).feeCategories || [],
       studentFees: (state as any).studentFees || [],
       feeApprovalHistories: (state as any).feeApprovalHistories || [],

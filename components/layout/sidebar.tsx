@@ -299,6 +299,14 @@ export function Sidebar({
                   Quizzes & Exams
                 </Link>
                 <Link
+                  href="/academics/personal-training"
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/academics/personal-training') ? 'bg-slate-800 text-white font-bold text-sky-300' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  1-on-1 Personal Training
+                </Link>
+                <Link
                   href="/academics/sap-servers"
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/sap-servers') ? 'bg-slate-800 text-white font-bold text-amber-300' : 'text-slate-400 hover:text-white'
