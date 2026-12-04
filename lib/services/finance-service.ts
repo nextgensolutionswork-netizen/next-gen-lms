@@ -622,7 +622,7 @@ export async function getExpenses(): Promise<Expense[]> {
   }
 
   if (isLiveSupabaseEnabled()) {
-    const supabase = createAdminClient();
+    const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : createClient();
     const { data, error } = await supabase
       .from('expenses')
       .select('*')

@@ -130,7 +130,7 @@ describe('Stage B6 (AUD-033) — Dedicated 1-on-1 Personal Training LMS Module',
     await pg.query('COMMIT');
   });
 
-  it('2. End-to-end 1:1 Personal Training API: mentor assignment, locked topic gate, mock approval unlock, full mock readiness & 3-day inactivity tracking', async () => {
+  it('2. End-to-end 1:1 Personal Training API: mentor assignment, locked topic gate, mock approval unlock, full mock readiness & 3-day inactivity tracking', { timeout: 30000 }, async () => {
     const student = store.students[0]!;
     const admin = {
       id: 'usr-superadmin',

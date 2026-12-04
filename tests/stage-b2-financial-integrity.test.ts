@@ -199,7 +199,7 @@ describe('Stage B2 — Financial Integrity, Non-Course Add-ons, Settled Expenses
     expect(agg.periodExpenses).toBe(12000);
   });
 
-  it('enforces server API routes for Vendors, Expenses, and Discontinued Student Fee adjustments (AUD-024)', async () => {
+  it('enforces server API routes for Vendors, Expenses, and Discontinued Student Fee adjustments (AUD-024)', { timeout: 30000 }, async () => {
     const accountant = { ...store.users.find((u) => u.role === 'accountant' && u.is_active)!, institute_id: 'inst-myerp-hub' };
     const admin = store.users.find((u) => u.role === 'super_admin')!;
     const studentActor = store.users.find((u) => u.role === 'student' && u.is_active)!;

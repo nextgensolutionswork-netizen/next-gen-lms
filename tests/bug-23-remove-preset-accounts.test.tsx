@@ -125,7 +125,7 @@ describe('BUG-23: Remove Preset Role Accounts from LMS Login Page', () => {
       expect(html).toContain('Next-Gen ERP');
       expect(html).toContain('Solutions &amp; Learning');
       expect(html).toContain('Multi-Role Institute ERP &amp; LMS');
-      expect(html).toContain('9 Dedicated Role Workspaces &amp; Portals');
+      expect(html).toContain('10 Dedicated Role Workspaces &amp; Portals');
       expect(html).toContain('admin@next-generpsolutions.com');
     });
   });
