@@ -288,7 +288,7 @@ export function grantComplimentaryServerEntitlements(
     }
 
     const alloc: SapServerAllocation = {
-      id: `alloc-comp-${admission.id.slice(-8)}-${plan.server_type.toLowerCase()}`,
+      id: crypto.randomUUID(),
       tenant_id: resolvedTenantId,
       institute_id: resolvedInstituteId,
       institute_name: resolvedInstituteName,

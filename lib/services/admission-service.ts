@@ -1,6 +1,6 @@
 import { authorizedLead } from './lead-security';
 import { VERIFIED_HISTORICAL_LEAD_MAP } from './crm-service';
-import { onTransactionCommit } from './payment-workflow-transaction';
+import { paymentTransaction } from './payment-workflow-transaction';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { actualPaymentDate, normalizePaymentFields, validatePaymentEntry } from './payment-entry-rules';
 import { store } from './data-store';
@@ -21,7 +21,6 @@ import {
 import { recordAuditLog } from './audit-service';
 import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/formatters';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
-import { ensureOnboardingCaseForAdmission } from './onboarding-service';
 import { feeWorkflowService } from './fee-workflow-service';
 import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
@@ -320,6 +319,13 @@ export async function createAdmissionWorkflow(
 
   if (input.lead_id && typeof window === 'undefined') await authorizedLead(input.lead_id, performingUser);
 
+  // AUD-010: Never run non-transactional sequential admission writes against live PostgreSQL.
+  if (!transactional && isLiveSupabaseEnabled()) {
+    return paymentTransaction(performingUser, () =>
+      createAdmissionWorkflow(input, performingUser.id, true)
+    );
+  }
+
   // Cross-Tenant Conversion Guard
   if (input.lead_id) {
     const lead = store.leads.find((l) => l.id === input.lead_id);
@@ -423,6 +429,24 @@ export async function createAdmissionWorkflow(
   }
   const normalizedEmail = emailValidation.normalized!;
 
+  // Duplicate Admission Prevention: prevent creating duplicate Confirmed admissions for the same (tenant, email, course)
+  const duplicateAdmission = (store.admissions || []).find(
+    (a) =>
+      tenantId(a) === admissionTenant &&
+      a.status === 'Confirmed' &&
+      (a.email || '').trim().toLowerCase() === normalizedEmail &&
+      a.course_id === input.course_id &&
+      (!input.idempotency_key || (a as any).idempotency_key !== input.idempotency_key)
+  );
+  if (duplicateAdmission) {
+    throw Object.assign(
+      new Error(
+        `Duplicate admission: Student "${normalizedEmail}" already has confirmed admission "${duplicateAdmission.admission_number}" for this course.`
+      ),
+      { statusCode: 409 }
+    );
+  }
+
   // Validate Phone Numbers
   const phoneValidation = validatePhoneNumber('IN', input.phone, 'Phone number', true);
   if (!phoneValidation.isValid) {
@@ -491,8 +515,49 @@ export async function createAdmissionWorkflow(
     const sequence = getNextAdmissionSequence();
     admission_number = generateAdmissionNumber(sequence);
   }
-  const studentSequence = getNextStudentSequence();
-  const studentUniqueId = generateStudentUniqueId(studentSequence);
+  let studentUniqueId: string;
+  const fallbackUniqueId = () => {
+    const admSeqMatch = admission_number.match(/-(\d+)$/);
+    const year = new Date().getFullYear();
+    let seq = admSeqMatch ? parseInt(admSeqMatch[1], 10) : getNextStudentSequence(year);
+    const usedIds = new Set([
+      ...(store.students || []).map((s) => s.student_unique_id).filter(Boolean),
+      ...(store.admissions || []).map((a) => a.student_unique_id).filter(Boolean),
+    ]);
+    let candidate = generateStudentUniqueId(seq, year);
+    while (usedIds.has(candidate)) {
+      seq += 1;
+      candidate = generateStudentUniqueId(seq, year);
+    }
+    return candidate;
+  };
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const supabase = createAdminClient();
+      const currentYear = new Date().getFullYear();
+      const rpcRes = await supabase.rpc('allocate_student_unique_id', {
+        p_tenant: admissionTenant,
+        p_year: currentYear,
+      });
+      if (rpcRes?.error) {
+        if (transactional && !/Could not find the function/i.test(rpcRes.error.message || '')) {
+          throw new Error(`Failed to allocate atomic student unique ID: ${rpcRes.error.message}`);
+        }
+        studentUniqueId = fallbackUniqueId();
+      } else if (rpcRes?.data) {
+        studentUniqueId = rpcRes.data;
+      } else {
+        studentUniqueId = fallbackUniqueId();
+      }
+    } catch (uidAllocErr) {
+      if (transactional) {
+        throw uidAllocErr;
+      }
+      studentUniqueId = fallbackUniqueId();
+    }
+  } else {
+    studentUniqueId = fallbackUniqueId();
+  }
 
   const net_payable = Math.max(0, input.course_fee - discount);
 
@@ -643,9 +708,17 @@ export async function createAdmissionWorkflow(
     updated_at: new Date().toISOString(),
   });
 
-  // 3. Automatically Create Student Record with RFC-4122 UUID
+  // 3. Automatically Create Student Record with RFC-4122 UUID & non-colliding sequence code
   const newStudentId = crypto.randomUUID();
-  const studentCode = `STU-${course?.course_code?.slice(4, 8) || 'GEN'}-${String(store.students.length + 1).padStart(3, '0')}`;
+  const existingCodes = new Set((store.students || []).map((s) => s.student_code).filter(Boolean));
+  const admSeqMatch = admission_number.match(/-(\d+)$/);
+  let codeCounter = admSeqMatch ? parseInt(admSeqMatch[1], 10) : (store.students.length + 1);
+  const coursePrefix = course?.course_code?.slice(4, 8) || 'GEN';
+  let studentCode = `STU-${coursePrefix}-${String(codeCounter).padStart(3, '0')}`;
+  while (existingCodes.has(studentCode)) {
+    codeCounter += 1;
+    studentCode = `STU-${coursePrefix}-${String(codeCounter).padStart(3, '0')}`;
+  }
   const newStudent: Student = {
     onboarding_required: true,
     tenant_id: admissionTenant,
@@ -851,7 +924,7 @@ export async function createAdmissionWorkflow(
     }, performedByUserId, performingUser.role);
   }
 
-  // 6. If converted from CRM lead, mark lead as converted
+  // 6. If converted from CRM lead, mark lead as converted (committed atomically in SQL commit_fee_workflow)
   let convertedLead: Lead | undefined;
   if (input.lead_id) {
     const lead = store.leads.find((l) => l.id === input.lead_id);
@@ -861,26 +934,6 @@ export async function createAdmissionWorkflow(
       lead.updated_at = new Date().toISOString();
       convertedLead = lead;
     }
-
-    if (isLiveSupabaseEnabled() && transactional) {
-      const targetLeadId = input.lead_id;
-      const targetNotes = lead ? lead.notes : `Converted to Admission: ${admission_number}`;
-      onTransactionCommit(async () => {
-        try {
-          const supabase = createAdminClient();
-          await supabase
-            .from('leads')
-            .update({
-              stage: 'Converted',
-              notes: targetNotes,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', targetLeadId);
-        } catch (err) {
-          console.warn('[admission-service] Failed to update lead stage in Supabase on commit:', err);
-        }
-      });
-    }
   }
 
   // Grant complimentary SAP ECC (3m, ₹0) and SAP S/4HANA (1m, ₹0) server entitlements idempotently
@@ -888,102 +941,10 @@ export async function createAdmissionWorkflow(
     grantComplimentaryServerEntitlements(newAdmission, newStudent, performingUser.id);
   }
 
-  // Persist state to disk (ensures no data loss on restarts/cold starts)
-  store.persist();
-
-  // Direct Supabase queries utilizing PostgreSQL schema migrations
-  if (isLiveSupabaseEnabled() && !transactional) {
-    try {
-      const supabase = createClient();
-
-    // 1. Direct insert to admissions table
-    const { error: admErr } = await supabase.from('admissions').insert({
-      id: newAdmission.id,
-      admission_number: newAdmission.admission_number,
-      student_name: newAdmission.student_name,
-      phone: newAdmission.phone,
-      email: newAdmission.email,
-      dob: newAdmission.dob,
-      gender: newAdmission.gender,
-      address: newAdmission.address,
-      city: newAdmission.city,
-      education: newAdmission.education,
-      experience_years: newAdmission.experience_years,
-      current_employment_status: newAdmission.current_employment_status,
-      course_id: newAdmission.course_id,
-      training_mode: newAdmission.training_mode,
-      batch_id: newAdmission.batch_id,
-      trainer_id: newAdmission.trainer_id,
-      admission_date: newAdmission.admission_date,
-      course_fee: newAdmission.course_fee,
-      discount: newAdmission.discount,
-      discount_reason: newAdmission.discount_reason,
-      net_payable: newAdmission.net_payable,
-      payment_plan: newAdmission.payment_plan,
-      counsellor_id: newAdmission.counsellor_id,
-      counsellor_name: newAdmission.counsellor_name || null,
-      status: newAdmission.status,
-    });
-    if (admErr) {
-      throw new Error(`Failed to persist admission in database: ${admErr.message}`);
-    }
-
-    // 2. Direct insert to students table
-    const { error: stuErr } = await supabase.from('students').insert({
-      id: newStudent.id,
-      user_id: newStudent.user_id,
-      admission_id: newAdmission.id,
-      student_code: newStudent.student_code,
-      admission_number: newStudent.admission_number,
-      full_name: newStudent.full_name,
-      email: newStudent.email,
-      phone: newStudent.phone,
-      address: newStudent.address,
-      course_id: newStudent.course_id,
-      batch_id: newStudent.batch_id,
-      trainer_id: newStudent.trainer_id,
-      joining_date: newStudent.joining_date,
-      status: newStudent.status,
-      total_fee: newStudent.total_fee,
-      paid_amount: newStudent.paid_amount,
-      outstanding_amount: newStudent.outstanding_amount,
-      attendance_percentage: newStudent.attendance_percentage,
-      course_progress: newStudent.course_progress,
-      placement_status: newStudent.placement_status,
-    });
-    if (stuErr) {
-      throw new Error(`Failed to persist student in database: ${stuErr.message}`);
-    }
-
-    // 3. Direct insert to student_fee_accounts table
-    await supabase.from('student_fee_accounts').insert({
-      id: newFeeAccount.id,
-      student_id: newStudent.id,
-      admission_id: newAdmission.id,
-      course_id: newFeeAccount.course_id,
-      original_fee: newFeeAccount.original_fee,
-      discount: newFeeAccount.discount,
-      discount_reason: newFeeAccount.discount_reason,
-      net_payable: newFeeAccount.net_payable,
-      paid_amount: newFeeAccount.paid_amount,
-      outstanding_amount: newFeeAccount.outstanding_amount,
-      payment_plan: newFeeAccount.payment_plan,
-      status: newFeeAccount.status,
-    });
-
-    // 4. Direct update to leads table if converted ONLY after admission succeeded
-    if (input.lead_id) {
-      await supabase
-        .from('leads')
-        .update({
-          stage: 'Converted',
-          notes: `Converted to Admission: ${admission_number}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', input.lead_id);
-    }
-    } catch (err) {
-      console.warn('Supabase direct admission insert warning, preserved in local persistent storage:', err);
+  // Persist state to disk when running outside paymentTransaction wrapper (offline/local test mode)
+  if (!transactional && !isLiveSupabaseEnabled()) {
+    if (!store.persistSync()) {
+      throw new Error('Admission persistence failed: local storage write unsuccessful.');
     }
   }
 

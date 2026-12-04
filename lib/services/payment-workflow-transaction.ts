@@ -274,7 +274,13 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
     }
     const userIndex = store.users.findIndex((u) => u.id === actor.id);
     if (userIndex < 0) store.users.push(actor); else store.users[userIndex] = actor;
-    const before = Object.fromEntries(workflowKeys.map((key) => [key, structuredClone(store[key])]));
+    const before = {
+      ...Object.fromEntries(workflowKeys.map((key) => [key, structuredClone(store[key])])),
+      sapAllocations: structuredClone(store.sapAllocations || []),
+      batches: structuredClone(store.batches || []),
+      highestStudentSequence: structuredClone((store as any).highestStudentSequence || {}),
+      highestAdmissionSequence: structuredClone((store as any).highestAdmissionSequence || {}),
+    };
     const originalPersist = store.persist;
     const previousPostCommitTasks = currentPostCommitTasks;
     let postCommitTasks: Array<() => Promise<void>> | null = null;
