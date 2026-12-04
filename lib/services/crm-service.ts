@@ -1069,6 +1069,31 @@ export async function updateLeadDetails(
           fresh.data
         );
       }
+
+      // Propagate institute ownership change cleanly to linked live PostgreSQL records
+      if (updates.institute_id !== undefined) {
+        const instPatch = {
+          institute_id: lead.institute_id ?? null,
+          institute_name: lead.institute_name ?? null,
+          updated_at: lead.updated_at,
+        };
+        const linkedAdm = (store.admissions || []).find((a) => a.lead_id === lead.id);
+        if (linkedAdm) {
+          await supabase.from('admissions').update(instPatch).eq('id', linkedAdm.id);
+        }
+        const linkedStu = (store.students || []).find(
+          (s) => (linkedAdm && s.admission_id === linkedAdm.id) || (s as any).lead_id === lead.id
+        );
+        if (linkedStu) {
+          await supabase.from('students').update(instPatch).eq('id', linkedStu.id);
+        }
+        const linkedOnb = (store.onboardingCases || []).find(
+          (c) => (linkedStu && c.student_id === linkedStu.id) || (linkedAdm && c.admission_id === linkedAdm.id)
+        );
+        if (linkedOnb) {
+          await supabase.from('onboarding_cases').update(instPatch).eq('id', linkedOnb.id);
+        }
+      }
   }
 
   // Propagate counsellor reassignment across linked admissions, students, and fee accounts

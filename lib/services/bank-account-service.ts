@@ -163,7 +163,7 @@ export class BankAccountService {
         is_archived: false,
         verified_at: isVerifiedDefault ? new Date().toISOString() : undefined,
         verified_by: isVerifiedDefault ? actorId : undefined,
-        authorized_roles: ['super_admin', 'admin', 'accountant', 'counsellor'],
+        authorized_roles: ['super_admin', 'admin', 'accountant', 'counsellor', 'counsellor_lead'],
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };

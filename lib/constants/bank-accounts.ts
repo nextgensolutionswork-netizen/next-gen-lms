@@ -110,7 +110,7 @@ export function buildDefaultReferenceBankAccounts(options?: { forcePending?: boo
     is_verified: isVerified,
     verification_status: status,
     is_archived: false,
-    authorized_roles: ['super_admin', 'admin', 'accountant', 'counsellor'],
+    authorized_roles: ['super_admin', 'admin', 'accountant', 'counsellor', 'counsellor_lead'],
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }));

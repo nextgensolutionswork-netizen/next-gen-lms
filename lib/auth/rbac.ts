@@ -5,6 +5,22 @@ import { matchesBatchId, matchesTrainerId } from '@/lib/services/academics-servi
 
 export { matchesTrainerId };
 
+/**
+ * Canonical grouped role definitions to prevent drift between single-role checks
+ * (e.g., forgetting `counsellor_lead` where `counsellor` is permitted).
+ */
+export const ROLE_GROUPS = {
+  ALL_COUNSELLORS: ['counsellor', 'counsellor_lead'] as readonly UserRole[],
+  ADMIN_ROLES: ['super_admin', 'admin'] as readonly UserRole[],
+  FINANCE_ROLES: ['super_admin', 'admin', 'accountant'] as readonly UserRole[],
+  PLACEMENT_ROLES: ['super_admin', 'admin', 'placement_coordinator'] as readonly UserRole[],
+  ACADEMIC_STAFF: ['super_admin', 'admin', 'trainer'] as readonly UserRole[],
+} as const;
+
+export function isCounsellorRole(role?: string | null): boolean {
+  return role === 'counsellor' || role === 'counsellor_lead';
+}
+
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   counsellor_lead: ['crm:read', 'crm:write', 'crm:convert', 'admissions:read', 'admissions:write', 'courses:read', 'batches:read', 'students:read'],
   super_admin: [
@@ -259,7 +275,7 @@ export function canAccessCourse(user: UserProfile | null | undefined, courseId: 
     return false;
   }
 
-  if (user.role === 'super_admin' || user.role === 'admin' || user.role === 'counsellor') {
+  if (user.role === 'super_admin' || user.role === 'admin' || isCounsellorRole(user.role)) {
     return true;
   }
 
@@ -430,7 +446,7 @@ export function getSafeRedirectUrl(
   // Finance & Accounts
   const counsellorPermittedAccounts = ['/accounts/fees', '/accounts/payments', '/accounts/receipts', '/accounts/dues'];
   const isCounsellorAccountsAllowed =
-    safeRole === 'counsellor' &&
+    isCounsellorRole(safeRole) &&
     (counsellorPermittedAccounts.includes(pathname) || pathname.startsWith('/accounts/receipts/') || pathname.startsWith('/accounts/statements/'));
 
   if (pathname.startsWith('/accounts') && !isCounsellorAccountsAllowed && !['super_admin', 'admin', 'accountant'].includes(safeRole)) {

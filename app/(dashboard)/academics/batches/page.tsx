@@ -89,7 +89,7 @@ export default function BatchesPage() {
 
   // RBAC rules
   const canCreate = hasPermission('batches:write') || role === 'admin' || role === 'super_admin';
-  const canTransfer = hasPermission('batches:transfer') || role === 'admin' || role === 'super_admin' || role === 'trainer';
+  const canTransfer = hasPermission('batches:transfer') || role === 'admin' || role === 'super_admin';
   const isTrainer = role === 'trainer';
 
   // Filter batches visible to current user

@@ -248,11 +248,11 @@ export default function StudentDetailsPage() {
     role === 'accountant' ||
     role === 'admin' ||
     role === 'super_admin' ||
-    role === 'counsellor';
+    role === 'counsellor' ||
+    role === 'counsellor_lead';
   const canTransferBatch =
     role === 'admin' ||
-    role === 'super_admin' ||
-    role === 'trainer';
+    role === 'super_admin';
   const canIssueCertificate =
     role === 'admin' ||
     role === 'super_admin' ||
@@ -261,7 +261,8 @@ export default function StudentDetailsPage() {
     role === 'admin' ||
     role === 'super_admin' ||
     role === 'counsellor' ||
-    (role as string) === 'operations';
+    role === 'counsellor_lead' ||
+    role === 'placement_coordinator';
 
   const openEditProfileModal = () => {
     const parsed = parseStoredPhone(student?.alternate_phone || '');

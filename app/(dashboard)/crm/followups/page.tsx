@@ -47,14 +47,22 @@ import { tenantId } from '@/lib/auth/tenant';
 type UrgencyFilter = 'All' | 'Overdue' | 'Due Today' | 'Upcoming' | 'Unscheduled';
 type ViewMode = 'grid' | 'timeline' | 'calendar';
 
+function formatIstDateString(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
 function getTodayDateString(): string {
-  return new Date().toISOString().slice(0, 10);
+  return formatIstDateString(new Date());
 }
 
 function getFutureDateString(daysAhead: number = 2): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysAhead);
-  return d.toISOString().slice(0, 10);
+  const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  return formatIstDateString(d);
 }
 
 export default function FollowupsPage() {

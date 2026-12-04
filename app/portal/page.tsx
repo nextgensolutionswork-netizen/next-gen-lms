@@ -547,17 +547,9 @@ export default function StudentPortalPage() {
         });
         rzp.open();
       } else {
-        // Fallback for sandboxed / offline test environment without internet CDN script
-        const txRef = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await verifyAndCompletePayment({
-          order_id: orderData.order.order_id,
-          payment_id: txRef,
-          signature: 'test_signature',
-          student_id: student.id,
-          course_id: student.course_id,
-          fee_account_id: feeAccount.id,
-          amount: chargeAmount,
-        });
+        throw new Error(
+          'Online payment checkout script could not be loaded. Please refresh or submit your UPI/Bank transfer receipt offline for verification.'
+        );
       }
     } catch (err: any) {
       alert(err.message || 'Payment processing error');

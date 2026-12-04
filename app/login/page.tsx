@@ -270,7 +270,7 @@ export default function LoginPage() {
           <p className="mb-4 text-xs font-semibold uppercase tracking-[0.25em] text-blue-400">Multi-Role Institute ERP & LMS</p>
           <h1 className="max-w-lg text-3xl font-semibold leading-tight lg:text-5xl">Build skills.<br />Create your future.</h1>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-300">Complete enterprise training management for students, trainers, accountants, sales staff, support mentors, and administrators.</p>
-          <div className="mt-8 flex items-center gap-3 text-xs text-slate-300"><BookOpen aria-hidden="true" className="text-blue-400" size={18} />9 Dedicated Role Workspaces &amp; Portals</div>
+          <div className="mt-8 flex items-center gap-3 text-xs text-slate-300"><BookOpen aria-hidden="true" className="text-blue-400" size={18} />10 Dedicated Role Workspaces &amp; Portals</div>
         </div>
         <p className="text-[11px] text-slate-500">Next-Gen ERP Solutions · SAP Training Institute</p>
       </section>

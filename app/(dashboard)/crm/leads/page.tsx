@@ -849,18 +849,17 @@ export default function LeadsPage() {
     const actorId = user.id;
     await updateLeadStage(selectedLead.id, nextStage, updateNotes, actorId, scheduledDate);
 
-    if (nextStage === 'Demo Scheduled') {
-      const l = (cachedLeads(user?.id) || []).find((lead) => lead.id === selectedLead.id);
-      if (l) {
-        l.demo_date = scheduledDate || undefined;
-        l.demo_preference = true;
-        store.persist();
-      }
+    if (nextStage === 'Demo Scheduled' && scheduledDate) {
+      await updateLeadDetails(
+        selectedLead.id,
+        { demo_date: scheduledDate, demo_preference: true },
+        actorId
+      );
     }
 
     setUpdateNotes('');
     setSelectedLead(null);
-    refreshLeads();
+    await refreshLeads();
   };
 
   const handleSaveLeadDetails = async () => {
@@ -1052,45 +1051,45 @@ export default function LeadsPage() {
       return;
     }
     setIsConverting(true);
-    const course = publishedCourses.find((c) => c.id === convertCourseId) || publishedCourses[0];
-    if (!course) {
-      alert('No courses available to convert lead into admission. Please configure courses first.');
-      return;
-    }
-    if (!convertDob) {
-      alert('Please specify the student Date of Birth.');
-      return;
-    }
-    if (!convertGender) {
-      alert('Please select student Gender.');
-      return;
-    }
-    if (!convertCity.trim()) {
-      alert('Please enter student City.');
-      return;
-    }
-    if (!convertAddress.trim()) {
-      alert('Please enter student Address.');
-      return;
-    }
-    if (!convertEducation.trim()) {
-      alert('Please specify student Education/Qualification.');
-      return;
-    }
-    if (convertCourseFee <= 0) {
-      alert('Please specify a valid Course Fee.');
-      return;
-    }
-
-    const defaultBatch = convertBatchId
-      ? (store.batches || []).find((b) => b.id === convertBatchId)
-      : (store.batches || []).find((b) => b.course_id === course.id);
-
-    const actorId = user.id;
-    const assignedCounsellorId = selectedLead.counsellor_id || actorId;
-    const leadFullName = selectedLead.full_name;
-
     try {
+      const course = publishedCourses.find((c) => c.id === convertCourseId) || publishedCourses[0];
+      if (!course) {
+        alert('No courses available to convert lead into admission. Please configure courses first.');
+        return;
+      }
+      if (!convertDob) {
+        alert('Please specify the student Date of Birth.');
+        return;
+      }
+      if (!convertGender) {
+        alert('Please select student Gender.');
+        return;
+      }
+      if (!convertCity.trim()) {
+        alert('Please enter student City.');
+        return;
+      }
+      if (!convertAddress.trim()) {
+        alert('Please enter student Address.');
+        return;
+      }
+      if (!convertEducation.trim()) {
+        alert('Please specify student Education/Qualification.');
+        return;
+      }
+      if (convertCourseFee <= 0) {
+        alert('Please specify a valid Course Fee.');
+        return;
+      }
+
+      const defaultBatch = convertBatchId
+        ? (store.batches || []).find((b) => b.id === convertBatchId)
+        : (store.batches || []).find((b) => b.course_id === course.id);
+
+      const actorId = user.id;
+      const assignedCounsellorId = selectedLead.counsellor_id || actorId;
+      const leadFullName = selectedLead.full_name;
+
       const result = await paymentWorkflowClient.createAdmission({
         student_name: selectedLead.full_name,
         phone: selectedLead.phone,

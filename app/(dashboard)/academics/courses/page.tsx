@@ -109,19 +109,14 @@ export default function CoursesPage() {
   const [modules, setModules] = React.useState<CourseModule[]>([]);
   const [lessons, setLessons] = React.useState<Lesson[]>([]);
 
-  // RBAC Permissions
+  // RBAC Permissions (AUD-018: trainers have read-only access to assigned courses, matching ROLE_PERMISSIONS)
   const canPublishCourse = role === 'admin' || role === 'super_admin' || hasPermission('courses:publish');
-  const canCreateCourse = role === 'admin' || role === 'super_admin';
-  const canEditCourse =
-    role === 'admin' ||
-    role === 'super_admin' ||
-    Boolean(role === 'trainer' && selectedCourse && canAccessCourse(user, selectedCourse.id));
+  const canCreateCourse = role === 'admin' || role === 'super_admin' || hasPermission('courses:write');
+  const canEditCourse = role === 'admin' || role === 'super_admin' || hasPermission('courses:write');
   const canDeleteCourse = role === 'admin' || role === 'super_admin';
   const canManageCurriculum = Boolean(
     selectedCourse &&
-      (role === 'admin' ||
-        role === 'super_admin' ||
-        (role === 'trainer' && canAccessCourse(user, selectedCourse.id)))
+      (role === 'admin' || role === 'super_admin' || hasPermission('courses:write'))
   );
 
   // Modals state

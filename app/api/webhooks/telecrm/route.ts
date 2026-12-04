@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createLead } from '@/lib/services/crm-service';
 import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
-import { validatePhoneNumber } from '@/lib/utils/phone-validation';
+import { detectPhoneValidationCountry, validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { UserProfile, Lead } from '@/types';
-import { isProductionEnvironment } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import crypto from 'crypto';
 
 export const runtime = 'nodejs';
@@ -131,8 +132,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate and normalize phone
-    const phoneValidation = validatePhoneNumber(rawCountryCode, String(rawPhone).trim(), 'Mobile number', false);
+    // Hydrate live Supabase courses and users on cold-start serverless workers before matching
+    if (isLiveSupabaseEnabled()) {
+      const adminDb = createAdminClient();
+      const [{ data: dbCourses }, { data: dbUsers }] = await Promise.all([
+        adminDb.from('courses').select('*'),
+        adminDb.from('profiles').select('id, email, full_name, role, is_active, tenant_id, institute_id'),
+      ]);
+      if (Array.isArray(dbCourses) && dbCourses.length > 0) {
+        store.courses = dbCourses as any;
+      }
+      if (Array.isArray(dbUsers) && dbUsers.length > 0) {
+        store.users = dbUsers as any;
+      }
+    }
+
+    // Validate and normalize phone using international auto-detection
+    const detectedCountry = detectPhoneValidationCountry(String(rawPhone).trim(), rawLead.country_code);
+    const phoneValidation = validatePhoneNumber(detectedCountry, String(rawPhone).trim(), 'Mobile number', false);
     if (!phoneValidation.isValid) {
       await recordAuditLog({
         user_id: TELECRM_SYSTEM_INTEGRATION_ACTOR.id,
