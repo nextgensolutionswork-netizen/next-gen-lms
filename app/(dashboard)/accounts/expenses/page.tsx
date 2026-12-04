@@ -141,6 +141,22 @@ export default function ExpensesPage() {
     },
   });
 
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([getExpenses(), getExpenseCategories()])
+      .then(([, cats]) => {
+        if (!active) return;
+        if (Array.isArray(cats) && cats.length > 0) setCategories(cats);
+        refreshList();
+      })
+      .catch(() => {
+        if (active) refreshList();
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshList]);
+
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description || !amount) return;
@@ -156,25 +172,29 @@ export default function ExpensesPage() {
     // Workflow governance: new expense requisitions strictly enter 'Draft' or 'Pending Approval'
     const initialStatus: ExpenseStatus = status === 'Draft' ? 'Draft' : 'Pending Approval';
 
-    await createExpense(
-      {
-        expense_date: date,
-        category,
-        vendor_id: vendorId,
-        description,
-        amount,
-        payment_mode: paymentMode,
-        reference,
-        status: initialStatus,
-      },
-      user.id
-    );
+    try {
+      await createExpense(
+        {
+          expense_date: date,
+          category,
+          vendor_id: vendorId,
+          description,
+          amount,
+          payment_mode: paymentMode,
+          reference,
+          status: initialStatus,
+        },
+        user.id
+      );
 
-    setIsAddModal(false);
-    setDescription('');
-    setReference('');
-    setStatus('Pending Approval');
-    refreshList();
+      setIsAddModal(false);
+      setDescription('');
+      setReference('');
+      setStatus('Pending Approval');
+      refreshList();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to record expenditure.');
+    }
   };
 
   const handleApprove = async (id: string) => {

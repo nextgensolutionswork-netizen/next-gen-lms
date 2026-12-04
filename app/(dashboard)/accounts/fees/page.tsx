@@ -30,7 +30,6 @@ import { formatINR, exportToCSV } from '@/lib/utils/formatters';
 import { exportFeeLedgerToExcel } from '@/lib/utils/excel-export';
 import { useAuth } from '@/components/providers/auth-provider';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
-import { adjustDiscontinuedStudentFee } from '@/lib/services/finance-service';
 import { computePaymentDueStatus, formatDateDDMMYYYY } from '@/lib/services/payment-entry-rules';
 import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
 
@@ -128,16 +127,25 @@ export default function StudentFeesPage() {
     setIsDiscontinueModalOpen(true);
   };
 
-  const handleConfirmDiscontinue = () => {
+  const handleConfirmDiscontinue = async () => {
     if (!selectedFeeForDiscontinue || !user) return;
     setDiscontinueError(null);
     try {
-      adjustDiscontinuedStudentFee({
-        fee_account_id: selectedFeeForDiscontinue.id,
-        reason: discontinueReason,
-        adjusted_amount: discontinueAmount,
-        approved_by_user_id: user.id,
+      const res = await fetch('/api/fees/discontinue', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fee_account_id: selectedFeeForDiscontinue.id,
+          reason: discontinueReason,
+          adjusted_amount: discontinueAmount,
+        }),
       });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.error || 'Failed to persist discontinued fee adjustment.');
+      }
+      await paymentWorkflowClient.refresh().catch(() => {});
       setDiscontinueSuccess(
         `Outstanding balance for ${selectedFeeForDiscontinue.student_name} adjusted by ${formatINR(discontinueAmount)}. Account marked as Discontinued / Adjusted.`
       );

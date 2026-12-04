@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { canAccessInstituteRecord, tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import { getVendors, createVendor } from '@/lib/services/finance-service';
@@ -81,6 +82,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!validateCsrfOrigin(req)) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Invalid request origin.' }, { status: 403 });
+    }
     store.hydrateFromDisk();
 
     const auth = await authenticateApiRequest(req, {

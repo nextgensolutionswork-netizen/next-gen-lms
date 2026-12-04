@@ -136,7 +136,7 @@ export default function FinanceReportsPage() {
 
   const periodExpenses = React.useMemo(() => {
     return filteredExpenses
-      .filter((e) => e.status === 'Paid')
+      .filter((e) => e.status === 'Paid' || e.status === 'Settled')
       .reduce((sum, e) => sum + safeAmount(e.amount), 0);
   }, [filteredExpenses]);
 

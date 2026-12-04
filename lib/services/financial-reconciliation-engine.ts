@@ -6,6 +6,7 @@
 
 import { store } from '@/lib/services/data-store';
 import { isPaymentApproved, isPaymentPending } from '@/lib/utils/dashboard-metrics';
+import { isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 
 // ---------------------------------------------------------------------------
@@ -601,25 +602,29 @@ export function reconcileLevel6(tenantId: string): ReconciliationLevelResult {
     (f) => !tenantId || !f.tenant_id || f.tenant_id === tenantId
   );
 
-  const verifiedCollections = twoDP(
-    payments.filter((p) => isPaymentApproved(p)).reduce((s, p) => s + p.amount_paid, 0)
+  const verifiedCourseCollections = twoDP(
+    payments.filter((p) => isPaymentApproved(p) && !isNonCourseAddonPayment(p)).reduce((s, p) => s + p.amount_paid, 0)
   );
+  const verifiedAddonCollections = twoDP(
+    payments.filter((p) => isPaymentApproved(p) && isNonCourseAddonPayment(p)).reduce((s, p) => s + p.amount_paid, 0)
+  );
+  const verifiedCollections = twoDP(verifiedCourseCollections + verifiedAddonCollections);
   const pendingCollections = twoDP(
     payments.filter((p) => isPaymentPending(p)).reduce((s, p) => s + p.amount_paid, 0)
   );
   const totalOutstanding = twoDP(fees.reduce((s, f) => s + (f.outstanding_amount || 0), 0));
   const totalNetPayable = twoDP(fees.reduce((s, f) => s + (f.final_payable || 0), 0));
 
-  if (verifiedCollections > totalNetPayable + 0.01 && totalNetPayable > 0) {
+  if (verifiedCourseCollections > totalNetPayable + 0.01 && totalNetPayable > 0) {
     discrepancies.push(
       mkDiscrepancy(
         6,
         'critical',
         'L6-VERIFIED-EXCEEDS-NET-PAYABLE',
-        `Verified collections (${verifiedCollections}) exceed total net payable (${totalNetPayable})`,
+        `Verified course collections (${verifiedCourseCollections}) exceed total net payable (${totalNetPayable})`,
         'dashboard',
         undefined,
-        { verifiedCollections, totalNetPayable }
+        { verifiedCourseCollections, verifiedAddonCollections, verifiedCollections, totalNetPayable }
       )
     );
   }
@@ -629,10 +634,10 @@ export function reconcileLevel6(tenantId: string): ReconciliationLevelResult {
       6,
       'info',
       'L6-COLLECTION-SUMMARY',
-      `Verified: ₹${verifiedCollections.toLocaleString('en-IN')} | Pending: ₹${pendingCollections.toLocaleString('en-IN')} | Outstanding: ₹${totalOutstanding.toLocaleString('en-IN')} | Net Payable: ₹${totalNetPayable.toLocaleString('en-IN')}`,
+      `Verified: ₹${verifiedCollections.toLocaleString('en-IN')} (Course: ₹${verifiedCourseCollections.toLocaleString('en-IN')}, Add-on: ₹${verifiedAddonCollections.toLocaleString('en-IN')}) | Pending: ₹${pendingCollections.toLocaleString('en-IN')} | Outstanding: ₹${totalOutstanding.toLocaleString('en-IN')} | Net Payable: ₹${totalNetPayable.toLocaleString('en-IN')}`,
       'summary',
       undefined,
-      { verifiedCollections, pendingCollections, totalOutstanding, totalNetPayable }
+      { verifiedCollections, verifiedCourseCollections, verifiedAddonCollections, pendingCollections, totalOutstanding, totalNetPayable }
     )
   );
 

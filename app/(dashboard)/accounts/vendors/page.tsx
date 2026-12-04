@@ -31,7 +31,7 @@ import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Vendor } from '@/types';
-import { createVendor, updateVendor, archiveVendor, deleteVendor } from '@/lib/services/finance-service';
+import { getVendors, createVendor, updateVendor, archiveVendor, deleteVendor } from '@/lib/services/finance-service';
 import { formatINR } from '@/lib/utils/formatters';
 import { validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
 
@@ -154,7 +154,19 @@ export default function VendorsPage() {
     setVendors(list);
   }, [search, statusFilter]);
 
-  // vendors list is synchronized on interaction and sync
+  React.useEffect(() => {
+    let active = true;
+    getVendors()
+      .then(() => {
+        if (active) refreshList();
+      })
+      .catch((err) => {
+        console.warn('Vendor refresh warning:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshList]);
 
   const handleCreateVendor = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,29 +193,33 @@ export default function VendorsPage() {
     }
     setPhoneError('');
 
-    await createVendor(
-      {
-        vendor_name: vendorName.trim(),
-        contact_person: contactPerson.trim(),
-        phone: normalizedPhone,
-        email: email.trim(),
-        address: address.trim(),
-        pan_number: pan.trim().toUpperCase(),
-        tds_section: tdsCategory,
-        tds_rate: Number(tdsRate) || 0,
-        bank_name: bankName.trim(),
-        bank_account_number: bankAccount.trim(),
-        bank_ifsc: bankIfsc.trim().toUpperCase(),
-        notes: `PAN: ${pan.trim().toUpperCase() || 'N/A'} | TDS: ${tdsCategory} (${tdsRate}%)`,
-        is_active: true,
-        status: 'Active',
-      },
-      user?.id
-    );
+    try {
+      await createVendor(
+        {
+          vendor_name: vendorName.trim(),
+          contact_person: contactPerson.trim(),
+          phone: normalizedPhone,
+          email: email.trim(),
+          address: address.trim(),
+          pan_number: pan.trim().toUpperCase(),
+          tds_section: tdsCategory,
+          tds_rate: Number(tdsRate) || 0,
+          bank_name: bankName.trim(),
+          bank_account_number: bankAccount.trim(),
+          bank_ifsc: bankIfsc.trim().toUpperCase(),
+          notes: `PAN: ${pan.trim().toUpperCase() || 'N/A'} | TDS: ${tdsCategory} (${tdsRate}%)`,
+          is_active: true,
+          status: 'Active',
+        },
+        user?.id
+      );
 
-    setIsAddModal(false);
-    resetForm();
-    refreshList();
+      setIsAddModal(false);
+      resetForm();
+      refreshList();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to register vendor.');
+    }
   };
 
   const handleOpenEdit = (v: Vendor) => {
@@ -260,30 +276,34 @@ export default function VendorsPage() {
     }
     setPhoneError('');
 
-    await updateVendor(
-      editingVendor.id,
-      {
-        vendor_name: vendorName.trim(),
-        contact_person: contactPerson.trim(),
-        phone: normalizedPhone,
-        email: email.trim(),
-        address: address.trim(),
-        pan_number: pan.trim().toUpperCase(),
-        tds_section: tdsCategory,
-        tds_rate: Number(tdsRate) || 0,
-        bank_name: bankName.trim(),
-        bank_account_number: bankAccount.trim(),
-        bank_ifsc: bankIfsc.trim().toUpperCase(),
-        notes: `PAN: ${pan.trim().toUpperCase() || 'N/A'} | TDS: ${tdsCategory} (${tdsRate}%)`,
-        status: vendorStatus,
-        is_active: vendorStatus === 'Active',
-      },
-      user?.id
-    );
+    try {
+      await updateVendor(
+        editingVendor.id,
+        {
+          vendor_name: vendorName.trim(),
+          contact_person: contactPerson.trim(),
+          phone: normalizedPhone,
+          email: email.trim(),
+          address: address.trim(),
+          pan_number: pan.trim().toUpperCase(),
+          tds_section: tdsCategory,
+          tds_rate: Number(tdsRate) || 0,
+          bank_name: bankName.trim(),
+          bank_account_number: bankAccount.trim(),
+          bank_ifsc: bankIfsc.trim().toUpperCase(),
+          notes: `PAN: ${pan.trim().toUpperCase() || 'N/A'} | TDS: ${tdsCategory} (${tdsRate}%)`,
+          status: vendorStatus,
+          is_active: vendorStatus === 'Active',
+        },
+        user?.id
+      );
 
-    setEditingVendor(null);
-    resetForm();
-    refreshList();
+      setEditingVendor(null);
+      resetForm();
+      refreshList();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update vendor.');
+    }
   };
 
   const handleToggleArchive = async (v: Vendor) => {
@@ -297,8 +317,12 @@ export default function VendorsPage() {
       : `Deactivate vendor "${v.vendor_name}"? Deactivated suppliers cannot receive new expense bookings.`;
     if (!window.confirm(confirmMsg)) return;
 
-    await archiveVendor(v.id, !isCurrentlyDeactivated, user?.id);
-    refreshList();
+    try {
+      await archiveVendor(v.id, !isCurrentlyDeactivated, user?.id);
+      refreshList();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update vendor status.');
+    }
   };
 
   const handleDelete = async (v: Vendor) => {
@@ -312,8 +336,12 @@ export default function VendorsPage() {
       : `Are you sure you want to permanently remove vendor "${v.vendor_name}"?`;
     if (!window.confirm(msg)) return;
 
-    await deleteVendor(v.id, user?.id);
-    refreshList();
+    try {
+      await deleteVendor(v.id, user?.id);
+      refreshList();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to remove vendor.');
+    }
   };
 
   const resetForm = () => {

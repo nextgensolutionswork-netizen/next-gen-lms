@@ -1888,11 +1888,35 @@ export class FeeWorkflowService {
     const refund = (store.studentRefunds || []).find((r) => r.id === refundId);
     if (!refund) throw new Error(`Refund ${refundId} not found.`);
 
+    if (refund.status !== 'Requested') {
+      throw new Error(`Invalid refund transition: Refund ${refundId} is already ${refund.status}.`);
+    }
+
+    if (!Number.isFinite(refund.refund_amount) || refund.refund_amount <= 0) {
+      throw new Error('Refund amount must be greater than zero.');
+    }
+
+    if (!transactionReference || !transactionReference.trim()) {
+      throw new Error('Transaction reference is required to process refund.');
+    }
+
     if (refund.requested_by === accountantUserId) {
       throw new Error('Separation of duties violation: Submitter cannot approve their own refund request.');
     }
 
     const user = store.users.find((u) => u.id === accountantUserId);
+    const linkedPayment = (store.studentPayments || []).find((p) => p.id === refund.payment_id);
+    if (linkedPayment?.sap_allocation_id) {
+      throw new Error(
+        'Conflict: This payment has already been consumed by an SAP server renewal and cannot be refunded.'
+      );
+    }
+
+    const fee = (store.studentFees || []).find((f) => f.id === refund.fee_id);
+    if (fee && user && tenantId(fee) !== tenantId(user)) {
+      throw new Error('Forbidden: Cross-tenant refund processing is not permitted.');
+    }
+
     const now = new Date().toISOString();
 
     refund.status = 'Processed';
@@ -1902,43 +1926,51 @@ export class FeeWorkflowService {
     refund.processed_by = accountantUserId;
     refund.processed_by_name = user?.full_name || 'Accountant';
     refund.processed_at = now;
-    refund.transaction_reference = transactionReference;
+    refund.transaction_reference = transactionReference.trim();
 
     // Post refund to financial ledger
     this.recordLedgerEntry({
       student_id: refund.student_id,
       entry_date: now.split('T')[0],
       entry_type: 'Refund Processed',
-      fee_category: 'Refund',
+      fee_category: linkedPayment?.fee_category || fee?.fee_category || 'Refund',
       reference_type: 'General',
       reference_id: refund.id,
       debit: refund.refund_amount,
       credit: 0,
-      description: `Refund processed: ${refund.refund_reason} (Txn: ${transactionReference})`,
+      description: `Refund processed: ${refund.refund_reason} (Txn: ${transactionReference.trim()})`,
       recorded_by: accountantUserId,
     });
 
-    // Dual-Ledger Sync: Adjust balances on StudentFee, StudentFeeAccount, and Student Profile
-    const fee = (store.studentFees || []).find((f) => f.id === refund.fee_id);
-    if (fee) {
-      fee.paid_amount = Math.max(0, Number((fee.paid_amount - refund.refund_amount).toFixed(2)));
-      fee.outstanding_amount = Math.min(fee.final_payable, Number((fee.outstanding_amount + refund.refund_amount).toFixed(2)));
-      fee.updated_at = now;
-    }
-    const feeAccount = (store.feeAccounts || []).find((fa) => fa.student_id === refund.student_id);
-    if (feeAccount) {
-      feeAccount.paid_amount = Math.max(0, Number((feeAccount.paid_amount - refund.refund_amount).toFixed(2)));
-      feeAccount.outstanding_amount = Math.min(feeAccount.net_payable, Number((feeAccount.outstanding_amount + refund.refund_amount).toFixed(2)));
-      feeAccount.status = feeAccount.paid_amount === 0 ? 'Unpaid' : 'Partially Paid';
-      feeAccount.updated_at = now;
-    }
-    const student = (store.students || []).find((s) => s.id === refund.student_id);
-    if (student) {
-      student.paid_amount = Math.max(0, Number(((student.paid_amount || 0) - refund.refund_amount).toFixed(2)));
-      student.outstanding_amount = Math.min(student.total_fee || 0, Number(((student.outstanding_amount || 0) + refund.refund_amount).toFixed(2)));
-      student.updated_at = now;
+    // Dual-Ledger Sync: Adjust course balances ONLY for course payments (never for Server / Rejoining Fee add-ons)
+    const isAddonRefund = isNonCourseAddonPayment(linkedPayment || fee);
+    if (!isAddonRefund) {
+      if (fee) {
+        fee.paid_amount = Math.max(0, Number((fee.paid_amount - refund.refund_amount).toFixed(2)));
+        fee.outstanding_amount = Math.min(fee.final_payable, Number((fee.outstanding_amount + refund.refund_amount).toFixed(2)));
+        fee.updated_at = now;
+      }
+      const feeAccount = (store.feeAccounts || []).find(
+        (fa) =>
+          fa.student_id === refund.student_id &&
+          ((fee?.fee_account_id && fa.id === fee.fee_account_id) ||
+            (fee?.enrollment_id && fa.admission_id === fee.enrollment_id))
+      ) || (store.feeAccounts || []).find((fa) => fa.student_id === refund.student_id);
+      if (feeAccount) {
+        feeAccount.paid_amount = Math.max(0, Number((feeAccount.paid_amount - refund.refund_amount).toFixed(2)));
+        feeAccount.outstanding_amount = Math.min(feeAccount.net_payable, Number((feeAccount.outstanding_amount + refund.refund_amount).toFixed(2)));
+        feeAccount.status = feeAccount.outstanding_amount <= 0 ? 'Paid' : feeAccount.paid_amount === 0 ? 'Unpaid' : 'Partially Paid';
+        feeAccount.updated_at = now;
+      }
+      const student = (store.students || []).find((s) => s.id === refund.student_id);
+      if (student) {
+        student.paid_amount = Math.max(0, Number(((student.paid_amount || 0) - refund.refund_amount).toFixed(2)));
+        student.outstanding_amount = Math.min(student.total_fee || 0, Number(((student.outstanding_amount || 0) + refund.refund_amount).toFixed(2)));
+        student.updated_at = now;
+      }
     }
 
+    store.reconcileDualLedgers();
     store.persist();
     return refund;
   }
@@ -1967,10 +1999,11 @@ export class FeeWorkflowService {
     const approvedFees = fees.filter((f) => f.approval_status === 'Approved');
     const totalApprovedFees = approvedFees.reduce((acc, curr) => acc + curr.final_payable, 0);
 
-    const verifiedPayments = payments.filter((p) => p.verification_status === 'Verified');
+    const coursePayments = payments.filter((p) => !isNonCourseAddonPayment(p));
+    const verifiedPayments = coursePayments.filter((p) => p.verification_status === 'Verified');
     const totalPaidVerified = verifiedPayments.reduce((acc, curr) => acc + curr.amount_paid, 0);
 
-    const pendingPayments = payments.filter(
+    const pendingPayments = coursePayments.filter(
       (p) => p.verification_status === 'Pending Verification'
     );
     const totalPendingVerification = pendingPayments.reduce(
@@ -2352,7 +2385,13 @@ export class FeeWorkflowService {
     );
     if (studentCase && studentCase.checklist?.fee_clearance_verification) {
       const remainingVerified = (store.studentPayments || [])
-        .filter((sp) => sp.student_id === receipt.student_id && sp.verification_status === 'Verified' && sp.status === 'Approved')
+        .filter(
+          (sp) =>
+            sp.student_id === receipt.student_id &&
+            sp.verification_status === 'Verified' &&
+            sp.status === 'Approved' &&
+            !isNonCourseAddonPayment(sp)
+        )
         .reduce((sum, p) => sum + p.amount_paid, 0);
       const feePayable = fee ? fee.final_payable : 0;
       const minThresholdPct = store.financeSettings?.minimum_down_payment_percent ?? 50;

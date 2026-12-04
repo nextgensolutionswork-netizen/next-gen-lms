@@ -597,30 +597,52 @@ export async function recordPaymentAtomic(
   return { payment: newPayment, receipt: newReceipt, updatedFeeAccount: feeAccount };
 }
 
+async function callFinanceJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.success === false) {
+    throw new Error(body?.error || `Request failed (${res.status})`);
+  }
+  return body as T;
+}
+
 // --- Expenses & Vendors ---
 export async function getExpenses(): Promise<Expense[]> {
+  if (typeof window !== 'undefined') {
+    const data = await callFinanceJson<{ expenses?: Expense[]; categories?: string[] }>('/api/expenses');
+    if (Array.isArray(data.expenses)) {
+      store.expenses = data.expenses;
+      return data.expenses;
+    }
+    return [...store.expenses];
+  }
+
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from('expenses')
-        .select('*')
-        .order('expense_date', { ascending: false });
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from('expenses')
+      .select('*')
+      .order('expense_date', { ascending: false });
 
-      if (error) {
-        console.error('[finance-service] Supabase expenses query failed:', error.message || error);
-        throw new Error(`Failed to retrieve authoritative expenses: ${error.message || error}`);
-      }
+    if (error) {
+      console.error('[finance-service] Supabase expenses query failed:', error.message || error);
+      throw new Error(`Failed to retrieve authoritative expenses: ${error.message || error}`);
+    }
 
-      if (Array.isArray(data)) {
-        store.expenses = data as Expense[];
-        return data as Expense[];
-      }
-    } catch (err: any) {
-      if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
-        throw err;
-      }
-      console.warn('Supabase expenses query error, falling back to local persistent store:', err);
+    if (Array.isArray(data)) {
+      const mapped = data.map((row: any) => ({
+        ...row,
+        expense_code: row.expense_code || row.voucher_number || row.id,
+        reference: row.reference ?? row.reference_number ?? undefined,
+        description: row.description || row.notes || row.category || '',
+        paid_by: row.paid_by || row.recorded_by,
+      })) as Expense[];
+      store.expenses = mapped;
+      return mapped;
     }
   }
 
@@ -637,13 +659,35 @@ export async function createExpense(
   data: Omit<Expense, 'id' | 'expense_code' | 'created_at' | 'updated_at'>,
   userId: string
 ): Promise<Expense> {
-  const code = `EXP-2026-${String(store.expenses.length + 1).padStart(3, '0')}`;
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create_expense', ...data }),
+    });
+    if (res.expense) {
+      store.expenses = [res.expense, ...(store.expenses || []).filter((e) => e.id !== res.expense.id)];
+    }
+    return res.expense;
+  }
+
+  const existingNums = (store.expenses || [])
+    .map((e) => {
+      const m = e.expense_code?.match(/(\d+)$/);
+      return m ? parseInt(m[1], 10) : 0;
+    })
+    .filter(Number.isFinite);
+  const nextSeq = Math.max(store.expenses.length, ...existingNums, 0) + 1;
+  const code = `EXP-${new Date().getFullYear()}-${String(nextSeq).padStart(3, '0')}`;
   const vendor = store.vendors.find((v) => v.id === data.vendor_id);
   const user = store.users.find((u) => u.id === userId);
+  const newId = crypto.randomUUID();
+  const isUuidVendor = Boolean(data.vendor_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.vendor_id));
+  const isUuidActor = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+  const expTenant = (data as any).tenant_id || user?.tenant_id || 'default';
 
   const newExpense: Expense = {
     ...data,
-    id: `exp-${Date.now()}`,
+    id: newId,
     expense_code: code,
     vendor_name: vendor?.vendor_name,
     paid_by: userId,
@@ -652,33 +696,35 @@ export async function createExpense(
     updated_at: new Date().toISOString(),
   };
 
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('expenses').insert({
+      id: newExpense.id,
+      voucher_number: newExpense.expense_code,
+      expense_date: newExpense.expense_date,
+      category: newExpense.category,
+      vendor_id: isUuidVendor ? newExpense.vendor_id : null,
+      notes: newExpense.description,
+      amount: newExpense.amount,
+      payment_mode: newExpense.payment_mode,
+      reference_number: newExpense.reference || null,
+      invoice_url: newExpense.attachment_url || null,
+      recorded_by: isUuidActor ? userId : null,
+      status: newExpense.status,
+      tenant_id: expTenant,
+    });
+    if (error) {
+      throw new Error(`Failed to persist expense in database: ${error.message}`);
+    }
+  }
+
   store.expenses.unshift(newExpense);
 
-  if (vendor && data.status === 'Paid') {
+  if (vendor && (data.status === 'Paid' || data.status === 'Settled')) {
     vendor.total_paid = (vendor.total_paid || 0) + data.amount;
   }
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('expenses').insert({
-        id: newExpense.id,
-        expense_code: newExpense.expense_code,
-        expense_date: newExpense.expense_date,
-        category: newExpense.category,
-        vendor_id: newExpense.vendor_id,
-        description: newExpense.description,
-        amount: newExpense.amount,
-        payment_mode: newExpense.payment_mode,
-        reference: newExpense.reference,
-        attachment_url: newExpense.attachment_url,
-        paid_by: newExpense.paid_by,
-        status: newExpense.status,
-      });
-    } catch (err) {
-      console.warn('Supabase expense direct query warning, preserved locally:', err);
-    }
+  if (!isLiveSupabaseEnabled()) {
+    store.persistSync();
   }
 
   await recordAuditLog({
@@ -703,6 +749,17 @@ export async function approveExpense(
   expenseId: string,
   approverUserId: string
 ): Promise<Expense> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: expenseId, action: 'approve' }),
+    });
+    if (res.expense) {
+      store.expenses = (store.expenses || []).map((e) => (e.id === expenseId ? res.expense : e));
+    }
+    return res.expense;
+  }
+
   const exp = store.expenses.find((e) => e.id === expenseId);
   if (!exp) throw new Error('Expense not found');
 
@@ -727,27 +784,25 @@ export async function approveExpense(
     throw new Error('Access Denied: Only accounts staff or administrators can approve expenditures.');
   }
 
+  const updatedAt = new Date().toISOString();
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('expenses')
+      .update({
+        status: 'Approved',
+      })
+      .eq('id', expenseId);
+    if (error) {
+      throw new Error(`Failed to approve expense in database: ${error.message}`);
+    }
+  }
+
   exp.status = 'Approved';
   exp.approved_by = approverUserId;
   exp.approved_by_name = approver?.full_name;
-  exp.updated_at = new Date().toISOString();
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('expenses')
-        .update({
-          status: 'Approved',
-          approved_by: approverUserId,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', expenseId);
-    } catch (err) {
-      console.warn('Supabase approveExpense warning, preserved locally:', err);
-    }
-  }
+  exp.updated_at = updatedAt;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: approverUserId,
@@ -768,21 +823,34 @@ export async function approveExpense(
 }
 
 export async function getExpenseCategories(): Promise<string[]> {
+  if (typeof window !== 'undefined') {
+    const data = await callFinanceJson<{ categories?: string[] }>('/api/expenses');
+    if (Array.isArray(data.categories)) return data.categories;
+  }
   return store.getExpenseCategories();
 }
 
 export async function createExpenseCategory(name: string, userId?: string): Promise<string> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ category: string }>('/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'create_category', category_name: name }),
+    });
+    const created = res.category || name.trim();
+    store.addExpenseCategory(created);
+    return created;
+  }
+
   const newCat = store.addExpenseCategory(name);
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('expense_categories').insert({
-        name: newCat,
-        created_at: new Date().toISOString(),
-      });
-    } catch (err) {
-      console.warn('Supabase expense_categories insert warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('expense_categories').insert({
+      name: newCat,
+      created_at: new Date().toISOString(),
+    });
+    if (error) {
+      throw new Error(`Failed to persist expense category in database: ${error.message}`);
     }
   }
 
@@ -814,6 +882,17 @@ export async function validateAndSettleExpense(
     idempotency_key?: string;
   }
 ): Promise<Expense> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: expenseId, action: 'settle', ...details }),
+    });
+    if (res.expense) {
+      store.expenses = (store.expenses || []).map((e) => (e.id === expenseId ? res.expense : e));
+    }
+    return res.expense;
+  }
+
   const exp = store.expenses.find((e) => e.id === expenseId);
   if (!exp) throw new Error('Expense not found');
 
@@ -883,7 +962,7 @@ export async function validateAndSettleExpense(
 
   try {
     if (isLiveSupabaseEnabled()) {
-      const supabase = createClient();
+      const supabase = createAdminClient();
       const { error: rpcErr } = await supabase.rpc('settle_expense_atomic', {
         p_expense_id: expenseId,
         p_tenant: tenant,
@@ -993,6 +1072,17 @@ export async function markExpenseAsPaid(
     expense_date?: string;
   }
 ): Promise<Expense> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: expenseId, action: 'pay', ...details }),
+    });
+    if (res.expense) {
+      store.expenses = (store.expenses || []).map((e) => (e.id === expenseId ? res.expense : e));
+    }
+    return res.expense;
+  }
+
   const exp = store.expenses.find((e) => e.id === expenseId);
   if (!exp) throw new Error('Expense not found');
 
@@ -1011,15 +1101,32 @@ export async function markExpenseAsPaid(
   }
 
   const prevStatus = exp.status;
+  const updatedAt = new Date().toISOString();
+  const nextDate = details.expense_date || exp.expense_date;
+
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('expenses')
+      .update({
+        status: 'Paid',
+        payment_mode: details.payment_mode,
+        reference_number: details.reference.trim(),
+        expense_date: nextDate,
+      })
+      .eq('id', expenseId);
+    if (error) {
+      throw new Error(`Failed to disburse expense in database: ${error.message}`);
+    }
+  }
+
   exp.status = 'Paid';
   exp.payment_mode = details.payment_mode;
   exp.reference = details.reference.trim();
-  if (details.expense_date) {
-    exp.expense_date = details.expense_date;
-  }
+  exp.expense_date = nextDate;
   exp.paid_by = disburserUserId;
   exp.paid_by_name = disburser.full_name;
-  exp.updated_at = new Date().toISOString();
+  exp.updated_at = updatedAt;
 
   // If tagged to a vendor, update vendor total_paid
   if (exp.vendor_id) {
@@ -1029,25 +1136,7 @@ export async function markExpenseAsPaid(
     }
   }
 
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('expenses')
-        .update({
-          status: 'Paid',
-          payment_mode: exp.payment_mode,
-          reference: exp.reference,
-          paid_by: exp.paid_by,
-          updated_at: exp.updated_at,
-        })
-        .eq('id', expenseId);
-    } catch (err) {
-      console.warn('Supabase markExpenseAsPaid warning, preserved locally:', err);
-    }
-  }
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: disburserUserId,
@@ -1073,6 +1162,17 @@ export async function rejectExpense(
   reviewerUserId: string,
   reason: string
 ): Promise<Expense> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: expenseId, action: 'reject', reason }),
+    });
+    if (res.expense) {
+      store.expenses = (store.expenses || []).map((e) => (e.id === expenseId ? res.expense : e));
+    }
+    return res.expense;
+  }
+
   const exp = store.expenses.find((e) => e.id === expenseId);
   if (!exp) throw new Error('Expense not found');
 
@@ -1087,24 +1187,25 @@ export async function rejectExpense(
   }
 
   const prevStatus = exp.status;
-  exp.status = 'Rejected';
-  exp.updated_at = new Date().toISOString();
-  store.persist();
+  const updatedAt = new Date().toISOString();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase
-        .from('expenses')
-        .update({
-          status: 'Rejected',
-          updated_at: exp.updated_at,
-        })
-        .eq('id', expenseId);
-    } catch (err) {
-      console.warn('Supabase rejectExpense warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('expenses')
+      .update({
+        status: 'Rejected',
+        notes: reason,
+      })
+      .eq('id', expenseId);
+    if (error) {
+      throw new Error(`Failed to reject expense in database: ${error.message}`);
     }
   }
+
+  exp.status = 'Rejected';
+  exp.updated_at = updatedAt;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: reviewerUserId,
@@ -1124,6 +1225,17 @@ export async function submitExpenseForApproval(
   expenseId: string,
   userId: string
 ): Promise<Expense> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ expense: Expense }>('/api/expenses', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: expenseId, action: 'submit' }),
+    });
+    if (res.expense) {
+      store.expenses = (store.expenses || []).map((e) => (e.id === expenseId ? res.expense : e));
+    }
+    return res.expense;
+  }
+
   const exp = store.expenses.find((e) => e.id === expenseId);
   if (!exp) throw new Error('Expense not found');
   if (exp.status !== 'Draft') {
@@ -1131,9 +1243,20 @@ export async function submitExpenseForApproval(
   }
 
   const user = store.users.find((u) => u.id === userId);
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const { error } = await supabase
+      .from('expenses')
+      .update({ status: 'Pending Approval' })
+      .eq('id', expenseId);
+    if (error) {
+      throw new Error(`Failed to submit expense for approval: ${error.message}`);
+    }
+  }
+
   exp.status = 'Pending Approval';
   exp.updated_at = new Date().toISOString();
-  store.persist();
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   await recordAuditLog({
     user_id: userId,
@@ -1151,36 +1274,38 @@ export async function submitExpenseForApproval(
 const ALLOWED_VENDOR_CATEGORIES = ['Hardware / Server', 'Marketing', 'Facility', 'Software / Cloud', 'Honorarium', 'Other'];
 
 export async function getVendors(): Promise<Vendor[]> {
+  if (typeof window !== 'undefined') {
+    const data = await callFinanceJson<{ vendors?: Vendor[] }>('/api/vendors');
+    if (Array.isArray(data.vendors)) {
+      store.vendors = data.vendors;
+      return data.vendors;
+    }
+    return [...store.vendors];
+  }
+
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createAdminClient();
-      const { data, error } = await supabase
-        .from('vendors')
-        .select('*')
-        .order('vendor_name', { ascending: true });
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from('vendors')
+      .select('*')
+      .order('vendor_name', { ascending: true });
 
-      if (error) {
-        console.error('[finance-service] Supabase vendors query failed:', error.message || error);
-        throw new Error(`Failed to retrieve authoritative vendors: ${error.message || error}`);
-      }
+    if (error) {
+      console.error('[finance-service] Supabase vendors query failed:', error.message || error);
+      throw new Error(`Failed to retrieve authoritative vendors: ${error.message || error}`);
+    }
 
-      if (Array.isArray(data)) {
-        const mappedVendors: Vendor[] = data.map((v: any) => ({
-          ...v,
-          bank_account_number: v.bank_account || v.bank_account_number,
-          bank_ifsc: v.ifsc_code || v.bank_ifsc,
-          is_active: v.is_active ?? true,
-          status: v.status || 'Active',
-          total_paid: v.total_paid || 0,
-        }));
-        store.vendors = mappedVendors;
-        return mappedVendors;
-      }
-    } catch (err: any) {
-      if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
-        throw err;
-      }
-      console.warn('Supabase vendors query error, falling back to local persistent store:', err);
+    if (Array.isArray(data)) {
+      const mappedVendors: Vendor[] = data.map((v: any) => ({
+        ...v,
+        bank_account_number: v.bank_account || v.bank_account_number,
+        bank_ifsc: v.ifsc_code || v.bank_ifsc,
+        is_active: v.is_active ?? true,
+        status: v.status || 'Active',
+        total_paid: v.total_paid || 0,
+      }));
+      store.vendors = mappedVendors;
+      return mappedVendors;
     }
   }
 
@@ -1195,6 +1320,17 @@ export async function createVendor(
   data: Omit<Vendor, 'id' | 'total_paid' | 'created_at'>,
   userId?: string
 ): Promise<Vendor> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ vendor: Vendor }>('/api/vendors', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (res.vendor) {
+      store.vendors = [...(store.vendors || []).filter((v) => v.id !== res.vendor.id), res.vendor];
+    }
+    return res.vendor;
+  }
+
   const vendorId = crypto.randomUUID();
   const vendor: Vendor = {
     ...data,
@@ -1202,33 +1338,33 @@ export async function createVendor(
     total_paid: 0,
     created_at: new Date().toISOString(),
   };
-  store.vendors.push(vendor);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createAdminClient();
-      let category = (vendor as any).category;
-      if (!category || !ALLOWED_VENDOR_CATEGORIES.includes(category)) {
-        category = 'Other';
-      }
-      await supabase.from('vendors').insert({
-        id: vendor.id,
-        vendor_name: vendor.vendor_name,
-        contact_person: vendor.contact_person,
-        phone: vendor.phone || '+910000000000',
-        email: vendor.email || `${vendor.id}@vendor.internal`,
-        category,
-        gst_number: vendor.gst_number || null,
-        bank_account: vendor.bank_account_number || (vendor as any).bank_account || null,
-        ifsc_code: vendor.bank_ifsc || (vendor as any).ifsc_code || null,
-        created_at: vendor.created_at,
-        updated_at: new Date().toISOString(),
-      });
-    } catch (err) {
-      console.warn('Supabase vendor direct insert warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    let category = (vendor as any).category;
+    if (!category || !ALLOWED_VENDOR_CATEGORIES.includes(category)) {
+      category = 'Other';
+    }
+    const { error } = await supabase.from('vendors').insert({
+      id: vendor.id,
+      vendor_name: vendor.vendor_name,
+      contact_person: vendor.contact_person,
+      phone: vendor.phone || '+910000000000',
+      email: vendor.email || `${vendor.id}@vendor.internal`,
+      category,
+      gst_number: vendor.gst_number || null,
+      bank_account: vendor.bank_account_number || (vendor as any).bank_account || null,
+      ifsc_code: vendor.bank_ifsc || (vendor as any).ifsc_code || null,
+      created_at: vendor.created_at,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      throw new Error(`Failed to persist vendor in database: ${error.message}`);
     }
   }
+
+  store.vendors.push(vendor);
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const user = userId ? store.users.find((u) => u.id === userId) : undefined;
   await recordAuditLog({
@@ -1255,41 +1391,54 @@ export async function updateVendor(
   data: Partial<Vendor>,
   userId?: string
 ): Promise<Vendor> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ vendor: Vendor }>(`/api/vendors/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    if (res.vendor) {
+      store.vendors = (store.vendors || []).map((v) => (v.id === id ? res.vendor : v));
+    }
+    return res.vendor;
+  }
+
   const vendor = store.vendors.find((v) => v.id === id);
   if (!vendor) throw new Error('Vendor not found');
 
   const oldValues = { ...vendor };
-  Object.assign(vendor, data, { updated_at: new Date().toISOString() });
-  store.persist();
+  const updatedAt = new Date().toISOString();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createAdminClient();
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-      if (isUuid) {
-        const updatePayload: any = {
-          updated_at: vendor.updated_at,
-        };
-        if (vendor.vendor_name) updatePayload.vendor_name = vendor.vendor_name;
-        if (vendor.contact_person) updatePayload.contact_person = vendor.contact_person;
-        if (vendor.phone) updatePayload.phone = vendor.phone;
-        if (vendor.email) updatePayload.email = vendor.email;
-        if ((vendor as any).category && ALLOWED_VENDOR_CATEGORIES.includes((vendor as any).category)) {
-          updatePayload.category = (vendor as any).category;
-        }
-        if (vendor.gst_number !== undefined) updatePayload.gst_number = vendor.gst_number || null;
-        if (vendor.bank_account_number !== undefined || (vendor as any).bank_account !== undefined) {
-          updatePayload.bank_account = vendor.bank_account_number || (vendor as any).bank_account || null;
-        }
-        if (vendor.bank_ifsc !== undefined || (vendor as any).ifsc_code !== undefined) {
-          updatePayload.ifsc_code = vendor.bank_ifsc || (vendor as any).ifsc_code || null;
-        }
-        await supabase.from('vendors').update(updatePayload).eq('id', id);
+    const supabase = createAdminClient();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (isUuid) {
+      const updatePayload: any = {
+        updated_at: updatedAt,
+      };
+      if (data.vendor_name ?? vendor.vendor_name) updatePayload.vendor_name = data.vendor_name ?? vendor.vendor_name;
+      if (data.contact_person ?? vendor.contact_person) updatePayload.contact_person = data.contact_person ?? vendor.contact_person;
+      if (data.phone ?? vendor.phone) updatePayload.phone = data.phone ?? vendor.phone;
+      if (data.email ?? vendor.email) updatePayload.email = data.email ?? vendor.email;
+      const nextCat = (data as any).category ?? (vendor as any).category;
+      if (nextCat && ALLOWED_VENDOR_CATEGORIES.includes(nextCat)) {
+        updatePayload.category = nextCat;
       }
-    } catch (err) {
-      console.warn('Supabase vendor update warning, preserved locally:', err);
+      if (data.gst_number !== undefined) updatePayload.gst_number = data.gst_number || null;
+      if (data.bank_account_number !== undefined || (data as any).bank_account !== undefined) {
+        updatePayload.bank_account = data.bank_account_number || (data as any).bank_account || null;
+      }
+      if (data.bank_ifsc !== undefined || (data as any).ifsc_code !== undefined) {
+        updatePayload.ifsc_code = data.bank_ifsc || (data as any).ifsc_code || null;
+      }
+      const { error } = await supabase.from('vendors').update(updatePayload).eq('id', id);
+      if (error) {
+        throw new Error(`Failed to update vendor in database: ${error.message}`);
+      }
     }
   }
+
+  Object.assign(vendor, data, { updated_at: updatedAt });
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const user = userId ? store.users.find((u) => u.id === userId) : undefined;
   await recordAuditLog({
@@ -1311,26 +1460,36 @@ export async function archiveVendor(
   archive: boolean = true,
   userId?: string
 ): Promise<Vendor> {
+  if (typeof window !== 'undefined') {
+    const res = await callFinanceJson<{ vendor: Vendor }>(`/api/vendors/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ archive }),
+    });
+    if (res.vendor) {
+      store.vendors = (store.vendors || []).map((v) => (v.id === id ? res.vendor : v));
+    }
+    return res.vendor;
+  }
+
   const vendor = store.vendors.find((v) => v.id === id);
   if (!vendor) throw new Error('Vendor not found');
 
-  vendor.status = archive ? 'Archived' : 'Active';
-  vendor.is_active = !archive;
-  vendor.updated_at = new Date().toISOString();
-  store.persist();
-
+  const updatedAt = new Date().toISOString();
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('vendors').update({
-        status: vendor.status,
-        is_active: vendor.is_active,
-        updated_at: vendor.updated_at,
-      }).eq('id', id);
-    } catch (err) {
-      console.warn('Supabase vendor archive warning, preserved locally:', err);
+    const supabase = createAdminClient();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (isUuid) {
+      const { error } = await supabase.from('vendors').update({ updated_at: updatedAt }).eq('id', id);
+      if (error) {
+        throw new Error(`Failed to update vendor status in database: ${error.message}`);
+      }
     }
   }
+
+  vendor.status = archive ? 'Archived' : 'Active';
+  vendor.is_active = !archive;
+  vendor.updated_at = updatedAt;
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const user = userId ? store.users.find((u) => u.id === userId) : undefined;
   await recordAuditLog({
@@ -1347,11 +1506,33 @@ export async function archiveVendor(
 }
 
 export async function deleteVendor(id: string, userId?: string): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    await callFinanceJson<{ deleted?: boolean }>(`/api/vendors/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    store.vendors = (store.vendors || []).filter((v) => v.id !== id);
+    return true;
+  }
+
   const index = store.vendors.findIndex((v) => v.id === id);
   if (index === -1) return false;
 
   const vendor = store.vendors[index];
   const hasExpenses = (store.expenses || []).some((e) => e.vendor_id === id);
+
+  if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (isUuid) {
+      const { error } = hasExpenses
+        ? await supabase.from('vendors').update({ updated_at: new Date().toISOString() }).eq('id', id)
+        : await supabase.from('vendors').delete().eq('id', id);
+      if (error) {
+        throw new Error(`Failed to remove vendor in database: ${error.message}`);
+      }
+    }
+  }
+
   if (hasExpenses) {
     store.vendors[index].status = 'Archived';
     store.vendors[index].is_active = false;
@@ -1359,25 +1540,7 @@ export async function deleteVendor(id: string, userId?: string): Promise<boolean
   } else {
     store.vendors.splice(index, 1);
   }
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createAdminClient();
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-      if (isUuid) {
-        if (hasExpenses) {
-          await supabase.from('vendors').update({
-            updated_at: new Date().toISOString(),
-          }).eq('id', id);
-        } else {
-          await supabase.from('vendors').delete().eq('id', id);
-        }
-      }
-    } catch (err) {
-      console.warn('Supabase vendor delete warning, preserved locally:', err);
-    }
-  }
+  if (!isLiveSupabaseEnabled()) store.persistSync();
 
   const user = userId ? store.users.find((u) => u.id === userId) : undefined;
   await recordAuditLog({
