@@ -1,11 +1,15 @@
-import { normalizePaymentFields } from '@/lib/services/payment-entry-rules';
+import { normalizePaymentFields, actualPaymentDate } from '@/lib/services/payment-entry-rules';
 import { authorizedLead } from '@/lib/services/lead-security';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
-import { createAdmissionWorkflow, CreateAdmissionInput } from '@/lib/services/admission-service';
+import {
+  createAdmissionWorkflow,
+  CreateAdmissionInput,
+  normalizeAdmissionTrainingMode,
+} from '@/lib/services/admission-service';
 import {
   validatePhoneNumber,
   validateAlternatePhoneNumber,
@@ -43,9 +47,6 @@ const schema = z.object({
   payment_mode: z.enum([
     'Cash',
     'UPI',
-    'Card',
-    'Other',
-    'Payment Gateway',
     'Credit Card',
     'Debit Card',
     'Net Banking',
@@ -178,10 +179,29 @@ export async function POST(request: NextRequest) {
         input.phone = phoneCheck.normalized;
       }
       if (input.alternate_phone && input.alternate_phone.trim()) {
-        const altCheck = validateAlternatePhoneNumber(input.alternate_phone, 'Alternate mobile number');
+        const explicitAltCountry =
+          (input as any).alternate_phone_country_code || (input as any).alt_phone_country_code;
+        const altCheck = explicitAltCountry
+          ? validatePhoneNumber(
+              detectPhoneValidationCountry(input.alternate_phone, explicitAltCountry),
+              input.alternate_phone,
+              'Alternate mobile number',
+              false
+            )
+          : validateAlternatePhoneNumber(input.alternate_phone, 'Alternate mobile number');
         if (!altCheck.isValid) {
           throw new Error(altCheck.error || 'Please enter a valid alternate mobile number.');
         }
+        if (altCheck.normalized) {
+          input.alternate_phone = altCheck.normalized;
+        }
+      }
+      input.training_mode = normalizeAdmissionTrainingMode(input.training_mode);
+      if (!input.admission_date || !input.admission_date.trim()) {
+        input.admission_date =
+          input.collect_initial_payment && input.payment_date
+            ? input.payment_date
+            : actualPaymentDate();
       }
       if (input.initial_payment_amount && input.initial_payment_amount > 0) {
         const mode = input.payment_mode || 'UPI';
@@ -199,7 +219,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (valErr) {
       if (input?.idempotency_key) {
-        idempotencyService.fail(input.idempotency_key, actor.id, targetTenant, 'admission_create');
+        await idempotencyService.failAsync(input.idempotency_key, actor.id, targetTenant, 'admission_create');
       }
       throw valErr;
     }
@@ -208,47 +228,55 @@ export async function POST(request: NextRequest) {
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
 
-    // Enforce strict registration ownership: carry forward CRM lead's counsellor_id when omitted
-    const effectiveRequestedCounsellorId =
-      input.counsellor_id?.trim() || authorizedLeadRecord?.counsellor_id || undefined;
-    const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
-      validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
+    let responsePayload: Record<string, unknown>;
+    try {
+      // Enforce strict registration ownership: carry forward CRM lead's counsellor_id when omitted
+      const effectiveRequestedCounsellorId =
+        input.counsellor_id?.trim() || authorizedLeadRecord?.counsellor_id || undefined;
+      const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
+        validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
-    const targetInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? (!isActorUnrestrictedInstitute(actor) ? actor.institute_id : undefined);
-    if (!isActorUnrestrictedInstitute(actor)) {
-      const allowedInsts = getActorAllowedInstitutes(actor);
-      if (allowedInsts.length === 0 || (targetInstituteId && !allowedInsts.includes(targetInstituteId))) {
-        throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+      const targetInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? (!isActorUnrestrictedInstitute(actor) ? actor.institute_id : undefined);
+      if (!isActorUnrestrictedInstitute(actor)) {
+        const allowedInsts = getActorAllowedInstitutes(actor);
+        if (allowedInsts.length === 0 || (targetInstituteId && !allowedInsts.includes(targetInstituteId))) {
+          throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+        }
       }
-    }
 
-    const data = await paymentTransaction(actor, async () => {
-      const result = await createAdmissionWorkflow(
-        {
-          ...input,
-          counsellor_id: assignedCounsellorId,
-          counsellor_name: assignedCounsellorName,
-          institute_id: targetInstituteId ?? undefined,
-          institute_name: input.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
-        },
-        actor.id,
-        true
-      );
-      return { result, snapshot: visibleWorkflowSnapshot(actor, teamMembers) };
-    });
+      const data = await paymentTransaction(actor, async () => {
+        const result = await createAdmissionWorkflow(
+          {
+            ...input,
+            counsellor_id: assignedCounsellorId,
+            counsellor_name: assignedCounsellorName,
+            institute_id: targetInstituteId ?? undefined,
+            institute_name: input.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
+          },
+          actor.id,
+          true
+        );
+        return { result, snapshot: visibleWorkflowSnapshot(actor, teamMembers) };
+      });
 
-    const responsePayload = { success: true, ...data };
-    if (input.idempotency_key) {
-      await idempotencyService.completeAsync(input.idempotency_key, actor.id, targetTenant, responsePayload, 'admission_create');
+      responsePayload = { success: true, ...data };
+      if (input.idempotency_key) {
+        await idempotencyService.completeAsync(input.idempotency_key, actor.id, targetTenant, responsePayload, 'admission_create');
+      }
+    } catch (txErr) {
+      if (input?.idempotency_key) {
+        await idempotencyService.failAsync(input.idempotency_key, actor.id, targetTenant, 'admission_create');
+      }
+      throw txErr;
     }
 
     emitSyncEvent('admissions', 'created', {
-      entity_id: (data as any)?.result?.admission?.id,
+      entity_id: (responsePayload as any)?.result?.admission?.id,
       tenant_id: targetTenant,
       actor_id: actor.id,
     });
     emitSyncEvent('onboarding', 'created', {
-      entity_id: (data as any)?.result?.admission?.id,
+      entity_id: (responsePayload as any)?.result?.admission?.id,
       tenant_id: targetTenant,
       actor_id: actor.id,
     });
@@ -263,6 +291,10 @@ export async function POST(request: NextRequest) {
           ? 401
           : message.startsWith('Forbidden')
           ? 403
+          : message.startsWith('Conflict:')
+          ? 409
+          : message.startsWith('Database failure:') || message.startsWith('Payment database unavailable:')
+          ? 500
           : (error as any)?.statusCode || 400,
       }
     );

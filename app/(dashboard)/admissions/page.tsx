@@ -660,7 +660,10 @@ export default function AdmissionsPage() {
     }
     setAlternatePhoneError('');
 
-    const admissionDateStr = new Date().toISOString().slice(0, 10);
+    const admissionDateStr =
+      collectInitialPayment && initialPaymentDate
+        ? initialPaymentDate
+        : new Date().toISOString().slice(0, 10);
     const dueDateValidation = validateFeeDueDate({
       feeDueDate: isFullPayment ? undefined : (feeDueDate.trim() ? feeDueDate : undefined),
       admissionDate: admissionDateStr,
@@ -674,6 +677,10 @@ export default function AdmissionsPage() {
       return;
     }
     setFeeDueDateError('');
+    if (courseFee > 0 && discountAmount * 100 > courseFee * 20) {
+      alert(`Invalid Course Fee Discount: Manual Course Fee discount cannot exceed 20% (${formatINR(Math.floor(courseFee * 0.2))}).`);
+      return;
+    }
     if (convertedLeadId) {
       const lead = store.leads.find((l) => l.id === convertedLeadId);
       if (lead && isLeadConverted(lead, store.admissions)) {
@@ -735,10 +742,10 @@ export default function AdmissionsPage() {
         experience_years: experienceYears,
         current_employment_status: employmentStatus,
         course_id: courseId,
-        training_mode: trainingMode,
+        training_mode: trainingMode === 'Offline' ? 'Classroom' : trainingMode,
         training_category: trainingCategory,
         batch_id: batchId,
-        admission_date: new Date().toISOString().slice(0, 10),
+        admission_date: admissionDateStr,
         fee_due_date: isFullPayment ? undefined : (feeDueDate.trim() ? feeDueDate : undefined),
         course_fee: courseFee,
         discount: discountAmount,
@@ -1605,14 +1612,13 @@ export default function AdmissionsPage() {
                   Training Mode *
                 </label>
                 <select
-                  value={trainingMode}
+                  value={trainingMode === 'Offline' ? 'Classroom' : trainingMode}
                   onChange={(e) => setTrainingMode(e.target.value as any)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                 >
                   <option value="Hybrid">Hybrid</option>
-                  <option value="Offline">Offline</option>
+                  <option value="Classroom">Offline (Classroom Lab)</option>
                   <option value="Online">Online Live</option>
-                  <option value="Classroom">Classroom Lab</option>
                 </select>
               </div>
 
@@ -1696,18 +1702,19 @@ export default function AdmissionsPage() {
               <Input
                 label="Approved Discount (₹)"
                 type="number"
-                placeholder="Enter approved discount"
+                placeholder="Enter approved discount (max 20%)"
                 value={discount}
                 min="0"
-                max={courseFee}
+                max={Math.floor(courseFee * 0.2)}
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === '') {
                     setDiscount('');
                   } else {
+                    const maxDiscountAllowed = Math.floor(courseFee * 0.2);
                     const num = Number(val);
                     if (num < 0) setDiscount(0);
-                    else if (num > courseFee) setDiscount(courseFee);
+                    else if (num > maxDiscountAllowed) setDiscount(maxDiscountAllowed);
                     else setDiscount(num);
                   }
                 }}
