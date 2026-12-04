@@ -2076,7 +2076,7 @@ export async function createQuiz(
   }
   const duration = typeof data.duration_minutes === 'number' && data.duration_minutes > 0 ? data.duration_minutes : 45;
   const passPct = typeof data.pass_percentage === 'number' && data.pass_percentage > 0 && data.pass_percentage <= 100 ? data.pass_percentage : 70;
-  const resolvedTenant = (data as any).tenant_id || tenantId(actor || (course as any));
+  const resolvedTenant = (data as any).tenant_id || (actor?.tenant_id ?? tenantId(course as any));
   const creatorUuid =
     actor?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor.id)
       ? actor.id
@@ -2275,7 +2275,7 @@ export async function createQuizQuestion(
     const db = createAdminClient();
     const { error } = await db.from('quiz_questions').insert({
       id: newQuestion.id,
-      tenant_id: (quiz as any).tenant_id || tenantId(actor),
+      tenant_id: (quiz as any).tenant_id || actor?.tenant_id || 'default',
       quiz_id: newQuestion.quiz_id,
       question_text: newQuestion.question_text,
       question_type: newQuestion.question_type,

@@ -168,7 +168,7 @@ describe('Stage B3 (AUD-011) — Placement Permissions, Persistence & API Securi
     const roleRes = await pg.query<{ role: string }>(`SELECT crm_private.get_current_user_role() AS role`);
     expect(roleRes.rows[0]?.role).toBe('placement_coordinator');
 
-    const updateRes = await pg.query(
+    const updateRes = await pg.query<{ min_attendance_percentage: number }>(
       `UPDATE public.placement_eligibility_settings SET min_attendance_percentage = 85 WHERE id = 'pes-default' RETURNING min_attendance_percentage`
     );
     expect(updateRes.rows[0]?.min_attendance_percentage).toBe(85);
@@ -260,7 +260,7 @@ describe('Stage B3 (AUD-011) — Placement Permissions, Persistence & API Securi
 
     await updatePlacementEnrollmentStatus(enr.id, 'Enrollment Approved', adminUser.id, 'Verified prerequisites');
     await addInternalNoteToEnrollment(enr.id, 'Strong FICO fundamentals', adminUser.id);
-    await verifyEnrollmentDocument(enr.id, 'doc-b3-1', true, adminUser.id);
+    await verifyEnrollmentDocument(enr.id, 'doc-b3-1', true, 'Verified ID', adminUser.id);
     await overridePlacementEligibility(enr.id, adminUser.id, 'Cleared by placement head for Stage B3 verification');
 
     // 3. Job opening + Application + Profile Mock Interview persistence

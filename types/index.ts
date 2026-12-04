@@ -488,6 +488,8 @@ export interface AssignmentSubmission {
 
 export interface Quiz {
   id: string;
+  tenant_id?: string;
+  institute_id?: string | null;
   course_id: string;
   course_name?: string;
   title: string;
@@ -825,6 +827,8 @@ export type ExpenseStatus =
 
 export interface Expense {
   id: string;
+  tenant_id?: string;
+  institute_id?: string | null;
   expense_code: string;
   expense_date: string;
   category: ExpenseCategory;
@@ -851,6 +855,8 @@ export interface Expense {
 
 export interface Vendor {
   id: string;
+  tenant_id?: string;
+  institute_id?: string | null;
   vendor_name: string;
   contact_person: string;
   phone?: string;
@@ -879,13 +885,19 @@ export interface PlacementProfile {
   resume_url?: string;
   resume_status: 'Not Uploaded' | 'Pending Review' | 'Reviewed & Approved' | 'Needs Improvement';
   mock_interview_status: 'Not Scheduled' | 'Scheduled' | 'Completed' | 'Needs Retake';
+  mock_interview_feedback?: string;
+  interview_date?: string;
   technical_interview_score?: number; // 0 - 100
   hr_interview_score?: number; // 0 - 100
   skills: string[];
   experience_years: number;
   preferred_location: string;
   expected_salary_lpa: number;
-  placement_status: 'Not Started' | 'Resume Preparation' | 'Mock Interview' | 'Job Search' | 'Interview Scheduled' | 'Interview Completed' | 'Offer Received' | 'Placed';
+  linkedin_url?: string;
+  github_url?: string;
+  offer_letter_url?: string;
+  is_placement_ready?: boolean;
+  placement_status: 'Not Started' | 'Resume Preparation' | 'Mock Interview' | 'Job Search' | 'Interview Scheduled' | 'Interview Completed' | 'Offer Received' | 'Placed' | 'Interview Ready' | 'Shortlisted' | 'Opted Out';
   placed_company?: string;
   placed_package_lpa?: number;
   placed_date?: string;
@@ -933,6 +945,12 @@ export interface JobApplication {
   tenant_id?: string;
   withdrawn_at?: string;
   withdrawal_reason?: string;
+  interview_date?: string;
+  interview_round?: string;
+  interview_result?: string;
+  interview_feedback?: string;
+  offer_company?: string;
+  offer_package_lpa?: number;
 }
 
 export interface Certificate {

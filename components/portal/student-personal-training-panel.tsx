@@ -30,7 +30,7 @@ export function StudentPersonalTrainingPanel() {
   }, []);
 
   React.useEffect(() => {
-    void loadPlan();
+    void Promise.resolve().then(() => loadPlan());
   }, [loadPlan]);
 
   const sendAction = async (payload: Record<string, any>, label: string) => {

@@ -200,7 +200,7 @@ export async function updatePlacementProfile(
         id: UUID_REGEX.test(nextProfile.id) ? nextProfile.id : crypto.randomUUID(),
         student_id: nextProfile.student_id,
         resume_url: nextProfile.resume_url ?? null,
-        is_resume_approved: nextProfile.resume_status === 'Approved',
+        is_resume_approved: nextProfile.resume_status === 'Reviewed & Approved',
         resume_status: nextProfile.resume_status ?? 'Not Uploaded',
         mock_interview_status: nextProfile.mock_interview_status ?? 'Not Scheduled',
         mock_interview_score: nextProfile.technical_interview_score ?? (nextProfile as any).mock_interview_score ?? null,
@@ -215,7 +215,7 @@ export async function updatePlacementProfile(
         placed_company: nextProfile.placed_company ?? null,
         placed_package_lpa: nextProfile.placed_package_lpa ?? null,
         placed_date: nextProfile.placed_date ?? null,
-        is_placement_ready: Boolean(nextProfile.mock_interview_status === 'Cleared' || (nextProfile as any).is_placement_ready),
+        is_placement_ready: Boolean(nextProfile.mock_interview_status === 'Completed' || (nextProfile as any).is_placement_ready),
         updated_at: updatedAt,
       });
     if (error) {
@@ -235,7 +235,7 @@ export async function updatePlacementProfile(
   Object.assign(profile, nextProfile);
   if (updates.placement_status) {
     const student = (store.students || []).find((s) => s.id === studentId);
-    if (student) student.placement_status = updates.placement_status;
+    if (student) (student as any).placement_status = updates.placement_status;
   }
   if (!isLiveSupabaseEnabled()) store.persistSync();
 
@@ -924,7 +924,7 @@ export async function updateJobApplicationStatus(
     if (error) {
       throw new Error(`Failed to update job application status in database: ${error.message}`);
     }
-    if (status === 'Selected' || status === 'Offer Accepted' || status === 'Placed' as any) {
+    if (status === 'Selected' || status === ('Placed' as any)) {
       await supabase
         .from('students')
         .update({ placement_status: 'Placed', updated_at: new Date().toISOString() })

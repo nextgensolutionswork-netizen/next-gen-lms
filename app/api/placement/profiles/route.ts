@@ -18,8 +18,8 @@ const PatchProfileSchema = z.object({
   student_id: z.string().trim().min(1),
   action: z.enum(['update_profile', 'upload_resume']).default('update_profile'),
   resume_url: z.string().trim().max(2048).optional(),
-  resume_status: z.enum(['Not Uploaded', 'Pending Review', 'Approved', 'Rejected']).optional(),
-  mock_interview_status: z.enum(['Not Scheduled', 'Scheduled', 'Cleared', 'Needs Improvement']).optional(),
+  resume_status: z.enum(['Not Uploaded', 'Pending Review', 'Reviewed & Approved', 'Needs Improvement', 'Approved', 'Rejected']).optional(),
+  mock_interview_status: z.enum(['Not Scheduled', 'Scheduled', 'Completed', 'Needs Retake', 'Cleared', 'Needs Improvement']).optional(),
   technical_interview_score: z.number().min(0).max(100).optional(),
   hr_interview_score: z.number().min(0).max(100).optional(),
   mock_interview_feedback: z.string().trim().max(2000).optional(),
@@ -145,8 +145,19 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: true, profile });
     }
 
-    const { student_id, action: _action, ...updates } = body;
-    const profile = await updatePlacementProfile(student_id, updates, actor.id);
+    const { student_id, action: _action, ...rawUpdates } = body;
+    const normalizedUpdates: Record<string, any> = { ...rawUpdates };
+    if (normalizedUpdates.resume_status === 'Approved') {
+      normalizedUpdates.resume_status = 'Reviewed & Approved';
+    } else if (normalizedUpdates.resume_status === 'Rejected') {
+      normalizedUpdates.resume_status = 'Needs Improvement';
+    }
+    if (normalizedUpdates.mock_interview_status === 'Cleared') {
+      normalizedUpdates.mock_interview_status = 'Completed';
+    } else if (normalizedUpdates.mock_interview_status === 'Needs Improvement') {
+      normalizedUpdates.mock_interview_status = 'Needs Retake';
+    }
+    const profile = await updatePlacementProfile(student_id, normalizedUpdates, actor.id);
     return NextResponse.json({ success: true, profile });
   } catch (err: any) {
     const msg = err?.message || 'Failed to update placement profile';

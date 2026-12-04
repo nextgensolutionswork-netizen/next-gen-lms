@@ -185,7 +185,7 @@ export default function AssessmentsPage() {
   }, []);
 
   React.useEffect(() => {
-    void refreshState();
+    void Promise.resolve().then(() => refreshState());
   }, [refreshState]);
 
   const handleCreateQuiz = async (e: React.FormEvent) => {

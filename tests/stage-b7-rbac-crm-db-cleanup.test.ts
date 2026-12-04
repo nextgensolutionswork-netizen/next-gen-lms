@@ -60,7 +60,7 @@ describe('Stage B7 (AUD-017, AUD-018, AUD-028, AUD-031, AUD-032, AUD-034, AUD-03
       updated_at: '',
     };
     expect(canAccessCourse(leadUser, 'crs-fico-01')).toBe(true);
-    expect(buildDefaultReferenceBankAccounts().every((b) => b.authorized_roles.includes('counsellor_lead'))).toBe(true);
+    expect(buildDefaultReferenceBankAccounts().every((b) => Boolean(b.authorized_roles?.includes('counsellor_lead')))).toBe(true);
 
     // AUD-018: Trainer does NOT hold courses:write or batches:transfer and cannot create jobs
     expect(ROLE_PERMISSIONS.trainer).not.toContain('courses:write');

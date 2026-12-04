@@ -28,7 +28,6 @@ export default function CertificateVerifyPage() {
 
   React.useEffect(() => {
     if (!id) {
-      setLiveCert(null);
       return;
     }
     let cancelled = false;

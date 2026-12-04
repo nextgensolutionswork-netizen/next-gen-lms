@@ -51,7 +51,7 @@ describe('Stage B4 (AUD-029) — Bulk Import Atomicity, International Phones & S
         city: 'New York',
         education: "Bachelor's Degree",
         experience_years: 2,
-        current_employment_status: 'Working Professional',
+        current_employment_status: 'Employed',
         course_id: course.id,
         training_mode: 'Online',
         admission_date: '2026-12-04',
@@ -59,7 +59,7 @@ describe('Stage B4 (AUD-029) — Bulk Import Atomicity, International Phones & S
         discount: 0,
         payment_plan: 'Full Payment',
       },
-      admin,
+      admin.id,
       false
     );
 

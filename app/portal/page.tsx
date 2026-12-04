@@ -28,6 +28,7 @@ import {
   Video,
   Server,
   Key,
+  GraduationCap,
   Copy,
   Check,
   Download,

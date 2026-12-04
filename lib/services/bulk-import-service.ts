@@ -932,7 +932,7 @@ export async function executeBulkImport(
             });
           }
 
-          const feeNum = Number(d.course_fee || courseObj?.standard_fee || 40000);
+          const feeNum = Number(d.course_fee || courseObj?.price || 40000);
           const paidNum = Math.max(0, Number(d.paid_amount || 0));
           const today = new Date().toISOString().slice(0, 10);
           const txRef = paidNum > 0 ? String(90000 + (row.rowNumber % 9999)).slice(0, 5) : undefined;
@@ -980,11 +980,11 @@ export async function executeBulkImport(
                 stuPayment.verification_notes = 'Verified via offline historical bulk CSV import';
               }
               const legacyPay = (store.payments || []).find(
-                (p) => p.student_id === createdStudent.id || p.enrollment_id === res.admission.id
+                (p) => p.student_id === createdStudent.id || (p as any).enrollment_id === res.admission.id
               );
               if (legacyPay) {
-                legacyPay.status = 'Approved';
-                legacyPay.verification_status = 'Verified';
+                legacyPay.status = 'Success';
+                (legacyPay as any).verification_status = 'Verified';
               }
               createdStudent.paid_amount = paidNum;
               createdStudent.outstanding_amount = Math.max(0, feeNum - paidNum);

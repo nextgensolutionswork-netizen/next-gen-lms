@@ -231,7 +231,7 @@ export async function verifyAndGenerateCertificate(
     verification_url: `${process.env.NEXT_PUBLIC_APP_URL || 'https://lms.next-generpsolutions.com'}/certificate/verify/${certificate_id}`,
     pdf_url: `/api/certificates/${certificate_id}/pdf`,
     is_valid: true,
-    status: 'Valid',
+    status: 'Issued',
     created_at: new Date().toISOString(),
   };
 

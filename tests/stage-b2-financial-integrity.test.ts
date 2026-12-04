@@ -168,7 +168,7 @@ describe('Stage B2 — Financial Integrity, Non-Course Add-ons, Settled Expenses
 
     // Settled expenses included in executive dashboard aggregation alongside Paid expenses
     const agg = computeExecutiveDashboardMetrics({
-      period: 'all_time',
+      period: 'all',
       courses: store.courses,
       students: store.students,
       admissions: store.admissions,

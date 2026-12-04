@@ -34,7 +34,9 @@ export default function PersonalTrainingDashboardPage() {
   const [loading, setLoading] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
-  const [activeTab, setActiveTab] = React.useState<'management' | 'consultant' | 'inactive'>('management');
+  const [activeTab, setActiveTab] = React.useState<'management' | 'consultant' | 'inactive'>(
+    role === 'trainer' ? 'consultant' : 'management'
+  );
   const [selectedPlanId, setSelectedPlanId] = React.useState<string>('');
 
   // Plan & Mentor Assignment Form State
@@ -74,9 +76,8 @@ export default function PersonalTrainingDashboardPage() {
   }, [selectedPlanId]);
 
   React.useEffect(() => {
-    if (isConsultant) setActiveTab('consultant');
-    void loadWorkspace();
-  }, [isConsultant, loadWorkspace]);
+    void Promise.resolve().then(() => loadWorkspace());
+  }, [loadWorkspace]);
 
   const callAction = async (payload: Record<string, any>, successLabel: string) => {
     setErrorMsg(null);
