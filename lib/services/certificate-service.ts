@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { store } from './data-store';
 import { Certificate } from '@/types';
 import { generateCertificateId } from '@/lib/utils/formatters';
@@ -210,10 +209,13 @@ export async function verifyAndGenerateCertificate(
   // Generate certificate
   const sequence = store.certificates.length + 1;
   const certificate_id = generateCertificateId(course.course_code, sequence);
-  const verificationHash = crypto
-    .createHash('sha256')
-    .update(`${certificate_id}:${student.id}:${course.id}:${Date.now()}`)
-    .digest('hex');
+  const digest = await globalThis.crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`${certificate_id}:${student.id}:${course.id}:${Date.now()}`)
+  );
+  const verificationHash = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 
   const cert: Certificate = {
     id: crypto.randomUUID(),
