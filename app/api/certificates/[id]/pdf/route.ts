@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCertificateByVerificationId } from '@/lib/services/certificate-service';
 import { store } from '@/lib/services/data-store';
 import { generateCertificatePdfBuffer } from '@/lib/services/pdf-service';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -10,7 +12,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const rawId = (await params)?.id;
+    const rawId = decodeURIComponent(String((await params)?.id || '')).trim();
     if (!rawId) {
       return NextResponse.json(
         { success: false, error: 'Certificate ID or verification code is required' },
@@ -18,12 +20,13 @@ export async function GET(
       );
     }
 
-    const cert = store.certificates.find(
-      (c) =>
-        c.id === rawId ||
-        c.certificate_id.toLowerCase() === rawId.toLowerCase() ||
-        c.student_id === rawId
-    );
+    if (!isLiveSupabaseEnabled()) {
+      store.hydrateFromDisk();
+    }
+
+    const cert =
+      (await getCertificateByVerificationId(rawId)) ||
+      (store.certificates || []).find((c) => c.student_id === rawId);
 
     if (!cert) {
       return NextResponse.json(

@@ -56,10 +56,15 @@ export default function AssignmentsPage() {
   const canCreate = hasPermission('assignments:write') || role === 'trainer' || role === 'admin' || role === 'super_admin';
   const canGrade = hasPermission('assignments:grade') || role === 'trainer' || role === 'admin' || role === 'super_admin';
 
-  // Identify current student profile if user is student
+  // Identify current student profile if user is student (never fall back to store.students[0])
   const currentStudent = React.useMemo(() => {
-    if (!isStudent) return null;
-    return store.students.find((s) => s.user_id === user?.id || s.email === user?.email) || store.students[0];
+    if (!isStudent || !user) return null;
+    return store.students.find(
+      (s) =>
+        s.user_id === user.id ||
+        s.id === user.id ||
+        (user.email && s.email?.toLowerCase() === user.email.toLowerCase())
+    ) || null;
   }, [isStudent, user]);
 
   // Filter assignments accessible to this user
@@ -301,9 +306,9 @@ export default function AssignmentsPage() {
   const openSubmitModal = (asg: Assignment) => {
     setActiveAssignment(asg);
     const targetStudentId = isStudent
-      ? currentStudent?.id
-      : (store.students.find((s) => s.batch_id === asg.batch_id)?.id || store.students[0]?.id || '');
-    setSubmitStudentId(targetStudentId || '');
+      ? (currentStudent?.id || '')
+      : (store.students.find((s) => s.batch_id === asg.batch_id)?.id || '');
+    setSubmitStudentId(targetStudentId);
 
     const existing = submissions.find(
       (s) => s.assignment_id === asg.id && s.student_id === targetStudentId

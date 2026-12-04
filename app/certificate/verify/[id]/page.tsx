@@ -24,8 +24,36 @@ export default function CertificateVerifyPage() {
   const id = params?.id as string;
 
   const normalizedId = id ? decodeURIComponent(String(id)).trim().toLowerCase() : '';
+  const [liveCert, setLiveCert] = React.useState<any | null | undefined>(undefined);
 
-  const cert = normalizedId
+  React.useEffect(() => {
+    if (!id) {
+      setLiveCert(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/certificates/verify/${encodeURIComponent(decodeURIComponent(String(id)).trim())}`, {
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const json = await res.json().catch(() => null);
+        return json?.certificate || null;
+      })
+      .then((remoteCert) => {
+        if (!cancelled) {
+          setLiveCert(remoteCert);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveCert(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const localFallbackCert = normalizedId
     ? (store.certificates || []).find((c) => {
         if (!c) return false;
         const certCode = c.certificate_id ? String(c.certificate_id).trim().toLowerCase() : '';
@@ -33,6 +61,8 @@ export default function CertificateVerifyPage() {
         return certCode === normalizedId || internalId === normalizedId;
       })
     : undefined;
+
+  const cert = liveCert !== undefined ? (liveCert || localFallbackCert) : localFallbackCert;
 
   const isRevoked = Boolean(
     cert &&

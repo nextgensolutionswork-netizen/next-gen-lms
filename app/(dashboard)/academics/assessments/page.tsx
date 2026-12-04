@@ -52,10 +52,15 @@ export default function AssessmentsPage() {
   const isTrainer = role === 'trainer';
   const canManage = hasPermission('assessments:write') || role === 'trainer' || role === 'admin' || role === 'super_admin';
 
-  // Current student resolution
+  // Current student resolution (strict, never fall back to store.students[0])
   const currentStudent = React.useMemo(() => {
-    if (!isStudent) return null;
-    return store.students.find((s) => s.user_id === user?.id || s.email === user?.email) || store.students[0];
+    if (!isStudent || !user) return null;
+    return store.students.find(
+      (s) =>
+        s.user_id === user.id ||
+        s.id === user.id ||
+        (user.email && s.email?.toLowerCase() === user.email.toLowerCase())
+    ) || null;
   }, [isStudent, user]);
 
   // Filter quizzes visible to user
@@ -146,11 +151,42 @@ export default function AssessmentsPage() {
   const [examAnswers, setExamAnswers] = React.useState<Record<string, string>>({});
   const [examSubmitting, setExamSubmitting] = React.useState(false);
 
-  const refreshState = () => {
+  const refreshState = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/quizzes', { credentials: 'same-origin', cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        if (Array.isArray(json.quizzes)) {
+          store.quizzes = json.quizzes;
+          setQuizzes(json.quizzes);
+        } else {
+          setQuizzes([...store.quizzes]);
+        }
+        if (Array.isArray(json.questions)) {
+          store.quizQuestions = json.questions;
+          setQuizQuestions(json.questions);
+        } else {
+          setQuizQuestions([...store.quizQuestions]);
+        }
+        if (Array.isArray(json.attempts)) {
+          store.quizAttempts = json.attempts;
+          setAttempts(json.attempts);
+        } else {
+          setAttempts([...store.quizAttempts]);
+        }
+        return;
+      }
+    } catch {
+      // Fallback to hydrated local store state when offline
+    }
     setQuizzes([...store.quizzes]);
     setQuizQuestions([...store.quizQuestions]);
     setAttempts([...store.quizAttempts]);
-  };
+  }, []);
+
+  React.useEffect(() => {
+    void refreshState();
+  }, [refreshState]);
 
   const handleCreateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -376,18 +412,20 @@ export default function AssessmentsPage() {
 
   const handleSubmitExam = async () => {
     if (!activeQuiz) return;
-    const targetStudentId = isStudent
-      ? currentStudent?.id
-      : (store.students[0]?.id || user?.id || 'usr-tester');
-    if (!targetStudentId) {
-      setStatusMessage({ type: 'error', text: 'No student profile resolved for assessment submission.' });
+    const targetStudentId = isStudent ? currentStudent?.id : undefined;
+    if (isStudent && !targetStudentId) {
+      setStatusMessage({ type: 'error', text: 'No linked student profile found for assessment submission.' });
       return;
     }
     setExamSubmitting(true);
     try {
-      const attempt = await submitQuizAnswers(activeQuiz.id, targetStudentId, examAnswers);
+      const attempt = await submitQuizAnswers(
+        activeQuiz.id,
+        targetStudentId || user?.id || '',
+        examAnswers
+      );
       setExamResult(attempt);
-      refreshState();
+      await refreshState();
     } catch (err: any) {
       setStatusMessage({ type: 'error', text: err?.message || 'Exam submission failed' });
     } finally {

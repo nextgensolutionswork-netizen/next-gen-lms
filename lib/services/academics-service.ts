@@ -17,6 +17,8 @@ import {
 } from '@/types';
 import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { tenantId } from '@/lib/auth/tenant';
 import { validateAssignmentDeadline, getInstituteTimezone } from '@/lib/utils/assignment-date';
 import { emitSyncEvent } from './sync-events';
 
@@ -1976,28 +1978,109 @@ export function isLessonUnlocked(
 }
 
 // --- Quizzes & Automatic Objective Grading ---
+async function callQuizApiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Assessment API request failed (${response.status})`);
+  }
+  return data as T;
+}
+
 export async function getQuizzes(courseId?: string): Promise<Quiz[]> {
+  if (typeof window !== 'undefined') {
+    const qs = courseId ? `?course_id=${encodeURIComponent(courseId)}` : '';
+    const res = await callQuizApiJson<{ quizzes: Quiz[]; questions?: QuizQuestion[]; attempts?: QuizAttempt[] }>(
+      `/api/quizzes${qs}`
+    );
+    if (Array.isArray(res.quizzes)) {
+      if (!courseId) store.quizzes = res.quizzes;
+      if (Array.isArray(res.questions)) store.quizQuestions = res.questions;
+      if (Array.isArray(res.attempts)) store.quizAttempts = res.attempts;
+      return res.quizzes;
+    }
+    return [];
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    let q = createAdminClient().from('quizzes').select('*').order('created_at', { ascending: false });
+    if (courseId) q = q.eq('course_id', courseId);
+    const { data, error } = await q;
+    if (error) throw new Error(`Failed to retrieve quizzes: ${error.message}`);
+    const mapped = (data || []) as Quiz[];
+    if (!courseId) store.quizzes = mapped;
+    return mapped;
+  }
+
   if (courseId) return store.quizzes.filter((q) => q.course_id === courseId);
   return [...store.quizzes];
 }
 
 export async function getQuizQuestions(quizId: string): Promise<QuizQuestion[]> {
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ questions: QuizQuestion[] }>(
+      `/api/quizzes?quiz_id=${encodeURIComponent(quizId)}`
+    );
+    return res.questions || [];
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    const { data, error } = await createAdminClient()
+      .from('quiz_questions')
+      .select('*')
+      .eq('quiz_id', quizId)
+      .order('order_index', { ascending: true });
+    if (error) throw new Error(`Failed to retrieve quiz questions: ${error.message}`);
+    return (data || []).map((q: any) => ({ ...q, points: q.points ?? q.marks ?? 1 })) as QuizQuestion[];
+  }
+
   return store.quizQuestions.filter((q) => q.quiz_id === quizId);
 }
 
-export async function createQuiz(data: Omit<Quiz, 'id' | 'questions_count' | 'created_at'>): Promise<Quiz> {
+export async function createQuiz(
+  data: Omit<Quiz, 'id' | 'questions_count' | 'created_at'>,
+  actor?: { id?: string; tenant_id?: string; institute_id?: string }
+): Promise<Quiz> {
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ quiz: Quiz }>('/api/quizzes', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'CREATE_QUIZ', ...data }),
+    });
+    if (res.quiz) {
+      store.quizzes.unshift(res.quiz);
+    }
+    return res.quiz;
+  }
+
   if (!data.title?.trim()) {
     throw new Error('Quiz title is required.');
   }
   if (!data.course_id) {
     throw new Error('Course is required to create an assessment.');
   }
-  const course = store.courses.find((c) => c.id === data.course_id);
+  let course = store.courses.find((c) => c.id === data.course_id);
+  if (!course && isLiveSupabaseEnabled()) {
+    const { data: courseRow } = await createAdminClient().from('courses').select('*').eq('id', data.course_id).maybeSingle();
+    if (courseRow) course = courseRow as any;
+  }
   if (!course) {
     throw new Error(`Course not found: ${data.course_id}`);
   }
   const duration = typeof data.duration_minutes === 'number' && data.duration_minutes > 0 ? data.duration_minutes : 45;
   const passPct = typeof data.pass_percentage === 'number' && data.pass_percentage > 0 && data.pass_percentage <= 100 ? data.pass_percentage : 70;
+  const resolvedTenant = (data as any).tenant_id || tenantId(actor || (course as any));
+  const creatorUuid =
+    actor?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor.id)
+      ? actor.id
+      : null;
 
   const newQuiz: Quiz = {
     description: data.description || '',
@@ -2008,33 +2091,41 @@ export async function createQuiz(data: Omit<Quiz, 'id' | 'questions_count' | 'cr
     ...data,
     duration_minutes: duration,
     pass_percentage: passPct,
-    id: `quiz-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: crypto.randomUUID(),
     course_name: course.course_name,
     questions_count: 0,
     created_at: new Date().toISOString(),
   };
-  store.quizzes.unshift(newQuiz);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quizzes').insert({
-        id: newQuiz.id,
-        course_id: newQuiz.course_id,
-        title: newQuiz.title,
-        description: newQuiz.description,
-        duration_minutes: newQuiz.duration_minutes,
-        pass_percentage: newQuiz.pass_percentage,
-        attempts_allowed: newQuiz.attempts_allowed,
-        randomize_questions: newQuiz.randomize_questions,
-        show_answers_after: newQuiz.show_answers_after,
-        status: newQuiz.status,
-        created_at: newQuiz.created_at,
-      });
-    } catch (err) {
-      console.warn('Supabase createQuiz warning:', err);
+    const { error } = await createAdminClient().from('quizzes').insert({
+      id: newQuiz.id,
+      tenant_id: resolvedTenant,
+      institute_id: (data as any).institute_id || actor?.institute_id || (course as any).institute_id || null,
+      course_id: newQuiz.course_id,
+      course_name: newQuiz.course_name,
+      title: newQuiz.title,
+      description: newQuiz.description,
+      duration_minutes: newQuiz.duration_minutes,
+      passing_percentage: newQuiz.pass_percentage,
+      pass_percentage: newQuiz.pass_percentage,
+      attempts_allowed: newQuiz.attempts_allowed,
+      randomize_questions: newQuiz.randomize_questions,
+      show_answers_after: newQuiz.show_answers_after,
+      is_published: newQuiz.status === 'Published',
+      status: newQuiz.status,
+      questions_count: 0,
+      created_by: creatorUuid,
+      created_at: newQuiz.created_at,
+    });
+    if (error) {
+      throw new Error(`Failed to persist quiz in database: ${error.message}`);
     }
+  }
+
+  store.quizzes.unshift(newQuiz);
+  if (!isLiveSupabaseEnabled()) {
+    store.persistSync();
   }
 
   return newQuiz;
@@ -2042,41 +2133,77 @@ export async function createQuiz(data: Omit<Quiz, 'id' | 'questions_count' | 'cr
 
 export async function updateQuiz(
   quizId: string,
-  data: Partial<Omit<Quiz, 'id' | 'created_at'>>
+  data: Partial<Omit<Quiz, 'id' | 'created_at'>>,
+  _actor?: any
 ): Promise<Quiz> {
-  const quiz = store.quizzes.find((q) => q.id === quizId);
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ quiz: Quiz }>('/api/quizzes', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'UPDATE_QUIZ', quiz_id: quizId, updates: data }),
+    });
+    if (res.quiz) {
+      const idx = store.quizzes.findIndex((q) => q.id === res.quiz.id);
+      if (idx >= 0) store.quizzes[idx] = res.quiz;
+    }
+    return res.quiz;
+  }
+
+  let quiz = store.quizzes.find((q) => q.id === quizId);
+  if (!quiz && isLiveSupabaseEnabled()) {
+    const { data: dbQuiz } = await createAdminClient().from('quizzes').select('*').eq('id', quizId).maybeSingle();
+    if (dbQuiz) {
+      quiz = dbQuiz as any;
+      store.quizzes.unshift(quiz!);
+    }
+  }
   if (!quiz) throw new Error(`Quiz not found: ${quizId}`);
   Object.assign(quiz, data);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quizzes').update(data).eq('id', quizId);
-    } catch (err) {
-      console.warn('Supabase updateQuiz warning:', err);
+    const dbPatch: Record<string, any> = { ...data, updated_at: new Date().toISOString() };
+    if (data.pass_percentage !== undefined) {
+      dbPatch.passing_percentage = data.pass_percentage;
     }
+    if (data.status !== undefined) {
+      dbPatch.is_published = data.status === 'Published';
+    }
+    const { error } = await createAdminClient().from('quizzes').update(dbPatch).eq('id', quizId);
+    if (error) {
+      throw new Error(`Failed to update quiz in database: ${error.message}`);
+    }
+  } else {
+    store.persistSync();
   }
 
   return quiz;
 }
 
-export async function deleteQuiz(quizId: string): Promise<boolean> {
-  const index = store.quizzes.findIndex((q) => q.id === quizId);
-  if (index === -1) return false;
-  store.quizzes.splice(index, 1);
-  store.quizQuestions = store.quizQuestions.filter((q) => q.quiz_id !== quizId);
-  store.quizAttempts = store.quizAttempts.filter((a) => a.quiz_id !== quizId);
-  store.persist();
+export async function deleteQuiz(quizId: string, _actor?: any): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    await callQuizApiJson<{ success: boolean }>(`/api/quizzes?quiz_id=${encodeURIComponent(quizId)}`, {
+      method: 'DELETE',
+    });
+    store.quizzes = store.quizzes.filter((q) => q.id !== quizId);
+    store.quizQuestions = store.quizQuestions.filter((q) => q.quiz_id !== quizId);
+    store.quizAttempts = store.quizAttempts.filter((a) => a.quiz_id !== quizId);
+    return true;
+  }
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quizzes').delete().eq('id', quizId);
-      await supabase.from('quiz_questions').delete().eq('quiz_id', quizId);
-    } catch (err) {
-      console.warn('Supabase deleteQuiz warning:', err);
+    const db = createAdminClient();
+    await db.from('quiz_questions').delete().eq('quiz_id', quizId);
+    const { error } = await db.from('quizzes').delete().eq('id', quizId);
+    if (error) {
+      throw new Error(`Failed to delete quiz in database: ${error.message}`);
     }
+  }
+
+  const index = store.quizzes.findIndex((q) => q.id === quizId);
+  if (index !== -1) store.quizzes.splice(index, 1);
+  store.quizQuestions = store.quizQuestions.filter((q) => q.quiz_id !== quizId);
+  store.quizAttempts = store.quizAttempts.filter((a) => a.quiz_id !== quizId);
+  if (!isLiveSupabaseEnabled()) {
+    store.persistSync();
   }
 
   return true;
@@ -2087,9 +2214,37 @@ export async function createQuizQuestion(
   questionText: string,
   options: { id: string; text: string; is_correct: boolean }[],
   points: number = 1,
-  explanation?: string
+  explanation?: string,
+  actor?: { id?: string; tenant_id?: string }
 ): Promise<QuizQuestion> {
-  const quiz = store.quizzes.find((q) => q.id === quizId);
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ question: QuizQuestion }>('/api/quizzes', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'CREATE_QUESTION',
+        quiz_id: quizId,
+        question_text: questionText,
+        options,
+        points,
+        explanation,
+      }),
+    });
+    if (res.question) {
+      store.quizQuestions.push(res.question);
+      const qz = store.quizzes.find((q) => q.id === quizId);
+      if (qz) qz.questions_count = (qz.questions_count || 0) + 1;
+    }
+    return res.question;
+  }
+
+  let quiz = store.quizzes.find((q) => q.id === quizId);
+  if (!quiz && isLiveSupabaseEnabled()) {
+    const { data: dbQuiz } = await createAdminClient().from('quizzes').select('*').eq('id', quizId).maybeSingle();
+    if (dbQuiz) {
+      quiz = dbQuiz as any;
+      store.quizzes.unshift(quiz!);
+    }
+  }
   if (!quiz) throw new Error(`Quiz not found: ${quizId}`);
   if (!questionText?.trim()) {
     throw new Error('Question text is required.');
@@ -2102,38 +2257,46 @@ export async function createQuizQuestion(
     throw new Error('At least one option must be marked as correct.');
   }
 
+  const safePoints = typeof points === 'number' && points > 0 ? points : 1;
+  const correctIdx = Math.max(0, options.findIndex((o) => Boolean(o.is_correct)));
   const newQuestion: QuizQuestion = {
-    id: `qq-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: crypto.randomUUID(),
     quiz_id: quizId,
     question_text: questionText.trim(),
     question_type: 'MCQ',
-    points: typeof points === 'number' && points > 0 ? points : 1,
+    points: safePoints,
     order_index: (quiz.questions_count || 0) + 1,
     options,
     explanation: explanation?.trim() || undefined,
     created_at: new Date().toISOString(),
   };
 
+  if (isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const { error } = await db.from('quiz_questions').insert({
+      id: newQuestion.id,
+      tenant_id: (quiz as any).tenant_id || tenantId(actor),
+      quiz_id: newQuestion.quiz_id,
+      question_text: newQuestion.question_text,
+      question_type: newQuestion.question_type,
+      marks: safePoints,
+      points: safePoints,
+      order_index: newQuestion.order_index,
+      options: newQuestion.options,
+      correct_option_index: correctIdx,
+      explanation: newQuestion.explanation || null,
+      created_at: newQuestion.created_at,
+    });
+    if (error) {
+      throw new Error(`Failed to persist quiz question in database: ${error.message}`);
+    }
+    await db.from('quizzes').update({ questions_count: (quiz.questions_count || 0) + 1 }).eq('id', quizId);
+  }
+
   store.quizQuestions.push(newQuestion);
   quiz.questions_count = (quiz.questions_count || 0) + 1;
-  store.persist();
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quiz_questions').insert({
-        id: newQuestion.id,
-        quiz_id: newQuestion.quiz_id,
-        question_text: newQuestion.question_text,
-        question_type: newQuestion.question_type,
-        points: newQuestion.points,
-        options: newQuestion.options,
-        explanation: newQuestion.explanation,
-        created_at: newQuestion.created_at,
-      });
-    } catch (err) {
-      console.warn('Supabase createQuizQuestion warning:', err);
-    }
+  if (!isLiveSupabaseEnabled()) {
+    store.persistSync();
   }
 
   return newQuestion;
@@ -2141,44 +2304,85 @@ export async function createQuizQuestion(
 
 export async function updateQuizQuestion(
   questionId: string,
-  data: Partial<Omit<QuizQuestion, 'id' | 'quiz_id' | 'created_at'>>
+  data: Partial<Omit<QuizQuestion, 'id' | 'quiz_id' | 'created_at'>>,
+  _actor?: any
 ): Promise<QuizQuestion> {
-  const question = store.quizQuestions.find((q) => q.id === questionId);
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ question: QuizQuestion }>('/api/quizzes', {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'UPDATE_QUESTION', question_id: questionId, updates: data }),
+    });
+    if (res.question) {
+      const idx = store.quizQuestions.findIndex((q) => q.id === res.question.id);
+      if (idx >= 0) store.quizQuestions[idx] = res.question;
+    }
+    return res.question;
+  }
+
+  let question = store.quizQuestions.find((q) => q.id === questionId);
+  if (!question && isLiveSupabaseEnabled()) {
+    const { data: dbQ } = await createAdminClient().from('quiz_questions').select('*').eq('id', questionId).maybeSingle();
+    if (dbQ) {
+      question = dbQ as any;
+      store.quizQuestions.push(question!);
+    }
+  }
   if (!question) throw new Error(`Quiz question not found: ${questionId}`);
 
   Object.assign(question, data);
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quiz_questions').update(data).eq('id', questionId);
-    } catch (err) {
-      console.warn('Supabase updateQuizQuestion warning:', err);
+    const dbPatch: Record<string, any> = { ...data };
+    if (data.points !== undefined) dbPatch.marks = data.points;
+    if (Array.isArray(data.options)) {
+      const idx = data.options.findIndex((o: any) => Boolean(o?.is_correct));
+      if (idx >= 0) dbPatch.correct_option_index = idx;
     }
+    const { error } = await createAdminClient().from('quiz_questions').update(dbPatch).eq('id', questionId);
+    if (error) {
+      throw new Error(`Failed to update quiz question in database: ${error.message}`);
+    }
+  } else {
+    store.persistSync();
   }
 
   return question;
 }
 
-export async function deleteQuizQuestion(questionId: string): Promise<boolean> {
-  const index = store.quizQuestions.findIndex((q) => q.id === questionId);
-  if (index === -1) return false;
-
-  const [removed] = store.quizQuestions.splice(index, 1);
-  const quiz = store.quizzes.find((qz) => qz.id === removed.quiz_id);
-  if (quiz && quiz.questions_count) {
-    quiz.questions_count = Math.max(0, quiz.questions_count - 1);
+export async function deleteQuizQuestion(questionId: string, _actor?: any): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    await callQuizApiJson<{ success: boolean }>(`/api/quizzes?question_id=${encodeURIComponent(questionId)}`, {
+      method: 'DELETE',
+    });
+    const idx = store.quizQuestions.findIndex((q) => q.id === questionId);
+    if (idx !== -1) {
+      const [removed] = store.quizQuestions.splice(idx, 1);
+      const qz = store.quizzes.find((q) => q.id === removed.quiz_id);
+      if (qz && qz.questions_count) qz.questions_count = Math.max(0, qz.questions_count - 1);
+    }
+    return true;
   }
-  store.persist();
 
   if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      await supabase.from('quiz_questions').delete().eq('id', questionId);
-    } catch (err) {
-      console.warn('Supabase deleteQuizQuestion warning:', err);
+    const { error } = await createAdminClient().from('quiz_questions').delete().eq('id', questionId);
+    if (error) {
+      throw new Error(`Failed to delete quiz question in database: ${error.message}`);
     }
+  }
+
+  const index = store.quizQuestions.findIndex((q) => q.id === questionId);
+  if (index !== -1) {
+    const [removed] = store.quizQuestions.splice(index, 1);
+    const quiz = store.quizzes.find((qz) => qz.id === removed.quiz_id);
+    if (quiz && quiz.questions_count) {
+      quiz.questions_count = Math.max(0, quiz.questions_count - 1);
+      if (isLiveSupabaseEnabled()) {
+        await createAdminClient().from('quizzes').update({ questions_count: quiz.questions_count }).eq('id', quiz.id);
+      }
+    }
+  }
+  if (!isLiveSupabaseEnabled()) {
+    store.persistSync();
   }
 
   return true;
@@ -2335,11 +2539,12 @@ export function recordQuizAttempt(
   quiz: Quiz,
   studentId: string,
   evaluation: QuizEvaluationResult,
-  startedAt?: string
+  startedAt?: string,
+  _rawAnswers?: Record<string, string>
 ): QuizAttempt {
   const student = store.students.find((s) => s.id === studentId);
   const attempt: QuizAttempt = {
-    id: `qa-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: crypto.randomUUID(),
     quiz_id: quiz.id,
     quiz_title: quiz.title,
     student_id: studentId,
@@ -2362,10 +2567,12 @@ export function recordQuizAttempt(
   }
 
   store.quizAttempts.unshift(attempt);
-  try {
-    store.persist();
-  } catch (err) {
-    // persistent storage catch
+  if (!isLiveSupabaseEnabled()) {
+    try {
+      store.persistSync();
+    } catch {
+      // persistent storage fallback in restricted runtimes
+    }
   }
 
   return attempt;
@@ -2376,12 +2583,46 @@ export async function submitQuizAnswers(
   studentId: string,
   userAnswers: Record<string, string> // questionId -> optionId
 ): Promise<QuizAttempt> {
+  if (typeof window !== 'undefined') {
+    const res = await callQuizApiJson<{ attempt: QuizAttempt }>('/api/quizzes/submit', {
+      method: 'POST',
+      body: JSON.stringify({ quiz_id: quizId, student_id: studentId, answers: userAnswers }),
+    });
+    if (res.attempt) {
+      store.quizAttempts.unshift(res.attempt);
+    }
+    return res.attempt;
+  }
+
   const quiz = store.quizzes.find((q) => q.id === quizId);
   if (!quiz) throw new Error('Quiz not found');
 
   const questions = store.quizQuestions.filter((q) => q.quiz_id === quizId);
   const evaluation = evaluateQuizSubmission(quiz, questions, userAnswers);
-  const attempt = recordQuizAttempt(quiz, studentId, evaluation);
+  const attempt = recordQuizAttempt(quiz, studentId, evaluation, undefined, userAnswers);
+
+  if (isLiveSupabaseEnabled()) {
+    const { error } = await createAdminClient().from('quiz_attempts').insert({
+      id: attempt.id,
+      tenant_id: (quiz as any).tenant_id || 'default',
+      quiz_id: attempt.quiz_id,
+      quiz_title: attempt.quiz_title,
+      student_id: attempt.student_id,
+      student_name: attempt.student_name,
+      score: attempt.score,
+      total_points: attempt.total_points,
+      percentage: attempt.percentage,
+      passed: attempt.passed,
+      answers: userAnswers,
+      status: attempt.status,
+      question_results: attempt.question_results,
+      started_at: attempt.started_at,
+      completed_at: attempt.completed_at,
+    });
+    if (error) {
+      throw new Error(`Failed to persist quiz attempt in database: ${error.message}`);
+    }
+  }
 
   return attempt;
 }
