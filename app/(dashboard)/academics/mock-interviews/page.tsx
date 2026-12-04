@@ -23,8 +23,9 @@ import { Modal } from '@/components/ui/modal';
 import { store } from '@/lib/services/data-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
-import { matchesBatchId, matchesCourseId } from '@/lib/services/academics-service';
-import type { MockInterviewStatus, ModuleMockInterview, Student } from '@/types';
+import { matchesBatchId, matchesCourseId, getCourses, getBatches } from '@/lib/services/academics-service';
+import { getStudents } from '@/lib/services/student-service';
+import type { Batch, Course, CourseModule, MockInterviewStatus, ModuleMockInterview, Student } from '@/types';
 
 const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | 'warning' | 'info' | 'secondary'> = {
   Cleared: 'success',
@@ -40,12 +41,12 @@ export default function ModuleMockInterviewsPage() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
 
-  const courses = React.useMemo(() => store.courses || [], []);
-  const batches = React.useMemo(() => store.batches || [], []);
-  const allModules = React.useMemo(() => store.modules || [], []);
-  const allLessons = React.useMemo(() => store.lessons || [], []);
-  const allLessonProgress = React.useMemo(() => store.lessonProgress || [], []);
-  const allStudents = React.useMemo(() => store.students || [], []);
+  const [courses, setCourses] = React.useState<Course[]>(() => store.courses || []);
+  const [batches, setBatches] = React.useState<Batch[]>(() => store.batches || []);
+  const [allModules, setAllModules] = React.useState<CourseModule[]>(() => store.modules || []);
+  const [allStudents, setAllStudents] = React.useState<Student[]>(() => store.students || []);
+  const allLessons = store.lessons || [];
+  const allLessonProgress = store.lessonProgress || [];
 
   const [selectedCourseId, setSelectedCourseId] = React.useState<string>('');
   const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
@@ -79,11 +80,19 @@ export default function ModuleMockInterviewsPage() {
   const loadInterviews = React.useCallback(async () => {
     try {
       setRefreshing(true);
-      const res = await fetch('/api/academics/mock-interviews', { cache: 'no-store' });
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.interviews)) {
-        setInterviews(data.interviews);
+      const [intRes, loadedCourses, loadedBatches, loadedStudents] = await Promise.all([
+        fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
+        getCourses().catch(() => store.courses || []),
+        getBatches().catch(() => store.batches || []),
+        getStudents().catch(() => store.students || []),
+      ]);
+      if (intRes?.success && Array.isArray(intRes.interviews)) {
+        setInterviews(intRes.interviews);
       }
+      setCourses(loadedCourses);
+      setBatches(loadedBatches);
+      setAllModules([...(store.modules || [])]);
+      setAllStudents(loadedStudents);
     } catch (err) {
       console.error('Failed to load mock interviews:', err);
     } finally {
@@ -95,13 +104,6 @@ export default function ModuleMockInterviewsPage() {
   React.useEffect(() => {
     loadInterviews();
   }, [loadInterviews]);
-
-  // Initialize default course & module selection
-  React.useEffect(() => {
-    if (!selectedCourseId && courses.length > 0) {
-      setSelectedCourseId(courses[0].id);
-    }
-  }, [courses, selectedCourseId]);
 
   const filteredBatches = React.useMemo(() => {
     if (!selectedCourseId) return batches;
@@ -116,9 +118,7 @@ export default function ModuleMockInterviewsPage() {
   }, [allModules, selectedCourseId]);
 
   React.useEffect(() => {
-    if (filteredModules.length > 0 && !filteredModules.some((m) => m.id === selectedModuleId)) {
-      setSelectedModuleId(filteredModules[0].id);
-    } else if (filteredModules.length === 0) {
+    if (selectedModuleId && !filteredModules.some((m) => m.id === selectedModuleId)) {
       setSelectedModuleId('');
     }
   }, [filteredModules, selectedModuleId]);
@@ -202,9 +202,18 @@ export default function ModuleMockInterviewsPage() {
   }, [rosterRows]);
 
   const openEvalModal = (student: Student) => {
-    const mod = filteredModules.find((m) => m.id === selectedModuleId);
-    if (!mod) return;
-    setEvalTarget({ student, moduleId: mod.id, moduleTitle: mod.title });
+    const studentModules = allModules
+      .filter((m) => matchesCourseId(m.course_id, student.course_id))
+      .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+    const mod =
+      (selectedModuleId ? studentModules.find((m) => m.id === selectedModuleId) : null) ||
+      studentModules[0] ||
+      filteredModules[0];
+    setEvalTarget({
+      student,
+      moduleId: mod?.id || '',
+      moduleTitle: mod?.title || 'Select Module',
+    });
     setEvalStatus('Cleared');
     setEvalScore('');
     setEvalDate(new Date().toISOString().slice(0, 10));
@@ -227,6 +236,10 @@ export default function ModuleMockInterviewsPage() {
   const handleSaveEvaluation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!evalTarget) return;
+    if (!evalTarget.moduleId) {
+      setFormError('Please select a module for this evaluation.');
+      return;
+    }
     if (!evalRemarks.trim()) {
       setFormError('Please enter remarks or feedback for the student.');
       return;
@@ -388,7 +401,7 @@ export default function ModuleMockInterviewsPage() {
                 onChange={(e) => setSelectedModuleId(e.target.value)}
                 className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
               >
-                {filteredModules.length === 0 && <option value="">No modules found</option>}
+                <option value="">All Modules</option>
                 {filteredModules.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.order_index}. {m.title}
@@ -531,7 +544,6 @@ export default function ModuleMockInterviewsPage() {
                           <Button
                             size="sm"
                             onClick={() => openEvalModal(student)}
-                            disabled={!selectedModuleId}
                             className="text-[11px] h-7 px-2.5 bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
                           >
                             <Plus className="h-3 w-3 mr-1" />
@@ -556,9 +568,36 @@ export default function ModuleMockInterviewsPage() {
       >
         <form onSubmit={handleSaveEvaluation} className="space-y-4">
           {evalTarget && (
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <div className="font-semibold text-slate-800">{evalTarget.moduleTitle}</div>
-              <div className="text-slate-500 mt-0.5">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
+                  Course Module *
+                </label>
+                <select
+                  value={evalTarget.moduleId}
+                  onChange={(e) => {
+                    const mod = allModules.find((m) => m.id === e.target.value);
+                    setEvalTarget((prev) =>
+                      prev
+                        ? { ...prev, moduleId: e.target.value, moduleTitle: mod?.title || '' }
+                        : null
+                    );
+                  }}
+                  className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                  required
+                >
+                  <option value="">Select a module...</option>
+                  {allModules
+                    .filter((m) => matchesCourseId(m.course_id, evalTarget.student.course_id))
+                    .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.order_index}. {m.title}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="text-slate-500">
                 Student Code: {evalTarget.student.student_code} • This will be recorded as a new attempt in the student&apos;s history.
               </div>
             </div>

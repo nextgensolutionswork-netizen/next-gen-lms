@@ -68,7 +68,7 @@ CREATE POLICY "Staff can view module mock interviews"
   ON public.module_mock_interviews
   FOR SELECT
   USING (
-    get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
+    crm_private.get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
   );
 
 DROP POLICY IF EXISTS "Staff can insert module mock interviews" ON public.module_mock_interviews;
@@ -76,7 +76,7 @@ CREATE POLICY "Staff can insert module mock interviews"
   ON public.module_mock_interviews
   FOR INSERT
   WITH CHECK (
-    get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
+    crm_private.get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
   );
 
 DROP POLICY IF EXISTS "Staff can update module mock interviews" ON public.module_mock_interviews;
@@ -84,10 +84,10 @@ CREATE POLICY "Staff can update module mock interviews"
   ON public.module_mock_interviews
   FOR UPDATE
   USING (
-    get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
+    crm_private.get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
   )
   WITH CHECK (
-    get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
+    crm_private.get_current_user_role() IN ('super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator')
   );
 
 DROP POLICY IF EXISTS "Admins can delete module mock interviews" ON public.module_mock_interviews;
@@ -95,7 +95,7 @@ CREATE POLICY "Admins can delete module mock interviews"
   ON public.module_mock_interviews
   FOR DELETE
   USING (
-    get_current_user_role() IN ('super_admin', 'admin')
+    crm_private.get_current_user_role() IN ('super_admin', 'admin')
   );
 
 DROP POLICY IF EXISTS "Students can view own module mock interviews" ON public.module_mock_interviews;
@@ -103,7 +103,7 @@ CREATE POLICY "Students can view own module mock interviews"
   ON public.module_mock_interviews
   FOR SELECT
   USING (
-    get_current_user_role() = 'student'
+    crm_private.get_current_user_role() = 'student'
     AND student_id IN (
       SELECT id FROM public.students WHERE user_id = auth.uid()
     )

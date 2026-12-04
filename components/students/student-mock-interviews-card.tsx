@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { store } from '@/lib/services/data-store';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
-import { matchesCourseId } from '@/lib/services/academics-service';
+import { matchesCourseId, getCourses, getModulesForCourse } from '@/lib/services/academics-service';
 import type { CourseModule, MockInterviewStatus, ModuleMockInterview } from '@/types';
 
 interface StudentMockInterviewsCardProps {
@@ -58,21 +58,23 @@ export function StudentMockInterviewsCard({
 
   const [historyModule, setHistoryModule] = React.useState<CourseModule | null>(null);
 
-  const courseModules = React.useMemo(
-    () =>
-      (store.modules || [])
-        .filter((m) => matchesCourseId(m.course_id, courseId))
-        .sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
-    [courseId]
+  const [courseModules, setCourseModules] = React.useState<CourseModule[]>(() =>
+    (store.modules || [])
+      .filter((m) => matchesCourseId(m.course_id, courseId))
+      .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
   );
 
   const loadData = React.useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch(
-        `/api/academics/mock-interviews?student_id=${encodeURIComponent(studentId)}`,
-        { cache: 'no-store' }
+      const [res] = await Promise.all([
+        fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(studentId)}`, { cache: 'no-store' }),
+        getCourses().catch(() => []),
+      ]);
+      const mods = await getModulesForCourse(courseId).catch(() =>
+        (store.modules || []).filter((m) => matchesCourseId(m.course_id, courseId))
       );
+      setCourseModules(mods.slice().sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
       const data = await res.json();
       if (data?.success && Array.isArray(data.interviews)) {
         setInterviews(data.interviews);
@@ -82,7 +84,7 @@ export function StudentMockInterviewsCard({
     } finally {
       setLoading(false);
     }
-  }, [studentId]);
+  }, [studentId, courseId]);
 
   React.useEffect(() => {
     if (studentId) loadData();
