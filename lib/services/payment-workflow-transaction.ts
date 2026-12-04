@@ -298,11 +298,22 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         if (db) {
           const response = await db.rpc('commit_fee_workflow', { p_tenant: tenant, p_revision: revision, p_snapshot: snapshot });
           if (response.error) {
-            const pgCode = (response.error as { code?: string }).code;
-            const pgMsg = response.error.message || '';
+            const pgError = response.error as {
+              code?: string;
+              message?: string;
+              details?: string;
+              hint?: string;
+              constraint?: string;
+            };
+            const pgCode = pgError.code;
+            const pgMsg = pgError.message || '';
+            const constraint = pgError.constraint || '';
             console.error('[paymentTransaction] commit_fee_workflow failed:', {
               code: pgCode,
               message: pgMsg,
+              details: pgError.details,
+              hint: pgError.hint,
+              constraint,
               tenant,
               expectedRevision: revision,
             });
@@ -316,18 +327,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
             }
             if (pgCode === '23505') {
-              const pgError = response.error as {
-                code?: string;
-                message?: string;
-                details?: string;
-                hint?: string;
-                constraint?: string;
-              };
-              const constraint = pgError.constraint || '';
               console.error('[paymentTransaction] Unique constraint violation:', {
                 constraint,
                 message: pgError.message,
                 details: pgError.details,
+                hint: pgError.hint,
                 tenant,
                 expectedRevision: revision,
               });
@@ -358,8 +362,35 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   'Conflict: This payment already has an issued receipt. Refresh and review the payment.'
                 );
               }
+              if (
+                constraint === 'admissions_admission_number_key' ||
+                constraint === 'students_student_id_key' ||
+                constraint === 'onboarding_cases_case_number_key' ||
+                pgMsg.includes('admissions_admission_number_key') ||
+                pgMsg.includes('students_student_id_key') ||
+                pgMsg.includes('onboarding_cases_case_number_key')
+              ) {
+                throw new Error(
+                  'Conflict: Concurrent admission allocation detected. Please refresh and submit again.'
+                );
+              }
               throw new Error(
                 'Conflict: A duplicate database record prevented approval. No payment was verified.'
+              );
+            }
+            if (pgCode === '23514') {
+              throw new Error(
+                'Database validation failed: One or more admission or payment fields do not satisfy database rules. Please verify training mode, payment mode, amounts, and retry.'
+              );
+            }
+            if (pgCode === '23503') {
+              throw new Error(
+                'Database validation failed: A referenced course, batch, bank profile, or user record was not found. Refresh the page and try again.'
+              );
+            }
+            if (pgCode === '23502') {
+              throw new Error(
+                'Database validation failed: A required admission or payment field is missing.'
               );
             }
             throw new Error('Database failure: Payment verification could not be completed. Please try again after checking the transaction status.');

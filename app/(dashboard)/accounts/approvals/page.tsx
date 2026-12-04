@@ -5,10 +5,12 @@ import * as React from 'react';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
+  BANK_DETAILS_REQUIRED_ERROR,
   doesVerificationReferenceMatch,
   findPotentialDuplicatePayments,
   isValidPaymentReference,
   PAYMENT_REFERENCE_ERROR,
+  requiresReceivingBankAccount,
 } from '@/lib/services/payment-entry-rules';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
@@ -766,8 +768,8 @@ export default function FeeApprovalsPage() {
       setActionError(PAYMENT_REFERENCE_ERROR);
       return;
     }
-    if (recMode !== 'Cash' && !recBankProfileId && !recBankAccountName) {
-      setActionError('Please select an authorized receiving bank account for non-cash payment.');
+    if (requiresReceivingBankAccount(recMode) && (!recBankProfileId || recBankProfileId === 'custom')) {
+      setActionError(BANK_DETAILS_REQUIRED_ERROR);
       return;
     }
     setActionError(null);
@@ -782,11 +784,15 @@ export default function FeeApprovalsPage() {
           bank_upi_reference: recBankRef,
           payment_proof_url: recProofUrl,
           notes: recNotes,
-          our_bank_profile_id: recMode !== 'Cash' && recBankProfileId && recBankProfileId !== 'custom' ? recBankProfileId : undefined,
-          our_bank_name: recMode !== 'Cash' ? recBankName : undefined,
-          our_bank_account_name: recMode !== 'Cash' ? recBankAccountName : undefined,
-          our_bank_account_id: recMode !== 'Cash' ? recBankAccountId : undefined,
-          our_upi_details: (recMode === 'UPI' || recBankUpiDetails) ? recBankUpiDetails : undefined,
+          our_bank_profile_id: recBankProfileId
+            ? recBankProfileId
+            : recMode === 'Cash'
+            ? undefined
+            : '',
+          our_bank_name: recBankProfileId ? recBankName : undefined,
+          our_bank_account_name: recBankProfileId ? recBankAccountName : undefined,
+          our_bank_account_id: recBankProfileId ? recBankAccountId : undefined,
+          our_upi_details: (recMode === 'UPI' || recBankUpiDetails) && recBankProfileId ? recBankUpiDetails : undefined,
         },
         user.id,
         role || 'counsellor'
@@ -1926,7 +1932,7 @@ export default function FeeApprovalsPage() {
                         let accountSub = '';
                         let isBankMissingOrInvalid = false;
 
-                        if (isCash) {
+                        if (isCash && !p.our_bank_profile_id && !p.verified_bank_profile_id && !p.our_bank_account_name && !p.verified_our_bank_account_name) {
                           accountHolderName = 'Institute Cash Counter';
                           accountSub = 'Cash Collection';
                         } else if (isApproved && (p.verified_our_bank_account_name || p.verified_bank_profile_id)) {
@@ -3616,6 +3622,65 @@ export default function FeeApprovalsPage() {
               />
             </div>
 
+            <div className="md:col-span-2">
+              <label
+                htmlFor="approvals-record-bank-details"
+                className="block text-slate-700 font-medium mb-1"
+              >
+                Bank Details {requiresReceivingBankAccount(recMode) ? <span className="text-rose-500">*</span> : <span className="text-slate-400 font-normal">(Optional for Cash)</span>}
+              </label>
+              <BankAccountSearchableDropdown
+                id="approvals-record-bank-details"
+                title="Bank Details"
+                accounts={(() => {
+                  const recFee = (store.studentFees || []).find((f) => f.id === recFeeId);
+                  const recStu = recFee ? (store.students || []).find((s) => s.id === recFee.student_id) : undefined;
+                  const recInst = recFee?.institute_id || recStu?.institute_id || null;
+                  return getAuthorizedBankAccounts(role, { instituteId: recInst });
+                })()}
+                selectedId={recBankProfileId}
+                mode="fee-collection"
+                allowCustom={false}
+                allowClear={!requiresReceivingBankAccount(recMode)}
+                placeholder={
+                  requiresReceivingBankAccount(recMode)
+                    ? 'Select Bank Details (Holder — Bank — XXXX1140)...'
+                    : 'Optional for Cash — Select Bank Details...'
+                }
+                onClear={() => {
+                  setRecBankProfileId('');
+                  setRecBankName('');
+                  setRecBankAccountName('');
+                  setRecBankAccountId('');
+                  setRecBankUpiDetails('');
+                }}
+                onSelect={(acc) => {
+                  if (acc === 'custom') return;
+                  setRecBankProfileId(acc.id);
+                  setRecBankName(acc.bank_name);
+                  setRecBankAccountName(acc.account_holder_name);
+                  setRecBankAccountId(acc.account_number);
+                  setRecBankUpiDetails(acc.upi_id || '');
+                }}
+              />
+              {recBankProfileId && recBankProfileId !== 'custom' && (
+                <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Account Holder:</span>
+                    <span className="font-bold text-slate-800">{recBankAccountName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Bank Name:</span>
+                    <span className="font-semibold text-blue-700">{recBankName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Masked Account:</span>
+                    <span className="font-mono text-slate-700">XXXX{recBankAccountId.replace(/\D/g, '').slice(-4)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {recMode !== 'Cash' && (
               <div>
                 <PaymentReferenceField
@@ -3627,88 +3692,9 @@ export default function FeeApprovalsPage() {
                     reference: recTxnRef,
                     amount: recAmount,
                     paymentDate: recDate,
+                    receivingBankAccount: recBankProfileId || recBankAccountId || recBankName,
                   })}
                 />
-              </div>
-            )}
-
-            {recMode !== 'Cash' && (
-              <div className="md:col-span-2">
-                <label className="block text-slate-700 font-medium mb-1">
-                  Institute Receiving Bank Account Preset <span className="text-rose-500">*</span>
-                </label>
-                <BankAccountSearchableDropdown
-                  accounts={authorizedBankAccounts}
-                  selectedId={recBankProfileId}
-                  mode="fee-collection"
-                  allowCustom={true}
-                  placeholder="Search & select institute receiving bank account..."
-                  onSelect={(acc) => {
-                    if (acc === 'custom') {
-                      setRecBankProfileId('custom');
-                    } else {
-                      setRecBankProfileId(acc.id);
-                      setRecBankName(acc.bank_name);
-                      setRecBankAccountName(acc.account_holder_name);
-                      setRecBankAccountId(acc.account_number);
-                      setRecBankUpiDetails(acc.upi_id || '');
-                      setRecBankRef(`${acc.bank_name} - ${acc.account_holder_name}`);
-                    }
-                  }}
-                />
-                {recBankProfileId && recBankProfileId !== 'custom' && (
-                  <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Account Holder:</span>
-                      <span className="font-bold text-slate-800">{recBankAccountName}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Bank Name:</span>
-                      <span className="font-semibold text-blue-700">{recBankName}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Account Number:</span>
-                      <span className="font-mono text-slate-700">•••• •••• {recBankAccountId.replace(/\s+/g, '').slice(-4)}</span>
-                    </div>
-                  </div>
-                )}
-                {recBankProfileId === 'custom' && (
-                  <div className="mt-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-slate-600 text-[10px] mb-0.5">Bank Name</label>
-                      <input
-                        type="text"
-                        value={recBankName}
-                        onChange={(e) => setRecBankName(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-slate-300 rounded"
-                        placeholder="Bank Name"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-600 text-[10px] mb-0.5">Account Holder</label>
-                      <input
-                        type="text"
-                        value={recBankAccountName}
-                        onChange={(e) => setRecBankAccountName(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-slate-300 rounded"
-                        placeholder="Holder Name"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-600 text-[10px] mb-0.5">Account Number</label>
-                      <input
-                        type="text"
-                        value={recBankAccountId}
-                        onChange={(e) => setRecBankAccountId(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-slate-300 rounded"
-                        placeholder="Account Number"
-                        required
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 

@@ -6,6 +6,13 @@ import { resolveLeadScope } from '@/lib/services/lead-security';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
+import {
+  buildExcludedPaymentIdsForAdmissionDate,
+  getEffectiveAdmissionDate,
+  getEffectiveAdmissionMonth,
+  summarizeAdmissionsByCounsellorAndInstitute,
+  unifyDualLedgerPayments,
+} from '@/lib/utils/dashboard-metrics';
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,13 +25,20 @@ export async function GET(request: NextRequest) {
     users = users.map(u => ({ id: u.id, full_name: u.full_name }));
     let teams: { id: string; name: string; memberIds: string[] }[] = [];
     let admissions = store.admissions.filter((a) => canAccessInstituteRecord(scope.actor, a));
+    let paymentsList: any[] = (store.payments || []).filter((p) => canAccessInstituteRecord(scope.actor, p));
+    let studentPaymentsList: any[] = (store.studentPayments || []).filter((p) => canAccessInstituteRecord(scope.actor, p));
+    let receiptsList: any[] = (store.receipts || []).filter((r) => canAccessInstituteRecord(scope.actor, r));
+    const refundsList: any[] = store.studentRefunds || [];
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
       let q = db.from('profiles').select('id,full_name,tenant_id,institute_id,allowed_institutes,tenant_wide_access').eq('tenant_id', scope.actor.tenant_id!);
       if (scope.creatorIds) q = q.in('id', scope.creatorIds);
-      const [result, admResult] = await Promise.all([
+      const [result, admResult, payResult, stPayResult, recResult] = await Promise.all([
         q,
         db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        db.from('payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        db.from('student_payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        db.from('receipts').select('*').eq('tenant_id', scope.actor.tenant_id!),
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
       if (admResult.error) throw new Error('CRM admissions lookup unavailable.');
@@ -32,6 +46,9 @@ export async function GET(request: NextRequest) {
         .filter((u: any) => scope.actor.role === 'super_admin' || scope.actor.tenant_wide_access || canAccessInstituteRecord(scope.actor, u))
         .map((u: any) => ({ id: u.id, full_name: u.full_name }));
       admissions = (admResult.data || []).filter((a: any) => canAccessInstituteRecord(scope.actor, a));
+      paymentsList = (payResult.data || []).filter((p: any) => canAccessInstituteRecord(scope.actor, p));
+      studentPaymentsList = (stPayResult.data || []).filter((p: any) => canAccessInstituteRecord(scope.actor, p));
+      receiptsList = (recResult.data || []).filter((r: any) => canAccessInstituteRecord(scope.actor, r));
       if (scope.actor.role !== 'counsellor') {
         let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', scope.actor.tenant_id!);
         if (scope.creatorIds) tq = tq.eq('leader_id', scope.actor.id);
@@ -44,6 +61,35 @@ export async function GET(request: NextRequest) {
         }
       }
     }
+    const unifiedPayments = unifyDualLedgerPayments(paymentsList, studentPaymentsList, {
+      receipts: receiptsList,
+      refunds: refundsList,
+    });
+    const excludedPaymentIds = buildExcludedPaymentIdsForAdmissionDate(refundsList, receiptsList);
+    const fromParam = request.nextUrl.searchParams.get('from') || '';
+    const toParam = request.nextUrl.searchParams.get('to') || '';
+    const instituteParam = request.nextUrl.searchParams.get('institute_id') || '';
+    const effectiveAdmissions = admissions
+      .filter((a: any) => !instituteParam || instituteParam === 'All' || a.institute_id === instituteParam || a.institute_name === instituteParam)
+      .map((a: any) => ({
+        ...a,
+        effective_admission_date: getEffectiveAdmissionDate(a, unifiedPayments, { excludedPaymentIds }) || a.admission_date,
+        admission_month: getEffectiveAdmissionMonth(a, unifiedPayments, { excludedPaymentIds }) || undefined,
+      }))
+      .filter((a: any) => {
+        const eff = a.effective_admission_date;
+        if (!eff) return !fromParam && !toParam;
+        if (fromParam && eff < fromParam) return false;
+        if (toParam && eff > toParam) return false;
+        return true;
+      });
+    const admissionCohorts = summarizeAdmissionsByCounsellorAndInstitute(
+      effectiveAdmissions,
+      unifiedPayments,
+      { excludedPaymentIds }
+    );
+    const cohortByCounsellor = new Map(admissionCohorts.byCounsellor.map((c) => [c.key, c]));
+
     const leadClassifications = leads.map(l => ({ lead: l, ...classifyLeadConversion(l, admissions) }));
     const converted = leads.filter(l => ['Converted', 'Enrolled'].includes(l.stage)).length;
     const activeConversions = leadClassifications.filter(c => c.status === 'active').length;
@@ -58,6 +104,7 @@ export async function GET(request: NextRequest) {
       const uHistorical = uClassified.filter(c => c.status === 'historical').length;
       const uCancelled = uClassified.filter(c => c.status === 'cancelled').length;
       const uIntegrity = uClassified.filter(c => c.status === 'integrity_error').length;
+      const uCohort = cohortByCounsellor.get(u.id);
       return {
         ...u,
         total: uLeads.length,
@@ -66,9 +113,11 @@ export async function GET(request: NextRequest) {
         historicalConversions: uHistorical,
         cancelledConversions: uCancelled,
         integrityErrors: uIntegrity,
+        admissionsCount: uCohort?.admissionsCount || 0,
+        admissionMonthBreakdown: uCohort?.monthBreakdown || {},
       };
     });
-    return NextResponse.json({ success: true, users, teams, performance, metrics: {
+    return NextResponse.json({ success: true, users, teams, performance, admissionCohorts, metrics: {
       total: leads.length, new: leads.filter(l => l.stage === 'New').length,
       followups: leads.filter(l => Boolean(l.follow_up_date)).length,
       pending: leads.filter(l => !['Converted', 'Enrolled', 'Lost', 'Not Interested'].includes(l.stage)).length,

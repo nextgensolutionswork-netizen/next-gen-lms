@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const includePendingParam = url.searchParams.get('include_pending') === 'true' || url.searchParams.get('pending') === 'true';
     const includeArchivedParam = url.searchParams.get('include_archived') === 'true';
+    const requestedInstituteId = url.searchParams.get('institute_id') || undefined;
 
     const isAdmin = authUser.role === 'super_admin' || authUser.role === 'admin';
     const includePending = isAdmin && includePendingParam;
@@ -37,6 +38,8 @@ export async function GET(req: NextRequest) {
     const accounts = getAuthorizedBankAccounts(authUser.role, {
       includePending,
       includeArchived,
+      instituteId: requestedInstituteId,
+      tenantId: authUser.tenant_id || 'default',
     });
 
     return NextResponse.json({

@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { formatINR, exportToCSV } from '@/lib/utils/formatters';
+import { formatPaymentBankDetailsDisplay, getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 import {
   exportCollectionsToExcel,
   exportExpensesToExcel,
@@ -32,7 +33,14 @@ import {
   getCurrentIndianFinancialYearPeriod,
 } from '@/lib/services/finance-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
-import { isPaymentApproved, getCanonicalPaymentKey, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import {
+  buildExcludedPaymentIdsForAdmissionDate,
+  getEffectiveAdmissionDate,
+  isPaymentApproved,
+  getCanonicalPaymentKey,
+  summarizeAdmissionsByCounsellorAndInstitute,
+  unifyDualLedgerPayments,
+} from '@/lib/utils/dashboard-metrics';
 import { computeSapServerMetrics } from '@/lib/services/sap-entitlement-service';
 
 function safeAmount(val: unknown): number {
@@ -129,6 +137,23 @@ export default function FinanceReportsPage() {
     return computeSapServerMetrics(store.sapAllocations || [], approvedFilteredPayments);
   }, [approvedFilteredPayments]);
 
+  const admissionCohortSummary = React.useMemo(() => {
+    const excludedPaymentIds = buildExcludedPaymentIdsForAdmissionDate(
+      store.studentRefunds || [],
+      store.receipts || []
+    );
+    const opts = {
+      excludedPaymentIds,
+      feeAccounts: store.feeAccounts || [],
+      studentFees: store.studentFees || [],
+    };
+    const filteredAdmissions = (store.admissions || []).filter((adm) => {
+      const effectiveDate = getEffectiveAdmissionDate(adm, allUnifiedPayments, opts);
+      return isDateInRange(effectiveDate || adm.admission_date || adm.created_at, dateRange.start, dateRange.end);
+    });
+    return summarizeAdmissionsByCounsellorAndInstitute(filteredAdmissions, allUnifiedPayments, opts);
+  }, [allUnifiedPayments, dateRange.start, dateRange.end]);
+
   // Aggregated Period Metrics
   const periodCollections = React.useMemo(() => {
     return approvedFilteredPayments.reduce((sum, p) => sum + safeAmount(p.amount), 0);
@@ -167,6 +192,32 @@ export default function FinanceReportsPage() {
   }, [approvedFilteredPayments]);
 
 
+  const reportBankAccounts = React.useMemo(
+    () => getAuthorizedBankAccounts(role, { includePending: true, includeArchived: true }),
+    [role]
+  );
+
+  // Bank-wise Collection Breakdown for Period (Reconciled across Course, Server & Rejoining Fees)
+  const bankWiseCollections = React.useMemo(() => {
+    const map = new Map<string, { label: string; amount: number; transactions: number }>();
+    for (const p of approvedFilteredPayments) {
+      const label = formatPaymentBankDetailsDisplay(p, reportBankAccounts);
+      const cur = map.get(label) || { label, amount: 0, transactions: 0 };
+      cur.amount += safeAmount(p.amount);
+      cur.transactions += 1;
+      map.set(label, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.amount - a.amount);
+  }, [approvedFilteredPayments, reportBankAccounts]);
+
+  const unmappedNonCashCount = React.useMemo(
+    () =>
+      approvedFilteredPayments.filter(
+        (p) => p.payment_mode !== 'Cash' && formatPaymentBankDetailsDisplay(p, reportBankAccounts) === '—'
+      ).length,
+    [approvedFilteredPayments, reportBankAccounts]
+  );
+
   const handleExportCollections = () => {
     const rows = approvedFilteredPayments.map((p) => ({
       ReceiptNumber: p.receipt_number,
@@ -174,6 +225,7 @@ export default function FinanceReportsPage() {
       Course: p.course_name,
       Amount: p.amount,
       PaymentMode: p.payment_mode,
+      BankDetails: formatPaymentBankDetailsDisplay(p, reportBankAccounts),
       Date: p.payment_date,
       Reference: p.transaction_reference,
     }));
@@ -490,7 +542,105 @@ export default function FinanceReportsPage() {
         </Card>
       </div>
 
-      
+      {/* Bank-wise Collection Reports & Financial Reconciliation */}
+      <Card>
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-sm">Bank-wise Collection Reports &amp; Reconciliation</CardTitle>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Verified Course, Server &amp; Rejoining Fee collections reconciled by authorized receiving bank account
+            </p>
+          </div>
+          <Badge variant={unmappedNonCashCount === 0 ? 'success' : 'warning'} className="text-[10px]">
+            {unmappedNonCashCount === 0 ? '100% Bank Reconciled' : `${unmappedNonCashCount} Unmapped Non-Cash`}
+          </Badge>
+        </CardHeader>
+        <CardContent className="p-4 space-y-3">
+          {bankWiseCollections.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">
+              No bank-wise fee collections recorded within the selected period.
+            </div>
+          ) : (
+            bankWiseCollections.map((row) => {
+              const pct = periodCollections > 0 ? Math.round((row.amount / periodCollections) * 100) : 0;
+              return (
+                <div key={row.label} className="space-y-1 text-xs">
+                  <div className="flex justify-between font-semibold gap-2">
+                    <span className="text-slate-800 truncate">{row.label}</span>
+                    <span className="text-slate-900 whitespace-nowrap">
+                      {formatINR(row.amount)} ({row.transactions} {row.transactions === 1 ? 'txn' : 'txns'} • {pct}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                    <div className="bg-indigo-600 h-full" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Institute & Counsellor Admission Cohorts (Earliest Valid Course Fee Payment Basis) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm">Institute Admission Cohorts</CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">Categorized by earliest valid Course Fee payment month</p>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 space-y-2.5 text-xs">
+            {admissionCohortSummary.byInstitute.length === 0 ? (
+              <div className="py-6 text-center text-slate-400">No admissions categorized in selected period.</div>
+            ) : (
+              admissionCohortSummary.byInstitute.map((row) => (
+                <div key={row.key} className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                  <div>
+                    <p className="font-semibold text-slate-800">{row.label}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {Object.entries(row.monthBreakdown).map(([m, c]) => `${m}: ${c}`).join(' • ')}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-slate-900">{row.admissionsCount} admissions</p>
+                    <p className="text-[11px] text-slate-500">{formatINR(row.netPayable)}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm">Counsellor Admission Cohorts</CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">Categorized by earliest valid Course Fee payment month</p>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 space-y-2.5 text-xs">
+            {admissionCohortSummary.byCounsellor.length === 0 ? (
+              <div className="py-6 text-center text-slate-400">No admissions categorized in selected period.</div>
+            ) : (
+              admissionCohortSummary.byCounsellor.map((row) => (
+                <div key={row.key} className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                  <div>
+                    <p className="font-semibold text-slate-800">{row.label}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {Object.entries(row.monthBreakdown).map(([m, c]) => `${m}: ${c}`).join(' • ')}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-slate-900">{row.admissionsCount} admissions</p>
+                    <p className="text-[11px] text-slate-500">{formatINR(row.netPayable)}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

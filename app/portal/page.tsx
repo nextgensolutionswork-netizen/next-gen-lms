@@ -90,6 +90,7 @@ import {
   Receipt,
 } from '@/types';
 import { formatINR, formatDate, formatDateTime } from '@/lib/utils/formatters';
+import { formatPaymentBankDetailsDisplay } from '@/lib/utils/bank-autofill';
 
 const HlsVideoPlayer = dynamic(
   () => import('@/components/ui/hls-video-player').then((mod) => mod.HlsVideoPlayer),
@@ -1192,7 +1193,11 @@ export default function StudentPortalPage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-slate-500 mt-0.5">Date: {formatDate(p.payment_date)} | Mode: {p.payment_mode}</p>
+                          <p className="text-slate-500 mt-0.5">
+                            Date: {formatDate(p.payment_date)} | Mode: {p.payment_mode}
+                            {(p.our_bank_account_name || p.verified_our_bank_account_name || p.payment_mode === 'Cash') &&
+                              ` | Bank: ${formatPaymentBankDetailsDisplay(p)}`}
+                          </p>
                           <p className="font-bold text-emerald-600 mt-0.5">{formatINR(p.amount)}</p>
                           {isPending && (
                             <p className="text-[11px] text-amber-700 mt-0.5">

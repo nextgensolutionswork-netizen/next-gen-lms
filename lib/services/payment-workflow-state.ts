@@ -1,5 +1,6 @@
 import { store } from './data-store';
 import { canAccessInstituteRecord, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
+import { maskBankAccountFieldsForRole } from '@/lib/utils/bank-autofill';
 import type { UserProfile } from '@/types';
 import { resolveCanonicalCounsellorId } from './counsellor-service';
 import { localTeamMembers } from './lead-security';
@@ -397,6 +398,12 @@ export function visibleWorkflowSnapshot(
       'onboardingCases',
       'onboardingAuditLogs',
     ]);
+  }
+
+  for (const key of ['studentPayments', 'payments', 'receipts', 'admissions'] as const) {
+    if (Array.isArray(result[key])) {
+      result[key] = result[key].map((rec: any) => maskBankAccountFieldsForRole(rec, actor.role));
+    }
   }
 
   return result;

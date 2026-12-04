@@ -717,6 +717,10 @@ export interface Payment {
   our_bank_account_name?: string;
   our_bank_account_id?: string;
   our_upi_details?: string;
+  verified_bank_profile_id?: string;
+  verified_our_bank_name?: string;
+  verified_our_bank_account_name?: string;
+  verified_our_bank_account_id?: string;
   created_at: string;
 }
 
@@ -753,6 +757,10 @@ export interface Receipt {
   our_bank_account_name?: string;
   our_bank_account_id?: string;
   our_upi_details?: string;
+  verified_bank_profile_id?: string;
+  verified_our_bank_name?: string;
+  verified_our_bank_account_name?: string;
+  verified_our_bank_account_id?: string;
   created_at: string;
 
   // GST & e-Invoice Compliance Fields
@@ -1060,6 +1068,9 @@ export interface AuthorizedBankAccount {
   verified_by?: string;
   authorized_signatory?: string;
   authorized_roles?: string[];
+  tenant_id?: string | null;
+  institute_id?: string | null;
+  allowed_institutes?: string[] | null;
   created_at?: string;
   updated_at?: string;
 }

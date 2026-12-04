@@ -235,6 +235,24 @@ export async function ensureOnboardingCaseForAdmission(
   return initializeOnboardingCase(admissionId, performedByUserId);
 }
 
+function allocateNextOnboardingCaseNumber(currentCases: OnboardingCase[], year: number, preferredSeq = 1): string {
+  const casePrefix = `ONB-${year}-`;
+  let caseSeq = preferredSeq;
+  for (const c of currentCases || []) {
+    if (c.case_number?.startsWith(casePrefix)) {
+      const n = parseInt(c.case_number.slice(casePrefix.length), 10);
+      if (Number.isFinite(n) && n >= caseSeq) caseSeq = n + 1;
+    }
+  }
+  const existingCaseNums = new Set((currentCases || []).map((c) => c.case_number).filter(Boolean));
+  let caseNumber = `${casePrefix}${String(caseSeq).padStart(4, '0')}`;
+  while (existingCaseNums.has(caseNumber)) {
+    caseSeq += 1;
+    caseNumber = `${casePrefix}${String(caseSeq).padStart(4, '0')}`;
+  }
+  return caseNumber;
+}
+
 function initializeOnboardingCase(
   admissionId: string,
   performedByUserId?: string
@@ -286,21 +304,9 @@ function initializeOnboardingCase(
     };
 
   const currentYear = new Date().getFullYear();
-  const casePrefix = `ONB-${currentYear}-`;
   const admSeqMatch = admission.admission_number?.match(/-(\d+)$/);
-  let caseSeq = admSeqMatch ? parseInt(admSeqMatch[1], 10) : 1;
-  for (const c of store.onboardingCases || []) {
-    if (c.case_number?.startsWith(casePrefix)) {
-      const n = parseInt(c.case_number.slice(casePrefix.length), 10);
-      if (Number.isFinite(n) && n >= caseSeq) caseSeq = n + 1;
-    }
-  }
-  const existingCaseNums = new Set((store.onboardingCases || []).map((c) => c.case_number).filter(Boolean));
-  let caseNumber = `${casePrefix}${String(caseSeq).padStart(4, '0')}`;
-  while (existingCaseNums.has(caseNumber)) {
-    caseSeq += 1;
-    caseNumber = `${casePrefix}${String(caseSeq).padStart(4, '0')}`;
-  }
+  const preferredSeq = admSeqMatch ? parseInt(admSeqMatch[1], 10) : 1;
+  const caseNumber = allocateNextOnboardingCaseNumber(store.onboardingCases || [], currentYear, preferredSeq);
 
   const dueDate = new Date();
   dueDate.setDate(dueDate.getDate() + 7); // Default 7-day onboarding SLA
@@ -1580,8 +1586,7 @@ export async function backfillLegacyAdmissions(
         )
       : null;
 
-    const caseSeq = store.onboardingCases.length + 1;
-    const caseNumber = `ONB-2026-${String(caseSeq).padStart(4, '0')}`;
+    const caseNumber = allocateNextOnboardingCaseNumber(store.onboardingCases || [], new Date().getFullYear(), 1);
 
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + 7);

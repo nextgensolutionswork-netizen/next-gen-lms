@@ -2,9 +2,11 @@
 import Image from 'next/image';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
+  BANK_DETAILS_REQUIRED_ERROR,
   findPotentialDuplicatePayments,
   isValidPaymentReference,
   PAYMENT_REFERENCE_ERROR,
+  requiresReceivingBankAccount,
 } from '@/lib/services/payment-entry-rules';
 
 import * as React from 'react';
@@ -55,7 +57,7 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { validateAlternatePhoneNumber, validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
 import { useAuth } from '@/components/providers/auth-provider';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
-import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
+import { getAuthorizedBankAccounts, formatPaymentBankDetailsDisplay } from '@/lib/utils/bank-autofill';
 import {
   addCalendarMonthsYmd,
   calculateServerFeeAmount,
@@ -114,7 +116,15 @@ export default function StudentDetailsPage() {
   const [payLoading, setPayLoading] = React.useState(false);
   const [payError, setPayError] = React.useState<string | null>(null);
   const [paySuccessMsg, setPaySuccessMsg] = React.useState<string | null>(null);
-  const authorizedBankAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
+  const studentInstituteId = data?.student?.institute_id || data?.admission?.institute_id || null;
+  const authorizedBankAccounts = React.useMemo(
+    () => getAuthorizedBankAccounts(role, { instituteId: studentInstituteId }),
+    [role, studentInstituteId]
+  );
+  const allBankAccountsLookup = React.useMemo(
+    () => getAuthorizedBankAccounts(role, { includePending: true, includeArchived: true }),
+    [role]
+  );
   const [payBankProfileId, setPayBankProfileId] = React.useState('');
   const [payBankName, setPayBankName] = React.useState('');
   const [payBankAccountName, setPayBankAccountName] = React.useState('');
@@ -456,6 +466,10 @@ export default function StudentDetailsPage() {
       setPayError('Payment proof (deposit slip or transaction screenshot) is required for non-cash payments.');
       return;
     }
+    if (requiresReceivingBankAccount(payMode) && (!payBankProfileId || payBankProfileId === 'custom')) {
+      setPayError(BANK_DETAILS_REQUIRED_ERROR);
+      return;
+    }
     if (payMode !== 'Cash' && !isValidPaymentReference(payTxnRef)) {
       setPayError(PAYMENT_REFERENCE_ERROR);
       return;
@@ -530,6 +544,15 @@ export default function StudentDetailsPage() {
           bank_upi_reference: payBankUpiRef.trim() || undefined,
           payment_proof_url: proofToUse,
           notes: payNotes.trim() || undefined,
+          our_bank_profile_id: payBankProfileId
+            ? payBankProfileId
+            : payMode === 'Cash'
+            ? undefined
+            : '',
+          our_bank_name: payBankProfileId ? payBankName : undefined,
+          our_bank_account_name: payBankProfileId ? payBankAccountName : undefined,
+          our_bank_account_id: payBankProfileId ? payBankAccountId : undefined,
+          our_upi_details: (payMode === 'UPI' || payBankUpiDetails) && payBankProfileId ? payBankUpiDetails : undefined,
           payment_category: selectedPaymentCategory,
           fee_category: isAddonCategory ? getPaymentCategoryLabel(selectedPaymentCategory) : undefined,
           ...(isServerFee && payServerType
@@ -1777,6 +1800,7 @@ export default function StudentDetailsPage() {
                   <th className="px-4 py-3">Category / Details</th>
                   <th className="px-4 py-3">Amount Paid</th>
                   <th className="px-4 py-3">Method</th>
+                  <th className="px-4 py-3">Bank Details</th>
                   <th className="px-4 py-3">Transaction Reference</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Recorded By</th>
@@ -1787,7 +1811,7 @@ export default function StudentDetailsPage() {
               <tbody className="divide-y divide-slate-100">
                 {(!studentPayments || studentPayments.length === 0) && (!payments || payments.length === 0) ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
                       No payment records found for this student.
                     </td>
                   </tr>
@@ -1815,6 +1839,9 @@ export default function StudentDetailsPage() {
                           {formatINR(p.amount_paid ?? p.amount)}
                         </td>
                         <td className="px-4 py-3"><Badge variant="outline">{p.payment_mode}</Badge></td>
+                        <td className="px-4 py-3 text-slate-700 font-medium">
+                          {formatPaymentBankDetailsDisplay(p, allBankAccountsLookup)}
+                        </td>
                         <td className="px-4 py-3 font-mono text-slate-600">
                           {p.transaction_reference || p.bank_upi_reference || '—'}
                         </td>
@@ -2606,6 +2633,44 @@ export default function StudentDetailsPage() {
                 onChange={(e) => setPayDate(e.target.value)}
                 className="text-xs"
                 required
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label
+                htmlFor="student-record-bank-details"
+                className="font-semibold text-slate-700 block mb-1"
+              >
+                Bank Details {requiresReceivingBankAccount(payMode) ? '*' : '(Optional for Cash)'}
+              </label>
+              <BankAccountSearchableDropdown
+                id="student-record-bank-details"
+                title="Bank Details"
+                accounts={authorizedBankAccounts}
+                selectedId={payBankProfileId}
+                mode="fee-collection"
+                allowCustom={false}
+                allowClear={!requiresReceivingBankAccount(payMode)}
+                placeholder={
+                  requiresReceivingBankAccount(payMode)
+                    ? 'Select Bank Details (Holder — Bank — XXXX1140)...'
+                    : 'Optional for Cash — Select Bank Details...'
+                }
+                onClear={() => {
+                  setPayBankProfileId('');
+                  setPayBankName('');
+                  setPayBankAccountName('');
+                  setPayBankAccountId('');
+                  setPayBankUpiDetails('');
+                }}
+                onSelect={(acc) => {
+                  if (acc === 'custom') return;
+                  setPayBankProfileId(acc.id);
+                  setPayBankName(acc.bank_name);
+                  setPayBankAccountName(acc.account_holder_name);
+                  setPayBankAccountId(acc.account_number);
+                  setPayBankUpiDetails(acc.upi_id || '');
+                }}
               />
             </div>
 

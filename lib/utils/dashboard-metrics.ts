@@ -1,6 +1,6 @@
 import { Payment } from '@/types';
 import { getTodayInInstituteTimezone, isValidYMD, getInstituteTimezone } from '@/lib/utils/schedule-date';
-import { getPaymentCategoryLabel, normalizePaymentCategory } from '@/lib/utils/payment-categories';
+import { getPaymentCategoryLabel, isNonCourseAddonPayment, normalizePaymentCategory } from '@/lib/utils/payment-categories';
 import {
   type CanonicalPaymentState,
   normalizeCanonicalPaymentState,
@@ -710,4 +710,257 @@ export function formatDisplayDateRange(startDate?: string, endDate?: string): st
   });
 
   return `${startFormatted} – ${endFormatted}`;
+}
+
+export interface AdmissionEffectiveDateOptions {
+  excludedPaymentIds?: ReadonlySet<string>;
+  refunds?: readonly any[];
+  receipts?: readonly any[];
+  feeAccounts?: readonly any[];
+  studentFees?: readonly any[];
+  timeZone?: string;
+}
+
+/**
+ * Normalizes a date or timestamp into YYYY-MM-DD in the institute timezone while keeping
+ * explicit calendar dates untouched (preventing UTC-midnight off-by-one shifts across Dec/Jan).
+ */
+export function normalizeCalendarDateYmd(
+  value?: string | null,
+  timeZone: string = getInstituteTimezone()
+): string | null {
+  return getDateInInstituteTimezone(value ?? undefined, timeZone);
+}
+
+/**
+ * Collects payment IDs invalidated by processed/approved refunds or voided receipts so
+ * earliest valid payment calculation excludes refunded and voided collections.
+ */
+export function buildExcludedPaymentIdsForAdmissionDate(
+  refunds?: readonly any[],
+  receipts?: readonly any[]
+): Set<string> {
+  const excluded = new Set<string>();
+  const addId = (raw?: string | null) => {
+    const clean = (raw ?? '').trim();
+    if (!clean) return;
+    excluded.add(clean);
+    excluded.add(clean.replace(/^pay-/, ''));
+    excluded.add(`pay-${clean.replace(/^pay-/, '')}`);
+  };
+
+  for (const r of refunds || []) {
+    const st = String(r?.status || '').trim().toLowerCase();
+    if (st === 'processed' || st === 'approved' || st === 'completed') {
+      addId(r?.payment_id);
+    }
+  }
+  for (const rec of receipts || []) {
+    const st = String(rec?.status || '').trim().toLowerCase();
+    if (st === 'void' || st === 'voided' || st === 'cancelled' || st === 'canceled') {
+      addId(rec?.payment_id);
+    }
+  }
+  return excluded;
+}
+
+/**
+ * True only for non-rejected, non-voided, non-refunded Course Fee payments.
+ * Add-on payments (Server Fee, Rejoining Fee) never redefine an enrollment's admission month.
+ */
+export function isValidCourseFeePaymentForAdmissionDate(
+  payment: Record<string, any> | null | undefined,
+  excludedPaymentIds?: ReadonlySet<string>
+): boolean {
+  if (!payment) return false;
+  if (isNonCourseAddonPayment(payment)) return false;
+
+  const status = String(payment.status || '').trim().toLowerCase();
+  const verStatus = String(payment.verification_status || '').trim().toLowerCase();
+  const invalidStates = new Set([
+    'rejected',
+    'failed',
+    'void',
+    'voided',
+    'cancelled',
+    'canceled',
+    'reversed',
+    'refunded',
+  ]);
+  if (invalidStates.has(status) || invalidStates.has(verStatus)) {
+    return false;
+  }
+  if (payment.is_void === true || payment.is_refunded === true) {
+    return false;
+  }
+
+  const rawId = String(payment.id || payment.source_payment_id || '').trim();
+  if (
+    rawId &&
+    excludedPaymentIds &&
+    (excludedPaymentIds.has(rawId) ||
+      excludedPaymentIds.has(rawId.replace(/^pay-/, '')) ||
+      excludedPaymentIds.has(`pay-${rawId.replace(/^pay-/, '')}`))
+  ) {
+    return false;
+  }
+
+  const amount = Number(payment.amount ?? payment.amount_paid);
+  if (Number.isFinite(amount) && amount <= 0) {
+    return false;
+  }
+
+  return Boolean(normalizeCalendarDateYmd(payment.payment_date || payment.created_at));
+}
+
+/**
+ * Derives an enrollment's authoritative admission date from its earliest valid Course Fee payment,
+ * falling back to `admission_date || created_at` when no valid Course Fee payment exists.
+ * Preserves the original admission `created_at` timestamp untouched.
+ */
+export function getEffectiveAdmissionDate(
+  admission: {
+    id?: string | null;
+    student_id?: string | null;
+    admission_number?: string | null;
+    admission_date?: string | null;
+    created_at?: string | null;
+  },
+  payments: readonly any[] = [],
+  options: AdmissionEffectiveDateOptions = {}
+): string | null {
+  const tz = options.timeZone || getInstituteTimezone();
+  const excludedIds =
+    options.excludedPaymentIds ||
+    buildExcludedPaymentIdsForAdmissionDate(options.refunds, options.receipts);
+
+  const feeIdToEnrollment = new Map<string, string>();
+  for (const fa of options.feeAccounts || []) {
+    if (fa?.id && (fa.admission_id || fa.enrollment_id)) {
+      feeIdToEnrollment.set(fa.id, fa.admission_id || fa.enrollment_id);
+    }
+  }
+  for (const sf of options.studentFees || []) {
+    if (sf?.id && (sf.enrollment_id || sf.admission_number)) {
+      feeIdToEnrollment.set(sf.id, sf.enrollment_id || sf.admission_number);
+    }
+  }
+
+  const matchesAdmissionEnrollment = (p: Record<string, any>): boolean => {
+    const pEnroll = (p.enrollment_id ?? '').trim();
+    const pAdmId = (p.admission_id ?? '').trim();
+    const admId = (admission.id ?? '').trim();
+    const admNo = (admission.admission_number ?? '').trim();
+
+    if (pEnroll) {
+      return Boolean((admId && pEnroll === admId) || (admNo && pEnroll === admNo));
+    }
+    if (pAdmId) {
+      return Boolean((admId && pAdmId === admId) || (admNo && pAdmId === admNo));
+    }
+    const feeKey = (p.fee_id ?? p.fee_account_id ?? '').trim();
+    if (feeKey && feeIdToEnrollment.has(feeKey)) {
+      const mapped = feeIdToEnrollment.get(feeKey)!;
+      return Boolean((admId && mapped === admId) || (admNo && mapped === admNo));
+    }
+    if (admission.student_id && p.student_id) {
+      return p.student_id === admission.student_id;
+    }
+    return false;
+  };
+
+  let earliestYmd: string | null = null;
+  for (const p of payments) {
+    if (!matchesAdmissionEnrollment(p)) continue;
+    if (!isValidCourseFeePaymentForAdmissionDate(p, excludedIds)) continue;
+    const candidateYmd = normalizeCalendarDateYmd(p.payment_date || p.created_at, tz);
+    if (!candidateYmd) continue;
+    if (!earliestYmd || candidateYmd < earliestYmd) {
+      earliestYmd = candidateYmd;
+    }
+  }
+
+  if (earliestYmd) return earliestYmd;
+  return normalizeCalendarDateYmd(admission.admission_date || admission.created_at, tz);
+}
+
+export function getEffectiveAdmissionMonth(
+  admission: Parameters<typeof getEffectiveAdmissionDate>[0],
+  payments: readonly any[] = [],
+  options: AdmissionEffectiveDateOptions = {}
+): string | null {
+  const effectiveDate = getEffectiveAdmissionDate(admission, payments, options);
+  return effectiveDate ? effectiveDate.slice(0, 7) : null;
+}
+
+export interface AdmissionCohortBucket {
+  key: string;
+  label: string;
+  monthBreakdown: Record<string, number>;
+  admissionsCount: number;
+  netPayable: number;
+}
+
+/**
+ * Computes consistent Counsellor Reports & Institute Reports admission groupings keyed by
+ * the enrollment's earliest valid Course Fee payment month (`YYYY-MM`).
+ */
+export function summarizeAdmissionsByCounsellorAndInstitute(
+  admissions: readonly any[],
+  payments: readonly any[],
+  options: AdmissionEffectiveDateOptions = {}
+): {
+  byCounsellor: AdmissionCohortBucket[];
+  byInstitute: AdmissionCohortBucket[];
+  byMonth: Record<string, number>;
+} {
+  const excludedPaymentIds =
+    options.excludedPaymentIds ||
+    buildExcludedPaymentIdsForAdmissionDate(options.refunds, options.receipts);
+  const resolvedOpts = { ...options, excludedPaymentIds };
+
+  const counsellorMap = new Map<string, AdmissionCohortBucket>();
+  const instituteMap = new Map<string, AdmissionCohortBucket>();
+  const byMonth: Record<string, number> = {};
+
+  const addTo = (
+    map: Map<string, AdmissionCohortBucket>,
+    key: string,
+    label: string,
+    month: string,
+    netPayable: number
+  ) => {
+    const bucket = map.get(key) || {
+      key,
+      label,
+      monthBreakdown: {},
+      admissionsCount: 0,
+      netPayable: 0,
+    };
+    bucket.admissionsCount += 1;
+    bucket.netPayable += netPayable;
+    bucket.monthBreakdown[month] = (bucket.monthBreakdown[month] || 0) + 1;
+    map.set(key, bucket);
+  };
+
+  for (const adm of admissions) {
+    if (adm?.status === 'Cancelled') continue;
+    const month = getEffectiveAdmissionMonth(adm, payments, resolvedOpts) || 'unknown';
+    byMonth[month] = (byMonth[month] || 0) + 1;
+    const netPayable = Number(adm?.net_payable ?? Math.max(0, Number(adm?.course_fee || 0) - Number(adm?.discount || 0))) || 0;
+
+    const cKey = (adm?.counsellor_id || 'unassigned').trim();
+    const cLabel = (adm?.counsellor_name || (cKey === 'unassigned' ? 'Unassigned' : cKey)).trim();
+    addTo(counsellorMap, cKey, cLabel, month, netPayable);
+
+    const iKey = (adm?.institute_id || 'unassigned').trim();
+    const iLabel = (adm?.institute_name || (iKey === 'unassigned' ? 'Unassigned' : iKey)).trim();
+    addTo(instituteMap, iKey, iLabel, month, netPayable);
+  }
+
+  return {
+    byCounsellor: Array.from(counsellorMap.values()).sort((a, b) => b.admissionsCount - a.admissionsCount),
+    byInstitute: Array.from(instituteMap.values()).sort((a, b) => b.admissionsCount - a.admissionsCount),
+    byMonth,
+  };
 }

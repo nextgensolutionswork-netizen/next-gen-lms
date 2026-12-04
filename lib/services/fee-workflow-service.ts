@@ -5,9 +5,22 @@ import {
   validatePaymentEntry,
 } from './payment-entry-rules';
 import { validateManualPaymentVerification, type ManualPaymentVerification } from './manual-payment-verification';
-import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
+import {
+  findOriginalReceivingAccount,
+  getAuthorizedBankAccounts,
+  isBankAccountAuthorizedForInstitute,
+  resolveValidatedReceivingBankAccount,
+} from '@/lib/utils/bank-autofill';
 import { store } from './data-store';
-import { assertSameTenant, isAccountsUser, tenantId } from '@/lib/auth/tenant';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import {
+  assertSameTenant,
+  canAccessInstituteRecord,
+  getActorAllowedInstitutes,
+  isAccountsUser,
+  isActorUnrestrictedInstitute,
+  tenantId,
+} from '@/lib/auth/tenant';
 import { paymentAudit, paymentNotification } from './payment-events';
 import { forwardApprovedPaymentToOnboarding, forwardSubmittedPaymentToOnboarding } from './onboarding-service';
 import { receiptAmounts } from './receipt-amounts';
@@ -162,10 +175,28 @@ export class FeeWorkflowService {
     let discount_amount = Number(input.discount_amount) || 0;
     let discount_percentage = Number(input.discount_percentage) || 0;
 
+    if (discount_amount < 0 || discount_percentage < 0) {
+      throw new Error('Discount cannot be negative.');
+    }
+
+    const isAddonProposal = isNonCourseAddonPayment({ fee_category: input.fee_category });
+    if (isAddonProposal && (discount_amount > 0 || discount_percentage > 0)) {
+      throw new Error('Course Fee discounts cannot be applied to Server Fees or Rejoining Fees.');
+    }
+
     if (discount_amount > 0 && discount_percentage === 0 && proposed_fee > 0) {
       discount_percentage = Number(((discount_amount / proposed_fee) * 100).toFixed(2));
     } else if (discount_percentage > 0 && discount_amount === 0 && proposed_fee > 0) {
       discount_amount = Number(((proposed_fee * discount_percentage) / 100).toFixed(2));
+    }
+
+    if (input.auto_submit && !isAddonProposal) {
+      if (proposed_fee > 0 && discount_amount * 100 > proposed_fee * 20) {
+        throw new Error('Invalid discount: Manual Course Fee discount cannot exceed 20%.');
+      }
+      if (discount_amount > 0 && !(input.discount_reason || '').trim()) {
+        throw new Error('Discount reason is mandatory whenever a non-zero Course Fee discount is entered.');
+      }
     }
 
     const netFee = Math.max(0, proposed_fee - discount_amount);
@@ -356,6 +387,14 @@ export class FeeWorkflowService {
     const accountantName = accountantUser?.full_name || 'Accountant Staff';
     const oldStatus = fee.approval_status;
     const now = new Date().toISOString();
+
+    const isAddonFee = isNonCourseAddonPayment({ fee_category: fee.fee_category });
+    if (isAddonFee && (Number(fee.discount_amount) || 0) > 0) {
+      throw new Error('Course Fee discounts cannot be applied to Server Fees or Rejoining Fees.');
+    }
+    if (!isAddonFee && (fee.proposed_fee || 0) > 0 && (Number(fee.discount_amount) || 0) * 100 > fee.proposed_fee * 20) {
+      throw new Error('Invalid discount: Manual Course Fee discount cannot exceed 20%.');
+    }
 
     // Approval establishes a fee balance
     fee.tax_gst_amount = 0;
@@ -694,6 +733,16 @@ export class FeeWorkflowService {
     let discount_amount = updates.discount_amount !== undefined ? Number(updates.discount_amount) : fee.discount_amount;
     let discount_percentage = updates.discount_percentage !== undefined ? Number(updates.discount_percentage) : fee.discount_percentage;
 
+    if (discount_amount < 0 || discount_percentage < 0) {
+      throw new Error('Discount cannot be negative.');
+    }
+    const isAddonUpdate = isNonCourseAddonPayment({
+      fee_category: updates.fee_category || fee.fee_category,
+    });
+    if (isAddonUpdate && (discount_amount > 0 || discount_percentage > 0)) {
+      throw new Error('Course Fee discounts cannot be applied to Server Fees or Rejoining Fees.');
+    }
+
     if (updates.discount_amount !== undefined && updates.discount_percentage === undefined && proposed_fee > 0) {
       discount_percentage = Number(((discount_amount / proposed_fee) * 100).toFixed(2));
     } else if (updates.discount_percentage !== undefined && updates.discount_amount === undefined && proposed_fee > 0) {
@@ -830,6 +879,19 @@ export class FeeWorkflowService {
     }
     const accountantName = accountantUser?.full_name || 'Accountant';
     const now = new Date().toISOString();
+
+    const revFeeCategory = (revision.proposed_changes as any)?.fee_category || originalFee.fee_category;
+    const isAddonRev = isNonCourseAddonPayment({ fee_category: revFeeCategory });
+    const revProposedFee =
+      (revision.proposed_changes as any)?.proposed_fee ?? originalFee.proposed_fee ?? originalFee.standard_fee ?? 0;
+    const revDiscount =
+      Number((revision.proposed_changes as any)?.discount_amount ?? originalFee.discount_amount) || 0;
+    if (isAddonRev && revDiscount > 0) {
+      throw new Error('Course Fee discounts cannot be applied to Server Fees or Rejoining Fees.');
+    }
+    if (!isAddonRev && revProposedFee > 0 && revDiscount * 100 > revProposedFee * 20) {
+      throw new Error('Invalid discount: Manual Course Fee discount cannot exceed 20%.');
+    }
 
     // Mark original fee as Superseded
     originalFee.approval_status = 'Superseded';
@@ -1083,6 +1145,52 @@ export class FeeWorkflowService {
         (fee.enrollment_id && a.id === fee.enrollment_id) ||
         (student.admission_number && a.admission_number === student.admission_number)
     );
+
+    const targetInstituteId = fee.institute_id ?? student.institute_id ?? matchedAdmission?.institute_id ?? null;
+    const recorderAllowedInsts = getActorAllowedInstitutes(recorder);
+    const enforceInstituteAccess =
+      !isActorUnrestrictedInstitute(recorder) && (isLiveSupabaseEnabled() || recorderAllowedInsts.length > 0);
+    if (
+      targetInstituteId &&
+      enforceInstituteAccess &&
+      !canAccessInstituteRecord(recorder, { tenant_id: tenantId(recorder), institute_id: targetInstituteId })
+    ) {
+      throw new Error('Forbidden: Cross-institute payment recording is not permitted.');
+    }
+
+    if (input.payment_mode !== 'Cash') {
+      if (typeof input.our_bank_profile_id === 'string') {
+        const validatedBank = resolveValidatedReceivingBankAccount({
+          paymentMode: input.payment_mode,
+          our_bank_profile_id: input.our_bank_profile_id,
+          our_bank_name: input.our_bank_name,
+          our_bank_account_name: input.our_bank_account_name,
+          our_bank_account_id: input.our_bank_account_id,
+          our_upi_details: input.our_upi_details,
+          studentInstituteId: targetInstituteId,
+          tenantId: tenantId(recorder),
+          actorAllowedInstitutes: isActorUnrestrictedInstitute(recorder) ? null : getActorAllowedInstitutes(recorder),
+          requireSelection: true,
+        });
+        if (validatedBank) {
+          input = { ...input, ...validatedBank };
+        }
+      } else if (input.our_bank_account_id || input.our_bank_name) {
+        const matchedBank = findOriginalReceivingAccount({
+          our_bank_account_id: input.our_bank_account_id,
+          our_bank_name: input.our_bank_name,
+          our_bank_account_name: input.our_bank_account_name,
+        });
+        if (matchedBank) {
+          if (matchedBank.tenant_id && matchedBank.tenant_id !== tenantId(recorder)) {
+            throw new Error('Forbidden: Cross-tenant receiving bank account is not permitted.');
+          }
+          if (targetInstituteId && !isBankAccountAuthorizedForInstitute(matchedBank, targetInstituteId)) {
+            throw new Error("Forbidden: Selected receiving bank account is not authorized for the student's institute.");
+          }
+        }
+      }
+    }
 
     const paymentRecord: StudentPaymentRecord = {
       tenant_id: tenantId(recorder),
@@ -1790,9 +1898,14 @@ export class FeeWorkflowService {
         payment_date: payment.payment_date,
         payment_mode: payment.payment_mode,
         transaction_reference: payment.payment_mode === 'Cash' ? null : payment.transaction_reference || payment.bank_upi_reference,
+        our_bank_profile_id: payment.verified_bank_profile_id || payment.our_bank_profile_id,
+        verified_bank_profile_id: payment.verified_bank_profile_id,
         our_bank_name: payment.verified_our_bank_name || payment.our_bank_name,
         our_bank_account_name: payment.verified_our_bank_account_name || payment.our_bank_account_name,
         our_bank_account_id: payment.verified_our_bank_account_id || payment.our_bank_account_id,
+        verified_our_bank_name: payment.verified_our_bank_name,
+        verified_our_bank_account_name: payment.verified_our_bank_account_name,
+        verified_our_bank_account_id: payment.verified_our_bank_account_id,
         our_upi_details: payment.verified_our_upi_details || payment.our_upi_details,
         status: 'Success',
         collected_by: payment.recorded_by,
@@ -1815,9 +1928,14 @@ export class FeeWorkflowService {
         } : {}),
         payment_mode: payment.payment_mode, payment_date: payment.payment_date,
         transaction_reference: payment.payment_mode === 'Cash' ? null : payment.transaction_reference || payment.bank_upi_reference,
+        our_bank_profile_id: payment.verified_bank_profile_id || payment.our_bank_profile_id,
+        verified_bank_profile_id: payment.verified_bank_profile_id,
         our_bank_name: payment.verified_our_bank_name || payment.our_bank_name,
         our_bank_account_name: payment.verified_our_bank_account_name || payment.our_bank_account_name,
         our_bank_account_id: payment.verified_our_bank_account_id || payment.our_bank_account_id,
+        verified_our_bank_name: payment.verified_our_bank_name,
+        verified_our_bank_account_name: payment.verified_our_bank_account_name,
+        verified_our_bank_account_id: payment.verified_our_bank_account_id,
         our_upi_details: payment.verified_our_upi_details || payment.our_upi_details,
         notes: payment.notes,
       });

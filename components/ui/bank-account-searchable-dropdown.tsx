@@ -9,6 +9,8 @@ export interface BankAccountSearchableDropdownProps {
   accounts: AuthorizedBankAccount[];
   selectedId: string;
   onSelect: (account: AuthorizedBankAccount | 'custom') => void;
+  onClear?: () => void;
+  allowClear?: boolean;
   mode?: 'fee-collection' | 'super-admin';
   placeholder?: string;
   disabled?: boolean;
@@ -22,8 +24,10 @@ export function BankAccountSearchableDropdown({
   accounts,
   selectedId,
   onSelect,
+  onClear,
+  allowClear = false,
   mode = 'fee-collection',
-  placeholder = 'Search & select bank account preset...',
+  placeholder = 'Select authorized bank account...',
   disabled = false,
   className = '',
   title = 'Select Authorized Bank Account Preset',
@@ -121,6 +125,12 @@ export function BankAccountSearchableDropdown({
     setSearchQuery('');
   };
 
+  const handleClearSelection = () => {
+    onClear?.();
+    setIsOpen(false);
+    setSearchQuery('');
+  };
+
   // Label to display in trigger button
   const triggerDisplayLabel = selectedId === 'custom'
     ? 'Custom Bank Account (Manual Entry)'
@@ -144,7 +154,9 @@ export function BankAccountSearchableDropdown({
         value={selectedId}
         onChange={(e) => {
           const val = e.target.value;
-          if (val === 'custom') {
+          if (!val) {
+            handleClearSelection();
+          } else if (val === 'custom') {
             handleSelectCustom();
           } else {
             const found = accounts.find((a) => a.id === val);
@@ -153,7 +165,7 @@ export function BankAccountSearchableDropdown({
         }}
         className="sr-only pointer-events-none absolute opacity-0 -z-10"
       >
-        <option value="" disabled>
+        <option value="" disabled={!allowClear}>
           {placeholder}
         </option>
         {eligibleAccounts.map((acc) => (
@@ -253,6 +265,19 @@ export function BankAccountSearchableDropdown({
 
           {/* Scrollable Account Options List */}
           <div className="max-h-60 sm:max-h-64 overflow-y-auto overscroll-contain divide-y divide-slate-100">
+            {allowClear && (
+              <div
+                role="option"
+                aria-selected={!selectedId}
+                onClick={handleClearSelection}
+                className={`px-3 py-2 cursor-pointer flex items-center justify-between text-xs transition-colors ${
+                  !selectedId ? 'bg-slate-100 font-semibold text-slate-800' : 'hover:bg-slate-50 text-slate-600'
+                }`}
+              >
+                <span>No Bank Account Selected (Optional)</span>
+                {!selectedId && <Check className="w-3.5 h-3.5 text-slate-600" />}
+              </div>
+            )}
             {/* Custom Bank Account Option (Accessible at top) */}
             {allowCustom && (
               <div
@@ -334,11 +359,7 @@ export function BankAccountSearchableDropdown({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-slate-500 text-[11px]">
-                        <span>{acc.bank_name}</span>
-                        <span className="text-slate-300">•</span>
-                        <span className="font-mono text-slate-600 bg-slate-100 px-1 py-0.2 rounded text-[10px]">
-                          XXXX{last4}
-                        </span>
+                        <span>{formatBankAccountPresetLabel(acc)}</span>
                       </div>
                     </div>
                   </div>
@@ -371,7 +392,7 @@ export function BankAccountSearchableDropdown({
 
           {/* Footer note */}
           <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-            <span>Scroll or type to search all 20 presets</span>
+            <span>Scroll or type to search authorized bank accounts</span>
             <span className="font-mono">Esc to close</span>
           </div>
         </div>

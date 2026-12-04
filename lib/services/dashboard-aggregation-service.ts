@@ -1,14 +1,18 @@
 import {
+  buildExcludedPaymentIdsForAdmissionDate,
   calculateEnrollmentMetrics,
   calculatePaymentApprovalMetrics,
   courseBucket,
   DashboardPeriod,
   DateRange,
   formatDashboardPercentage,
+  getEffectiveAdmissionDate,
+  getEffectiveAdmissionMonth,
   getRecentVerifiedCollections,
   isDateInPeriod,
   isPaymentApproved,
   paymentCourseBucket,
+  summarizeAdmissionsByCounsellorAndInstitute,
   UNASSIGNED_COURSE,
   UnifiedPaymentRecord,
   unifyDualLedgerPayments,
@@ -34,6 +38,7 @@ export interface DashboardAggregationInput {
   studentPayments: readonly any[];
   studentFees: readonly any[];
   receipts: readonly any[];
+  studentRefunds?: readonly any[];
   expenses: readonly any[];
   leads: readonly Lead[];
   batches: readonly any[];
@@ -63,6 +68,7 @@ export interface DashboardAggregationResult {
   periodAdmissions: Admission[];
   paymentApprovalMetrics: ReturnType<typeof calculatePaymentApprovalMetrics>;
   enrollmentMetrics: ReturnType<typeof calculateEnrollmentMetrics>;
+  admissionCohorts: ReturnType<typeof summarizeAdmissionsByCounsellorAndInstitute>;
   courseBreakdown: CourseBreakdownRow[];
   totalOutstanding: number;
   pendingAccounts: any[];
@@ -187,17 +193,44 @@ export function computeExecutiveDashboardMetrics(
 
   const netOperatingBalance = periodCollections - periodExpenses;
 
-  const periodAdmissions = admissions.filter((a) => {
-    const inPeriod = isDateInPeriod(a.admission_date || a.created_at, period, customRange, now, timeZone);
-    if (!inPeriod) return false;
-    return matchesCourse(a.course_id);
+  const excludedPaymentIds = buildExcludedPaymentIdsForAdmissionDate(
+    input.studentRefunds,
+    input.receipts
+  );
+  const admissionDateOptions = {
+    excludedPaymentIds,
+    feeAccounts,
+    studentFees: input.studentFees,
+    timeZone,
+  };
+
+  const admissionsInPeriod = admissions.filter((a) => {
+    const effectiveDate = getEffectiveAdmissionDate(a, allUnifiedPayments, admissionDateOptions);
+    return isDateInPeriod(effectiveDate || a.admission_date || a.created_at, period, customRange, now, timeZone);
   });
+
+  const periodAdmissions = admissionsInPeriod
+    .filter((a) => matchesCourse(a.course_id))
+    .map((a) => {
+      const effectiveDate = getEffectiveAdmissionDate(a, allUnifiedPayments, admissionDateOptions);
+      const effectiveMonth = getEffectiveAdmissionMonth(a, allUnifiedPayments, admissionDateOptions);
+      return {
+        ...a,
+        effective_admission_date: effectiveDate || a.admission_date,
+        admission_month: effectiveMonth || undefined,
+      };
+    });
 
   const paymentApprovalMetrics = calculatePaymentApprovalMetrics(periodPayments);
   const enrollmentMetrics = calculateEnrollmentMetrics(
-    admissions.filter((a) => isDateInPeriod(a.admission_date || a.created_at, period, customRange, now, timeZone)),
+    admissionsInPeriod,
     students,
     matchesCourse
+  );
+  const admissionCohorts = summarizeAdmissionsByCounsellorAndInstitute(
+    periodAdmissions,
+    allUnifiedPayments,
+    admissionDateOptions
   );
 
   // Authoritative verified course payments per student (pending/rejected and Server/Rejoining Fee payments never reduce course outstanding fees)
@@ -317,6 +350,7 @@ export function computeExecutiveDashboardMetrics(
     periodAdmissions,
     paymentApprovalMetrics,
     enrollmentMetrics,
+    admissionCohorts,
     courseBreakdown,
     totalOutstanding,
     pendingAccounts,

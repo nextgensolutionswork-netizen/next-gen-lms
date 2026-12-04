@@ -15,6 +15,7 @@ import {
 } from '@/lib/utils/dashboard-metrics';
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { maskBankAccountFieldsForRole } from '@/lib/utils/bank-autofill';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -185,11 +186,29 @@ export async function GET(request: NextRequest) {
     }
 
     const canViewInstitutionalExpenses = ['super_admin', 'admin', 'accountant'].includes(actor.role);
+    const stuInstMap = new Map((scopedSnapshot.students || []).map((s: any) => [s.id, s.institute_id]));
+    const admInstMap = new Map((scopedSnapshot.admissions || []).map((a: any) => [a.id, a.institute_id]));
+    const payInstMap = new Map(
+      [...(scopedSnapshot.studentPayments || []), ...(scopedSnapshot.payments || [])].map((p: any) => [
+        p.id,
+        p.institute_id ||
+          (p.student_id ? stuInstMap.get(p.student_id) : undefined) ||
+          (p.enrollment_id ? admInstMap.get(p.enrollment_id) : undefined),
+      ])
+    );
     const filterInstRecords = <T extends Record<string, any>>(rows: readonly T[]): T[] => {
       if (isActorUnrestrictedInstitute(actor)) return [...rows];
       if (authorizedInstitutes === null) return [...rows];
       if (authorizedInstitutes.length === 0) return [];
-      return rows.filter((r) => Boolean(r.institute_id && authorizedInstitutes.includes(r.institute_id)));
+      return rows.filter((r) => {
+        const resolvedInst =
+          r.institute_id ||
+          (r.student_id ? stuInstMap.get(r.student_id) : undefined) ||
+          (r.enrollment_id ? admInstMap.get(r.enrollment_id) : undefined) ||
+          (r.admission_id ? admInstMap.get(r.admission_id) : undefined) ||
+          (r.payment_id ? payInstMap.get(r.payment_id) : undefined);
+        return Boolean(resolvedInst && authorizedInstitutes.includes(resolvedInst));
+      });
     };
 
     const aggregated = computeExecutiveDashboardMetrics({
@@ -207,6 +226,7 @@ export async function GET(request: NextRequest) {
       studentPayments: filterInstRecords(scopedSnapshot.studentPayments || []),
       studentFees: filterInstRecords(scopedSnapshot.studentFees || []),
       receipts: filterInstRecords(scopedSnapshot.receipts || []),
+      studentRefunds: filterInstRecords((scopedSnapshot as any).studentRefunds || store.studentRefunds || []),
       expenses: canViewInstitutionalExpenses ? filterTenant(liveExpenses) : [],
       leads,
       batches: liveBatches,
@@ -251,6 +271,7 @@ export async function GET(request: NextRequest) {
           },
           paymentApproval: aggregated.paymentApprovalMetrics,
           enrollment: aggregated.enrollmentMetrics,
+          admissionCohorts: aggregated.admissionCohorts,
           leads: {
             totalLeads: aggregated.totalLeads,
             convertedLeads: aggregated.convertedLeads,
@@ -269,7 +290,9 @@ export async function GET(request: NextRequest) {
         },
         unavailableModules,
         courses: liveCourses.map((c: any) => ({ id: c.id, course_name: c.course_name })),
-        recentVerifiedCollections: aggregated.recentVerifiedCollections,
+        recentVerifiedCollections: aggregated.recentVerifiedCollections.map((rec: any) =>
+          maskBankAccountFieldsForRole(rec, actor.role)
+        ),
         recentAdmissions: aggregated.periodAdmissions.slice(0, 5),
         ...(canViewInstitutionalExpenses
           ? { recentExpenses: aggregated.periodExpensesList.slice(0, 5) }

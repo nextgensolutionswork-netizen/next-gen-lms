@@ -82,7 +82,7 @@ export function assertInstituteAccess(
  * - Client-supplied institute_id filters never widen authorization beyond allowed institutes.
  * - Returns null when unrestricted across tenant; returns a non-empty array when scoped; returns ['__DENY__'] if requested filter is unauthorized.
  */
-function normalizeRequestedInstituteId(requestedInstituteId?: string | null): string | null {
+export function normalizeRequestedInstituteId(requestedInstituteId?: string | null): string | null {
   const clean = requestedInstituteId?.trim();
   if (!clean || clean === 'All') return null;
   const lower = clean.toLowerCase();

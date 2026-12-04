@@ -23,7 +23,18 @@ import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/fo
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { feeWorkflowService } from './fee-workflow-service';
 import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
-import { tenantId } from '@/lib/auth/tenant';
+import {
+  canAccessInstituteRecord,
+  getActorAllowedInstitutes,
+  isActorUnrestrictedInstitute,
+  normalizeRequestedInstituteId,
+  tenantId,
+} from '@/lib/auth/tenant';
+import {
+  findOriginalReceivingAccount,
+  isBankAccountAuthorizedForInstitute,
+  resolveValidatedReceivingBankAccount,
+} from '@/lib/utils/bank-autofill';
 import type { StudentPaymentRecord } from '@/types';
 import {
   validatePhoneNumber,
@@ -239,10 +250,29 @@ export function validateFeeDueDate(params: {
   return { isValid: true, isRequired: !isFullPayment };
 }
 
+export type NormalizedAdmissionTrainingMode = 'Online' | 'Classroom' | 'Hybrid';
+
+export const MAX_MANUAL_ADMISSION_DISCOUNT_PERCENT = 20;
+
+export function normalizeAdmissionTrainingMode(
+  mode?: string | null
+): NormalizedAdmissionTrainingMode {
+  const trimmed = String(mode ?? '').trim();
+  if (!trimmed) return 'Online';
+  if (trimmed === 'Offline' || trimmed === 'Classroom') return 'Classroom';
+  if (trimmed === 'Online') return 'Online';
+  if (trimmed === 'Hybrid') return 'Hybrid';
+  throw new Error(
+    `Invalid training mode "${trimmed}". Supported training modes are Online, Classroom (or Offline), and Hybrid.`
+  );
+}
+
 export interface CreateAdmissionInput {
   student_name: string;
   phone: string;
   alternate_phone?: string;
+  phone_country_code?: string;
+  alternate_phone_country_code?: string;
   email: string;
   photo_url?: string;
   dob: string;
@@ -464,12 +494,23 @@ export async function createAdmissionWorkflow(
 
   let normalizedAltPhone: string | undefined = undefined;
   if (input.alternate_phone && input.alternate_phone.trim()) {
-    const altValidation = validateAlternatePhoneNumber(input.alternate_phone, 'Alternate mobile number');
+    const explicitAltCountry =
+      input.alternate_phone_country_code || (input as any).alt_phone_country_code;
+    const altValidation = explicitAltCountry
+      ? validatePhoneNumber(
+          detectPhoneValidationCountry(input.alternate_phone, explicitAltCountry),
+          input.alternate_phone,
+          'Alternate mobile number',
+          false
+        )
+      : validateAlternatePhoneNumber(input.alternate_phone, 'Alternate mobile number');
     if (!altValidation.isValid) {
       throw new Error(altValidation.error || 'Please enter a valid alternate mobile number.');
     }
-    normalizedAltPhone = input.alternate_phone.trim();
+    normalizedAltPhone = altValidation.normalized || input.alternate_phone.trim();
   }
+
+  const normalizedTrainingMode = normalizeAdmissionTrainingMode(input.training_mode);
 
   // Validate Course
   store.reconcileAuthoritativeCourses();
@@ -478,25 +519,27 @@ export async function createAdmissionWorkflow(
     throw new Error(`Invalid Course: Selected course "${input.course_id}" does not exist.`);
   }
 
-  // B02: Validate Base Course Fee & Discount Authorization
+  // Validate Base Course Fee & Manual Discount Policy (Max 20%, mandatory reason when non-zero, no role bypass)
   if (input.course_fee <= 0) {
     throw new Error('Course fee must be greater than zero.');
   }
-  const discount = input.discount || 0;
+  const discount = Number(input.discount) || 0;
   if (discount < 0) {
     throw new Error('Discount cannot be negative.');
   }
   if (discount > input.course_fee) {
     throw new Error(`Invalid discount: Discount (₹${discount}) cannot exceed the course fee (₹${input.course_fee}).`);
   }
-  const discountPercent = input.course_fee > 0 ? (discount / input.course_fee) * 100 : 0;
-  if (performingUser.role === 'counsellor') {
-    const maxCounsellorDiscount = 15;
-    if (discountPercent > maxCounsellorDiscount) {
-      throw new Error(
-        `Unauthorized discount: Counsellors cannot approve discounts exceeding ${maxCounsellorDiscount}% (₹${(input.course_fee * maxCounsellorDiscount) / 100}). Accountant or Management approval required.`
-      );
-    }
+  if (discount * 100 > input.course_fee * MAX_MANUAL_ADMISSION_DISCOUNT_PERCENT) {
+    const maxManualDiscountAmount =
+      Math.floor(input.course_fee * MAX_MANUAL_ADMISSION_DISCOUNT_PERCENT) / 100;
+    throw new Error(
+      `Invalid discount: Manual Course Fee discount cannot exceed ${MAX_MANUAL_ADMISSION_DISCOUNT_PERCENT}% (₹${maxManualDiscountAmount.toLocaleString('en-IN')}). No role-based override above ${MAX_MANUAL_ADMISSION_DISCOUNT_PERCENT}% is permitted.`
+    );
+  }
+  const cleanDiscountReason = (input.discount_reason || '').trim();
+  if (discount > 0 && !cleanDiscountReason) {
+    throw new Error('Discount reason is mandatory whenever a non-zero Course Fee discount is entered.');
   }
 
   let admission_number: string;
@@ -640,12 +683,158 @@ export async function createAdmissionWorkflow(
   const linkedLead = input.lead_id
     ? (store.leads || []).find((l) => l.id === input.lead_id)
     : undefined;
-  const resolvedInstituteId = input.institute_id || linkedLead?.institute_id || null;
-  const resolvedInstituteObj = resolvedInstituteId
-    ? (store.institutes || []).find((i) => i.id === resolvedInstituteId)
-    : undefined;
+
+  const canonInstKey = (v?: string | null): string | null => {
+    const raw = (v ?? '').trim();
+    if (!raw) return null;
+    const norm = normalizeRequestedInstituteId(raw);
+    return (norm || raw).trim().toLowerCase();
+  };
+  const findConfiguredInstitute = (raw?: string | null) => {
+    const key = canonInstKey(raw);
+    if (!key) return undefined;
+    return (store.institutes || []).find(
+      (i) =>
+        canonInstKey(i.id) === key ||
+        canonInstKey(i.name) === key ||
+        (i.code && canonInstKey(i.code) === key)
+    );
+  };
+
+  const explicitInputInst = input.institute_id?.trim() || null;
+  const leadInst = linkedLead?.institute_id?.trim() || null;
+  const batchInst = (batch as { institute_id?: string | null } | undefined)?.institute_id?.trim() || null;
+
+  if (explicitInputInst && leadInst && canonInstKey(explicitInputInst) !== canonInstKey(leadInst)) {
+    throw new Error('Conflict: Selected institute does not match the linked CRM lead institute.');
+  }
+  if (batchInst && (explicitInputInst || leadInst)) {
+    const primaryInst = explicitInputInst || leadInst;
+    if (canonInstKey(primaryInst) !== canonInstKey(batchInst)) {
+      throw new Error('Forbidden: Selected batch belongs to a different institute than the admission.');
+    }
+  }
+
+  const actorAllowedInsts = getActorAllowedInstitutes(performingUser);
+  const actorIsUnrestricted = isActorUnrestrictedInstitute(performingUser);
+  const counsellorAllowedInsts = getActorAllowedInstitutes(counsellor);
+  const counsellorIsUnrestricted = isActorUnrestrictedInstitute(counsellor);
+
+  let resolvedInstituteId: string | null = explicitInputInst || leadInst || batchInst || null;
+
+  if (!resolvedInstituteId) {
+    if (isLiveSupabaseEnabled() && !actorIsUnrestricted && actorAllowedInsts.length === 0) {
+      throw new Error('Forbidden: Your user account is not assigned to an authorized institute.');
+    }
+    if (!actorIsUnrestricted && actorAllowedInsts.length > 1) {
+      throw new Error('Ambiguous institute: Multiple institutes are assigned to your account. Please select a specific institute.');
+    }
+    if (!counsellorIsUnrestricted && counsellorAllowedInsts.length > 1) {
+      throw new Error('Ambiguous institute: Assigned counsellor belongs to multiple institutes. Please select a specific institute.');
+    }
+
+    const singleActorInst =
+      !actorIsUnrestricted && actorAllowedInsts.length === 1
+        ? actorAllowedInsts[0]
+        : performingUser.institute_id?.trim() || null;
+    const singleCounsellorInst =
+      counsellorAllowedInsts.length === 1
+        ? counsellorAllowedInsts[0]
+        : counsellor.institute_id?.trim() || null;
+
+    if (
+      singleActorInst &&
+      singleCounsellorInst &&
+      !actorIsUnrestricted &&
+      !counsellorIsUnrestricted &&
+      canonInstKey(singleActorInst) !== canonInstKey(singleCounsellorInst)
+    ) {
+      throw new Error('Forbidden: Assigned counsellor belongs to a different institute than your account.');
+    }
+
+    resolvedInstituteId = singleCounsellorInst || singleActorInst || null;
+  }
+
+  const resolvedInstituteObj = resolvedInstituteId ? findConfiguredInstitute(resolvedInstituteId) : undefined;
+  if (resolvedInstituteObj) {
+    if ((resolvedInstituteObj as any).tenant_id && (resolvedInstituteObj as any).tenant_id !== admissionTenant) {
+      throw new Error('Forbidden: Selected institute does not belong to the authorized tenant.');
+    }
+    if (resolvedInstituteObj.is_active === false) {
+      throw new Error(`Invalid institute: Selected institute "${resolvedInstituteObj.name}" is inactive.`);
+    }
+    resolvedInstituteId = resolvedInstituteObj.id;
+  }
+
+  if (!actorIsUnrestricted && (isLiveSupabaseEnabled() || actorAllowedInsts.length > 0) && resolvedInstituteId) {
+    const actorAuthorized = actorAllowedInsts.some(
+      (id) => canonInstKey(id) === canonInstKey(resolvedInstituteId)
+    );
+    if (!actorAuthorized) {
+      throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+    }
+  }
+
+  if (resolvedInstituteId && !counsellorIsUnrestricted && counsellorAllowedInsts.length > 0) {
+    const counsellorAuthorized = counsellorAllowedInsts.some(
+      (id) => canonInstKey(id) === canonInstKey(resolvedInstituteId)
+    );
+    if (!counsellorAuthorized) {
+      throw new Error('Forbidden: Assigned counsellor is not authorized for the selected institute.');
+    }
+  }
+
+  if (
+    input.initial_payment_amount &&
+    input.initial_payment_amount > 0 &&
+    (input.payment_mode || 'UPI') !== 'Cash'
+  ) {
+    if (typeof input.our_bank_profile_id === 'string') {
+      const validatedBank = resolveValidatedReceivingBankAccount({
+        paymentMode: input.payment_mode || 'UPI',
+        our_bank_profile_id: input.our_bank_profile_id,
+        our_bank_name: input.our_bank_name,
+        our_bank_account_name: input.our_bank_account_name,
+        our_bank_account_id: input.our_bank_account_id,
+        our_upi_details: input.our_upi_details,
+        studentInstituteId: resolvedInstituteId,
+        tenantId: admissionTenant,
+        actorAllowedInstitutes: actorIsUnrestricted ? null : actorAllowedInsts,
+        requireSelection: true,
+      });
+      if (validatedBank) {
+        input = { ...input, ...validatedBank };
+      }
+    } else if (input.our_bank_account_id || input.our_bank_name) {
+      const matchedSettingsAccount = findOriginalReceivingAccount({
+        our_bank_account_id: input.our_bank_account_id,
+        our_bank_name: input.our_bank_name,
+        our_bank_account_name: input.our_bank_account_name,
+      });
+      if (matchedSettingsAccount) {
+        if (matchedSettingsAccount.tenant_id && matchedSettingsAccount.tenant_id !== admissionTenant) {
+          throw new Error('Forbidden: Cross-tenant receiving bank account is not permitted.');
+        }
+        if (
+          resolvedInstituteId &&
+          !isBankAccountAuthorizedForInstitute(matchedSettingsAccount, resolvedInstituteId)
+        ) {
+          throw new Error(
+            "Forbidden: Selected receiving bank account is not authorized for the student's institute."
+          );
+        }
+      }
+    }
+  }
+
   const resolvedInstituteName =
-    input.institute_name || linkedLead?.institute_name || resolvedInstituteObj?.name || null;
+    input.institute_name ||
+    linkedLead?.institute_name ||
+    resolvedInstituteObj?.name ||
+    (batch as { institute_name?: string | null } | undefined)?.institute_name ||
+    (counsellor as { institute_name?: string | null } | undefined)?.institute_name ||
+    (performingUser as { institute_name?: string | null } | undefined)?.institute_name ||
+    null;
 
   // 1. Create Admission Record with RFC-4122 UUID
   const newAdmissionId = crypto.randomUUID();
@@ -674,7 +863,7 @@ export async function createAdmissionWorkflow(
     current_employment_status: input.current_employment_status,
     course_id: input.course_id,
     course_name: course?.course_name,
-    training_mode: input.training_mode || 'Online',
+    training_mode: normalizedTrainingMode,
     training_category: input.training_category || 'Normal Training',
     batch_id: input.batch_id,
     batch_name: batch?.batch_name,
@@ -684,9 +873,9 @@ export async function createAdmissionWorkflow(
     fee_due_date: input.fee_due_date ? input.fee_due_date.trim() : undefined,
     course_fee: input.course_fee,
     discount: input.discount || 0,
-    discount_reason: input.discount_reason,
+    discount_reason: discount > 0 ? cleanDiscountReason : undefined,
     net_payable,
-    payment_plan: 'Full Payment',
+    payment_plan: input.payment_plan || 'Full Payment',
     counsellor_id: counsellor?.id,
     counsellor_name: counsellor?.full_name || input.counsellor_name,
     our_bank_profile_id: input.our_bank_profile_id,
@@ -841,7 +1030,7 @@ export async function createAdmissionWorkflow(
     proposed_fee: courseFee,
     discount_amount: discountAmount,
     discount_percentage: discountPct,
-    discount_reason: input.discount_reason || 'Admission Discount',
+    discount_reason: discountAmount > 0 ? cleanDiscountReason : undefined,
     discount_approval_level: discountPct > 10 ? 'Management' : 'Accountant',
     tax_gst_amount: taxGstAmount,
     additional_charges: 0,

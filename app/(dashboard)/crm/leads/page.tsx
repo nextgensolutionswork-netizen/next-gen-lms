@@ -1081,6 +1081,24 @@ export default function LeadsPage() {
         alert('Please specify a valid Course Fee.');
         return;
       }
+      const convertDiscount = Number(discount) || 0;
+      if (convertDiscount < 0) {
+        alert('Discount cannot be negative.');
+        return;
+      }
+      if (convertDiscount > convertCourseFee) {
+        alert(`Invalid discount: Discount (₹${convertDiscount}) cannot exceed the course fee (₹${convertCourseFee}).`);
+        return;
+      }
+      if (convertDiscount * 100 > convertCourseFee * 20) {
+        const maxAllowed = Math.floor(convertCourseFee * 20) / 100;
+        alert(`Invalid discount: Manual Course Fee discount cannot exceed 20% (₹${maxAllowed.toLocaleString('en-IN')}).`);
+        return;
+      }
+      if (convertDiscount > 0 && !discountReason.trim()) {
+        alert('Discount reason is mandatory whenever a non-zero Course Fee discount is entered.');
+        return;
+      }
 
       const defaultBatch = convertBatchId
         ? (store.batches || []).find((b) => b.id === convertBatchId)
@@ -1108,8 +1126,8 @@ export default function LeadsPage() {
         batch_id: defaultBatch?.id,
         admission_date: new Date().toISOString().slice(0, 10),
         course_fee: Number(convertCourseFee),
-        discount: Number(discount) || 0,
-        discount_reason: discountReason || 'Sales approved discount',
+        discount: convertDiscount,
+        discount_reason: convertDiscount > 0 ? discountReason.trim() : undefined,
         payment_plan: 'Full Payment',
         counsellor_id: assignedCounsellorId,
         lead_id: selectedLead.id,
@@ -2633,21 +2651,32 @@ export default function LeadsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Discount Amount (₹)"
-                type="number"
-                value={discount}
-                onChange={(e) => setDiscount(Number(e.target.value))}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Input
+                  label="Manual Discount Amount (₹)"
+                  type="number"
+                  min="0"
+                  placeholder="0 (max 20%)"
+                  value={discount === 0 ? '' : discount}
+                  onChange={(e) => setDiscount(e.target.value === '' ? 0 : Number(e.target.value))}
+                />
+                {convertCourseFee > 0 && Number(discount) * 100 > convertCourseFee * 20 && (
+                  <p role="alert" className="mt-1 text-[11px] font-medium text-rose-600">
+                    Manual Course Fee discount cannot exceed 20% (max ₹{(Math.floor(convertCourseFee * 20) / 100).toLocaleString('en-IN')}).
+                  </p>
+                )}
+              </div>
+              <div>
+                <Input
+                  label={Number(discount) > 0 ? 'Discount Reason *' : 'Discount Reason'}
+                  placeholder="Required when discount > ₹0"
+                  value={discountReason}
+                  onChange={(e) => setDiscountReason(e.target.value)}
+                  required={Number(discount) > 0}
+                />
+              </div>
             </div>
-
-            <Input
-              label="Discount Reason"
-              placeholder="e.g. Merit discount / Early registration"
-              value={discountReason}
-              onChange={(e) => setDiscountReason(e.target.value)}
-            />
 
             {(() => {
               const netPayable = Math.max(0, convertCourseFee - discount);

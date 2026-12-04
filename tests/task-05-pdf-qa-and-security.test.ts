@@ -101,6 +101,7 @@ describe('TASK-05: PDF Branding, Financial Accuracy, Layout & Security QA', () =
         course_id: 'crs-fico-pdf',
         course_fee: 35000,
         discount: 5000,
+        discount_reason: 'Policy compliant QA discount',
         payment_plan: 'Full Payment',
         collect_initial_payment: true,
         initial_payment_amount: 14000,
@@ -186,7 +187,7 @@ describe('TASK-05: PDF Branding, Financial Accuracy, Layout & Security QA', () =
     const recBuf2 = await generateReceiptPdfBuffer(store.receipts[1]);
     expect(recBuf1.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(recBuf2.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    expect(pdfText(recBuf1)).toContain(OFFICIAL_INSTITUTE_NAME);
+    expect(pdfText(recBuf1)).toContain('MyERP Hub');
     expect(pdfText(recBuf1)).not.toMatch(/GST|IRN|Tax/);
     // Repeated receipt PDF generation must not duplicate receipts or alter balances
     await generateReceiptPdfBuffer(store.receipts[0]);

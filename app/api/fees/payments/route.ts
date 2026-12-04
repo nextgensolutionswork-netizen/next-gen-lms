@@ -14,9 +14,18 @@ import { paymentTransaction } from '@/lib/services/payment-workflow-transaction'
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { store } from '@/lib/services/data-store';
-import { assertSameTenant } from '@/lib/auth/tenant';
+import {
+  assertSameTenant,
+  canAccessInstituteRecord,
+  getActorAllowedInstitutes,
+  isActorUnrestrictedInstitute,
+} from '@/lib/auth/tenant';
 import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
-import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
+import {
+  getAuthorizedBankAccounts,
+  isBankAccountAuthorizedForInstitute,
+  resolveValidatedReceivingBankAccount,
+} from '@/lib/utils/bank-autofill';
 import { idempotencyService, IdempotencyConflictError } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import {
@@ -134,19 +143,48 @@ export async function POST(request: NextRequest) {
         const voidRes = feeWorkflowService.voidReceipt(receipt.id, actor.id, body.reason, body.amount);
         return { result: voidRes, snapshot: visibleWorkflowSnapshot(actor) };
       }
+      if ('input' in body && requiresTransactionReference(body.input.payment_mode) && !isValidPaymentReference(body.input.transaction_reference)) {
+        throw new Error(PAYMENT_REFERENCE_ERROR);
+      }
       if (body.action === 'record') {
         const studentFee = store.studentFees.find((f) => f.id === body.input.fee_id);
         if (!studentFee) throw new Error('Fee account not found.');
         assertSameTenant(actor, studentFee);
-        if (body.input.our_bank_profile_id) {
-          const validAccounts = getAuthorizedBankAccounts(actor.role, { includePending: false });
-          const matchedAcc = validAccounts.find((a) => a.id === body.input.our_bank_profile_id);
-          if (!matchedAcc) {
-            throw new Error('The selected receiving bank account is invalid or unavailable. Please select a valid account.');
-          }
-          if ((matchedAcc as any).tenant_id && (matchedAcc as any).tenant_id !== targetTenant && targetTenant !== 'default') {
-            throw new Error('Forbidden: Cross-tenant receiving bank account is not permitted.');
-          }
+        const linkedStudent = (store.students || []).find((s) => s.id === studentFee.student_id);
+        const linkedAdmission = (store.admissions || []).find(
+          (a) => a.id === linkedStudent?.admission_id || a.id === studentFee.enrollment_id
+        );
+        const studentInstituteId =
+          studentFee.institute_id ?? linkedStudent?.institute_id ?? linkedAdmission?.institute_id ?? null;
+        const actorAllowedInsts = getActorAllowedInstitutes(actor);
+        const actorIsUnrestricted = isActorUnrestrictedInstitute(actor);
+        const enforceInstituteAccess =
+          !actorIsUnrestricted && (isLiveSupabaseEnabled() || actorAllowedInsts.length > 0);
+        const shouldCheckStudentInstitute =
+          enforceInstituteAccess && (isLiveSupabaseEnabled() || Boolean(studentInstituteId));
+
+        if (shouldCheckStudentInstitute && !canAccessInstituteRecord(actor, { tenant_id: targetTenant, institute_id: studentInstituteId })) {
+          throw new Error('Forbidden: You are not authorized to record payments for this student institute.');
+        }
+
+        const resolvedBank = resolveValidatedReceivingBankAccount({
+          paymentMode: body.input.payment_mode,
+          our_bank_profile_id: body.input.our_bank_profile_id,
+          our_bank_name: body.input.our_bank_name,
+          our_bank_account_name: body.input.our_bank_account_name,
+          our_bank_account_id: body.input.our_bank_account_id,
+          our_upi_details: body.input.our_upi_details,
+          studentInstituteId,
+          tenantId: targetTenant,
+          actorAllowedInstitutes: !actorIsUnrestricted && enforceInstituteAccess ? actorAllowedInsts : undefined,
+        });
+        if (resolvedBank) {
+          Object.assign(body.input, resolvedBank);
+        } else if (body.input.payment_mode === 'Cash') {
+          body.input.our_bank_profile_id = undefined;
+          body.input.our_bank_name = undefined;
+          body.input.our_bank_account_name = undefined;
+          body.input.our_bank_account_id = undefined;
         }
       } else {
         const existing = store.studentPayments.find(
@@ -163,10 +201,54 @@ export async function POST(request: NextRequest) {
             r.payment_id === `pay-${existing.id}` ||
             (existing.receipt_number && r.receipt_number === existing.receipt_number)
         );
+        const linkedStudent = (store.students || []).find((s) => s.id === existing.student_id);
+        const studentInstituteId = existing.institute_id ?? linkedStudent?.institute_id ?? null;
+        const actorAllowedInsts = getActorAllowedInstitutes(actor);
+        const actorIsUnrestricted = isActorUnrestrictedInstitute(actor);
+        const enforceInstituteAccess =
+          !actorIsUnrestricted && (isLiveSupabaseEnabled() || actorAllowedInsts.length > 0);
+        const shouldCheckStudentInstitute =
+          enforceInstituteAccess && (isLiveSupabaseEnabled() || Boolean(studentInstituteId));
+
+        if (body.action === 'update') {
+          if (shouldCheckStudentInstitute && !canAccessInstituteRecord(actor, { tenant_id: targetTenant, institute_id: studentInstituteId })) {
+            throw new Error('Forbidden: You are not authorized to update payments for this student institute.');
+          }
+          const resolvedBank = resolveValidatedReceivingBankAccount({
+            paymentMode: body.input.payment_mode,
+            our_bank_profile_id: body.input.our_bank_profile_id,
+            our_bank_name: body.input.our_bank_name,
+            our_bank_account_name: body.input.our_bank_account_name,
+            our_bank_account_id: body.input.our_bank_account_id,
+            our_upi_details: body.input.our_upi_details,
+            studentInstituteId,
+            tenantId: targetTenant,
+            actorAllowedInstitutes: !actorIsUnrestricted && enforceInstituteAccess ? actorAllowedInsts : undefined,
+          });
+          if (resolvedBank) {
+            Object.assign(body.input, resolvedBank);
+          }
+        }
 
         if (body.action === 'approve' || body.action === 'reject') {
           if (!['accountant', 'admin', 'super_admin'].includes(actor.role)) {
             throw new Error('Forbidden: Only Accounts or Administrators can approve or reject payments.');
+          }
+          if (shouldCheckStudentInstitute && !canAccessInstituteRecord(actor, { tenant_id: targetTenant, institute_id: studentInstituteId })) {
+            throw new Error('Forbidden: You are not authorized to verify payments for this student institute.');
+          }
+          if (body.action === 'approve' && body.verification?.receiving_bank_profile_id) {
+            const activeTenantAccounts = getAuthorizedBankAccounts(actor.role, {
+              includePending: false,
+              includeArchived: false,
+              tenantId: targetTenant,
+            });
+            const verifiedProfile = activeTenantAccounts.find(
+              (a) => a.id === body.verification?.receiving_bank_profile_id
+            );
+            if (verifiedProfile && studentInstituteId && !isBankAccountAuthorizedForInstitute(verifiedProfile, studentInstituteId)) {
+              throw new Error("Forbidden: Selected receiving bank account is not authorized for the student's institute.");
+            }
           }
           if (existing.recorded_by === actor.id || (existing as any).collected_by === actor.id || legacyPayment?.collected_by === actor.id) {
             throw new Error(
@@ -190,9 +272,6 @@ export async function POST(request: NextRequest) {
             );
           }
         }
-      }
-      if ('input' in body && requiresTransactionReference(body.input.payment_mode) && !isValidPaymentReference(body.input.transaction_reference)) {
-        throw new Error(PAYMENT_REFERENCE_ERROR);
       }
       const payment = body.action === 'record' ? feeWorkflowService.recordPayment(body.input, actor.id, actor.role)
         : body.action === 'update' ? feeWorkflowService.updatePayment(body.paymentId, body.input, actor.id, actor.role)

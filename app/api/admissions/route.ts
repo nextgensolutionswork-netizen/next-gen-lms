@@ -25,7 +25,14 @@ import {
 } from '@/lib/auth/admission-access';
 import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { recordAuditLog } from '@/lib/services/audit-service';
-import { canAccessInstituteRecord, getActorAllowedInstitutes, isActorUnrestrictedInstitute, tenantId } from '@/lib/auth/tenant';
+import { canAccessInstituteRecord, getActorAllowedInstitutes, isActorUnrestrictedInstitute, normalizeRequestedInstituteId, tenantId } from '@/lib/auth/tenant';
+import {
+  buildExcludedPaymentIdsForAdmissionDate,
+  getEffectiveAdmissionDate,
+  getEffectiveAdmissionMonth,
+  unifyDualLedgerPayments,
+} from '@/lib/utils/dashboard-metrics';
+import { resolveValidatedReceivingBankAccount } from '@/lib/utils/bank-autofill';
 import { store } from '@/lib/services/data-store';
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
@@ -41,7 +48,8 @@ const schema = z.object({
   email: z.string().email(),
   course_id: z.string().min(1),
   course_fee: z.number().finite().positive(),
-  discount: z.number().finite().nonnegative(),
+  discount: z.number().finite().nonnegative().default(0),
+  discount_reason: z.string().trim().max(500).optional(),
   collect_initial_payment: z.boolean().optional(),
   initial_payment_amount: z.number().finite().nonnegative().optional(),
   payment_mode: z.enum([
@@ -100,13 +108,43 @@ export async function GET(request: NextRequest) {
         const userNameById = new Map(
           (store.users || []).filter((u) => u.full_name).map((u) => [u.id, u.full_name])
         );
-        visible.admissions = (visible.admissions || []).map((adm: any) => ({
-          ...adm,
-          counsellor_name:
-            adm.counsellor_name?.trim() ||
-            (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
-            undefined,
-        }));
+        const unifiedPayments = unifyDualLedgerPayments(
+          visible.payments || [],
+          visible.studentPayments || [],
+          {
+            students: visible.students || [],
+            courses: store.courses || [],
+            studentFees: visible.studentFees || [],
+            feeAccounts: visible.feeAccounts || [],
+            receipts: visible.receipts || [],
+            refunds: store.studentRefunds || [],
+          }
+        );
+        const excludedPaymentIds = buildExcludedPaymentIdsForAdmissionDate(
+          store.studentRefunds || [],
+          visible.receipts || []
+        );
+        visible.admissions = (visible.admissions || []).map((adm: any) => {
+          const effDate = getEffectiveAdmissionDate(adm, unifiedPayments, {
+            excludedPaymentIds,
+            feeAccounts: visible.feeAccounts || [],
+            studentFees: visible.studentFees || [],
+          });
+          const effMonth = getEffectiveAdmissionMonth(adm, unifiedPayments, {
+            excludedPaymentIds,
+            feeAccounts: visible.feeAccounts || [],
+            studentFees: visible.studentFees || [],
+          });
+          return {
+            ...adm,
+            effective_admission_date: effDate || adm.admission_date,
+            admission_month: effMonth || undefined,
+            counsellor_name:
+              adm.counsellor_name?.trim() ||
+              (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
+              undefined,
+          };
+        });
         return visible;
       },
       true,
@@ -203,6 +241,20 @@ export async function POST(request: NextRequest) {
             ? input.payment_date
             : actualPaymentDate();
       }
+      const courseFeeNum = Number(input.course_fee);
+      const discountNum = Number(input.discount) || 0;
+      if (discountNum > courseFeeNum) {
+        throw new Error(`Invalid discount: Discount (₹${discountNum}) cannot exceed the course fee (₹${courseFeeNum}).`);
+      }
+      if (discountNum * 100 > courseFeeNum * 20) {
+        const maxDiscount = Math.floor(courseFeeNum * 20) / 100;
+        throw new Error(
+          `Invalid discount: Manual Course Fee discount cannot exceed 20% (₹${maxDiscount.toLocaleString('en-IN')}). No role-based override above 20% is permitted.`
+        );
+      }
+      if (discountNum > 0 && !(input.discount_reason || '').trim()) {
+        throw new Error('Discount reason is mandatory whenever a non-zero Course Fee discount is entered.');
+      }
       if (input.initial_payment_amount && input.initial_payment_amount > 0) {
         const mode = input.payment_mode || 'UPI';
         if (mode !== 'Cash' && !/^[0-9]{5}$/.test((input.transaction_reference ?? '').trim())) {
@@ -236,11 +288,58 @@ export async function POST(request: NextRequest) {
       const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
         validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
-      const targetInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? (!isActorUnrestrictedInstitute(actor) ? actor.institute_id : undefined);
-      if (!isActorUnrestrictedInstitute(actor)) {
-        const allowedInsts = getActorAllowedInstitutes(actor);
-        if (allowedInsts.length === 0 || (targetInstituteId && !allowedInsts.includes(targetInstituteId))) {
+      const rawInputInst = input.institute_id?.trim() || null;
+      const rawLeadInst = authorizedLeadRecord?.institute_id?.trim() || null;
+      const canonInst = (v?: string | null) => {
+        const clean = (v ?? '').trim();
+        if (!clean) return null;
+        return (normalizeRequestedInstituteId(clean) || clean).trim().toLowerCase();
+      };
+      if (rawInputInst && rawLeadInst && canonInst(rawInputInst) !== canonInst(rawLeadInst)) {
+        throw new Error('Conflict: Selected institute does not match the linked CRM lead institute.');
+      }
+
+      const actorAllowedInsts = getActorAllowedInstitutes(actor);
+      const actorIsUnrestricted = isActorUnrestrictedInstitute(actor);
+      const enforceActorInst = !actorIsUnrestricted && (isLiveSupabaseEnabled() || actorAllowedInsts.length > 0);
+      if (enforceActorInst) {
+        if (actorAllowedInsts.length === 0) {
           throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+        }
+        if (!rawInputInst && !rawLeadInst && actorAllowedInsts.length > 1) {
+          throw new Error('Ambiguous institute: Multiple institutes are assigned to your account. Please select a specific institute.');
+        }
+      }
+
+      const targetInstituteId =
+        rawInputInst ??
+        rawLeadInst ??
+        (!actorIsUnrestricted && actorAllowedInsts.length === 1 ? actorAllowedInsts[0] : actor.institute_id);
+
+      if (enforceActorInst && targetInstituteId) {
+        const okInst = actorAllowedInsts.some((id) => canonInst(id) === canonInst(targetInstituteId));
+        if (!okInst) {
+          throw new Error('Forbidden: You are not authorized to register admissions for the specified institute.');
+        }
+      }
+
+      if (input.initial_payment_amount && input.initial_payment_amount > 0 && (input.payment_mode || 'UPI') !== 'Cash') {
+        if (typeof input.our_bank_profile_id === 'string') {
+          const validatedBank = resolveValidatedReceivingBankAccount({
+            paymentMode: input.payment_mode || 'UPI',
+            our_bank_profile_id: input.our_bank_profile_id,
+            our_bank_name: input.our_bank_name,
+            our_bank_account_name: input.our_bank_account_name,
+            our_bank_account_id: input.our_bank_account_id,
+            our_upi_details: input.our_upi_details,
+            studentInstituteId: targetInstituteId || undefined,
+            tenantId: targetTenant,
+            actorAllowedInstitutes: actorIsUnrestricted ? null : actorAllowedInsts,
+            requireSelection: true,
+          });
+          if (validatedBank) {
+            Object.assign(input, validatedBank);
+          }
         }
       }
 
@@ -287,15 +386,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { success: false, error: message },
       {
-        status: message.startsWith('Unauthorized')
-          ? 401
-          : message.startsWith('Forbidden')
-          ? 403
-          : message.startsWith('Conflict:')
-          ? 409
-          : message.startsWith('Database failure:') || message.startsWith('Payment database unavailable:')
-          ? 500
-          : (error as any)?.statusCode || 400,
+        status:
+          message.startsWith('Unauthorized') && !message.startsWith('Unauthorized discount:')
+            ? 401
+            : message.startsWith('Forbidden')
+            ? 403
+            : message.startsWith('Conflict:')
+            ? 409
+            : message.startsWith('Database failure:') || message.startsWith('Payment database unavailable:')
+            ? 500
+            : (error as any)?.statusCode || 400,
       }
     );
   }

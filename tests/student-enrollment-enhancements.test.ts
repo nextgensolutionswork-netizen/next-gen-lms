@@ -183,6 +183,7 @@ describe('Student Enrollment Enhancements Test Suite', () => {
           admission_date: '2026-11-03',
           course_fee: 45000,
           discount: 5000,
+          discount_reason: 'Merit scholarship',
           payment_plan: 'Full Payment',
           counsellor_id: 'usr-counsellor',
           collect_initial_payment: true,
@@ -195,8 +196,8 @@ describe('Student Enrollment Enhancements Test Suite', () => {
       expect(result.student.student_unique_id).toBeDefined();
       expect(result.student.student_unique_id).toMatch(new RegExp(`^NGERP-${currentYear}-\\d{5}$`));
       expect(result.admission.student_unique_id).toBe(result.student.student_unique_id);
-      expect(result.student.alternate_phone).toBe('+919876543211');
-      expect(result.admission.alternate_phone).toBe('+919876543211');
+      expect(result.student.alternate_phone).toBe('+91 98765 43211');
+      expect(result.admission.alternate_phone).toBe('+91 98765 43211');
 
       // UUID primary key is preserved
       expect(result.student.id).toBeDefined();
@@ -333,6 +334,7 @@ describe('Student Enrollment Enhancements Test Suite', () => {
           admission_date: '2026-11-03',
           course_fee: 45000,
           discount: 5000,
+          discount_reason: 'Early registration discount',
           fee_due_date: undefined, // Omitted for full payment
           payment_plan: 'Full Payment',
           counsellor_id: 'usr-counsellor',

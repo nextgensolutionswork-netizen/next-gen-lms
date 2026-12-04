@@ -136,20 +136,39 @@ const auditAdmission = () => ({
 });
 
 describe('Remediated Audit Acceptance Tests (All 14 Findings)', () => {
-  // B02: Discount Authorization
-  it('B02: rejects counsellor discounts exceeding authorized 15% limit or base course fee', async () => {
+  // B02: Discount Authorization (max 20% manual discount + mandatory reason across all roles)
+  it('B02: rejects discounts exceeding 20% limit, base course fee, or missing discount reason', async () => {
     // 1. Discount exceeding course fee
     await expect(
-      createAdmissionWorkflow({ ...auditAdmission(), discount: 40000 }, counsellor.id, true)
+      createAdmissionWorkflow({ ...auditAdmission(), discount: 40000, discount_reason: 'Too high' }, counsellor.id, true)
     ).rejects.toThrow(/Discount .* cannot exceed the course fee/);
 
-    // 2. Counsellor exceeding 15% threshold (₹10,000 on ₹30,000 is 33.3%)
+    // 2. Counsellor exceeding 20% threshold (₹10,000 on ₹30,000 is 33.3%)
     await expect(
-      createAdmissionWorkflow({ ...auditAdmission(), discount: 10000 }, counsellor.id, true)
-    ).rejects.toThrow(/Unauthorized discount: Counsellors cannot approve discounts exceeding 15%/);
+      createAdmissionWorkflow({ ...auditAdmission(), discount: 10000, discount_reason: 'Exceeds policy' }, counsellor.id, true)
+    ).rejects.toThrow(/Manual Course Fee discount cannot exceed 20%/);
 
-    // 3. Authorized discount within 15% limit (₹3,000 on ₹30,000 is 10%)
-    const ok = await createAdmissionWorkflow({ ...auditAdmission(), email: 'ok-disc@example.test', discount: 3000 }, counsellor.id, true);
+    // 3. Counsellor entering exact 20% on ₹26,000 (₹5,200) is accepted, while ₹5,201 is rejected
+    const exact20 = await createAdmissionWorkflow(
+      { ...auditAdmission(), email: 'ok-disc-20@example.test', course_fee: 26000, discount: 5200, discount_reason: '20% Policy Max', initial_payment_amount: 0, collect_initial_payment: false },
+      counsellor.id,
+      true
+    );
+    expect(exact20.studentFee?.final_payable).toBe(20800);
+    await expect(
+      createAdmissionWorkflow(
+        { ...auditAdmission(), email: 'over-disc-20@example.test', course_fee: 26000, discount: 5201, discount_reason: '₹1 over limit', initial_payment_amount: 0, collect_initial_payment: false },
+        counsellor.id,
+        true
+      )
+    ).rejects.toThrow(/Manual Course Fee discount cannot exceed 20%/);
+
+    // 4. Authorized discount within 20% limit with reason succeeds
+    const ok = await createAdmissionWorkflow(
+      { ...auditAdmission(), email: 'ok-disc@example.test', discount: 3000, discount_reason: 'Early Bird 10%' },
+      counsellor.id,
+      true
+    );
     expect(ok.studentFee?.final_payable).toBe(27000);
     expect(ok.studentFee?.approved_by).not.toBe(counsellor.id);
     expect(ok.studentFee?.approved_by).toBe(accountant.id);

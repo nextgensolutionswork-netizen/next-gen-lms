@@ -418,7 +418,7 @@ BEGIN
       COALESCE((adm->>'experience_years')::numeric, 0),
       COALESCE(adm->>'current_employment_status', 'Student'),
       (adm->>'course_id')::uuid,
-      COALESCE(adm->>'training_mode', 'Online'),
+      CASE WHEN adm->>'training_mode' = 'Offline' THEN 'Classroom' ELSE COALESCE(NULLIF(adm->>'training_mode', ''), 'Online') END,
       COALESCE(NULLIF(adm->>'training_category', ''), 'Normal Training'),
       CASE WHEN NULLIF(adm->>'batch_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         THEN (adm->>'batch_id')::uuid ELSE NULL END,
@@ -547,7 +547,11 @@ BEGIN
       COALESCE((fa->>'net_payable')::numeric, 0),
       COALESCE((fa->>'paid_amount')::numeric, 0),
       COALESCE((fa->>'outstanding_amount')::numeric, 0),
-      CASE WHEN (fa->>'status') IN ('Paid', 'Partial', 'Pending', 'Overdue') THEN fa->>'status' ELSE 'Pending' END,
+      CASE
+        WHEN (fa->>'status') IN ('Paid', 'Partial', 'Pending', 'Overdue') THEN fa->>'status'
+        WHEN (fa->>'status') = 'Partially Paid' THEN 'Partial'
+        ELSE 'Pending'
+      END,
       p_tenant,
       NULLIF(fa->>'institute_id', ''),
       NULLIF(fa->>'institute_name', '')
@@ -1059,6 +1063,112 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.commit_fee_workflow(text, bigint, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_fee_workflow(text, bigint, jsonb) TO service_role, postgres;
+
+-- Enforce manual Course Fee discount policy at DB boundary while preserving unchanged historical rows
+CREATE OR REPLACE FUNCTION public.enforce_admission_discount_policy()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_discount numeric := COALESCE(NEW.discount, 0);
+  v_course_fee numeric := COALESCE(NEW.course_fee, 0);
+  v_reason text := NULLIF(BTRIM(COALESCE(NEW.discount_reason, '')), '');
+  v_is_new_or_changed boolean := (
+    TG_OP = 'INSERT'
+    OR NEW.discount IS DISTINCT FROM OLD.discount
+    OR NEW.course_fee IS DISTINCT FROM OLD.course_fee
+    OR NEW.discount_reason IS DISTINCT FROM OLD.discount_reason
+  );
+BEGIN
+  IF NOT v_is_new_or_changed THEN
+    RETURN NEW;
+  END IF;
+
+  IF v_course_fee <= 0 THEN
+    RAISE EXCEPTION 'Course fee must be greater than zero.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_discount < 0 THEN
+    RAISE EXCEPTION 'Discount cannot be negative.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_discount > v_course_fee THEN
+    RAISE EXCEPTION 'Invalid discount: Discount cannot exceed the course fee.' USING ERRCODE = '22023';
+  END IF;
+
+  IF (v_discount * 100) > (v_course_fee * 20) THEN
+    RAISE EXCEPTION 'Invalid discount: Manual Course Fee discount cannot exceed 20%% of the Course Fee.' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_discount > 0 AND v_reason IS NULL THEN
+    RAISE EXCEPTION 'Discount reason is mandatory whenever a non-zero Course Fee discount is entered.' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_admission_discount_policy ON public.admissions;
+CREATE TRIGGER trg_enforce_admission_discount_policy
+  BEFORE INSERT OR UPDATE ON public.admissions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_admission_discount_policy();
+
+REVOKE ALL ON FUNCTION public.enforce_admission_discount_policy() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.enforce_admission_discount_policy() TO service_role, postgres;
+
+CREATE OR REPLACE FUNCTION public.enforce_addon_fee_no_discount_policy()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_is_addon boolean := (
+    COALESCE(NEW.fee_category, '') ~* '(server|rejoin)'
+    OR COALESCE(NEW.reference_type, '') IN ('SAP Server', 'Rejoining')
+  );
+  v_discount numeric := COALESCE(NEW.discount_amount, 0);
+  v_disc_pct numeric := COALESCE(NEW.discount_percentage, 0);
+  v_base_fee numeric := COALESCE(NULLIF(NEW.proposed_fee, 0), NEW.standard_fee, 0);
+  v_changed boolean := (
+    TG_OP = 'INSERT'
+    OR NEW.discount_amount IS DISTINCT FROM OLD.discount_amount
+    OR NEW.discount_percentage IS DISTINCT FROM OLD.discount_percentage
+    OR NEW.proposed_fee IS DISTINCT FROM OLD.proposed_fee
+  );
+BEGIN
+  IF NOT v_changed THEN
+    RETURN NEW;
+  END IF;
+
+  IF v_is_addon AND (v_discount > 0 OR v_disc_pct > 0) THEN
+    RAISE EXCEPTION 'Course Fee discounts cannot be applied to Server Fees or Rejoining Fees.' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT v_is_addon AND v_base_fee > 0 AND (v_discount * 100) > (v_base_fee * 20) THEN
+    RAISE EXCEPTION 'Invalid discount: Manual Course Fee discount cannot exceed 20%% of the Course Fee.' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DO $$
+BEGIN
+  IF to_regclass('public.student_fees') IS NOT NULL THEN
+    DROP TRIGGER IF EXISTS trg_enforce_addon_fee_no_discount_policy ON public.student_fees;
+    CREATE TRIGGER trg_enforce_addon_fee_no_discount_policy
+      BEFORE INSERT OR UPDATE ON public.student_fees
+      FOR EACH ROW
+      EXECUTE FUNCTION public.enforce_addon_fee_no_discount_policy();
+  END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION public.enforce_addon_fee_no_discount_policy() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.enforce_addon_fee_no_discount_policy() TO service_role, postgres;
 
 NOTIFY pgrst, 'reload schema';
 

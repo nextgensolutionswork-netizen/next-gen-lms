@@ -27,6 +27,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
+import { formatPaymentBankDetailsDisplay } from '@/lib/utils/bank-autofill';
 import { useAuth } from '@/components/providers/auth-provider';
 import { InstituteFilterDropdown } from '@/components/ui/institute-filter-dropdown';
 import { UpcomingPaymentDueItem } from '@/types';
@@ -727,6 +728,7 @@ export default function DashboardPage() {
                     <th className="px-4 py-3">Student</th>
                     <th className="px-4 py-3">Amount</th>
                     <th className="px-4 py-3">Method</th>
+                    <th className="px-4 py-3">Bank Details</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Date</th>
                   </tr>
@@ -734,7 +736,7 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-slate-100">
                   {recentVerifiedCollections.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                         No verified fee collections found for the selected {periodLabel.toLowerCase()}{filterCourse !== 'All' ? ` (${filterCourse})` : ''}.
                       </td>
                     </tr>
@@ -757,6 +759,11 @@ export default function DashboardPage() {
                         <td className="px-4 py-3 font-bold text-emerald-600">{formatINR(pay.amount)}</td>
                         <td className="px-4 py-3">
                           <Badge variant="outline">{pay.payment_mode}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 font-medium">
+                          <span className="block max-w-[200px] truncate" title={formatPaymentBankDetailsDisplay(pay)}>
+                            {formatPaymentBankDetailsDisplay(pay)}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <Badge variant="success">Verified</Badge>

@@ -50,7 +50,15 @@ import { store } from '@/lib/services/data-store';
 import { Admission, AdmissionStatus, PaymentMethod, Receipt, Course } from '@/types';
 import { createAdmissionWorkflow, getAdmissions, validateFeeDueDate } from '@/lib/services/admission-service';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
-import { isDateInPeriod, type DashboardPeriod, type DateRange } from '@/lib/utils/dashboard-metrics';
+import {
+  buildExcludedPaymentIdsForAdmissionDate,
+  getEffectiveAdmissionDate,
+  isDateInPeriod,
+  unifyDualLedgerPayments,
+  type DashboardPeriod,
+  type DateRange,
+} from '@/lib/utils/dashboard-metrics';
+import { getInstitutes } from '@/lib/services/institute-service';
 import { getCourses, createBatch } from '@/lib/services/academics-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import {
@@ -59,7 +67,11 @@ import {
   fetchAuthoritativeCounsellors,
   EligibleCounsellorOption,
 } from '@/lib/services/counsellor-service';
-import { tenantId } from '@/lib/auth/tenant';
+import {
+  getActorAllowedInstitutes,
+  isActorUnrestrictedInstitute,
+  tenantId,
+} from '@/lib/auth/tenant';
 import { isLeadConverted } from '@/lib/services/crm-service';
 import { formatINR, formatDate, exportToCSV, maskBankAccountId } from '@/lib/utils/formatters';
 import { resolveState, INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
@@ -122,22 +134,41 @@ export default function AdmissionsPage() {
     };
   }, []);
 
-  const admissions = React.useMemo(
-    () =>
-      filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) => {
-        if (!matchesInstituteFilter(a, instituteFilter)) return false;
-        if (counsellorFilter === 'Unassigned') {
-          if (a.counsellor_id && a.counsellor_id.trim() !== '') return false;
-        } else if (counsellorFilter !== 'All') {
-          if (a.counsellor_id !== counsellorFilter) return false;
-        }
-        if (periodFilter !== 'all') {
-          return isDateInPeriod(a.admission_date || a.created_at, periodFilter, customDateRange);
-        }
-        return true;
-      }),
-    [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]
-  );
+  const admissions = React.useMemo(() => {
+    const unifiedPayments = unifyDualLedgerPayments(
+      store.payments || [],
+      store.studentPayments || [],
+      {
+        students: store.students || [],
+        courses: store.courses || [],
+        studentFees: store.studentFees || [],
+        feeAccounts: store.feeAccounts || [],
+        receipts: store.receipts || [],
+        refunds: store.studentRefunds || [],
+      }
+    );
+    const excludedPaymentIds = buildExcludedPaymentIdsForAdmissionDate(
+      store.studentRefunds || [],
+      store.receipts || []
+    );
+    return filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) => {
+      if (!matchesInstituteFilter(a, instituteFilter)) return false;
+      if (counsellorFilter === 'Unassigned') {
+        if (a.counsellor_id && a.counsellor_id.trim() !== '') return false;
+      } else if (counsellorFilter !== 'All') {
+        if (a.counsellor_id !== counsellorFilter) return false;
+      }
+      if (periodFilter !== 'all') {
+        const effectiveDate = getEffectiveAdmissionDate(a, unifiedPayments, {
+          excludedPaymentIds,
+          feeAccounts: store.feeAccounts || [],
+          studentFees: store.studentFees || [],
+        });
+        return isDateInPeriod(effectiveDate || a.admission_date || a.created_at, periodFilter, customDateRange);
+      }
+      return true;
+    });
+  }, [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]);
   const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || counsellorFilter !== 'All' || periodFilter !== 'all');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstFilterRun = React.useRef(true);
@@ -360,19 +391,65 @@ export default function AdmissionsPage() {
   const [trainingCategory, setTrainingCategory] = React.useState<TrainingCategory>('Normal Training');
   // Requirement 4: Approved discount numeric input is empty by default when form opens
   const [discount, setDiscount] = React.useState<number | ''>('');
+  const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
   const [discountReason, setDiscountReason] = React.useState('');
+  const [discountReasonError, setDiscountReasonError] = React.useState('');
   const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(undefined);
 
-  // Bank Details (Institute Receiving Account Presets)
-  const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
+  const activeInstitutes = React.useMemo(() => getInstitutes({ activeOnly: true }), []);
+  const userAllowedInstitutes = React.useMemo(
+    () => (user ? getActorAllowedInstitutes(user) : []),
+    [user]
+  );
+  const userIsUnrestrictedInstitute = React.useMemo(
+    () => (user ? isActorUnrestrictedInstitute(user) : false),
+    [user]
+  );
+  const [instituteId, setInstituteId] = React.useState<string>('');
+  const [instituteError, setInstituteError] = React.useState('');
+
+  React.useEffect(() => {
+    if (!user) return;
+    if (!userIsUnrestrictedInstitute && userAllowedInstitutes.length === 1) {
+      setInstituteId(userAllowedInstitutes[0]);
+    } else if (!instituteId && user.institute_id && (userIsUnrestrictedInstitute || userAllowedInstitutes.includes(user.institute_id))) {
+      setInstituteId(user.institute_id);
+    }
+  }, [user, userIsUnrestrictedInstitute, userAllowedInstitutes, instituteId]);
+
+  // Bank Details (Institute Receiving Account Presets scoped by tenant + active institute)
+  const authorizedAccounts = React.useMemo(
+    () =>
+      getAuthorizedBankAccounts(role, {
+        instituteId: instituteId || undefined,
+        tenantId: user ? tenantId(user) : undefined,
+      }),
+    [role, instituteId, user]
+  );
   const initialAccount = authorizedAccounts[0];
   const [ourBankName, setOurBankName] = React.useState(initialAccount?.bank_name || '');
   const [ourBankAccountName, setOurBankAccountName] = React.useState(initialAccount?.account_holder_name || '');
   const [ourBankAccountId, setOurBankAccountId] = React.useState(initialAccount?.account_number || '');
   const [ourUpiDetails, setOurUpiDetails] = React.useState(initialAccount?.upi_id || '');
   const [bankPreset, setBankPreset] = React.useState<string>(initialAccount?.id || 'custom');
+
+  React.useEffect(() => {
+    if (!authorizedAccounts.length) {
+      setBankPreset('custom');
+      return;
+    }
+    const stillValid = authorizedAccounts.find((a) => a.id === bankPreset);
+    if (!stillValid) {
+      const nextAcc = authorizedAccounts[0];
+      setBankPreset(nextAcc.id);
+      setOurBankName(nextAcc.bank_name);
+      setOurBankAccountName(nextAcc.account_holder_name);
+      setOurBankAccountId(nextAcc.account_number);
+      setOurUpiDetails(nextAcc.upi_id || '');
+    }
+  }, [authorizedAccounts, bankPreset]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -514,6 +591,9 @@ export default function AdmissionsPage() {
           }
           if (lead.counsellor_id) {
             setCounsellorId(lead.counsellor_id);
+          }
+          if (lead.institute_id) {
+            setInstituteId(lead.institute_id);
           }
           if (lead.training_preference) {
             setTrainingMode(lead.training_preference);
@@ -677,10 +757,35 @@ export default function AdmissionsPage() {
       return;
     }
     setFeeDueDateError('');
-    if (courseFee > 0 && discountAmount * 100 > courseFee * 20) {
-      alert(`Invalid Course Fee Discount: Manual Course Fee discount cannot exceed 20% (${formatINR(Math.floor(courseFee * 0.2))}).`);
+    if (discountAmount < 0) {
+      setDiscountError('Discount cannot be negative.');
       return;
     }
+    if (courseFee > 0 && discountAmount * 100 > courseFee * 20) {
+      const maxAllowed = Math.floor(courseFee * 20) / 100;
+      const msg = `Invalid Course Fee Discount: Manual Course Fee discount cannot exceed 20% (${formatINR(maxAllowed)}).`;
+      setDiscountError(msg);
+      alert(msg);
+      return;
+    }
+    setDiscountError('');
+
+    if (discountAmount > 0 && !discountReason.trim()) {
+      const reasonMsg = 'Discount reason is mandatory whenever a non-zero Course Fee discount is entered.';
+      setDiscountReasonError(reasonMsg);
+      alert(reasonMsg);
+      return;
+    }
+    setDiscountReasonError('');
+
+    if (!instituteId.trim()) {
+      const instMsg = 'Please select the Institute / Brand for this enrollment.';
+      setInstituteError(instMsg);
+      alert(instMsg);
+      return;
+    }
+    setInstituteError('');
+
     if (convertedLeadId) {
       const lead = store.leads.find((l) => l.id === convertedLeadId);
       if (lead && isLeadConverted(lead, store.admissions)) {
@@ -690,7 +795,6 @@ export default function AdmissionsPage() {
         return;
       }
     }
-    setIsSubmitting(true);
 
     if (!batchId && courseBatches.length > 0) {
       setBatchError('Please select a batch with available seats. All full batches are disabled.');
@@ -714,18 +818,19 @@ export default function AdmissionsPage() {
 
     if (!counsellorId) {
       setCounsellorError('Counsellor Name is mandatory for new enrollments.');
-      setIsSubmitting(false);
       return;
     }
     setCounsellorError('');
 
     if (collectInitialPayment && initialPaymentAmount > 0 && initialPaymentMode !== 'Cash' && !isValidPaymentReference(initialPaymentRef)) {
       alert(PAYMENT_REFERENCE_ERROR);
-      setIsSubmitting(false);
       return;
     }
 
+    setIsSubmitting(true);
+
     try {
+      const selectedInst = activeInstitutes.find((i) => i.id === instituteId);
       const result = await paymentWorkflowClient.createAdmission({
         student_name: name,
         phone: phoneVal.normalized || phone,
@@ -749,7 +854,9 @@ export default function AdmissionsPage() {
         fee_due_date: isFullPayment ? undefined : (feeDueDate.trim() ? feeDueDate : undefined),
         course_fee: courseFee,
         discount: discountAmount,
-        discount_reason: discountReason,
+        discount_reason: discountAmount > 0 ? discountReason.trim() : undefined,
+        institute_id: instituteId,
+        institute_name: selectedInst?.name || undefined,
         payment_plan: 'Full Payment',
         counsellor_id: counsellorId,
         counsellor_name: counsellorName || counsellorMap.get(counsellorId)?.full_name || user.full_name,
@@ -790,9 +897,12 @@ export default function AdmissionsPage() {
       setEmail('');
       setAddress('');
       setDiscount('');
+      setDiscountError('');
       setFeeDueDate('');
       setFeeDueDateError('');
       setDiscountReason('');
+      setDiscountReasonError('');
+      setInstituteError('');
       setCollectInitialPayment(false);
       setInitialPaymentAmount(0);
       setInitialPaymentRef('');
@@ -1685,6 +1795,32 @@ export default function AdmissionsPage() {
                   </p>
                 )}
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Institute / Brand *
+                </label>
+                <select
+                  value={instituteId}
+                  onChange={(e) => {
+                    setInstituteId(e.target.value);
+                    if (instituteError) setInstituteError('');
+                  }}
+                  disabled={!userIsUnrestrictedInstitute && userAllowedInstitutes.length === 1}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold disabled:bg-slate-100"
+                  required
+                >
+                  <option value="">Select institute</option>
+                  {activeInstitutes
+                    .filter((inst) => userIsUnrestrictedInstitute || userAllowedInstitutes.length === 0 || userAllowedInstitutes.includes(inst.id))
+                    .map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.name}
+                      </option>
+                    ))}
+                </select>
+                {instituteError && <p role="alert" className="mt-1 text-xs text-rose-700">{instituteError}</p>}
+              </div>
             </div>
           </div>
 
@@ -1702,22 +1838,46 @@ export default function AdmissionsPage() {
               <Input
                 label="Approved Discount (₹)"
                 type="number"
-                placeholder="Enter approved discount (max 20%)"
+                placeholder="0 (max 20%)"
                 value={discount}
                 min="0"
-                max={Math.floor(courseFee * 0.2)}
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === '') {
                     setDiscount('');
+                    setDiscountError('');
+                    setDiscountReasonError('');
                   } else {
-                    const maxDiscountAllowed = Math.floor(courseFee * 0.2);
+                    const maxDiscountAllowed = Math.floor(courseFee * 20) / 100;
                     const num = Number(val);
-                    if (num < 0) setDiscount(0);
-                    else if (num > maxDiscountAllowed) setDiscount(maxDiscountAllowed);
-                    else setDiscount(num);
+                    if (num < 0) {
+                      setDiscount(0);
+                      setDiscountError('Discount cannot be negative.');
+                    } else {
+                      setDiscount(num);
+                      if (courseFee > 0 && num * 100 > courseFee * 20) {
+                        setDiscountError(
+                          `Manual Course Fee discount cannot exceed 20% (${formatINR(maxDiscountAllowed)}).`
+                        );
+                      } else {
+                        setDiscountError('');
+                      }
+                    }
                   }
                 }}
+                error={discountError}
+              />
+              <Input
+                label={discountAmount > 0 ? 'Discount Reason *' : 'Discount Reason'}
+                type="text"
+                placeholder={discountAmount > 0 ? 'Required reason for manual discount' : 'Optional when discount is ₹0'}
+                value={discountReason}
+                onChange={(e) => {
+                  setDiscountReason(e.target.value);
+                  if (discountReasonError) setDiscountReasonError('');
+                }}
+                required={discountAmount > 0}
+                error={discountReasonError}
               />
               {!isFullPayment && (
                 <div className="space-y-1 md:col-span-2">

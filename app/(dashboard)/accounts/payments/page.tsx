@@ -7,12 +7,14 @@ import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
   actualPaymentDate,
+  BANK_DETAILS_REQUIRED_ERROR,
   doesVerificationReferenceMatch,
   findPotentialDuplicatePayments,
   formatDateDDMMYYYY,
   isValidPaymentReference,
   NEXT_DUE_DATE_ORDER_ERROR,
   PAYMENT_REFERENCE_ERROR,
+  requiresReceivingBankAccount,
   validateNextDueDate,
 } from '@/lib/services/payment-entry-rules';
 import { FileUpload } from '@/components/ui/file-upload';
@@ -51,7 +53,11 @@ import {
 } from '@/types';
 import { formatINR, formatDate, exportToCSV, maskBankAccountId } from '@/lib/utils/formatters';
 import { exportCollectionsToExcel } from '@/lib/utils/excel-export';
-import { getAuthorizedBankAccounts, findBankAccountByHolder, formatBankAccountPresetLabel } from '@/lib/utils/bank-autofill';
+import {
+  getAuthorizedBankAccounts,
+  formatBankAccountPresetLabel,
+  formatPaymentBankDetailsDisplay,
+} from '@/lib/utils/bank-autofill';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import {
   addCalendarMonthsYmd,
@@ -85,6 +91,7 @@ export default function PaymentsPage() {
   const [search, setSearch] = React.useState('');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
   const [feeCategoryFilter, setFeeCategoryFilter] = React.useState<'ALL' | PaymentCategoryCode>('ALL');
+  const [bankFilter, setBankFilter] = React.useState('ALL');
   const [isCollectModalOpen, setIsCollectModalOpen] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [successReceiptId, setSuccessReceiptId] = React.useState<string | null>(null);
@@ -166,19 +173,43 @@ export default function PaymentsPage() {
   const [proofUrl, setProofUrl] = React.useState('');
   const [proofUploading, setProofUploading] = React.useState(false);
 
-  // Bank Details (Institute Receiving Account Presets)
-  const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
-  const initialAccount = authorizedAccounts[0];
-  const [selectedBankAccountId, setSelectedBankAccountId] = React.useState(initialAccount?.id || 'custom');
-  const [bankAccountSearch, setBankAccountSearch] = React.useState('');
-
-  const [ourBankName, setOurBankName] = React.useState(initialAccount?.bank_name || '');
-  const [ourBankAccountName, setOurBankAccountName] = React.useState(initialAccount?.account_holder_name || '');
-  const [ourBankAccountId, setOurBankAccountId] = React.useState(initialAccount?.account_number || '');
-  const [ourUpiDetails, setOurUpiDetails] = React.useState(initialAccount?.upi_id || '');
-  const [bankPreset, setBankPreset] = React.useState<string>(initialAccount?.id || 'custom');
-
   const selectedFee = (store.studentFees || []).find((f) => f.id === selectedFeeId);
+  const selectedStudentInstituteId = React.useMemo(() => {
+    if (!selectedFee) return null;
+    if (selectedFee.institute_id) return selectedFee.institute_id;
+    const stu = (store.students || []).find((s) => s.id === selectedFee.student_id);
+    if (stu?.institute_id) return stu.institute_id;
+    const adm = (store.admissions || []).find(
+      (a) => a.id === stu?.admission_id || a.id === selectedFee.enrollment_id
+    );
+    return adm?.institute_id || null;
+  }, [selectedFee]);
+
+  // Bank Details (Institute Receiving Account Presets from Settings)
+  const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
+  const allBankPresetsForLookup = React.useMemo(
+    () => getAuthorizedBankAccounts(role, { includePending: true, includeArchived: true }),
+    [role]
+  );
+  const modalAuthorizedAccounts = React.useMemo(
+    () => getAuthorizedBankAccounts(role, { instituteId: selectedStudentInstituteId }),
+    [role, selectedStudentInstituteId]
+  );
+
+  const [selectedBankAccountId, setSelectedBankAccountId] = React.useState('');
+  const [ourBankName, setOurBankName] = React.useState('');
+  const [ourBankAccountName, setOurBankAccountName] = React.useState('');
+  const [ourBankAccountId, setOurBankAccountId] = React.useState('');
+  const [ourUpiDetails, setOurUpiDetails] = React.useState('');
+
+  const effectiveSelectedBankAccountId = React.useMemo(
+    () =>
+      selectedBankAccountId && modalAuthorizedAccounts.some((a) => a.id === selectedBankAccountId)
+        ? selectedBankAccountId
+        : '',
+    [modalAuthorizedAccounts, selectedBankAccountId]
+  );
+
   const totalNetPayable = selectedFee?.final_payable ?? 0;
   const previouslyVerifiedPayments = selectedFee?.paid_amount ?? 0;
   const currentOutstanding = selectedFee?.outstanding_amount ?? Math.max(0, totalNetPayable - previouslyVerifiedPayments);
@@ -297,6 +328,31 @@ export default function PaymentsPage() {
     }
   }, [selectedFeeId, selectedFee]);
 
+  const matchesBankFilter = React.useCallback(
+    (p: {
+      payment_mode?: string;
+      our_bank_profile_id?: string;
+      verified_bank_profile_id?: string;
+      our_bank_name?: string;
+      our_bank_account_name?: string;
+      our_bank_account_id?: string;
+      verified_our_bank_name?: string;
+      verified_our_bank_account_name?: string;
+      verified_our_bank_account_id?: string;
+    }) => {
+      if (bankFilter === 'ALL') return true;
+      if (bankFilter === 'CASH') {
+        return p.payment_mode === 'Cash' && !p.our_bank_profile_id && !p.verified_bank_profile_id;
+      }
+      const targetProfileId = p.verified_bank_profile_id || p.our_bank_profile_id;
+      if (targetProfileId && targetProfileId === bankFilter) return true;
+      const preset = allBankPresetsForLookup.find((a) => a.id === bankFilter);
+      if (!preset) return false;
+      return formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup) === formatBankAccountPresetLabel(preset);
+    },
+    [bankFilter, allBankPresetsForLookup]
+  );
+
   const filteredPayments = React.useMemo(() => {
     const base = payments.filter((p) => {
       if (!matchesInstituteFilter(p, instituteFilter)) return false;
@@ -304,6 +360,7 @@ export default function PaymentsPage() {
         const cat = normalizePaymentCategory(p.payment_category || p.fee_category);
         if (cat !== feeCategoryFilter) return false;
       }
+      if (!matchesBankFilter(p)) return false;
       return true;
     });
     if (!search.trim()) return base;
@@ -315,9 +372,10 @@ export default function PaymentsPage() {
         p.transaction_reference?.toLowerCase().includes(q) ||
         p.course_name?.toLowerCase().includes(q) ||
         p.fee_category?.toLowerCase().includes(q) ||
-        p.collected_by_name?.toLowerCase().includes(q)
+        p.collected_by_name?.toLowerCase().includes(q) ||
+        formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup).toLowerCase().includes(q)
     );
-  }, [payments, search, instituteFilter, feeCategoryFilter]);
+  }, [payments, search, instituteFilter, feeCategoryFilter, matchesBankFilter, allBankPresetsForLookup]);
 
   const filteredStudentPayments = React.useMemo(() => {
     const base = studentPayments.filter((p) => {
@@ -326,6 +384,7 @@ export default function PaymentsPage() {
         const cat = normalizePaymentCategory(p.payment_category || p.fee_category);
         if (cat !== feeCategoryFilter) return false;
       }
+      if (!matchesBankFilter(p)) return false;
       return true;
     });
     if (!search.trim()) return base;
@@ -338,9 +397,10 @@ export default function PaymentsPage() {
         p.receipt_number?.toLowerCase().includes(q) ||
         p.transaction_reference?.toLowerCase().includes(q) ||
         p.bank_upi_reference?.toLowerCase().includes(q) ||
-        p.recorded_by_name?.toLowerCase().includes(q)
+        p.recorded_by_name?.toLowerCase().includes(q) ||
+        formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup).toLowerCase().includes(q)
     );
-  }, [studentPayments, search, instituteFilter, feeCategoryFilter]);
+  }, [studentPayments, search, instituteFilter, feeCategoryFilter, matchesBankFilter, allBankPresetsForLookup]);
 
   const { page: centPage, pageSize: centPageSize, setPage: setCentPage, setPageSize: setCentPageSize, resetPage: resetCentPage } = usePagination({ paramPrefix: 'c_' });
   const { page: histPage, pageSize: histPageSize, setPage: setHistPage, setPageSize: setHistPageSize, resetPage: resetHistPage } = usePagination({ paramPrefix: 'h_' });
@@ -352,7 +412,7 @@ export default function PaymentsPage() {
     }
     resetCentPage();
     resetHistPage();
-  }, [search, instituteFilter, feeCategoryFilter, resetCentPage, resetHistPage]);
+  }, [search, instituteFilter, feeCategoryFilter, bankFilter, resetCentPage, resetHistPage]);
   const pagedStudentPayments = React.useMemo(
     () => paginateItems(filteredStudentPayments, centPage, centPageSize),
     [filteredStudentPayments, centPage, centPageSize]
@@ -386,6 +446,14 @@ export default function PaymentsPage() {
     const effectiveAmountPaid = isServerFeeCategory ? computedServerAmount : amount;
     if (!Number.isFinite(effectiveAmountPaid) || effectiveAmountPaid <= 0) {
       setErrorMessage('Please enter a valid payment amount greater than zero.');
+      return;
+    }
+
+    if (
+      requiresReceivingBankAccount(paymentMode) &&
+      (!effectiveSelectedBankAccountId || effectiveSelectedBankAccountId === 'custom')
+    ) {
+      setErrorMessage(BANK_DETAILS_REQUIRED_ERROR);
       return;
     }
 
@@ -437,11 +505,15 @@ export default function PaymentsPage() {
                 server_expiry_date: computedServerExpiryDate || undefined,
               }
             : {}),
-          our_bank_profile_id: paymentMode !== 'Cash' && selectedBankAccountId !== 'custom' ? selectedBankAccountId : undefined,
-          our_bank_name: paymentMode !== 'Cash' ? ourBankName : undefined,
-          our_bank_account_name: paymentMode !== 'Cash' ? ourBankAccountName : undefined,
-          our_bank_account_id: paymentMode !== 'Cash' ? ourBankAccountId : undefined,
-          our_upi_details: (paymentMode === 'UPI' || ourUpiDetails) ? ourUpiDetails : undefined,
+          our_bank_profile_id: effectiveSelectedBankAccountId
+            ? effectiveSelectedBankAccountId
+            : paymentMode === 'Cash'
+            ? undefined
+            : '',
+          our_bank_name: effectiveSelectedBankAccountId ? ourBankName : undefined,
+          our_bank_account_name: effectiveSelectedBankAccountId ? ourBankAccountName : undefined,
+          our_bank_account_id: effectiveSelectedBankAccountId ? ourBankAccountId : undefined,
+          our_upi_details: (paymentMode === 'UPI' || ourUpiDetails) && effectiveSelectedBankAccountId ? ourUpiDetails : undefined,
         },
         user.id,
         (role as any) || (user.role as any) || 'counsellor'
@@ -457,6 +529,11 @@ export default function PaymentsPage() {
       setProofUrl('');
       setBankUpiRef('');
       setNotes('');
+      setSelectedBankAccountId('');
+      setOurBankName('');
+      setOurBankAccountName('');
+      setOurBankAccountId('');
+      setOurUpiDetails('');
       loadData();
 
       if (paymentRec.verification_status === 'Verified') {
@@ -604,11 +681,23 @@ export default function PaymentsPage() {
   };
 
   const handleExport = () => {
-    exportToCSV('payment_collections', payments);
+    const safeRows = filteredPayments.map((p) => ({
+      'Receipt Number': p.receipt_number || 'Pending Clearance',
+      'Student Name': p.student_name,
+      Course: p.course_name || '—',
+      'Amount (INR)': p.amount,
+      'Payment Mode': p.payment_mode,
+      'Bank Details': formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup),
+      'Reference / Txn ID': p.transaction_reference || '—',
+      'Payment Date': p.payment_date,
+      Status: p.status === 'Success' ? 'Cleared' : p.status,
+      'Collected By': p.collected_by_name || 'Staff',
+    }));
+    exportToCSV('payment_collections', safeRows);
   };
 
   const handleExportExcel = () => {
-    exportCollectionsToExcel(payments);
+    exportCollectionsToExcel(filteredPayments);
   };
 
   const pendingVerificationCount = studentPayments.filter(
@@ -789,6 +878,20 @@ export default function PaymentsPage() {
               <option value="SERVER_FEE">Server Fee</option>
               <option value="REJOINING_FEE">Rejoining Fee</option>
             </select>
+            <select
+              aria-label="Filter by Bank Details"
+              value={bankFilter}
+              onChange={(e) => setBankFilter(e.target.value)}
+              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1] max-w-[260px]"
+            >
+              <option value="ALL">All Bank Details</option>
+              <option value="CASH">Cash Counter (No Bank)</option>
+              {authorizedAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {formatBankAccountPresetLabel(acc)}
+                </option>
+              ))}
+            </select>
             <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
           </div>
         </div>
@@ -842,6 +945,7 @@ export default function PaymentsPage() {
                     <th className="px-4 py-3">Fee Category</th>
                     <th className="px-4 py-3 text-right">Amount Paid</th>
                     <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3">Bank Details</th>
                     <th className="px-4 py-3">Txn / UTR Reference</th>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Recorded By</th>
@@ -853,7 +957,7 @@ export default function PaymentsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredStudentPayments.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={11} className="px-4 py-8 text-center text-slate-400">
                         No centralized payment records match your filter criteria.
                       </td>
                     </tr>
@@ -888,6 +992,12 @@ export default function PaymentsPage() {
 
                           <td className="px-4 py-3">
                             <Badge variant="outline">{p.payment_mode}</Badge>
+                          </td>
+
+                          <td className="px-4 py-3 text-slate-700 font-medium">
+                            <span className="block max-w-[220px] truncate" title={formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup)}>
+                              {formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup)}
+                            </span>
                           </td>
 
                           <td className="px-4 py-3 font-mono text-slate-600">
@@ -1040,6 +1150,7 @@ export default function PaymentsPage() {
                       <th className="px-4 py-3">Course</th>
                       <th className="px-4 py-3">Amount</th>
                       <th className="px-4 py-3">Mode</th>
+                      <th className="px-4 py-3">Bank Details</th>
                       <th className="px-4 py-3">Reference / Txn ID</th>
                       <th className="px-4 py-3">Payment Date</th>
                       <th className="px-4 py-3">Status</th>
@@ -1050,7 +1161,7 @@ export default function PaymentsPage() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredPayments.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={11} className="px-4 py-8 text-center text-slate-400">
                           No historical payment transactions match your filter criteria.
                         </td>
                       </tr>
@@ -1091,6 +1202,11 @@ export default function PaymentsPage() {
                               <Badge variant={p.payment_mode === 'Payment Gateway' ? 'default' : 'outline'}>
                                 {p.payment_mode}
                               </Badge>
+                            </td>
+                            <td className="px-4 py-3 text-slate-700 font-medium">
+                              <span className="block max-w-[220px] truncate" title={formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup)}>
+                                {formatPaymentBankDetailsDisplay(p, allBankPresetsForLookup)}
+                              </span>
                             </td>
                             <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
                               {p.transaction_reference || '—'}
@@ -1309,6 +1425,16 @@ export default function PaymentsPage() {
                 const newFeeId = e.target.value;
                 setSelectedFeeId(newFeeId);
                 const newFee = (store.studentFees || []).find((f) => f.id === newFeeId);
+                const newStu = newFee ? (store.students || []).find((s) => s.id === newFee.student_id) : undefined;
+                const newInst = newFee?.institute_id || newStu?.institute_id || null;
+                const nextAccounts = getAuthorizedBankAccounts(role, { instituteId: newInst });
+                if (selectedBankAccountId && !nextAccounts.some((a) => a.id === selectedBankAccountId)) {
+                  setSelectedBankAccountId('');
+                  setOurBankName('');
+                  setOurBankAccountName('');
+                  setOurBankAccountId('');
+                  setOurUpiDetails('');
+                }
                 if (newFee && safeAmount(amount) >= newFee.outstanding_amount) {
                   setNextDueDate('');
                   setNextDueDateError(null);
@@ -1488,118 +1614,93 @@ export default function PaymentsPage() {
             </div>
           </div>
 
-          {paymentMode !== 'Cash' && (
-            <PaymentReferenceField
-              id="payments-collect-ref"
-              label="Transaction / UTR Ref – Last 5 Digits"
-              value={txnRef}
-              onChange={setTxnRef}
-              required
-              duplicatePayments={findPotentialDuplicatePayments(store.studentPayments || [], {
-                reference: txnRef,
-                amount,
-                paymentDate: date,
-                receivingBankAccount:
-                  selectedBankAccountId !== 'custom'
-                    ? selectedBankAccountId
-                    : ourBankAccountId || ourBankName,
-              })}
+          {/* Bank Details Dropdown immediately below Payment Mode and Payment Date */}
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label
+                htmlFor="record-payment-bank-details"
+                className="font-semibold text-xs text-slate-800 block"
+              >
+                Bank Details {requiresReceivingBankAccount(paymentMode) ? '*' : '(Optional for Cash)'}
+                <span className="block text-[10px] font-normal text-slate-500">
+                  Active Settings bank accounts authorized for the student&apos;s institute
+                </span>
+              </label>
+            </div>
+            <BankAccountSearchableDropdown
+              id="record-payment-bank-details"
+              title="Bank Details"
+              accounts={modalAuthorizedAccounts}
+              selectedId={effectiveSelectedBankAccountId}
+              mode="fee-collection"
+              allowCustom={false}
+              allowClear={!requiresReceivingBankAccount(paymentMode)}
+              placeholder={
+                requiresReceivingBankAccount(paymentMode)
+                  ? 'Select Bank Details (Holder — Bank — XXXX1140)...'
+                  : 'Optional for Cash — Select Bank Details...'
+              }
+              onClear={() => {
+                setSelectedBankAccountId('');
+                setOurBankName('');
+                setOurBankAccountName('');
+                setOurBankAccountId('');
+                setOurUpiDetails('');
+              }}
+              onSelect={(acc) => {
+                if (acc === 'custom') return;
+                setSelectedBankAccountId(acc.id);
+                setOurBankName(acc.bank_name);
+                setOurBankAccountName(acc.account_holder_name);
+                setOurBankAccountId(acc.account_number);
+                setOurUpiDetails(acc.upi_id || '');
+              }}
             />
-          )}
+            {modalAuthorizedAccounts.length === 0 && (
+              <p className="text-[11px] text-amber-700">
+                No active verified bank accounts found in Settings for this student&apos;s institute.
+              </p>
+            )}
+            {effectiveSelectedBankAccountId && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2 bg-white rounded border border-slate-200 text-[11px]">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Account Holder</span>
+                  <span className="font-semibold text-slate-800">{ourBankAccountName}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Bank Name</span>
+                  <span className="font-semibold text-slate-800">{ourBankName}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Masked Account</span>
+                  <span className="font-mono text-slate-700">{maskBankAccountId(ourBankAccountId)}</span>
+                </div>
+              </div>
+            )}
+          </div>
 
           {paymentMode !== 'Cash' && (
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-xs text-slate-800 block">
-                    Bank Details
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    Institute receiving account details for reconciliation
-                  </span>
-                </div>
-                <div className="w-full sm:w-80">
-                  <BankAccountSearchableDropdown
-                    accounts={authorizedAccounts}
-                    selectedId={selectedBankAccountId}
-                    mode="fee-collection"
-                    onSelect={(acc) => {
-                      // Clear old account-specific values before populating new selection
-                      setOurBankName('');
-                      setOurBankAccountName('');
-                      setOurBankAccountId('');
-                      setOurUpiDetails('');
-                      if (acc === 'custom') {
-                        setSelectedBankAccountId('custom');
-                        setBankPreset('custom');
-                      } else {
-                        setSelectedBankAccountId(acc.id);
-                        setBankPreset(acc.id);
-                        setOurBankName(acc.bank_name);
-                        setOurBankAccountName(acc.account_holder_name);
-                        setOurBankAccountId(acc.account_number);
-                        setOurUpiDetails(acc.upi_id || '');
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <Input
-                    label="Our Bank Name *"
-                    placeholder="e.g. HDFC Bank"
-                    value={ourBankName}
-                    onChange={(e) => {
-                      setOurBankName(e.target.value);
-                      setSelectedBankAccountId('custom');
-                      setBankPreset('custom');
-                    }}
-                    required
-                  />
-                </div>
-                <div>
-                  <Input
-                    label="Our Bank Account Name / Holder *"
-                    placeholder="e.g. Katari Charitha"
-                    value={ourBankAccountName}
-                    onChange={(e) => {
-                      setOurBankAccountName(e.target.value);
-                      setSelectedBankAccountId('custom');
-                      setBankPreset('custom');
-                    }}
-                    required
-                  />
-                </div>
-                <div>
-                  <Input
-                    label="Our Bank Account ID / Number *"
-                    type="text"
-                    placeholder="e.g. 50100 76776 1140"
-                    value={ourBankAccountId}
-                    onChange={(e) => {
-                      setOurBankAccountId(e.target.value);
-                      setSelectedBankAccountId('custom');
-                      setBankPreset('custom');
-                    }}
-                    required
-                  />
-                </div>
-                <div>
-                  <Input
-                    label="Our UPI Details"
-                    type="text"
-                    placeholder="e.g. 9550499661-2@ybl (Optional)"
-                    value={ourUpiDetails}
-                    onChange={(e) => {
-                      setOurUpiDetails(e.target.value);
-                      setSelectedBankAccountId('custom');
-                      setBankPreset('custom');
-                    }}
-                  />
-                </div>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <PaymentReferenceField
+                id="payments-collect-ref"
+                label="Transaction / UTR Ref – Last 5 Digits"
+                value={txnRef}
+                onChange={setTxnRef}
+                required
+                duplicatePayments={findPotentialDuplicatePayments(store.studentPayments || [], {
+                  reference: txnRef,
+                  amount,
+                  paymentDate: date,
+                  receivingBankAccount:
+                    selectedBankAccountId || ourBankAccountId || ourBankName,
+                })}
+              />
+              <Input
+                label="Bank / UPI App Reference"
+                placeholder="e.g. HDFC Bank UPI / GPay App Ref"
+                value={bankUpiRef}
+                onChange={(e) => setBankUpiRef(e.target.value)}
+              />
             </div>
           )}
 

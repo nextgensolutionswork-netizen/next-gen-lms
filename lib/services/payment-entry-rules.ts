@@ -32,8 +32,19 @@ export function doesVerificationReferenceMatch(
   return cleanEntered.replace(/\s+/g, '').toUpperCase() === cleanStored.replace(/\s+/g, '').toUpperCase();
 }
 
+export const BANK_REQUIRED_PAYMENT_MODES = ['UPI', 'Bank Transfer', 'Cheque'] as const;
+export const BANK_DETAILS_REQUIRED_ERROR =
+  'Please select an active authorized Bank Details account for UPI, Bank Transfer, and Cheque payments.';
+
 export function requiresTransactionReference(paymentMode?: string | null): boolean {
   return Boolean(paymentMode && paymentMode !== 'Cash');
+}
+
+export function requiresReceivingBankAccount(paymentMode?: string | null): boolean {
+  return Boolean(
+    paymentMode &&
+      (BANK_REQUIRED_PAYMENT_MODES as readonly string[]).includes(paymentMode)
+  );
 }
 
 export function actualPaymentDate(now = new Date()): string {
