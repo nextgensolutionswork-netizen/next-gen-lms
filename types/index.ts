@@ -8,6 +8,7 @@ export type UserRole =
   | 'placement_coordinator'
   | 'support'
   | 'onboarding_team'
+  | 'consultant'
   | 'student';
 
 export interface UserProfile {
@@ -95,7 +96,9 @@ export type Permission =
   | 'onboarding:write'
   | 'onboarding:assign'
   | 'onboarding:activate'
-  | 'onboarding:complete';
+  | 'onboarding:complete'
+  | 'mock_interviews:read'
+  | 'mock_interviews:write';
 
 export type LeadStage =
   | 'New'
@@ -1846,6 +1849,33 @@ export interface LegacyBackfillResult {
   created_case_numbers: string[];
   message: string;
 }
+
+export type MockInterviewStatus =
+  | 'Pending'
+  | 'Scheduled'
+  | 'Cleared'
+  | 'Not Cleared'
+  | 'Absent';
+
+export interface ModuleMockInterview {
+  id: string;
+  tenant_id?: string;
+  student_id: string;
+  course_id: string;
+  module_id: string;
+  batch_id?: string | null;
+  attempt_number: number;
+  status: MockInterviewStatus;
+  score?: number | null;
+  remarks: string;
+  internal_notes?: string | null;
+  interview_date: string;
+  evaluated_by?: string | null;
+  evaluated_by_name?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 

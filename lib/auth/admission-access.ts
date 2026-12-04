@@ -295,6 +295,7 @@ export const STUDENT_DIRECTORY_ROLES = [
   'placement_coordinator',
   'support',
   'onboarding_team',
+  'consultant',
   'counsellor_lead',
   'counsellor',
   'student',

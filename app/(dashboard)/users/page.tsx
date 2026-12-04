@@ -533,6 +533,7 @@ export default function UsersPage() {
               <option value="placement_coordinator">Placement Head</option>
               <option value="support">Academic Support</option>
               <option value="onboarding_team">Onboarding Team</option>
+              <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student</option>
             </select>
 
@@ -610,10 +611,10 @@ export default function UsersPage() {
                               u.role === 'super_admin'
                                 ? 'default'
                                 : u.role === 'accountant'
-                                ? 'warning'
-                                : u.role === 'trainer'
-                                ? 'info'
-                                : 'secondary'
+                                  ? 'warning'
+                                  : u.role === 'trainer'
+                                    ? 'info'
+                                    : 'secondary'
                             }
                             className="capitalize font-medium text-[11px]"
                           >
@@ -633,6 +634,8 @@ export default function UsersPage() {
                             <span className="text-cyan-700 font-medium text-xs">Academic Doubts & Helpdesk Lead</span>
                           ) : u.role === 'onboarding_team' ? (
                             <span className="text-teal-700 font-medium text-xs">Student Onboarding & LMS Activation</span>
+                          ) : u.role === 'consultant' ? (
+                            <span className="text-indigo-700 font-medium text-xs">Module Mock Interviews & Student Tracking</span>
                           ) : u.role === 'placement_coordinator' ? (
                             <span className="text-purple-700 font-medium text-xs">Job Openings & Placements</span>
                           ) : u.role === 'counsellor' ? (
@@ -648,23 +651,21 @@ export default function UsersPage() {
                             type="button"
                             onClick={() => canManageUsers && handleToggleActive(u)}
                             disabled={!canManageUsers || u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase() || (currentRole !== 'super_admin' && u.role === 'super_admin')}
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all ${
-                              u.is_active
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold transition-all ${u.is_active
                                 ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                                 : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
-                            } ${
-                              !canManageUsers || u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase() || (currentRole !== 'super_admin' && u.role === 'super_admin')
+                              } ${!canManageUsers || u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase() || (currentRole !== 'super_admin' && u.role === 'super_admin')
                                 ? 'opacity-80 cursor-default'
                                 : 'cursor-pointer hover:shadow-xs'
-                            }`}
+                              }`}
                             title={
                               currentRole !== 'super_admin' && u.role === 'super_admin'
                                 ? 'Super Administrator accounts can only be managed by Super Administrators'
                                 : u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase()
-                                ? 'Cannot deactivate your own active session'
-                                : canManageUsers
-                                ? (u.is_active ? 'Click to deactivate user' : 'Click to activate user')
-                                : undefined
+                                  ? 'Cannot deactivate your own active session'
+                                  : canManageUsers
+                                    ? (u.is_active ? 'Click to deactivate user' : 'Click to activate user')
+                                    : undefined
                             }
                           >
                             <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${u.is_active ? 'bg-emerald-600' : 'bg-rose-600'}`} />
@@ -677,11 +678,10 @@ export default function UsersPage() {
                             <button
                               onClick={() => openEditModal(u)}
                               disabled={currentRole !== 'super_admin' && u.role === 'super_admin'}
-                              className={`p-1 rounded ${
-                                currentRole !== 'super_admin' && u.role === 'super_admin'
+                              className={`p-1 rounded ${currentRole !== 'super_admin' && u.role === 'super_admin'
                                   ? 'text-slate-300 cursor-not-allowed'
                                   : 'text-slate-600 hover:text-blue-600 hover:bg-slate-100'
-                              }`}
+                                }`}
                               title={
                                 currentRole !== 'super_admin' && u.role === 'super_admin'
                                   ? 'Super Administrator accounts can only be edited by Super Administrators'
@@ -694,11 +694,10 @@ export default function UsersPage() {
                             <button
                               onClick={() => openResetModal(u)}
                               disabled={currentRole !== 'super_admin' && u.role === 'super_admin'}
-                              className={`p-1 rounded ${
-                                currentRole !== 'super_admin' && u.role === 'super_admin'
+                              className={`p-1 rounded ${currentRole !== 'super_admin' && u.role === 'super_admin'
                                   ? 'text-slate-300 cursor-not-allowed'
                                   : 'text-blue-600 hover:text-blue-800 hover:bg-blue-50'
-                              }`}
+                                }`}
                               title={
                                 currentRole !== 'super_admin' && u.role === 'super_admin'
                                   ? 'Super Administrator credentials can only be reset by Super Administrators'
@@ -711,23 +710,21 @@ export default function UsersPage() {
                             <button
                               onClick={() => handleToggleActive(u)}
                               disabled={u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase() || (currentRole !== 'super_admin' && u.role === 'super_admin')}
-                              className={`p-1 rounded ${
-                                currentRole !== 'super_admin' && u.role === 'super_admin'
+                              className={`p-1 rounded ${currentRole !== 'super_admin' && u.role === 'super_admin'
                                   ? 'text-slate-300 cursor-not-allowed'
                                   : u.is_active
-                                  ? 'text-emerald-600 hover:text-rose-600 hover:bg-rose-50'
-                                  : 'text-rose-600 hover:text-emerald-600 hover:bg-emerald-50'
-                              } ${
-                                u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase()
+                                    ? 'text-emerald-600 hover:text-rose-600 hover:bg-rose-50'
+                                    : 'text-rose-600 hover:text-emerald-600 hover:bg-emerald-50'
+                                } ${u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase()
                                   ? 'opacity-40 cursor-not-allowed'
                                   : ''
-                              }`}
+                                }`}
                               title={
                                 u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email?.toLowerCase()
                                   ? 'Cannot deactivate your own active session'
                                   : u.is_active
-                                  ? 'Deactivate User'
-                                  : 'Activate User'
+                                    ? 'Deactivate User'
+                                    : 'Activate User'
                               }
                               aria-label={u.is_active ? `Deactivate ${u.full_name}` : `Activate ${u.full_name}`}
                             >
@@ -815,6 +812,7 @@ export default function UsersPage() {
               <option value="counsellor_lead">Counsellor Lead</option>
               <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Admissions)</option>
               <option value="placement_coordinator">Placement Coordinator</option>
+              <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>
             </select>
             {(editingUser?.id === currentUser?.id || editingUser?.email?.toLowerCase() === currentUser?.email?.toLowerCase()) && (
@@ -865,11 +863,10 @@ export default function UsersPage() {
             <button
               type="button"
               onClick={() => { setResetTab('link'); setDispatchSuccessMsg(null); }}
-              className={`pb-2.5 px-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${
-                resetTab === 'link'
+              className={`pb-2.5 px-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${resetTab === 'link'
                   ? 'border-[#0A6ED1] text-[#0A6ED1]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               <Send className="h-3.5 w-3.5" />
               <span>Trigger Reset Link</span>
@@ -877,11 +874,10 @@ export default function UsersPage() {
             <button
               type="button"
               onClick={() => { setResetTab('password'); setDispatchSuccessMsg(null); }}
-              className={`pb-2.5 px-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${
-                resetTab === 'password'
+              className={`pb-2.5 px-3 text-xs font-semibold flex items-center space-x-1.5 border-b-2 transition-colors ${resetTab === 'password'
                   ? 'border-[#0A6ED1] text-[#0A6ED1]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               <Key className="h-3.5 w-3.5" />
               <span>Assign Temp Password</span>
@@ -1075,6 +1071,7 @@ export default function UsersPage() {
               <option value="counsellor_lead">Counsellor Lead</option>
               <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Admissions)</option>
               <option value="placement_coordinator">Placement Coordinator</option>
+              <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>
             </select>
           </div>

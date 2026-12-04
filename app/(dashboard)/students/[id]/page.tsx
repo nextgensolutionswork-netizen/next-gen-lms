@@ -65,6 +65,7 @@ import {
 } from '@/lib/utils/payment-categories';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch } from '@/lib/services/academics-service';
+import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { issueCertificate } from '@/lib/services/certificate-service';
 import { PaymentMethod } from '@/types';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
@@ -81,6 +82,7 @@ export default function StudentDetailsPage() {
     | 'attendance'
     | 'assignments'
     | 'assessments'
+    | 'mock_interviews'
     | 'payments'
     | 'receipts'
     | 'finance'
@@ -729,6 +731,7 @@ export default function StudentDetailsPage() {
     { id: 'attendance', label: 'Attendance' },
     { id: 'assignments', label: 'Assignments' },
     { id: 'assessments', label: 'Assessments' },
+    { id: 'mock_interviews', label: 'Mock Interviews' },
     { id: 'payments', label: 'Payments' },
     { id: 'receipts', label: 'Receipts' },
     { id: 'finance', label: 'Finance & Ledger' },
@@ -1732,6 +1735,17 @@ export default function StudentDetailsPage() {
             </table>
           </CardContent>
         </Card>
+      )}
+
+      {/* Tab 6b: Module Mock Interviews */}
+      {activeTab === 'mock_interviews' && (
+        <StudentMockInterviewsCard
+          studentId={student.id}
+          studentName={student.full_name}
+          courseId={student.course_id}
+          batchId={student.batch_id}
+          canEvaluate={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        />
       )}
 
       {/* Tab 7: Payments */}

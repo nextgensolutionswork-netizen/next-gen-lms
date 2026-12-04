@@ -86,6 +86,7 @@ import {
   QuizAttempt,
   Payment,
   Receipt,
+  ModuleMockInterview,
 } from '@/types';
 import { formatINR, formatDate, formatDateTime } from '@/lib/utils/formatters';
 
@@ -205,6 +206,25 @@ export default function StudentPortalPage() {
 
   // Lesson Prerequisite Toast Notice
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+
+  // Module-Wise Mock Interviews
+  const [moduleMockInterviews, setModuleMockInterviews] = React.useState<ModuleMockInterview[]>([]);
+
+  React.useEffect(() => {
+    if (!student?.id) return;
+    let active = true;
+    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(student.id)}`, { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.interviews)) {
+          setModuleMockInterviews(data.interviews);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [student?.id]);
 
   React.useEffect(() => {
     if (toastMessage) {
@@ -1729,6 +1749,109 @@ export default function StudentPortalPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Module-Wise Mock Interviews Card */}
+        <Card className="border border-slate-200 shadow-sm overflow-hidden">
+          <CardHeader className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm sm:text-base font-bold text-white flex items-center space-x-2">
+                  <span>Module Mock Interviews</span>
+                  <span className="text-[10px] bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 px-2 py-0.5 rounded-full font-semibold">
+                    Post-Module Evaluation
+                  </span>
+                </CardTitle>
+                <p className="text-xs text-indigo-200 mt-1">
+                  Track your mock interview clearance status and consultant feedback after completing each module.
+                </p>
+              </div>
+              <div className="text-xs bg-white/10 px-3 py-1.5 rounded-lg font-semibold">
+                {
+                  modules.filter((m) => {
+                    const latest = moduleMockInterviews
+                      .filter((i) => i.module_id === m.id)
+                      .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1))[0];
+                    return latest?.status === 'Cleared';
+                  }).length
+                }{' '}
+                / {modules.length} Modules Cleared
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4">
+            {modules.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-4">No course modules available yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {modules
+                  .slice()
+                  .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
+                  .map((mod) => {
+                    const modAttempts = moduleMockInterviews
+                      .filter((i) => i.module_id === mod.id)
+                      .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1));
+                    const latest = modAttempts[0] || null;
+                    const status = latest?.status || 'Pending';
+
+                    return (
+                      <div
+                        key={mod.id}
+                        className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-slate-800">
+                              Module {mod.order_index}: {mod.title}
+                            </span>
+                            <Badge
+                              variant={
+                                status === 'Cleared'
+                                  ? 'success'
+                                  : status === 'Not Cleared'
+                                  ? 'danger'
+                                  : status === 'Scheduled'
+                                  ? 'info'
+                                  : status === 'Absent'
+                                  ? 'warning'
+                                  : 'secondary'
+                              }
+                            >
+                              {status}
+                            </Badge>
+                            {latest?.score !== null && latest?.score !== undefined && (
+                              <span className="text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded">
+                                Score: {latest.score}/100
+                              </span>
+                            )}
+                            {modAttempts.length > 0 && (
+                              <span className="text-[10px] text-slate-500">
+                                Attempt #{latest.attempt_number}
+                              </span>
+                            )}
+                          </div>
+                          {latest?.remarks ? (
+                            <p className="text-xs text-slate-600">{latest.remarks}</p>
+                          ) : (
+                            <p className="text-xs text-slate-400 italic">
+                              Mock interview will be scheduled after module completion.
+                            </p>
+                          )}
+                        </div>
+                        {latest?.interview_date && (
+                          <div className="text-[11px] text-slate-500 shrink-0 text-right">
+                            <div>{formatDate(latest.interview_date)}</div>
+                            {latest.evaluated_by_name && (
+                              <div className="text-[10px] text-slate-400">By {latest.evaluated_by_name}</div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </CardContent>

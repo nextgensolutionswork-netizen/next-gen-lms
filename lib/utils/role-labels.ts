@@ -11,6 +11,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   placement_coordinator: 'Placement Coordinator',
   support: 'Support',
   onboarding_team: 'Onboarding Team',
+  consultant: 'Consultant',
   student: 'Student',
 };
 

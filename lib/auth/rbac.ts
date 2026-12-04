@@ -68,6 +68,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'onboarding:assign',
     'onboarding:activate',
     'onboarding:complete',
+    'mock_interviews:read',
+    'mock_interviews:write',
   ],
   admin: [
     'users:read',
@@ -119,6 +121,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'onboarding:assign',
     'onboarding:activate',
     'onboarding:complete',
+    'mock_interviews:read',
+    'mock_interviews:write',
   ],
   accountant: [
     'accounts:read',
@@ -163,6 +167,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'doubts:write',
     'doubts:resolve',
     'support:reply',
+    'mock_interviews:read',
+    'mock_interviews:write',
   ],
   placement_coordinator: [
     'placements:read',
@@ -172,6 +178,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'students:read',
     'certificates:read',
     'certificates:issue',
+    'mock_interviews:read',
+    'mock_interviews:write',
   ],
   support: [
     'doubts:read',
@@ -193,6 +201,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'courses:read',
     'batches:read',
   ],
+  consultant: [
+    'students:read',
+    'courses:read',
+    'batches:read',
+    'attendance:read',
+    'assignments:read',
+    'assessments:read',
+    'mock_interviews:read',
+    'mock_interviews:write',
+  ],
   student: [
     'courses:read',
     'schedule:read',
@@ -204,6 +222,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'placements:read',
     'doubts:read',
     'doubts:write',
+    'mock_interviews:read',
   ],
 };
 
@@ -326,6 +345,7 @@ export const DEFAULT_ROLE_ROUTES: Record<UserRole, string> = {
   placement_coordinator: '/placement',
   support: '/support',
   onboarding_team: '/onboarding',
+  consultant: '/academics/mock-interviews',
   student: '/portal',
 };
 

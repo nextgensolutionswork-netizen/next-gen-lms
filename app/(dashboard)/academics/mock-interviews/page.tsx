@@ -1,0 +1,705 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import {
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Search,
+  Plus,
+  History,
+  BookOpen,
+  Users,
+  MessageSquare,
+  Award,
+  RefreshCw,
+} from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
+import { store } from '@/lib/services/data-store';
+import { useAuth } from '@/components/providers/auth-provider';
+import { formatDate, formatDateTime } from '@/lib/utils/formatters';
+import { matchesBatchId, matchesCourseId } from '@/lib/services/academics-service';
+import type { MockInterviewStatus, ModuleMockInterview, Student } from '@/types';
+
+const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | 'warning' | 'info' | 'secondary'> = {
+  Cleared: 'success',
+  'Not Cleared': 'danger',
+  Scheduled: 'info',
+  Absent: 'warning',
+  Pending: 'secondary',
+};
+
+export default function ModuleMockInterviewsPage() {
+  const { user } = useAuth();
+  const [interviews, setInterviews] = React.useState<ModuleMockInterview[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const courses = React.useMemo(() => store.courses || [], []);
+  const batches = React.useMemo(() => store.batches || [], []);
+  const allModules = React.useMemo(() => store.modules || [], []);
+  const allLessons = React.useMemo(() => store.lessons || [], []);
+  const allLessonProgress = React.useMemo(() => store.lessonProgress || [], []);
+  const allStudents = React.useMemo(() => store.students || [], []);
+
+  const [selectedCourseId, setSelectedCourseId] = React.useState<string>('');
+  const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
+  const [selectedModuleId, setSelectedModuleId] = React.useState<string>('');
+  const [statusFilter, setStatusFilter] = React.useState<string>('All');
+  const [search, setSearch] = React.useState('');
+
+  // Evaluation Modal state
+  const [evalModalOpen, setEvalModalOpen] = React.useState(false);
+  const [evalTarget, setEvalTarget] = React.useState<{
+    student: Student;
+    moduleId: string;
+    moduleTitle: string;
+  } | null>(null);
+  const [evalStatus, setEvalStatus] = React.useState<MockInterviewStatus>('Cleared');
+  const [evalScore, setEvalScore] = React.useState<string>('');
+  const [evalDate, setEvalDate] = React.useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [evalRemarks, setEvalRemarks] = React.useState<string>('');
+  const [evalInternalNotes, setEvalInternalNotes] = React.useState<string>('');
+  const [submitting, setSubmitting] = React.useState(false);
+  const [formError, setFormError] = React.useState<string>('');
+
+  // History Modal state
+  const [historyModalOpen, setHistoryModalOpen] = React.useState(false);
+  const [historyTarget, setHistoryTarget] = React.useState<{
+    student: Student;
+    moduleTitle: string;
+    records: ModuleMockInterview[];
+  } | null>(null);
+
+  const loadInterviews = React.useCallback(async () => {
+    try {
+      setRefreshing(true);
+      const res = await fetch('/api/academics/mock-interviews', { cache: 'no-store' });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.interviews)) {
+        setInterviews(data.interviews);
+      }
+    } catch (err) {
+      console.error('Failed to load mock interviews:', err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadInterviews();
+  }, [loadInterviews]);
+
+  // Initialize default course & module selection
+  React.useEffect(() => {
+    if (!selectedCourseId && courses.length > 0) {
+      setSelectedCourseId(courses[0].id);
+    }
+  }, [courses, selectedCourseId]);
+
+  const filteredBatches = React.useMemo(() => {
+    if (!selectedCourseId) return batches;
+    return batches.filter((b) => matchesCourseId(b.course_id, selectedCourseId));
+  }, [batches, selectedCourseId]);
+
+  const filteredModules = React.useMemo(() => {
+    if (!selectedCourseId) return allModules;
+    return allModules
+      .filter((m) => matchesCourseId(m.course_id, selectedCourseId))
+      .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+  }, [allModules, selectedCourseId]);
+
+  React.useEffect(() => {
+    if (filteredModules.length > 0 && !filteredModules.some((m) => m.id === selectedModuleId)) {
+      setSelectedModuleId(filteredModules[0].id);
+    } else if (filteredModules.length === 0) {
+      setSelectedModuleId('');
+    }
+  }, [filteredModules, selectedModuleId]);
+
+  React.useEffect(() => {
+    if (selectedBatchId && !filteredBatches.some((b) => b.id === selectedBatchId)) {
+      setSelectedBatchId('');
+    }
+  }, [filteredBatches, selectedBatchId]);
+
+  const getModuleCompletionPct = React.useCallback(
+    (studentId: string, moduleId: string) => {
+      const moduleLessons = allLessons.filter((l) => l.module_id === moduleId);
+      if (moduleLessons.length === 0) return 0;
+      const completed = moduleLessons.filter((l) =>
+        allLessonProgress.some((p) => p.student_id === studentId && p.lesson_id === l.id && p.is_completed)
+      ).length;
+      return Math.round((completed / moduleLessons.length) * 100);
+    },
+    [allLessons, allLessonProgress]
+  );
+
+  const rosterRows = React.useMemo(() => {
+    let students = allStudents.filter((s) => s.status !== 'Dropped');
+    if (selectedCourseId) {
+      students = students.filter((s) => matchesCourseId(s.course_id, selectedCourseId));
+    }
+    if (selectedBatchId) {
+      students = students.filter((s) => matchesBatchId(s.batch_id, selectedBatchId));
+    }
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      students = students.filter(
+        (s) =>
+          s.full_name.toLowerCase().includes(q) ||
+          s.student_code.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q)
+      );
+    }
+
+    return students
+      .map((student) => {
+        const moduleRecords = interviews
+          .filter((i) => i.student_id === student.id && (!selectedModuleId || i.module_id === selectedModuleId))
+          .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1));
+
+        const latest = moduleRecords[0] || null;
+        const effectiveStatus: MockInterviewStatus = latest?.status || 'Pending';
+        const modulePct = selectedModuleId ? getModuleCompletionPct(student.id, selectedModuleId) : student.course_progress || 0;
+        const batchName = batches.find((b) => matchesBatchId(student.batch_id, b.id))?.batch_name || 'Unassigned';
+
+        return {
+          student,
+          batchName,
+          modulePct,
+          latest,
+          attemptsCount: moduleRecords.length,
+          allRecords: moduleRecords,
+          effectiveStatus,
+        };
+      })
+      .filter((row) => statusFilter === 'All' || row.effectiveStatus === statusFilter);
+  }, [
+    allStudents,
+    selectedCourseId,
+    selectedBatchId,
+    selectedModuleId,
+    search,
+    interviews,
+    statusFilter,
+    getModuleCompletionPct,
+    batches,
+  ]);
+
+  const kpis = React.useMemo(() => {
+    const total = rosterRows.length;
+    const cleared = rosterRows.filter((r) => r.effectiveStatus === 'Cleared').length;
+    const notCleared = rosterRows.filter((r) => r.effectiveStatus === 'Not Cleared').length;
+    const pending = rosterRows.filter((r) => r.effectiveStatus === 'Pending' || r.effectiveStatus === 'Scheduled').length;
+    return { total, cleared, notCleared, pending };
+  }, [rosterRows]);
+
+  const openEvalModal = (student: Student) => {
+    const mod = filteredModules.find((m) => m.id === selectedModuleId);
+    if (!mod) return;
+    setEvalTarget({ student, moduleId: mod.id, moduleTitle: mod.title });
+    setEvalStatus('Cleared');
+    setEvalScore('');
+    setEvalDate(new Date().toISOString().slice(0, 10));
+    setEvalRemarks('');
+    setEvalInternalNotes('');
+    setFormError('');
+    setEvalModalOpen(true);
+  };
+
+  const openHistoryModal = (student: Student, records: ModuleMockInterview[]) => {
+    const mod = filteredModules.find((m) => m.id === selectedModuleId);
+    setHistoryTarget({
+      student,
+      moduleTitle: mod?.title || 'All Modules',
+      records,
+    });
+    setHistoryModalOpen(true);
+  };
+
+  const handleSaveEvaluation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evalTarget) return;
+    if (!evalRemarks.trim()) {
+      setFormError('Please enter remarks or feedback for the student.');
+      return;
+    }
+    if (evalScore.trim() !== '') {
+      const n = Number(evalScore);
+      if (Number.isNaN(n) || n < 0 || n > 100) {
+        setFormError('Score must be between 0 and 100.');
+        return;
+      }
+    }
+
+    try {
+      setSubmitting(true);
+      setFormError('');
+      const res = await fetch('/api/academics/mock-interviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_id: evalTarget.student.id,
+          course_id: evalTarget.student.course_id || selectedCourseId,
+          module_id: evalTarget.moduleId,
+          batch_id: evalTarget.student.batch_id || selectedBatchId || null,
+          status: evalStatus,
+          score: evalScore.trim() === '' ? null : Number(evalScore),
+          remarks: evalRemarks.trim(),
+          internal_notes: evalInternalNotes.trim() || null,
+          interview_date: new Date(evalDate).toISOString(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setFormError(data?.error || 'Failed to save mock interview result.');
+        return;
+      }
+      setEvalModalOpen(false);
+      await loadInterviews();
+    } catch (err: any) {
+      setFormError(err?.message || 'Unexpected error saving mock interview.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const selectedModuleObj = filteredModules.find((m) => m.id === selectedModuleId);
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Module Mock Interviews</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track post-module mock interview clearance, remarks, and full attempt history for every student.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadInterviews}
+            disabled={refreshing}
+            className="text-xs"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase">Students in View</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{kpis.total}</p>
+            </div>
+            <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Users className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase">Cleared</p>
+              <p className="text-2xl font-bold text-emerald-600 mt-1">{kpis.cleared}</p>
+            </div>
+            <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase">Not Cleared (Retake)</p>
+              <p className="text-2xl font-bold text-rose-600 mt-1">{kpis.notCleared}</p>
+            </div>
+            <div className="h-9 w-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+              <XCircle className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase">Pending / Scheduled</p>
+              <p className="text-2xl font-bold text-amber-600 mt-1">{kpis.pending}</p>
+            </div>
+            <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Clock className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Course</label>
+              <select
+                value={selectedCourseId}
+                onChange={(e) => setSelectedCourseId(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
+              >
+                <option value="">All Courses</option>
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.course_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Batch</label>
+              <select
+                value={selectedBatchId}
+                onChange={(e) => setSelectedBatchId(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
+              >
+                <option value="">All Batches</option>
+                {filteredBatches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.batch_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Module</label>
+              <select
+                value={selectedModuleId}
+                onChange={(e) => setSelectedModuleId(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
+              >
+                {filteredModules.length === 0 && <option value="">No modules found</option>}
+                {filteredModules.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.order_index}. {m.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Mock Status</label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Scheduled">Scheduled</option>
+                <option value="Cleared">Cleared</option>
+                <option value="Not Cleared">Not Cleared</option>
+                <option value="Absent">Absent</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Search Student</label>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Name, code, email..."
+                  className="pl-8 text-xs h-[34px]"
+                />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Student Roster & Evaluation Table */}
+      <Card>
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-[#0A6ED1]" />
+            <CardTitle className="text-sm font-bold text-slate-800">
+              {selectedModuleObj ? `Module: ${selectedModuleObj.title}` : 'Student Mock Interview Roster'}
+            </CardTitle>
+          </div>
+          <span className="text-xs text-slate-500">
+            Logged in as <span className="font-semibold text-slate-700">{user?.full_name || 'Staff'}</span>
+          </span>
+        </CardHeader>
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="p-8 text-center text-xs text-slate-500">Loading mock interview records...</div>
+          ) : rosterRows.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No students match the selected course, batch, module, or status filters.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <th className="px-4 py-3">Student</th>
+                    <th className="px-4 py-3">Batch</th>
+                    <th className="px-4 py-3">Module Progress</th>
+                    <th className="px-4 py-3">Latest Status</th>
+                    <th className="px-4 py-3">Score</th>
+                    <th className="px-4 py-3">Attempts</th>
+                    <th className="px-4 py-3">Latest Remarks</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {rosterRows.map(({ student, batchName, modulePct, latest, attemptsCount, allRecords, effectiveStatus }) => (
+                    <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/students/${student.id}`}
+                          className="font-semibold text-[#0A6ED1] hover:underline block"
+                        >
+                          {student.full_name}
+                        </Link>
+                        <span className="text-[11px] text-slate-500">{student.student_code}</span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">{batchName}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2 min-w-[110px]">
+                          <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                modulePct >= 80 ? 'bg-emerald-500' : modulePct >= 40 ? 'bg-blue-500' : 'bg-amber-500'
+                              }`}
+                              style={{ width: `${modulePct}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-700 w-8 text-right">{modulePct}%</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={STATUS_BADGE_VARIANT[effectiveStatus]}>{effectiveStatus}</Badge>
+                        {latest?.interview_date && (
+                          <div className="text-[10px] text-slate-400 mt-1">{formatDate(latest.interview_date)}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-700">
+                        {latest?.score !== null && latest?.score !== undefined ? `${latest.score}/100` : '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                          {attemptsCount}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 max-w-[260px]">
+                        {latest?.remarks ? (
+                          <div>
+                            <p className="text-slate-700 line-clamp-2">{latest.remarks}</p>
+                            {latest.evaluated_by_name && (
+                              <p className="text-[10px] text-slate-400 mt-0.5">By {latest.evaluated_by_name}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 italic">No remarks yet</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openHistoryModal(student, allRecords)}
+                            disabled={allRecords.length === 0}
+                            className="text-[11px] h-7 px-2"
+                          >
+                            <History className="h-3 w-3 mr-1" />
+                            History
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => openEvalModal(student)}
+                            disabled={!selectedModuleId}
+                            className="text-[11px] h-7 px-2.5 bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
+                          >
+                            <Plus className="h-3 w-3 mr-1" />
+                            {attemptsCount > 0 ? 'Log Attempt' : 'Evaluate'}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Evaluation Modal */}
+      <Modal
+        isOpen={evalModalOpen}
+        onClose={() => setEvalModalOpen(false)}
+        title={evalTarget ? `Mock Interview: ${evalTarget.student.full_name}` : 'Log Mock Interview'}
+      >
+        <form onSubmit={handleSaveEvaluation} className="space-y-4">
+          {evalTarget && (
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+              <div className="font-semibold text-slate-800">{evalTarget.moduleTitle}</div>
+              <div className="text-slate-500 mt-0.5">
+                Student Code: {evalTarget.student.student_code} • This will be recorded as a new attempt in the student&apos;s history.
+              </div>
+            </div>
+          )}
+
+          {formError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Result *</label>
+              <select
+                value={evalStatus}
+                onChange={(e) => setEvalStatus(e.target.value as MockInterviewStatus)}
+                className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
+              >
+                <option value="Cleared">Cleared</option>
+                <option value="Not Cleared">Not Cleared</option>
+                <option value="Scheduled">Scheduled</option>
+                <option value="Absent">Absent</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Score (0–100, Optional)</label>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={evalScore}
+                onChange={(e) => setEvalScore(e.target.value)}
+                placeholder="e.g. 82"
+                className="text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Interview Date *</label>
+              <Input
+                type="date"
+                value={evalDate}
+                onChange={(e) => setEvalDate(e.target.value)}
+                required
+                className="text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Remarks for Student *
+            </label>
+            <textarea
+              rows={3}
+              value={evalRemarks}
+              onChange={(e) => setEvalRemarks(e.target.value)}
+              placeholder="Enter strengths, gaps, topics to revise, or clearance feedback..."
+              className="w-full text-xs border border-slate-300 rounded-lg p-2.5 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Internal Staff Notes (Optional, hidden from student)
+            </label>
+            <textarea
+              rows={2}
+              value={evalInternalNotes}
+              onChange={(e) => setEvalInternalNotes(e.target.value)}
+              placeholder="Optional internal notes for trainers / placement team..."
+              className="w-full text-xs border border-slate-300 rounded-lg p-2.5 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setEvalModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={submitting}
+              className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
+            >
+              {submitting ? 'Saving...' : 'Save Mock Interview'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Attempt History Modal */}
+      <Modal
+        isOpen={historyModalOpen}
+        onClose={() => setHistoryModalOpen(false)}
+        title={historyTarget ? `Mock Interview History — ${historyTarget.student.full_name}` : 'Attempt History'}
+      >
+        {historyTarget && (
+          <div className="space-y-3">
+            <div className="text-xs text-slate-500">
+              Module: <span className="font-semibold text-slate-800">{historyTarget.moduleTitle}</span>
+            </div>
+            <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+              {historyTarget.records.map((rec) => (
+                <div key={rec.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800">Attempt #{rec.attempt_number}</span>
+                      <Badge variant={STATUS_BADGE_VARIANT[rec.status]}>{rec.status}</Badge>
+                      {rec.score !== null && rec.score !== undefined && (
+                        <span className="inline-flex items-center text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded">
+                          <Award className="h-3 w-3 mr-1 text-amber-500" />
+                          {rec.score}/100
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">{formatDateTime(rec.interview_date)}</span>
+                  </div>
+                  <div className="text-xs text-slate-700 flex items-start gap-1.5">
+                    <MessageSquare className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
+                    <span>{rec.remarks || 'No remarks recorded.'}</span>
+                  </div>
+                  {rec.internal_notes && (
+                    <div className="text-[11px] text-slate-500 bg-white border border-slate-200 rounded px-2 py-1">
+                      <span className="font-semibold">Internal Note:</span> {rec.internal_notes}
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-400">
+                    Evaluated by {rec.evaluated_by_name || 'Staff'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+

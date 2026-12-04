@@ -277,6 +277,7 @@ export async function middleware(request: NextRequest) {
         trainer: '/academics/courses',
         placement_coordinator: '/placement',
         onboarding_team: '/onboarding',
+        consultant: '/academics/mock-interviews',
         admin: '/dashboard',
       }[userRole || ''] || '/dashboard';
     return createRedirect(fallback);
@@ -296,6 +297,7 @@ export async function middleware(request: NextRequest) {
           trainer: '/academics/courses',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
     }
@@ -320,6 +322,7 @@ export async function middleware(request: NextRequest) {
       if (userRole === 'counsellor') return createRedirect('/crm/leads');
       if (userRole === 'trainer') return createRedirect('/academics/courses');
       if (userRole === 'placement_coordinator') return createRedirect('/placement');
+      if (userRole === 'consultant') return createRedirect('/academics/mock-interviews');
       if (userRole === 'support') return createRedirect('/support');
       return createRedirect('/dashboard');
     }
@@ -394,6 +397,7 @@ export async function middleware(request: NextRequest) {
           trainer: '/academics/courses',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
           support: '/support',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
@@ -410,6 +414,7 @@ export async function middleware(request: NextRequest) {
           trainer: '/academics/courses',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
           support: '/support',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
@@ -427,6 +432,7 @@ export async function middleware(request: NextRequest) {
         counsellor_lead: '/crm/leads',
           trainer: '/academics/courses',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
           support: '/support',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
@@ -438,6 +444,8 @@ export async function middleware(request: NextRequest) {
     const allowedAcademicsRoles =
       pathname === '/academics/sap-servers'
         ? ['super_admin', 'admin', 'trainer', 'support', 'onboarding_team', 'accountant']
+        : pathname.startsWith('/academics/mock-interviews')
+        ? ['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator']
         : ['super_admin', 'admin', 'trainer'];
     if (!allowedAcademicsRoles.includes(userRole || '')) {
       const fallback =
@@ -448,6 +456,7 @@ export async function middleware(request: NextRequest) {
           counsellor_lead: '/crm/leads',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
           support: '/support',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
@@ -464,6 +473,7 @@ export async function middleware(request: NextRequest) {
           counsellor_lead: '/crm/leads',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
+          consultant: '/academics/mock-interviews',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);
     }

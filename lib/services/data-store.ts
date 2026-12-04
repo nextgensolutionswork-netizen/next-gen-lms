@@ -47,6 +47,7 @@ import {
   FinanceWorkflowSettings,
   OnboardingCase,
   OnboardingAuditEvent,
+  ModuleMockInterview,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { persistentStorage } from './persistent-storage-adapter';
@@ -256,6 +257,9 @@ class InstituteDataStore {
         if (Array.isArray((snapshot as any).institutes) && (snapshot as any).institutes.length > 0) this.institutes = (snapshot as any).institutes;
         if (snapshot.onboardingCases?.length) this.onboardingCases = snapshot.onboardingCases;
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
+        if (Array.isArray((snapshot as any).moduleMockInterviews)) {
+          this.moduleMockInterviews = (snapshot as any).moduleMockInterviews;
+        }
         this.reconcileAdmissionsAndStudents();
         this.reconcileDualLedgers();
         this.reconcileBatchEnrollments();
@@ -3393,6 +3397,8 @@ class InstituteDataStore {
       updated_at: '2026-03-01T14:00:00Z',
     },
   ];
+
+  public moduleMockInterviews: ModuleMockInterview[] = [];
 
   public onboardingCases: OnboardingCase[] = [
     {

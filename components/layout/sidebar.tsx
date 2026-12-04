@@ -81,6 +81,7 @@ export function Sidebar({
   const isSupport = isSuperAdmin || isAdmin || currentRole === 'support' || currentRole === 'trainer';
   const isOnboarding = isSuperAdmin || isAdmin || currentRole === 'onboarding_team';
   const isOnboardingOnly = currentRole === 'onboarding_team';
+  const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
 
   return (
@@ -235,6 +236,36 @@ export function Sidebar({
           </div>
         )}
 
+        {/* Consultant / Placement Mock Interviews & Student Tracking */}
+        {(isConsultant || currentRole === 'placement_coordinator') && (
+          <div className="space-y-1">
+            <Link
+              href="/academics/mock-interviews"
+              className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                isActive('/academics/mock-interviews')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <CheckCircle className="h-4 w-4 text-indigo-400" />
+              <span>Module Mock Interviews</span>
+            </Link>
+            {isConsultant && (
+              <Link
+                href="/students"
+                className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                  isActive('/students')
+                    ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Users className="h-4 w-4 text-amber-400" />
+                <span>Enrolled Students (360°)</span>
+              </Link>
+            )}
+          </div>
+        )}
+
         {/* Academics (Trainer, Admin, Super Admin) */}
         {isTrainer && (
           <div>
@@ -297,6 +328,14 @@ export function Sidebar({
                   }`}
                 >
                   Quizzes & Exams
+                </Link>
+                <Link
+                  href="/academics/mock-interviews"
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/academics/mock-interviews') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Module Mock Interviews
                 </Link>
                 <Link
                   href="/academics/sap-servers"
