@@ -1282,17 +1282,29 @@ export function NewAdmissionModal({
             {discountAmount > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 <div className="md:col-span-3">
-                  <Input
-                    label="Discount Reason *"
-                    placeholder="e.g., Early bird discount / Merit scholarship / Sales approved"
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Discount Reason *
+                  </label>
+                  <select
                     value={discountReason}
                     onChange={(e) => {
                       setDiscountReason(e.target.value);
                       if (discountReasonError) setDiscountReasonError('');
                     }}
                     required
-                    error={discountReasonError}
-                  />
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  >
+                    <option value="">Select Discount Reason...</option>
+                    <option value="Sales Target">Sales Target</option>
+                    <option value="Festival Discount">Festival Discount</option>
+                    <option value="Month-End Offer">Month-End Offer</option>
+                    <option value="Management Approval">Management Approval</option>
+                  </select>
+                  {discountReasonError && (
+                    <p className="text-[11px] text-rose-600 font-medium mt-1">
+                      {discountReasonError}
+                    </p>
+                  )}
                 </div>
                 {collectInitialPayment && (
                   <div className="md:col-span-3">
