@@ -284,6 +284,7 @@ export function NewAdmissionModal({
   const [initialPaymentMode, setInitialPaymentMode] = React.useState<PaymentMethod>('UPI');
   const [initialPaymentRef, setInitialPaymentRef] = React.useState('');
   const [initialPaymentDate, setInitialPaymentDate] = React.useState(actualPaymentDate);
+  const [payDateError, setPayDateError] = React.useState('');
   const paymentProofGeneration = React.useRef(0);
   const paymentProofVersion = paymentProofGeneration.current;
   const [initialPaymentProofUrl, setInitialPaymentProofUrl] = React.useState('');
@@ -500,6 +501,13 @@ export function NewAdmissionModal({
       return;
     }
 
+    const todayDateStr = actualPaymentDate();
+    if (collectInitialPayment && initialPaymentDate && initialPaymentDate > todayDateStr) {
+      setPayDateError('Pay Date cannot be a future date.');
+      return;
+    }
+    setPayDateError('');
+
     if (collectInitialPayment && initialPaymentMode !== 'Cash') {
       if (!ourBankName.trim() || !ourBankAccountName.trim() || !ourBankAccountId.trim()) {
         alert('Please fill in Our Bank Name, Account Name, and Account ID.');
@@ -686,6 +694,7 @@ export function NewAdmissionModal({
       setInitialPaymentRef('');
       setInitialPaymentProofUrl('');
       setInitialPaymentDate(actualPaymentDate());
+      setPayDateError('');
       setInitialPaymentNotes('');
       setConvertedLeadId(undefined);
       await onSuccess?.(result);
@@ -704,6 +713,7 @@ export function NewAdmissionModal({
         title="Register New Student Admission"
         description="Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance."
         maxWidth="2xl"
+        className="!max-w-[780px]"
         footer={
           <div className="flex justify-end space-x-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -717,6 +727,8 @@ export function NewAdmissionModal({
               disabled={
                 isSubmitting ||
                 isPaymentProofUploading ||
+                isBelowMinFeeAfterDiscount ||
+                Boolean(payDateError) ||
                 (courseBatches.length > 0 && !batchId)
               }
             >
@@ -1168,11 +1180,11 @@ export function NewAdmissionModal({
                 placeholder="0"
                 value={discount}
                 min="0"
-                max={courseFee >= MIN_FEE_AFTER_DISCOUNT ? maxAllowedDiscount : courseFee}
+                max={courseFee}
                 error={
                   discountError ||
                   (isBelowMinFeeAfterDiscount
-                    ? `Min fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}`
+                    ? `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
                     : '')
                 }
                 onChange={(e) => {
@@ -1236,7 +1248,17 @@ export function NewAdmissionModal({
                 label={`Pay Date ${collectInitialPayment ? '*' : ''}`}
                 type="date"
                 value={initialPaymentDate}
-                onChange={(e) => setInitialPaymentDate(e.target.value)}
+                max={actualPaymentDate()}
+                error={payDateError}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInitialPaymentDate(val);
+                  if (val && val > actualPaymentDate()) {
+                    setPayDateError('Pay Date cannot be a future date.');
+                  } else {
+                    setPayDateError('');
+                  }
+                }}
                 required={collectInitialPayment}
               />
               {isFeeDueDateRequired ? (
