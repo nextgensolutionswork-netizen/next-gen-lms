@@ -216,9 +216,6 @@ export default function StudentsListPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Student Directory (360° Management)</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Comprehensive student profiles tracking academic progress, attendance, LMS milestones, fee ledger, and placement readiness.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
           {canImport && (

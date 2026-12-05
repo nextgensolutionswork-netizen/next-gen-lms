@@ -380,9 +380,6 @@ export default function PlacementPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Placement Cell & Corporate Hiring</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Student career profiles, resume vetting, mock technical/HR interview scores, and corporate SAP hiring drives.
-          </p>
         </div>
         {canManage && (
           <Button

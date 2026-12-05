@@ -418,9 +418,6 @@ export default function SupportDeskPage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Academic & Technical Support Desk</h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Resolve student queries, configuration roadblocks, SAP error messages, and lab server issues.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

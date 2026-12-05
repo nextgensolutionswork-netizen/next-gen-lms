@@ -1093,9 +1093,6 @@ export default function FeeApprovalsPage() {
               Global LMS Fee Approvals Desk
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Centralized fee proposals, strict separation of duties, accountant authorizations, discount audits, and ledger posting.
-          </p>
         </div>
 
         {/* Action Controls & Active Actor Badge */}

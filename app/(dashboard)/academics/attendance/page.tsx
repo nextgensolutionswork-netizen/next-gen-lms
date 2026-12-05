@@ -259,9 +259,6 @@ export default function AttendancePage() {
               <span>Webhooks Live</span>
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Automated Zoom & Google Meet webhook duration logging, duration thresholds (70% Present, 40% Late), and multi-channel student alerts.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 max-w-full">

@@ -353,11 +353,6 @@ export default function SchedulePage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             {isStudent ? 'My Class Timetable' : 'Class Schedule & Timetable'}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {isStudent
-              ? 'View scheduled lecture times, lab sessions, and 1-click live conference join links.'
-              : 'Lecture sessions, live video classroom links, lab room allocations, and faculty timetables.'}
-          </p>
         </div>
         {canSchedule && (
           <Button

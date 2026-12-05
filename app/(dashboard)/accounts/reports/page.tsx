@@ -238,9 +238,6 @@ export default function FinanceReportsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Financial Intelligence & Analytics</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time cash flow, course revenue contributions, payment method distributions, and exportable reconciliation reports.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

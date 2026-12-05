@@ -703,7 +703,7 @@ export function NewAdmissionModal({
         onClose={onClose}
         title="Register New Student Admission"
         description="Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance."
-        maxWidth="4xl"
+        maxWidth="2xl"
         footer={
           <div className="flex justify-end space-x-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -733,9 +733,9 @@ export function NewAdmissionModal({
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
               Student & Contact Details
             </h4>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div className="md:col-span-3">
+                <div className="md:col-span-6">
                   <Input
                     label="Student Full Name *"
                     placeholder="e.g. Ramesh Kumar"
@@ -744,7 +744,7 @@ export function NewAdmissionModal({
                     required
                   />
                 </div>
-                <div className="md:col-span-3">
+                <div className="md:col-span-6">
                   <Input
                     label="Email Address *"
                     type="email"
@@ -758,7 +758,7 @@ export function NewAdmissionModal({
                   />
                   {emailError && <p className="text-[11px] text-rose-500 font-medium mt-0.5">{emailError}</p>}
                 </div>
-                <div className="md:col-span-3">
+                <div className="md:col-span-6">
                   <PhoneInput
                     label="Phone Number"
                     countryCode={phoneCountryCode}
@@ -773,7 +773,7 @@ export function NewAdmissionModal({
                     placeholder="98765 43210"
                   />
                 </div>
-                <div className="md:col-span-3">
+                <div className="md:col-span-6">
                   <PhoneInput
                     label="Alternate Mobile (Opt.)"
                     countryCode={altPhoneCountryCode}
@@ -791,7 +791,7 @@ export function NewAdmissionModal({
 
               {/* 2. Personal & Professional Background */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-                <div className="md:col-span-2">
+                <div className="md:col-span-3">
                   <Input
                     label="Date of Birth *"
                     type="date"
@@ -807,7 +807,7 @@ export function NewAdmissionModal({
                   <select
                     value={gender}
                     onChange={(e) => setGender(e.target.value as any)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800"
                   >
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
@@ -823,7 +823,7 @@ export function NewAdmissionModal({
                     required
                   />
                 </div>
-                <div className="md:col-span-1">
+                <div className="md:col-span-2">
                   <Input
                     label="Exp (Yrs)"
                     type="number"
@@ -843,12 +843,57 @@ export function NewAdmissionModal({
                   <select
                     value={employmentStatus}
                     onChange={(e) => setEmploymentStatus(e.target.value as any)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800"
                   >
                     <option value="Employed">Employed</option>
                     <option value="Unemployed">Unemployed</option>
                     <option value="Student">Student</option>
                     <option value="Career Gap">Career Gap</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* 3. Residential Address & Photo */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div className="md:col-span-5">
+                  <Input
+                    label="Residential Address *"
+                    placeholder="House #, Street, Locality"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <Input
+                    label="City *"
+                    placeholder="Hyderabad"
+                    value={city}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCity(val);
+                      const resolved = resolveState(val);
+                      if (resolved && resolved.code) {
+                        setStateCode(resolved.code);
+                      }
+                    }}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    State *
+                  </label>
+                  <select
+                    value={stateCode}
+                    onChange={(e) => setStateCode(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 font-semibold"
+                  >
+                    {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
+                      <option key={code} value={code}>
+                        {stateName}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="md:col-span-2">
@@ -899,61 +944,16 @@ export function NewAdmissionModal({
                   )}
                 </div>
               </div>
-
-              {/* 3. Residential Address */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div className="md:col-span-6">
-                  <Input
-                    label="Residential Address *"
-                    placeholder="House #, Street, Locality"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <Input
-                    label="City *"
-                    placeholder="Hyderabad"
-                    value={city}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCity(val);
-                      const resolved = resolveState(val);
-                      if (resolved && resolved.code) {
-                        setStateCode(resolved.code);
-                      }
-                    }}
-                    required
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                    State *
-                  </label>
-                  <select
-                    value={stateCode}
-                    onChange={(e) => setStateCode(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
-                  >
-                    {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
-                      <option key={code} value={code}>
-                        {stateName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
             </div>
           </div>
 
-          {/* Academic Selection (5 columns on 1 row) */}
+          {/* Academic Selection (3 + 2 balanced rows for 2xl modal) */}
           <div className="border-t border-slate-200 pt-2.5">
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
               Academic Course & Batch Assignment
             </h4>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
-              <div>
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+              <div className="md:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   SAP Course *
                 </label>
@@ -989,7 +989,7 @@ export function NewAdmissionModal({
                 </select>
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Training Category *
                 </label>
@@ -1003,7 +1003,7 @@ export function NewAdmissionModal({
                 </select>
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Training Mode *
                 </label>
@@ -1019,7 +1019,7 @@ export function NewAdmissionModal({
                 </select>
               </div>
 
-              <div>
+              <div className="md:col-span-3">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Assign Batch *
                 </label>
@@ -1080,7 +1080,7 @@ export function NewAdmissionModal({
                 )}
               </div>
 
-              <div>
+              <div className="md:col-span-3">
                 <CounsellorSearchableDropdown
                   counsellors={availableCounsellors}
                   selectedId={counsellorId}
@@ -1156,7 +1156,7 @@ export function NewAdmissionModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <Input
                 label="Standard Fee"
                 value={`₹${courseFee.toLocaleString('en-IN')}`}
@@ -1258,7 +1258,7 @@ export function NewAdmissionModal({
             </div>
 
             {discountAmount > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 <div className="md:col-span-3">
                   <Input
                     label="Discount Reason *"
@@ -1682,7 +1682,7 @@ export function NewAdmissionModal({
                 required
               />
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   Training Mode *
                 </label>

@@ -198,9 +198,6 @@ export default function StudentPaymentDueDatesPage() {
               Asia/Kolkata
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Complete schedule of outstanding student installment obligations, overdue dues, and upcoming fee collections.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

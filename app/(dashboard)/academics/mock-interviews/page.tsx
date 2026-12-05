@@ -292,9 +292,6 @@ export default function ModuleMockInterviewsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Module Mock Interviews</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Track post-module mock interview clearance, remarks, and full attempt history for every student.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button

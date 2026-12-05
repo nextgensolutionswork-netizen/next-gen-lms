@@ -218,9 +218,6 @@ export default function ReceiptsListPage() {
               Signed Official Receipts Registry
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Numbered fee receipts ready for viewing, printing, PDF export, audit reconciliation, and WhatsApp distribution.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

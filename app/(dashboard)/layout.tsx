@@ -23,7 +23,7 @@ export default function DashboardLayout({
       try {
         const saved = localStorage.getItem('sidebar_collapsed');
         if (saved !== null) return saved === 'true';
-      } catch {}
+      } catch { }
     }
     return false;
   });
@@ -72,9 +72,8 @@ export default function DashboardLayout({
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 font-sans">
       <div
-        className={`hidden lg:block print:hidden transition-all duration-300 ease-in-out overflow-hidden flex-shrink-0 sticky top-0 h-screen ${
-          sidebarCollapsed ? 'w-0 opacity-0 pointer-events-none' : 'w-64 opacity-100'
-        }`}
+        className={`hidden lg:block print:hidden transition-all duration-300 ease-in-out overflow-hidden flex-shrink-0 sticky top-0 h-screen ${sidebarCollapsed ? 'w-0 opacity-0 pointer-events-none' : 'w-64 opacity-100'
+          }`}
         aria-hidden={sidebarCollapsed}
       >
         <Sidebar
@@ -110,7 +109,7 @@ export default function DashboardLayout({
           onToggleSidebar={handleToggleSidebar}
           sidebarCollapsed={sidebarCollapsed}
         />
-        <main className="dashboard-content flex-1 min-w-0 w-full p-3 sm:p-5 xl:p-6">
+        <main className="dashboard-content flex-1 min-w-0 w-full p-2 sm:p-3 xl:p-4">
           {children}
         </main>
       </div>

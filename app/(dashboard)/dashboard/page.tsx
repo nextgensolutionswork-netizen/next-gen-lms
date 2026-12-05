@@ -241,9 +241,6 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Enterprise Institute Executive Dashboard
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time operations, academic progress, revenue collections, and SAP placements.
-          </p>
         </div>
 
         {/* Global Filter Bar */}

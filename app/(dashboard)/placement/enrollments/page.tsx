@@ -506,9 +506,6 @@ export default function PlacementEnrollmentsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Placement Enrollments & Candidate Review
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Manage student enrollment requests, document verification, placement eligibility rules, and corporate vetting lifecycle.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
           {canManage && (

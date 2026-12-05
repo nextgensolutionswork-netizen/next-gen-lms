@@ -658,9 +658,6 @@ export default function PaymentsPage() {
               Fee Payments & Verification Desk
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Centralized fee payment recording, separation-of-duties verification, payment receipts, and ledger reconciliation.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

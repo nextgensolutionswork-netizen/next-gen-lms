@@ -449,9 +449,6 @@ export default function AdmissionsPage() {
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Confirmed student enrollments with automated fee ledger, and portal enablement.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
           <Button

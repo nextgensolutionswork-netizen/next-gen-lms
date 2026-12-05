@@ -400,11 +400,6 @@ export default function AssessmentsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Assessments & Certification Exams</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {isStudent
-              ? 'Attempt module qualification quizzes and earn official SAP course completion benchmarks.'
-              : 'Build MCQ and objective assessments with automated instant grading and pass/fail thresholds.'}
-          </p>
         </div>
         {canManage && (
           <Button

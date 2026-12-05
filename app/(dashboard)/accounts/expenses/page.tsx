@@ -299,9 +299,6 @@ export default function ExpensesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Institute Expense & Vendor Outflows</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Track operational burn, trainer payouts, lease rentals, marketing spend, and multi-tier approval audits.
-          </p>
         </div>
         <div className="flex items-center space-x-2">
           <Button variant="outline" size="sm" onClick={handleExportCSV} className="text-xs flex items-center space-x-1">

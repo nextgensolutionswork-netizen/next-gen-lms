@@ -494,9 +494,6 @@ export default function CoursesPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             SAP Course & Curriculum LMS
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Build and organize courses, modules, video lectures, configuration guides, and published lessons.
-          </p>
         </div>
         {canCreateCourse && (
           <Button

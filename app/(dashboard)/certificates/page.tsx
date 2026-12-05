@@ -133,9 +133,6 @@ export default function CertificatesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Course Completion Certificates</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Tamper-proof verifiable graduation certificates generated upon strict criteria fulfillment.
-          </p>
         </div>
         {canIssueCertificate && (
           <Button

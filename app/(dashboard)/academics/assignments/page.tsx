@@ -457,11 +457,6 @@ export default function AssignmentsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             {isStudent ? 'My Course Assignments' : 'Assignments & Evaluation Desk'}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            {isStudent
-              ? 'Review hands-on lab problems, submit your solution blueprints, and track faculty feedback.'
-              : 'Publish hands-on SAP configuration challenges, evaluate student solution blueprints, and provide faculty feedback.'}
-          </p>
         </div>
         {canCreate && (
           <Button

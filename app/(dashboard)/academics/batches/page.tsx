@@ -376,9 +376,6 @@ export default function BatchesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">SAP Batch Management</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Configure cohort schedules, trainer allocations, student capacities, and audit-compliant batch transfers.
-          </p>
         </div>
         <div className="flex items-center space-x-2">
           {canTransfer && (

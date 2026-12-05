@@ -485,9 +485,6 @@ export default function OnboardingPage() {
               {getRoleLabel(currentUserProfile.role)}
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Standardized 11-step onboarding lifecycle for admitted SAP students with default-deny RBAC isolation.
-          </p>
         </div>
 
         <div className="flex items-center space-x-2">

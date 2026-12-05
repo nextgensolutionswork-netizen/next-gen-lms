@@ -175,9 +175,6 @@ export default function AuditLogsPage() {
               {filteredLogs.length} / {auditLogs.length} Records
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Tamper-evident system activity log capturing financial collections, batch transfers, and security permissions.
-          </p>
         </div>
         <div className="flex items-center space-x-2">
           <Button

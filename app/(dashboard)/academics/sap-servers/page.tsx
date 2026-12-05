@@ -677,11 +677,6 @@ export default function SapServersPage() {
               {isStudent ? 'My SAP Server Sandbox' : 'SAP Server Management & Sandbox Allocations'}
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {isStudent
-              ? 'Your dedicated SAP GUI logon parameters, sandbox credentials, and 1-click shortcut launcher.'
-              : 'Provision, monitor, and revoke enterprise SAP S/4HANA sandboxes for enrolled students with automated SAP GUI shortcut generation.'}
-          </p>
         </div>
 
         {canManage && (
