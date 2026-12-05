@@ -209,6 +209,7 @@ export function NewAdmissionModal({
   const [trainingCategory, setTrainingCategory] =
     React.useState<TrainingCategory>('Normal Training');
   const [discount, setDiscount] = React.useState<number | ''>('');
+  const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
   const [discountReason, setDiscountReason] = React.useState('');
@@ -375,6 +376,9 @@ export function NewAdmissionModal({
   const courseFee = feeInfo.standard_fee;
   const discountAmount = typeof discount === 'number' ? discount : 0;
   const netPayable = Math.max(0, courseFee - discountAmount);
+  const MIN_FEE_AFTER_DISCOUNT = 20000;
+  const maxAllowedDiscount = Math.max(0, courseFee - MIN_FEE_AFTER_DISCOUNT);
+  const isBelowMinFeeAfterDiscount = courseFee >= MIN_FEE_AFTER_DISCOUNT && netPayable < MIN_FEE_AFTER_DISCOUNT;
   const isFullPayment =
     (collectInitialPayment && numericInitialPayment >= netPayable) || netPayable === 0;
   const isFeeDueDateRequired = !isFullPayment;
@@ -558,6 +562,15 @@ export function NewAdmissionModal({
       }
     }
 
+    if (isBelowMinFeeAfterDiscount) {
+      setDiscountError(
+        `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
+      );
+      setIsSubmitting(false);
+      return;
+    }
+    setDiscountError('');
+
     if (discountAmount > 0 && !discountReason.trim()) {
       setDiscountReasonError(
         'Discount reason is mandatory whenever a non-zero discount is entered.'
@@ -664,6 +677,7 @@ export function NewAdmissionModal({
       setEmail('');
       setAddress('');
       setDiscount('');
+      setDiscountError('');
       setFeeDueDate('');
       setFeeDueDateError('');
       setDiscountReason('');
@@ -689,7 +703,7 @@ export function NewAdmissionModal({
         onClose={onClose}
         title="Register New Student Admission"
         description="Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance."
-        maxWidth="2xl"
+        maxWidth="4xl"
         footer={
           <div className="flex justify-end space-x-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -713,115 +727,52 @@ export function NewAdmissionModal({
           </div>
         }
       >
-        <form id="new-admission-form" onSubmit={handleCreateAdmission} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <Input
-              label="Student Full Name *"
-              placeholder="e.g. Ramesh Kumar"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            <PhoneInput
-              label="Phone Number"
-              countryCode={phoneCountryCode}
-              onCountryCodeChange={(code) => setPhoneCountryCode(code)}
-              phoneNumber={phone}
-              onPhoneNumberChange={(val) => {
-                setPhone(val);
-                if (phoneError) setPhoneError('');
-              }}
-              error={phoneError}
-              required
-              placeholder="98765 43210"
-            />
-            <PhoneInput
-              label="Alternate Mobile Number (Optional)"
-              countryCode={altPhoneCountryCode}
-              onCountryCodeChange={(code) => setAltPhoneCountryCode(code)}
-              phoneNumber={alternatePhone}
-              onPhoneNumberChange={(val) => {
-                setAlternatePhone(val);
-                if (alternatePhoneError) setAlternatePhoneError('');
-              }}
-              error={alternatePhoneError}
-              placeholder="98765 43211"
-            />
-          </div>
-
-          {/* Student Photo Attachment (Optional) */}
-          <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center space-x-2.5">
-                <div className="h-10 w-10 rounded-lg border border-slate-200 bg-white overflow-hidden flex items-center justify-center relative shadow-xs shrink-0">
-                  {photoPreview || photoUrl ? (
-                    <Image
-                      src={photoPreview || photoUrl}
-                      alt="Student photo preview"
-                      width={56}
-                      height={56}
-                      className="h-full w-full object-cover"
-                      unoptimized
-                    />
-                  ) : (
-                    <div className="text-slate-400 flex flex-col items-center justify-center p-1 text-center">
-                      <ImageIcon className="h-5 w-5 text-slate-300" />
-                      <span className="text-[9px] text-slate-400">Photo</span>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
-                    Student Photo (Optional)
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Supported: JPG, JPEG, PNG, WEBP (Max 2 MB).
-                  </p>
-                  {photoError && (
-                    <p role="alert" className="text-xs text-rose-600 font-medium mt-0.5">
-                      {photoError}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <label className="cursor-pointer">
-                  <span className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-xs inline-flex items-center space-x-1.5 transition-colors">
-                    <UploadCloud className="h-3.5 w-3.5 text-slate-500" />
-                    <span>
-                      {isPhotoUploading
-                        ? 'Uploading...'
-                        : photoUrl || photoPreview
-                        ? 'Change Photo'
-                        : 'Upload Photo'}
-                    </span>
-                  </span>
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    disabled={isPhotoUploading}
-                    onChange={handlePhotoSelect}
-                  />
-                </label>
-                {(photoUrl || photoPreview) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                    onClick={handlePhotoRemove}
-                  >
-                    <X className="h-3.5 w-3.5 mr-1" />
-                    <span>Remove</span>
-                  </Button>
-                )}
-              </div>
+        <form id="new-admission-form" onSubmit={handleCreateAdmission} className="space-y-2.5 text-xs">
+          {/* Row 1: Name, Phone, Alt Phone */}
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+            <div className="md:col-span-2">
+              <Input
+                label="Student Full Name *"
+                placeholder="e.g. Ramesh Kumar"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="md:col-span-2">
+              <PhoneInput
+                label="Phone Number"
+                countryCode={phoneCountryCode}
+                onCountryCodeChange={(code) => setPhoneCountryCode(code)}
+                phoneNumber={phone}
+                onPhoneNumberChange={(val) => {
+                  setPhone(val);
+                  if (phoneError) setPhoneError('');
+                }}
+                error={phoneError}
+                required
+                placeholder="98765 43210"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <PhoneInput
+                label="Alternate Mobile (Optional)"
+                countryCode={altPhoneCountryCode}
+                onCountryCodeChange={(code) => setAltPhoneCountryCode(code)}
+                phoneNumber={alternatePhone}
+                onPhoneNumberChange={(val) => {
+                  setAlternatePhone(val);
+                  if (alternatePhoneError) setAlternatePhoneError('');
+                }}
+                error={alternatePhoneError}
+                placeholder="98765 43211"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
+          {/* Row 2: Email, DOB, Gender, Education, Experience */}
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+            <div className="md:col-span-2">
               <Input
                 label="Email Address *"
                 type="email"
@@ -833,7 +784,7 @@ export function NewAdmissionModal({
                 }}
                 required
               />
-              {emailError && <p className="text-xs text-rose-500 font-medium mt-1">{emailError}</p>}
+              {emailError && <p className="text-[11px] text-rose-500 font-medium mt-0.5">{emailError}</p>}
             </div>
             <Input
               label="Date of Birth *"
@@ -849,26 +800,47 @@ export function NewAdmissionModal({
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as any)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
               >
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
                 <option value="Other">Other</option>
               </select>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <Input
-              label="Residential Address *"
-              placeholder="House #, Street, Locality"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              label="Education *"
+              placeholder="B.Tech / MBA"
+              value={education}
+              onChange={(e) => setEducation(e.target.value)}
               required
             />
             <Input
+              label="Exp (Yrs)"
+              type="number"
+              min="0"
+              placeholder="e.g. 2"
+              value={experienceYears}
+              onChange={(e) => {
+                const val = e.target.value;
+                setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
+              }}
+            />
+          </div>
+
+          {/* Row 3: Address, City, State, Employment Status, Photo */}
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5 items-end">
+            <div className="md:col-span-2">
+              <Input
+                label="Residential Address *"
+                placeholder="House #, Street, Locality"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                required
+              />
+            </div>
+            <Input
               label="City *"
-              placeholder="e.g. Hyderabad / Pune / Bengaluru"
+              placeholder="Hyderabad"
               value={city}
               onChange={(e) => {
                 const val = e.target.value;
@@ -887,7 +859,7 @@ export function NewAdmissionModal({
               <select
                 value={stateCode}
                 onChange={(e) => setStateCode(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
               >
                 {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
                   <option key={code} value={code}>
@@ -896,35 +868,14 @@ export function NewAdmissionModal({
                 ))}
               </select>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <Input
-              label="Education Qualification *"
-              placeholder="B.Tech / MBA / B.Com"
-              value={education}
-              onChange={(e) => setEducation(e.target.value)}
-              required
-            />
-            <Input
-              label="Experience (Years)"
-              type="number"
-              min="0"
-              placeholder="e.g., 2"
-              value={experienceYears}
-              onChange={(e) => {
-                const val = e.target.value;
-                setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
-              }}
-            />
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Employment Status
+                Employment
               </label>
               <select
                 value={employmentStatus}
                 onChange={(e) => setEmploymentStatus(e.target.value as any)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
               >
                 <option value="Employed">Employed</option>
                 <option value="Unemployed">Unemployed</option>
@@ -932,14 +883,61 @@ export function NewAdmissionModal({
                 <option value="Career Gap">Career Gap</option>
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Photo (Opt.)
+              </label>
+              <div className="flex items-center gap-1.5 h-[34px]">
+                {(photoPreview || photoUrl) && (
+                  <Image
+                    src={photoPreview || photoUrl}
+                    alt="Student photo"
+                    width={32}
+                    height={32}
+                    className="h-8 w-8 rounded-md object-cover border border-slate-200 shrink-0"
+                    unoptimized
+                  />
+                )}
+                <label className="cursor-pointer flex-1 min-w-0">
+                  <span className="w-full px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1 truncate">
+                    <UploadCloud className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">
+                      {isPhotoUploading ? 'Uploading...' : photoUrl || photoPreview ? 'Change' : 'Upload'}
+                    </span>
+                  </span>
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    disabled={isPhotoUploading}
+                    onChange={handlePhotoSelect}
+                  />
+                </label>
+                {(photoUrl || photoPreview) && (
+                  <button
+                    type="button"
+                    onClick={handlePhotoRemove}
+                    title="Remove photo"
+                    className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {photoError && (
+                <p role="alert" className="text-[10px] text-rose-600 font-medium mt-0.5 truncate">
+                  {photoError}
+                </p>
+              )}
+            </div>
           </div>
 
-          {/* Academic Selection */}
-          <div className="border-t border-slate-200 pt-3">
-            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
+          {/* Academic Selection (5 columns on 1 row) */}
+          <div className="border-t border-slate-200 pt-2.5">
+            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
               Academic Course & Batch Assignment
             </h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   SAP Course *
@@ -1092,35 +1090,53 @@ export function NewAdmissionModal({
             </div>
           </div>
 
-          {/* Fee Details */}
-          <div className="border-t border-slate-200 pt-3">
-            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
-              Fee Details
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Fee Details (5 columns on 1 compact row) */}
+          <div className="border-t border-slate-200 pt-2.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                Fee Details
+              </h4>
+              <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
+                Net Payable: {formatINR(netPayable)}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
               <Input
-                label="Standard Course Fee"
+                label="Standard Fee"
                 value={`₹${courseFee.toLocaleString('en-IN')}`}
                 disabled
               />
               <Input
-                label="Approved Discount (₹)"
+                label="Discount (₹)"
                 type="number"
-                placeholder="Enter approved discount"
+                placeholder="0"
                 value={discount}
                 min="0"
-                max={courseFee}
+                max={courseFee >= MIN_FEE_AFTER_DISCOUNT ? maxAllowedDiscount : courseFee}
+                error={
+                  discountError ||
+                  (isBelowMinFeeAfterDiscount
+                    ? `Min fee after discount: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}`
+                    : '')
+                }
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === '') {
                     setDiscount('');
+                    setDiscountError('');
                     setDiscountReasonError('');
                   } else {
                     const num = Number(val);
-                    if (num < 0) setDiscount(0);
-                    else if (num > courseFee) setDiscount(courseFee);
-                    else setDiscount(num);
-                    if (num <= 0) setDiscountReasonError('');
+                    const clamped = num < 0 ? 0 : num > courseFee ? courseFee : num;
+                    setDiscount(clamped);
+                    if (courseFee >= MIN_FEE_AFTER_DISCOUNT && courseFee - clamped < MIN_FEE_AFTER_DISCOUNT) {
+                      setDiscountError(
+                        `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
+                      );
+                    } else {
+                      setDiscountError('');
+                    }
+                    if (clamped <= 0) setDiscountReasonError('');
                   }
                 }}
               />
@@ -1128,7 +1144,7 @@ export function NewAdmissionModal({
                 <div className="md:col-span-2">
                   <Input
                     label="Discount Reason *"
-                    placeholder="e.g., Early bird discount / Merit scholarship / Sales approved"
+                    placeholder="e.g., Early bird / Scholarship"
                     value={discountReason}
                     onChange={(e) => {
                       setDiscountReason(e.target.value);
@@ -1140,7 +1156,7 @@ export function NewAdmissionModal({
                 </div>
               )}
               {isFeeDueDateRequired && (
-                <div className="space-y-1 md:col-span-2">
+                <div>
                   <Input
                     label="Fee Due Date *"
                     type="date"
@@ -1153,24 +1169,8 @@ export function NewAdmissionModal({
                     required
                     error={feeDueDateError}
                   />
-                  <p className="text-[11px] text-slate-500">
-                    Required for remaining balance of{' '}
-                    {formatINR(netPayable - (collectInitialPayment ? numericInitialPayment : 0))}.
-                  </p>
                 </div>
               )}
-            </div>
-
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between mt-3">
-              <div>
-                <p className="text-xs font-bold text-emerald-900">Total Net Payable Amount:</p>
-                <p className="text-[11px] text-emerald-700">
-                  Partial payments are supported; balances update after Accounts approval.
-                </p>
-              </div>
-              <span className="text-xl font-extrabold text-emerald-800">
-                {formatINR(netPayable)}
-              </span>
             </div>
 
             {/* Initial Admission Payment & Downpayment (Direct Fields) */}

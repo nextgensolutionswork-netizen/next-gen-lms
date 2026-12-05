@@ -137,18 +137,21 @@ const auditAdmission = () => ({
 
 describe('Remediated Audit Acceptance Tests (All 14 Findings)', () => {
   // B02: Discount Authorization
-  it('B02: rejects counsellor discounts exceeding authorized 15% limit or base course fee', async () => {
+  it('B02: rejects discounts exceeding base course fee and allows discounts above 15% when valid', async () => {
     // 1. Discount exceeding course fee
     await expect(
       createAdmissionWorkflow({ ...auditAdmission(), discount: 40000 }, counsellor.id, true)
     ).rejects.toThrow(/Discount .* cannot exceed the course fee/);
 
-    // 2. Counsellor exceeding 15% threshold (₹10,000 on ₹30,000 is 33.3%)
-    await expect(
-      createAdmissionWorkflow({ ...auditAdmission(), discount: 10000 }, counsellor.id, true)
-    ).rejects.toThrow(/Unauthorized discount: Counsellors cannot approve discounts exceeding 15%/);
+    // 2. Counsellor discount above 15% (₹10,000 on ₹30,000 -> ₹20,000 net payable) is permitted
+    const okAbove15 = await createAdmissionWorkflow(
+      { ...auditAdmission(), email: 'ok-above15@example.test', discount: 10000 },
+      counsellor.id,
+      true
+    );
+    expect(okAbove15.studentFee?.final_payable).toBe(20000);
 
-    // 3. Authorized discount within 15% limit (₹3,000 on ₹30,000 is 10%)
+    // 3. Authorized discount (₹3,000 on ₹30,000 is 10%)
     const ok = await createAdmissionWorkflow({ ...auditAdmission(), email: 'ok-disc@example.test', discount: 3000 }, counsellor.id, true);
     expect(ok.studentFee?.final_payable).toBe(27000);
     expect(ok.studentFee?.approved_by).not.toBe(counsellor.id);

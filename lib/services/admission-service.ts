@@ -457,15 +457,6 @@ export async function createAdmissionWorkflow(
   if (discount > input.course_fee) {
     throw new Error(`Invalid discount: Discount (₹${discount}) cannot exceed the course fee (₹${input.course_fee}).`);
   }
-  const discountPercent = input.course_fee > 0 ? (discount / input.course_fee) * 100 : 0;
-  if (performingUser.role === 'counsellor') {
-    const maxCounsellorDiscount = 15;
-    if (discountPercent > maxCounsellorDiscount) {
-      throw new Error(
-        `Unauthorized discount: Counsellors cannot approve discounts exceeding ${maxCounsellorDiscount}% (₹${(input.course_fee * maxCounsellorDiscount) / 100}). Accountant or Management approval required.`
-      );
-    }
-  }
 
   let admission_number: string;
   if (isLiveSupabaseEnabled()) {
