@@ -1090,17 +1090,58 @@ export function NewAdmissionModal({
             </div>
           </div>
 
-          {/* Fee Details (5 columns on 1 compact row) */}
-          <div className="border-t border-slate-200 pt-2.5">
-            <div className="flex items-center justify-between mb-1.5">
-              <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                Fee Details
-              </h4>
-              <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
-                Net Payable: {formatINR(netPayable)}
+          {/* Fee Details & Initial Payment (Compact) */}
+          <div className="border-t border-slate-200 pt-2.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                  Fee & Initial Payment
+                </h4>
+                <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                  Net: {formatINR(netPayable)}
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                  Paid: {formatINR(numericInitialPayment)}
+                </span>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                    netPayable - numericInitialPayment > 0
+                      ? 'text-amber-700 bg-amber-50 border-amber-200'
+                      : 'text-slate-600 bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  Due: {formatINR(netPayable - numericInitialPayment)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] font-semibold text-slate-400 uppercase mr-0.5">
+                  Quick Pay:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInitialPaymentAmount('')}
+                  className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors"
+                >
+                  ₹0 (Later)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInitialPaymentAmount(Math.round(netPayable / 2))}
+                  className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800 hover:bg-blue-200 border border-blue-300 transition-colors"
+                >
+                  50% ({formatINR(Math.round(netPayable / 2))})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInitialPaymentAmount(netPayable)}
+                  className="px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800 hover:bg-purple-200 border border-purple-300 transition-colors"
+                >
+                  Full ({formatINR(netPayable)})
+                </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
               <Input
                 label="Standard Fee"
                 value={`₹${courseFee.toLocaleString('en-IN')}`}
@@ -1116,7 +1157,7 @@ export function NewAdmissionModal({
                 error={
                   discountError ||
                   (isBelowMinFeeAfterDiscount
-                    ? `Min fee after discount: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}`
+                    ? `Min fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}`
                     : '')
                 }
                 onChange={(e) => {
@@ -1129,7 +1170,10 @@ export function NewAdmissionModal({
                     const num = Number(val);
                     const clamped = num < 0 ? 0 : num > courseFee ? courseFee : num;
                     setDiscount(clamped);
-                    if (courseFee >= MIN_FEE_AFTER_DISCOUNT && courseFee - clamped < MIN_FEE_AFTER_DISCOUNT) {
+                    if (
+                      courseFee >= MIN_FEE_AFTER_DISCOUNT &&
+                      courseFee - clamped < MIN_FEE_AFTER_DISCOUNT
+                    ) {
                       setDiscountError(
                         `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
                       );
@@ -1140,11 +1184,70 @@ export function NewAdmissionModal({
                   }
                 }}
               />
-              {discountAmount > 0 && (
-                <div className="md:col-span-2">
+              <Input
+                label="Collect Now (₹)"
+                type="number"
+                min="0"
+                step="0.01"
+                max={netPayable}
+                placeholder="0 (Pay Later)"
+                value={initialPaymentAmount}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInitialPaymentAmount(
+                    val === '' ? '' : Math.min(netPayable, Math.max(0, Number(val)))
+                  );
+                }}
+              />
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Pay Mode {collectInitialPayment ? '*' : ''}
+                </label>
+                <select
+                  value={initialPaymentMode}
+                  onChange={(e) => changeInitialPaymentMode(e.target.value as PaymentMethod)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="Credit Card">Credit Card</option>
+                  <option value="Debit Card">Debit Card</option>
+                  <option value="Net Banking">Net Banking</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+              <Input
+                label={`Pay Date ${collectInitialPayment ? '*' : ''}`}
+                type="date"
+                value={initialPaymentDate}
+                onChange={(e) => setInitialPaymentDate(e.target.value)}
+                required={collectInitialPayment}
+              />
+              {isFeeDueDateRequired ? (
+                <Input
+                  label="Fee Due Date *"
+                  type="date"
+                  value={feeDueDate}
+                  min={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => {
+                    setFeeDueDate(e.target.value);
+                    if (feeDueDateError) setFeeDueDateError('');
+                  }}
+                  required
+                  error={feeDueDateError}
+                />
+              ) : (
+                <Input label="Fee Due Date" value="Fully Paid" disabled />
+              )}
+            </div>
+
+            {discountAmount > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
+                <div className="md:col-span-3">
                   <Input
                     label="Discount Reason *"
-                    placeholder="e.g., Early bird / Scholarship"
+                    placeholder="e.g., Early bird discount / Merit scholarship / Sales approved"
                     value={discountReason}
                     onChange={(e) => {
                       setDiscountReason(e.target.value);
@@ -1154,238 +1257,130 @@ export function NewAdmissionModal({
                     error={discountReasonError}
                   />
                 </div>
-              )}
-              {isFeeDueDateRequired && (
-                <div>
-                  <Input
-                    label="Fee Due Date *"
-                    type="date"
-                    value={feeDueDate}
-                    min={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => {
-                      setFeeDueDate(e.target.value);
-                      if (feeDueDateError) setFeeDueDateError('');
-                    }}
-                    required
-                    error={feeDueDateError}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Initial Admission Payment & Downpayment (Direct Fields) */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3 mt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="h-4 w-4 text-emerald-600" />
-                  <div>
-                    <span className="font-bold text-xs text-slate-800 block">
-                      Initial Admission Payment (Optional)
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      Leave amount blank or ₹0 to collect later, or enter an amount to submit payment now
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setInitialPaymentAmount('')}
-                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors"
-                  >
-                    ₹0 (Pay Later)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInitialPaymentAmount(Math.round(netPayable / 2))}
-                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800 hover:bg-blue-200 border border-blue-300 transition-colors"
-                  >
-                    50% ({formatINR(Math.round(netPayable / 2))})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInitialPaymentAmount(netPayable)}
-                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800 hover:bg-purple-200 border border-purple-300 transition-colors"
-                  >
-                    Full ({formatINR(netPayable)})
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 space-y-3">
-                {/* Payment Inputs Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                      Amount to Collect (₹)
-                    </label>
+                {collectInitialPayment && (
+                  <div className="md:col-span-3">
                     <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      max={netPayable}
-                      placeholder="0 (Pay Later)"
-                      value={initialPaymentAmount}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setInitialPaymentAmount(
-                          val === '' ? '' : Math.min(netPayable, Math.max(0, Number(val)))
-                        );
-                      }}
+                      label="Payment Remarks / Notes"
+                      placeholder="e.g. Initial downpayment collected during admission"
+                      value={initialPaymentNotes}
+                      onChange={(e) => setInitialPaymentNotes(e.target.value)}
                     />
                   </div>
+                )}
+              </div>
+            )}
 
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                      Payment Mode {collectInitialPayment ? '*' : ''}
-                    </label>
-                    <select
-                      value={initialPaymentMode}
-                      onChange={(e) => changeInitialPaymentMode(e.target.value as PaymentMethod)}
-                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
-                    >
-                      <option value="UPI">UPI (GPay / PhonePe / QR)</option>
-                      <option value="Credit Card">Credit Card</option>
-                      <option value="Debit Card">Debit Card</option>
-                      <option value="Net Banking">Net Banking</option>
-                      <option value="Cash">Cash at Campus Desk</option>
-                      <option value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</option>
-                      <option value="Cheque">Cheque / Demand Draft</option>
-                    </select>
-                  </div>
-
-                  <Input
-                    label={`Actual Payment Date ${collectInitialPayment ? '*' : ''}`}
-                    type="date"
-                    value={initialPaymentDate}
-                    onChange={(e) => setInitialPaymentDate(e.target.value)}
-                    required={collectInitialPayment}
-                  />
-                </div>
-
-                {collectInitialPayment && initialPaymentMode !== 'Cash' && (
+            {collectInitialPayment && (
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+                {initialPaymentMode !== 'Cash' && (
                   <>
-                    <PaymentReferenceField
-                      id="admission-initial-payment-ref"
-                      required={collectInitialPayment}
-                      value={initialPaymentRef}
-                      onChange={setInitialPaymentRef}
-                      duplicatePayments={findPotentialDuplicatePayments(
-                        store.studentPayments || [],
-                        {
-                          reference: initialPaymentRef,
-                          amount: numericInitialPayment,
-                          paymentDate: initialPaymentDate,
-                        }
-                      )}
-                    />
-
-                    <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <span className="font-semibold text-xs text-slate-800 block">
-                            Bank Details
-                          </span>
-                          <span className="text-[10px] text-slate-500">
-                            Institute receiving account details for fee reconciliation
-                          </span>
-                        </div>
-                        <div className="w-full sm:w-80">
-                          <BankAccountSearchableDropdown
-                            accounts={authorizedAccounts}
-                            selectedId={bankPreset}
-                            mode="fee-collection"
-                            onSelect={(acc) => {
-                              setOurBankName('');
-                              setOurBankAccountName('');
-                              setOurBankAccountId('');
-                              setOurUpiDetails('');
-                              if (acc === 'custom') {
-                                setBankPreset('custom');
-                              } else {
-                                setBankPreset(acc.id);
-                                setOurBankName(acc.bank_name);
-                                setOurBankAccountName(acc.account_holder_name);
-                                setOurBankAccountId(acc.account_number);
-                                setOurUpiDetails(acc.upi_id || '');
-                              }
-                            }}
-                          />
-                        </div>
+                    <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5 items-end">
+                      <div className="md:col-span-2">
+                        <PaymentReferenceField
+                          id="admission-initial-payment-ref"
+                          required={collectInitialPayment}
+                          value={initialPaymentRef}
+                          onChange={setInitialPaymentRef}
+                          duplicatePayments={findPotentialDuplicatePayments(
+                            store.studentPayments || [],
+                            {
+                              reference: initialPaymentRef,
+                              amount: numericInitialPayment,
+                              paymentDate: initialPaymentDate,
+                            }
+                          )}
+                        />
                       </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                        <div>
-                          <Input
-                            label="Our Bank Name *"
-                            placeholder="e.g. HDFC Bank"
-                            value={ourBankName}
-                            onChange={(e) => {
-                              setOurBankName(e.target.value);
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                          Receiving Bank Preset
+                        </label>
+                        <BankAccountSearchableDropdown
+                          accounts={authorizedAccounts}
+                          selectedId={bankPreset}
+                          mode="fee-collection"
+                          onSelect={(acc) => {
+                            setOurBankName('');
+                            setOurBankAccountName('');
+                            setOurBankAccountId('');
+                            setOurUpiDetails('');
+                            if (acc === 'custom') {
                               setBankPreset('custom');
-                            }}
-                            required={collectInitialPayment}
-                          />
-                        </div>
-                        <div>
-                          <Input
-                            label="Our Bank Account Name *"
-                            placeholder="e.g. Katari Charitha"
-                            value={ourBankAccountName}
-                            onChange={(e) => {
-                              setOurBankAccountName(e.target.value);
-                              setBankPreset('custom');
-                            }}
-                            required={collectInitialPayment}
-                          />
-                        </div>
-                        <div>
-                          <Input
-                            label="Our Bank Account ID *"
-                            type="text"
-                            placeholder="e.g. 50100 76776 1140"
-                            value={ourBankAccountId}
-                            onChange={(e) => {
-                              setOurBankAccountId(e.target.value);
-                              setBankPreset('custom');
-                            }}
-                            required={collectInitialPayment}
-                          />
-                        </div>
-                        <div>
-                          <Input
-                            label="Our UPI Details"
-                            type="text"
-                            placeholder="e.g. 9550499661-2@ybl (Optional)"
-                            value={ourUpiDetails}
-                            onChange={(e) => {
-                              setOurUpiDetails(e.target.value);
-                              setBankPreset('custom');
-                            }}
-                          />
-                        </div>
+                            } else {
+                              setBankPreset(acc.id);
+                              setOurBankName(acc.bank_name);
+                              setOurBankAccountName(acc.account_holder_name);
+                              setOurBankAccountId(acc.account_number);
+                              setOurUpiDetails(acc.upi_id || '');
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <FileUpload
+                          key={initialPaymentMode}
+                          bucket="payment-proofs"
+                          label="Payment Proof (Optional)"
+                          value={initialPaymentProofUrl}
+                          onChange={(url) => {
+                            if (paymentProofVersion === paymentProofGeneration.current)
+                              setInitialPaymentProofUrl(url);
+                          }}
+                          onUploadingChange={(uploading) => {
+                            if (paymentProofVersion === paymentProofGeneration.current)
+                              setIsPaymentProofUploading(uploading);
+                          }}
+                        />
                       </div>
                     </div>
 
-                    <FileUpload
-                      key={initialPaymentMode}
-                      bucket="payment-proofs"
-                      label="Payment Proof / Transaction Image (Optional)"
-                      description="Attach a payment screenshot, bank transfer confirmation, or cheque image."
-                      value={initialPaymentProofUrl}
-                      onChange={(url) => {
-                        if (paymentProofVersion === paymentProofGeneration.current)
-                          setInitialPaymentProofUrl(url);
-                      }}
-                      onUploadingChange={(uploading) => {
-                        if (paymentProofVersion === paymentProofGeneration.current)
-                          setIsPaymentProofUploading(uploading);
-                      }}
-                    />
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                      <Input
+                        label="Our Bank Name *"
+                        placeholder="e.g. HDFC Bank"
+                        value={ourBankName}
+                        onChange={(e) => {
+                          setOurBankName(e.target.value);
+                          setBankPreset('custom');
+                        }}
+                        required={collectInitialPayment}
+                      />
+                      <Input
+                        label="Our Bank Account Name *"
+                        placeholder="e.g. Katari Charitha"
+                        value={ourBankAccountName}
+                        onChange={(e) => {
+                          setOurBankAccountName(e.target.value);
+                          setBankPreset('custom');
+                        }}
+                        required={collectInitialPayment}
+                      />
+                      <Input
+                        label="Our Bank Account ID *"
+                        type="text"
+                        placeholder="e.g. 50100 76776 1140"
+                        value={ourBankAccountId}
+                        onChange={(e) => {
+                          setOurBankAccountId(e.target.value);
+                          setBankPreset('custom');
+                        }}
+                        required={collectInitialPayment}
+                      />
+                      <Input
+                        label="Our UPI Details"
+                        type="text"
+                        placeholder="e.g. 9550499661-2@ybl"
+                        value={ourUpiDetails}
+                        onChange={(e) => {
+                          setOurUpiDetails(e.target.value);
+                          setBankPreset('custom');
+                        }}
+                      />
+                    </div>
                   </>
                 )}
 
-                {collectInitialPayment && (
+                {discountAmount <= 0 && (
                   <Input
                     label="Payment Remarks / Notes"
                     placeholder="e.g. Initial downpayment collected during admission registration"
@@ -1393,34 +1388,8 @@ export function NewAdmissionModal({
                     onChange={(e) => setInitialPaymentNotes(e.target.value)}
                   />
                 )}
-
-                {/* Live Ledger Calculation Preview */}
-                <div className="p-2.5 bg-white border border-slate-200 rounded-lg grid grid-cols-3 gap-2 text-xs">
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Total Course Fee:</span>
-                    <span className="font-semibold text-slate-800">{formatINR(netPayable)}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Collected Now:</span>
-                    <span className="font-bold text-emerald-600">
-                      {formatINR(numericInitialPayment)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Remaining Arrears:</span>
-                    <span
-                      className={`font-bold ${
-                        netPayable - numericInitialPayment > 0
-                          ? 'text-amber-600'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {formatINR(netPayable - numericInitialPayment)}
-                    </span>
-                  </div>
-                </div>
               </div>
-            </div>
+            )}
           </div>
         </form>
       </Modal>
