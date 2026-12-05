@@ -44,6 +44,17 @@ export default function DashboardLayout({
     const timer = setTimeout(() => { setNavigationOpen(false); }, 0);
     return () => clearTimeout(timer);
   }, [pathname]);
+
+  React.useEffect(() => {
+    const handleWheel = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && active.type === 'number') {
+        active.blur();
+      }
+    };
+    document.addEventListener('wheel', handleWheel, { passive: true });
+    return () => document.removeEventListener('wheel', handleWheel);
+  }, []);
   React.useEffect(() => {
     const dialog = drawer.current;
     if (!dialog) return;

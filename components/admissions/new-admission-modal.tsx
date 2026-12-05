@@ -1280,8 +1280,8 @@ export function NewAdmissionModal({
             </div>
 
             {discountAmount > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                <div className="md:col-span-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Discount Reason *
                   </label>
@@ -1306,41 +1306,29 @@ export function NewAdmissionModal({
                     </p>
                   )}
                 </div>
-                {collectInitialPayment && (
-                  <div className="md:col-span-3">
-                    <Input
-                      label="Payment Remarks / Notes"
-                      placeholder="e.g. Initial downpayment collected during admission"
-                      value={initialPaymentNotes}
-                      onChange={(e) => setInitialPaymentNotes(e.target.value)}
-                    />
-                  </div>
-                )}
               </div>
             )}
 
             {collectInitialPayment && (
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 {initialPaymentMode !== 'Cash' && (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5 items-end">
-                      <div className="md:col-span-2">
-                        <PaymentReferenceField
-                          id="admission-initial-payment-ref"
-                          required={collectInitialPayment}
-                          value={initialPaymentRef}
-                          onChange={setInitialPaymentRef}
-                          duplicatePayments={findPotentialDuplicatePayments(
-                            store.studentPayments || [],
-                            {
-                              reference: initialPaymentRef,
-                              amount: numericInitialPayment,
-                              paymentDate: initialPaymentDate,
-                            }
-                          )}
-                        />
-                      </div>
-                      <div className="md:col-span-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+                      <PaymentReferenceField
+                        id="admission-initial-payment-ref"
+                        required={collectInitialPayment}
+                        value={initialPaymentRef}
+                        onChange={setInitialPaymentRef}
+                        duplicatePayments={findPotentialDuplicatePayments(
+                          store.studentPayments || [],
+                          {
+                            reference: initialPaymentRef,
+                            amount: numericInitialPayment,
+                            paymentDate: initialPaymentDate,
+                          }
+                        )}
+                      />
+                      <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                           Receiving Bank Preset
                         </label>
@@ -1365,25 +1353,9 @@ export function NewAdmissionModal({
                           }}
                         />
                       </div>
-                      <div className="md:col-span-2">
-                        <FileUpload
-                          key={initialPaymentMode}
-                          bucket="payment-proofs"
-                          label="Payment Proof (Optional)"
-                          value={initialPaymentProofUrl}
-                          onChange={(url) => {
-                            if (paymentProofVersion === paymentProofGeneration.current)
-                              setInitialPaymentProofUrl(url);
-                          }}
-                          onUploadingChange={(uploading) => {
-                            if (paymentProofVersion === paymentProofGeneration.current)
-                              setIsPaymentProofUploading(uploading);
-                          }}
-                        />
-                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <Input
                         label="Our Bank Name *"
                         placeholder="e.g. HDFC Bank"
@@ -1426,17 +1398,30 @@ export function NewAdmissionModal({
                         }}
                       />
                     </div>
+
+                    <FileUpload
+                      key={initialPaymentMode}
+                      bucket="payment-proofs"
+                      label="Payment Proof (Optional)"
+                      value={initialPaymentProofUrl}
+                      onChange={(url) => {
+                        if (paymentProofVersion === paymentProofGeneration.current)
+                          setInitialPaymentProofUrl(url);
+                      }}
+                      onUploadingChange={(uploading) => {
+                        if (paymentProofVersion === paymentProofGeneration.current)
+                          setIsPaymentProofUploading(uploading);
+                      }}
+                    />
                   </>
                 )}
 
-                {discountAmount <= 0 && (
-                  <Input
-                    label="Payment Remarks / Notes"
-                    placeholder="e.g. Initial downpayment collected during admission registration"
-                    value={initialPaymentNotes}
-                    onChange={(e) => setInitialPaymentNotes(e.target.value)}
-                  />
-                )}
+                <Input
+                  label="Payment Remarks / Notes"
+                  placeholder="e.g. Initial downpayment collected during admission registration"
+                  value={initialPaymentNotes}
+                  onChange={(e) => setInitialPaymentNotes(e.target.value)}
+                />
               </div>
             )}
           </div>
