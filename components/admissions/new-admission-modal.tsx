@@ -1,0 +1,1770 @@
+'use client';
+
+import * as React from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import {
+  CheckCircle,
+  CreditCard,
+  ExternalLink,
+  Image as ImageIcon,
+  Receipt as ReceiptIcon,
+  ArrowRight,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { FileUpload } from '@/components/ui/file-upload';
+import { Modal } from '@/components/ui/modal';
+import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
+import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
+import { CounsellorSearchableDropdown } from '@/components/ui/counsellor-searchable-dropdown';
+import { useAuth } from '@/components/providers/auth-provider';
+import { store } from '@/lib/services/data-store';
+import { getCourses, createBatch } from '@/lib/services/academics-service';
+import { validateFeeDueDate } from '@/lib/services/admission-service';
+import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
+import {
+  getEligibleAdmissionsCounsellors,
+  fetchAuthoritativeCounsellors,
+  EligibleCounsellorOption,
+} from '@/lib/services/counsellor-service';
+import {
+  findPotentialDuplicatePayments,
+  isValidPaymentReference,
+  PAYMENT_REFERENCE_ERROR,
+  actualPaymentDate,
+} from '@/lib/services/payment-entry-rules';
+import {
+  TrainingCategory,
+  getStandardFeeForCourseAndTraining,
+} from '@/lib/services/fee-config-service';
+import { resolveState, INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
+import { isLeadConverted } from '@/lib/services/crm-service';
+import { tenantId } from '@/lib/auth/tenant';
+import { formatINR, maskBankAccountId } from '@/lib/utils/formatters';
+import {
+  validatePhoneNumber,
+  parseStoredPhone,
+} from '@/lib/utils/phone-validation';
+import { validateEmailAddress } from '@/lib/utils/email-validation';
+import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
+import {
+  formatCourseOptionLabel,
+  formatBatchOptionLabel,
+  formatCourseDisplay,
+  formatTrainingMode,
+} from '@/lib/utils/course-batch-display';
+import type { Admission, Course, Lead, PaymentMethod, Receipt } from '@/types';
+
+export interface NewAdmissionModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialLead?: Lead | null;
+  onSuccess?: (result: any) => void | Promise<void>;
+}
+
+export function NewAdmissionModal({
+  isOpen,
+  onClose,
+  initialLead,
+  onSuccess,
+}: NewAdmissionModalProps) {
+  const { user, role } = useAuth();
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+
+  const [authoritativeCounsellors, setAuthoritativeCounsellors] = React.useState<
+    EligibleCounsellorOption[]
+  >([]);
+
+  React.useEffect(() => {
+    let active = true;
+    if (!user?.id) return;
+    fetchAuthoritativeCounsellors()
+      .then((list) => {
+        if (active && Array.isArray(list)) setAuthoritativeCounsellors(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const counsellorMap = React.useMemo(() => {
+    const map = new Map<string, { full_name: string; role: string }>();
+    (store.users || []).forEach((u) => {
+      map.set(u.id, { full_name: u.full_name, role: u.role });
+    });
+    authoritativeCounsellors.forEach((c) => {
+      map.set(c.id, { full_name: c.full_name, role: c.role });
+    });
+    return map;
+  }, [authoritativeCounsellors]);
+
+  const availableCounsellors = React.useMemo(() => {
+    if (authoritativeCounsellors.length > 0) {
+      return authoritativeCounsellors;
+    }
+    const currentTenant = (user && tenantId(user)) || 'default';
+    return getEligibleAdmissionsCounsellors(store.users || [], currentTenant);
+  }, [authoritativeCounsellors, user]);
+
+  // Form State
+  const [name, setName] = React.useState('');
+  const [phone, setPhone] = React.useState('');
+  const [phoneCountryCode, setPhoneCountryCode] = React.useState('+91');
+  const [phoneError, setPhoneError] = React.useState('');
+  const [alternatePhone, setAlternatePhone] = React.useState('');
+  const [altPhoneCountryCode, setAltPhoneCountryCode] = React.useState('+91');
+  const [alternatePhoneError, setAlternatePhoneError] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [emailError, setEmailError] = React.useState('');
+  const [photoUrl, setPhotoUrl] = React.useState('');
+  const [photoPreview, setPhotoPreview] = React.useState('');
+  const [photoError, setPhotoError] = React.useState('');
+  const [isPhotoUploading, setIsPhotoUploading] = React.useState(false);
+  const [dob, setDob] = React.useState('1998-06-15');
+  const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other'>('Male');
+  const [address, setAddress] = React.useState('');
+  const [city, setCity] = React.useState('Hyderabad');
+  const [stateCode, setStateCode] = React.useState('36');
+  const [education, setEducation] = React.useState('B.Tech / MBA / B.Com');
+  const [experienceYears, setExperienceYears] = React.useState<number | ''>('');
+  const [employmentStatus, setEmploymentStatus] = React.useState<
+    'Employed' | 'Unemployed' | 'Student' | 'Career Gap'
+  >('Employed');
+
+  const defaultCourseId = store.courses[0]?.id || '';
+  const defaultBatches = (store.batches || []).filter((b) => b.course_id === defaultCourseId);
+  const defaultBatch = defaultBatches.find(
+    (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
+  );
+
+  const [courses, setCourses] = React.useState<Course[]>(store.courses);
+  const publishedCourses = React.useMemo(() => {
+    return (courses || store.courses || []).filter((c) => !c.status || c.status === 'Published');
+  }, [courses]);
+
+  const [courseId, setCourseId] = React.useState(defaultCourseId);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    async function syncAuthoritativeCourses() {
+      try {
+        const data = await getCourses();
+        if (isMounted && data && data.length > 0) {
+          setCourses(data);
+          if (!courseId && data[0]?.id) {
+            setCourseId(data[0].id);
+          }
+        }
+      } catch (err) {
+        console.warn('[Admissions] Failed to load authoritative courses:', err);
+      }
+    }
+    syncAuthoritativeCourses();
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId]);
+
+  const [trainingMode, setTrainingMode] = React.useState<
+    'Online' | 'Offline' | 'Classroom' | 'Hybrid'
+  >('Hybrid');
+  const [batchId, setBatchId] = React.useState(defaultBatch?.id || '');
+  const [batchError, setBatchError] = React.useState('');
+
+  // Inline Create Batch Modal State
+  const [isAddBatchModalOpen, setIsAddBatchModalOpen] = React.useState(false);
+  const [newBatchTimingPreset, setNewBatchTimingPreset] = React.useState('10:00 AM');
+  const [newBatchCustomTime, setNewBatchCustomTime] = React.useState('10:00');
+  const [newBatchMonth, setNewBatchMonth] = React.useState(() => {
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    return months[new Date().getMonth()];
+  });
+  const [newBatchYear, setNewBatchYear] = React.useState(() =>
+    String(new Date().getFullYear()).slice(-2)
+  );
+  const [newBatchStartDate, setNewBatchStartDate] = React.useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [newBatchTrainerId, setNewBatchTrainerId] = React.useState('');
+  const [newBatchMode, setNewBatchMode] = React.useState<'Online' | 'Offline'>('Online');
+  const [newBatchCapacity, setNewBatchCapacity] = React.useState(25);
+  const [newBatchName, setNewBatchName] = React.useState('10AM NOV 26');
+  const [newBatchError, setNewBatchError] = React.useState('');
+
+  const availableTrainers = React.useMemo(() => {
+    return (store.users || []).filter(
+      (u) => u.role === 'trainer' || u.role === 'support' || u.role === 'admin'
+    );
+  }, []);
+
+  const [counsellorId, setCounsellorId] = React.useState('');
+  const [counsellorName, setCounsellorName] = React.useState('');
+  const [counsellorError, setCounsellorError] = React.useState('');
+  const [trainingCategory, setTrainingCategory] =
+    React.useState<TrainingCategory>('Normal Training');
+  const [discount, setDiscount] = React.useState<number | ''>('');
+  const [feeDueDate, setFeeDueDate] = React.useState('');
+  const [feeDueDateError, setFeeDueDateError] = React.useState('');
+  const [discountReason, setDiscountReason] = React.useState('');
+  const [discountReasonError, setDiscountReasonError] = React.useState('');
+  const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(undefined);
+
+  // Lock counsellor for counsellor role when creating manually
+  React.useEffect(() => {
+    if (role === 'counsellor' && user?.id && !counsellorId) {
+      setCounsellorId(user.id);
+      setCounsellorName(user.full_name || '');
+    }
+  }, [role, user?.id, user?.full_name, counsellorId]);
+
+  // Pre-fill form whenever opened with an initialLead
+  React.useEffect(() => {
+    if (!isOpen) return;
+    if (initialLead) {
+      setConvertedLeadId(initialLead.id);
+      setName(initialLead.full_name || '');
+      const parsedLeadPhone = parseStoredPhone(initialLead.phone || '');
+      setPhoneCountryCode(initialLead.country_code || parsedLeadPhone.dialCode || '+91');
+      setPhone(parsedLeadPhone.nationalNumber || initialLead.phone || '');
+      setPhoneError('');
+      setEmail(initialLead.email || '');
+      setEmailError('');
+      if (initialLead.interested_course_id) {
+        setCourseId(initialLead.interested_course_id);
+        const matchingBatches = (store.batches || []).filter(
+          (b) => b.course_id === initialLead.interested_course_id
+        );
+        const availableBatch = matchingBatches.find(
+          (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
+        );
+        setBatchId(availableBatch?.id || '');
+      }
+      if (initialLead.counsellor_id) {
+        setCounsellorId(initialLead.counsellor_id);
+        setCounsellorName(initialLead.counsellor_name || '');
+      }
+      if (initialLead.training_preference) {
+        setTrainingMode(initialLead.training_preference);
+      }
+      if (initialLead.experience_years) {
+        setExperienceYears(initialLead.experience_years);
+      }
+      if (initialLead.current_status) {
+        setEducation(initialLead.current_status);
+      }
+    } else {
+      setConvertedLeadId(undefined);
+    }
+  }, [isOpen, initialLead]);
+
+  // Bank Details
+  const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
+  const initialAccount = authorizedAccounts[0];
+  const [ourBankName, setOurBankName] = React.useState(initialAccount?.bank_name || '');
+  const [ourBankAccountName, setOurBankAccountName] = React.useState(
+    initialAccount?.account_holder_name || ''
+  );
+  const [ourBankAccountId, setOurBankAccountId] = React.useState(
+    initialAccount?.account_number || ''
+  );
+  const [ourUpiDetails, setOurUpiDetails] = React.useState(initialAccount?.upi_id || '');
+  const [bankPreset, setBankPreset] = React.useState<string>(initialAccount?.id || 'custom');
+
+  // Initial Payment State (no toggle: entering > 0 automatically records an initial payment)
+  const [initialPaymentAmount, setInitialPaymentAmount] = React.useState<number | ''>('');
+  const numericInitialPayment = Number(initialPaymentAmount) || 0;
+  const collectInitialPayment = numericInitialPayment > 0;
+  const [initialPaymentMode, setInitialPaymentMode] = React.useState<PaymentMethod>('UPI');
+  const [initialPaymentRef, setInitialPaymentRef] = React.useState('');
+  const [initialPaymentDate, setInitialPaymentDate] = React.useState(actualPaymentDate);
+  const paymentProofGeneration = React.useRef(0);
+  const paymentProofVersion = paymentProofGeneration.current;
+  const [initialPaymentProofUrl, setInitialPaymentProofUrl] = React.useState('');
+  const [isPaymentProofUploading, setIsPaymentProofUploading] = React.useState(false);
+  const [initialPaymentNotes, setInitialPaymentNotes] = React.useState('');
+
+  const [admissionSuccessModal, setAdmissionSuccessModal] = React.useState<{
+    admission: Admission;
+    student: any;
+    receipt?: Receipt;
+    paidAmount: number;
+    paymentPending?: boolean;
+  } | null>(null);
+
+  const changeInitialPaymentMode = (mode: PaymentMethod) => {
+    paymentProofGeneration.current += 1;
+    setInitialPaymentMode(mode);
+    setIsPaymentProofUploading(false);
+    if (mode === 'Cash') {
+      setInitialPaymentRef('');
+      setInitialPaymentProofUrl('');
+    }
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoError('');
+
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!validTypes.includes(file.type.toLowerCase())) {
+      setPhotoError('Supported photo formats: JPG, JPEG, PNG, WEBP.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setPhotoError('Student photograph size must not exceed 2 MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPhotoPreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+
+    setIsPhotoUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('bucket', 'student-photos');
+      const res = await fetch('/api/students/photo', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.url) {
+        setPhotoUrl(data.url);
+      } else {
+        setPhotoError(data.error || 'Failed to upload photo. Please retry.');
+      }
+    } catch (err: any) {
+      setPhotoError(err.message || 'Photo upload failed.');
+    } finally {
+      setIsPhotoUploading(false);
+    }
+  };
+
+  const handlePhotoRemove = () => {
+    setPhotoUrl('');
+    setPhotoPreview('');
+    setPhotoError('');
+  };
+
+  const courseBatches = (store.batches || []).filter((b) => b.course_id === courseId);
+  const selectedCourse = React.useMemo(() => {
+    return (courses || store.courses || []).find((c) => c.id === courseId);
+  }, [courses, courseId]);
+
+  const feeInfo = React.useMemo(() => {
+    return getStandardFeeForCourseAndTraining({
+      courseId,
+      trainingCategory,
+      trainingMode,
+      selectedCourse,
+      baselineFee: selectedCourse?.price ?? (selectedCourse as any)?.fee,
+      enrollmentDate: new Date().toISOString().slice(0, 10),
+    });
+  }, [courseId, trainingCategory, trainingMode, selectedCourse]);
+
+  const courseFee = feeInfo.standard_fee;
+  const discountAmount = typeof discount === 'number' ? discount : 0;
+  const netPayable = Math.max(0, courseFee - discountAmount);
+  const isFullPayment =
+    (collectInitialPayment && numericInitialPayment >= netPayable) || netPayable === 0;
+  const isFeeDueDateRequired = !isFullPayment;
+
+  const handleCreateNewBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newBatchName.trim();
+    if (!trimmedName) {
+      setNewBatchError('Batch Name is required.');
+      return;
+    }
+    if (!courseId) {
+      setNewBatchError('Please select a course first.');
+      return;
+    }
+    const exists = (store.batches || []).some(
+      (b) =>
+        b.course_id === courseId &&
+        b.batch_name.trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (exists) {
+      setNewBatchError(`A batch named "${trimmedName}" already exists for this course.`);
+      return;
+    }
+
+    let startTime = '10:00';
+    let endTime = '11:00';
+    if (newBatchTimingPreset === '09:00 AM') {
+      startTime = '09:00';
+      endTime = '10:00';
+    } else if (newBatchTimingPreset === '10:00 AM') {
+      startTime = '10:00';
+      endTime = '11:00';
+    } else if (newBatchTimingPreset === '11:00 AM') {
+      startTime = '11:00';
+      endTime = '12:00';
+    } else if (newBatchTimingPreset === '12:00 PM') {
+      startTime = '12:00';
+      endTime = '13:00';
+    } else if (newBatchCustomTime) {
+      startTime = newBatchCustomTime;
+      const parts = newBatchCustomTime.split(':');
+      const h = (parseInt(parts[0], 10) + 1) % 24;
+      endTime = `${String(h).padStart(2, '0')}:${parts[1] || '00'}`;
+    }
+
+    const trainer =
+      availableTrainers.find((t) => t.id === newBatchTrainerId) || availableTrainers[0];
+    const batchCode = `BTC-${trimmedName.replace(/\s+/g, '-')}-${Date.now().toString().slice(-4)}`;
+
+    try {
+      const created = await createBatch({
+        batch_code: batchCode,
+        batch_name: trimmedName,
+        course_id: courseId,
+        trainer_id: trainer?.id || 'usr-trainer',
+        training_mode: newBatchMode === 'Offline' ? 'Classroom' : 'Online',
+        start_date: newBatchStartDate,
+        end_date: new Date(new Date(newBatchStartDate).getTime() + 60 * 24 * 3600 * 1000)
+          .toISOString()
+          .slice(0, 10),
+        start_time: startTime,
+        end_time: endTime,
+        days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        maximum_capacity: newBatchCapacity || 25,
+        status: 'Upcoming',
+      });
+
+      setBatchId(created.id);
+      setBatchError('');
+      setIsAddBatchModalOpen(false);
+      setNewBatchError('');
+    } catch (err: any) {
+      setNewBatchError(err.message || 'Failed to create batch.');
+    }
+  };
+
+  const handleCreateAdmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || isSubmitting) return;
+
+    if (isPhotoUploading) {
+      setPhotoError('Please wait for the student photograph to finish uploading.');
+      return;
+    }
+
+    const phoneVal = validatePhoneNumber(phoneCountryCode, phone, 'Phone Number', true);
+    if (!phoneVal.isValid) {
+      setPhoneError(phoneVal.error || 'Please enter a valid mobile number.');
+      return;
+    }
+    setPhoneError('');
+
+    let finalAltPhone: string | undefined = undefined;
+    if (alternatePhone.trim()) {
+      const altVal = validatePhoneNumber(
+        altPhoneCountryCode,
+        alternatePhone,
+        'Alternate mobile number',
+        false
+      );
+      if (!altVal.isValid) {
+        setAlternatePhoneError(altVal.error || 'Please enter a valid alternate mobile number.');
+        return;
+      }
+      finalAltPhone = altVal.normalized || alternatePhone.trim();
+    }
+    setAlternatePhoneError('');
+
+    const emailVal = validateEmailAddress(email, 'Email address', true);
+    if (!emailVal.isValid) {
+      setEmailError(emailVal.error || 'Please enter a valid email address.');
+      return;
+    }
+    setEmailError('');
+
+    if (collectInitialPayment && (!Number.isFinite(numericInitialPayment) || numericInitialPayment <= 0)) {
+      alert('Amount to Collect must be greater than zero.');
+      return;
+    }
+
+    if (collectInitialPayment && initialPaymentMode !== 'Cash') {
+      if (!ourBankName.trim() || !ourBankAccountName.trim() || !ourBankAccountId.trim()) {
+        alert('Please fill in Our Bank Name, Account Name, and Account ID.');
+        return;
+      }
+    }
+
+    const dueValidation = validateFeeDueDate({
+      feeDueDate: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
+      admissionDate: new Date().toISOString().slice(0, 10),
+      netPayable,
+      collectInitialPayment,
+      initialPaymentAmount: collectInitialPayment ? numericInitialPayment : 0,
+    });
+    if (!dueValidation.isValid) {
+      setFeeDueDateError(dueValidation.error || 'Please select a valid Fee Due Date.');
+      return;
+    }
+    setFeeDueDateError('');
+
+    if (convertedLeadId) {
+      const lead = store.leads.find((l) => l.id === convertedLeadId);
+      if (lead && isLeadConverted(lead, store.admissions)) {
+        alert(
+          `Lead ${lead.lead_code || lead.full_name} has already been converted to an admission.`
+        );
+        onClose();
+        setConvertedLeadId(undefined);
+        return;
+      }
+    }
+    setIsSubmitting(true);
+
+    if (!batchId && courseBatches.length > 0) {
+      setBatchError(
+        'Please select a batch with available seats. All full batches are disabled.'
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (batchId) {
+      const selectedBatch = (store.batches || []).find((b) => b.id === batchId);
+      if (selectedBatch) {
+        if (selectedBatch.course_id !== courseId) {
+          alert(
+            `Invalid batch selection: Batch "${selectedBatch.batch_name}" belongs to another course. Please select a batch for the enrolled course.`
+          );
+          setIsSubmitting(false);
+          return;
+        }
+        const cap = selectedBatch.maximum_capacity ?? 25;
+        if ((selectedBatch.current_enrolled || 0) >= cap) {
+          setBatchError(
+            `"${selectedBatch.batch_name}" is full (${selectedBatch.current_enrolled}/${cap}). Please select another batch.`
+          );
+          setIsSubmitting(false);
+          return;
+        }
+      }
+    }
+
+    if (discountAmount > 0 && !discountReason.trim()) {
+      setDiscountReasonError(
+        'Discount reason is mandatory whenever a non-zero discount is entered.'
+      );
+      setIsSubmitting(false);
+      return;
+    }
+    setDiscountReasonError('');
+
+    if (!counsellorId) {
+      setCounsellorError('Counsellor Name is mandatory for new enrollments.');
+      setIsSubmitting(false);
+      return;
+    }
+    setCounsellorError('');
+
+    if (
+      collectInitialPayment &&
+      numericInitialPayment > 0 &&
+      initialPaymentMode !== 'Cash' &&
+      !isValidPaymentReference(initialPaymentRef)
+    ) {
+      alert(PAYMENT_REFERENCE_ERROR);
+      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      const result = await paymentWorkflowClient.createAdmission({
+        student_name: name,
+        phone: phoneVal.normalized || phone,
+        alternate_phone: finalAltPhone,
+        email,
+        photo_url: photoUrl || undefined,
+        dob,
+        gender,
+        address,
+        city,
+        state: INDIAN_STATE_CODES[stateCode] || 'Telangana',
+        state_code: stateCode,
+        education,
+        experience_years: Number(experienceYears) || 0,
+        current_employment_status: employmentStatus,
+        course_id: courseId,
+        training_mode: trainingMode,
+        training_category: trainingCategory,
+        batch_id: batchId,
+        admission_date: new Date().toISOString().slice(0, 10),
+        fee_due_date: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
+        course_fee: courseFee,
+        discount: discountAmount,
+        discount_reason: discountReason,
+        payment_plan: 'Full Payment',
+        counsellor_id: counsellorId,
+        counsellor_name:
+          counsellorName || counsellorMap.get(counsellorId)?.full_name || user.full_name,
+        lead_id: convertedLeadId,
+        collect_initial_payment: collectInitialPayment,
+        initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
+        payment_mode: initialPaymentMode,
+        transaction_reference: initialPaymentMode === 'Cash' ? null : initialPaymentRef,
+        payment_proof_url: initialPaymentMode === 'Cash' ? undefined : initialPaymentProofUrl,
+        payment_date: initialPaymentDate || actualPaymentDate(),
+        initial_payment_notes: initialPaymentNotes,
+        our_bank_profile_id:
+          collectInitialPayment && initialPaymentMode !== 'Cash' && bankPreset !== 'custom'
+            ? bankPreset
+            : undefined,
+        our_bank_name:
+          collectInitialPayment && initialPaymentMode !== 'Cash' ? ourBankName : undefined,
+        our_bank_account_name:
+          collectInitialPayment && initialPaymentMode !== 'Cash'
+            ? ourBankAccountName
+            : undefined,
+        our_bank_account_id:
+          collectInitialPayment && initialPaymentMode !== 'Cash'
+            ? ourBankAccountId
+            : undefined,
+        our_upi_details:
+          collectInitialPayment && (initialPaymentMode === 'UPI' || ourUpiDetails)
+            ? ourUpiDetails
+            : undefined,
+      });
+
+      onClose();
+      setAdmissionSuccessModal({
+        admission: result.admission,
+        student: result.student,
+        receipt: result.receipt,
+        paymentPending: !!result.payment,
+        paidAmount: collectInitialPayment ? numericInitialPayment : 0,
+      });
+
+      setName('');
+      setPhone('');
+      setPhoneCountryCode('+91');
+      setPhoneError('');
+      setAlternatePhone('');
+      setAltPhoneCountryCode('+91');
+      setAlternatePhoneError('');
+      setPhotoUrl('');
+      setPhotoPreview('');
+      setPhotoError('');
+      setEmail('');
+      setAddress('');
+      setDiscount('');
+      setFeeDueDate('');
+      setFeeDueDateError('');
+      setDiscountReason('');
+      setDiscountReasonError('');
+      setInitialPaymentAmount('');
+      setInitialPaymentRef('');
+      setInitialPaymentProofUrl('');
+      setInitialPaymentDate(actualPaymentDate());
+      setInitialPaymentNotes('');
+      setConvertedLeadId(undefined);
+      await onSuccess?.(result);
+    } catch (err: any) {
+      alert('Error creating admission: ' + (err.message || 'Unknown error'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        title="Register New Student Admission"
+        description="Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance."
+        maxWidth="2xl"
+        footer={
+          <div className="flex justify-end space-x-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="new-admission-form"
+              variant="sap"
+              size="sm"
+              disabled={
+                isSubmitting ||
+                isPaymentProofUploading ||
+                (courseBatches.length > 0 && !batchId)
+              }
+            >
+              {isSubmitting
+                ? 'Registering Admission...'
+                : 'Confirm Admission & Submit Payment'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="new-admission-form" onSubmit={handleCreateAdmission} className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input
+              label="Student Full Name *"
+              placeholder="e.g. Ramesh Kumar"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+            <PhoneInput
+              label="Phone Number"
+              countryCode={phoneCountryCode}
+              onCountryCodeChange={(code) => setPhoneCountryCode(code)}
+              phoneNumber={phone}
+              onPhoneNumberChange={(val) => {
+                setPhone(val);
+                if (phoneError) setPhoneError('');
+              }}
+              error={phoneError}
+              required
+              placeholder="98765 43210"
+            />
+            <PhoneInput
+              label="Alternate Mobile Number (Optional)"
+              countryCode={altPhoneCountryCode}
+              onCountryCodeChange={(code) => setAltPhoneCountryCode(code)}
+              phoneNumber={alternatePhone}
+              onPhoneNumberChange={(val) => {
+                setAlternatePhone(val);
+                if (alternatePhoneError) setAlternatePhoneError('');
+              }}
+              error={alternatePhoneError}
+              placeholder="98765 43211"
+            />
+          </div>
+
+          {/* Student Photo Attachment (Optional) */}
+          <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center space-x-2.5">
+                <div className="h-10 w-10 rounded-lg border border-slate-200 bg-white overflow-hidden flex items-center justify-center relative shadow-xs shrink-0">
+                  {photoPreview || photoUrl ? (
+                    <Image
+                      src={photoPreview || photoUrl}
+                      alt="Student photo preview"
+                      width={56}
+                      height={56}
+                      className="h-full w-full object-cover"
+                      unoptimized
+                    />
+                  ) : (
+                    <div className="text-slate-400 flex flex-col items-center justify-center p-1 text-center">
+                      <ImageIcon className="h-5 w-5 text-slate-300" />
+                      <span className="text-[9px] text-slate-400">Photo</span>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
+                    Student Photo (Optional)
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Supported: JPG, JPEG, PNG, WEBP (Max 2 MB).
+                  </p>
+                  {photoError && (
+                    <p role="alert" className="text-xs text-rose-600 font-medium mt-0.5">
+                      {photoError}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center space-x-2">
+                <label className="cursor-pointer">
+                  <span className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-xs inline-flex items-center space-x-1.5 transition-colors">
+                    <UploadCloud className="h-3.5 w-3.5 text-slate-500" />
+                    <span>
+                      {isPhotoUploading
+                        ? 'Uploading...'
+                        : photoUrl || photoPreview
+                        ? 'Change Photo'
+                        : 'Upload Photo'}
+                    </span>
+                  </span>
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    disabled={isPhotoUploading}
+                    onChange={handlePhotoSelect}
+                  />
+                </label>
+                {(photoUrl || photoPreview) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                    onClick={handlePhotoRemove}
+                  >
+                    <X className="h-3.5 w-3.5 mr-1" />
+                    <span>Remove</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <Input
+                label="Email Address *"
+                type="email"
+                placeholder="student@example.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (emailError) setEmailError('');
+                }}
+                required
+              />
+              {emailError && <p className="text-xs text-rose-500 font-medium mt-1">{emailError}</p>}
+            </div>
+            <Input
+              label="Date of Birth *"
+              type="date"
+              value={dob}
+              onChange={(e) => setDob(e.target.value)}
+              required
+            />
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Gender *
+              </label>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value as any)}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input
+              label="Residential Address *"
+              placeholder="House #, Street, Locality"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              required
+            />
+            <Input
+              label="City *"
+              placeholder="e.g. Hyderabad / Pune / Bengaluru"
+              value={city}
+              onChange={(e) => {
+                const val = e.target.value;
+                setCity(val);
+                const resolved = resolveState(val);
+                if (resolved && resolved.code) {
+                  setStateCode(resolved.code);
+                }
+              }}
+              required
+            />
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                State *
+              </label>
+              <select
+                value={stateCode}
+                onChange={(e) => setStateCode(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+              >
+                {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
+                  <option key={code} value={code}>
+                    {stateName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input
+              label="Education Qualification *"
+              placeholder="B.Tech / MBA / B.Com"
+              value={education}
+              onChange={(e) => setEducation(e.target.value)}
+              required
+            />
+            <Input
+              label="Experience (Years)"
+              type="number"
+              min="0"
+              placeholder="e.g., 2"
+              value={experienceYears}
+              onChange={(e) => {
+                const val = e.target.value;
+                setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
+              }}
+            />
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Employment Status
+              </label>
+              <select
+                value={employmentStatus}
+                onChange={(e) => setEmploymentStatus(e.target.value as any)}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="Employed">Employed</option>
+                <option value="Unemployed">Unemployed</option>
+                <option value="Student">Student</option>
+                <option value="Career Gap">Career Gap</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Academic Selection */}
+          <div className="border-t border-slate-200 pt-3">
+            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
+              Academic Course & Batch Assignment
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  SAP Course *
+                </label>
+                <select
+                  value={courseId}
+                  onChange={(e) => {
+                    const newCourseId = e.target.value;
+                    setCourseId(newCourseId);
+                    const selected = publishedCourses.find((c) => c.id === newCourseId);
+                    if (selected) {
+                      if (selected.course_name.toUpperCase().includes('PERSONAL TRAINING')) {
+                        setTrainingCategory('Personal Training');
+                      } else if (selected.course_name.toUpperCase().includes('NORMAL TRAINING')) {
+                        setTrainingCategory('Normal Training');
+                      }
+                    }
+                    const matchingBatches = (store.batches || []).filter(
+                      (b) => b.course_id === newCourseId
+                    );
+                    const availableBatch = matchingBatches.find(
+                      (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
+                    );
+                    setBatchId(availableBatch?.id || '');
+                    setBatchError('');
+                  }}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                >
+                  {publishedCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {formatCourseOptionLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Training Category *
+                </label>
+                <select
+                  value={trainingCategory}
+                  onChange={(e) => setTrainingCategory(e.target.value as TrainingCategory)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                >
+                  <option value="Normal Training">Normal Training (Batch)</option>
+                  <option value="Personal Training">Personal Training (1:1)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Training Mode *
+                </label>
+                <select
+                  value={trainingMode}
+                  onChange={(e) => setTrainingMode(e.target.value as any)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                >
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="Offline">Offline</option>
+                  <option value="Online">Online Live</option>
+                  <option value="Classroom">Classroom Lab</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Assign Batch *
+                </label>
+                <select
+                  value={batchId}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW_BATCH__') {
+                      setIsAddBatchModalOpen(true);
+                    } else {
+                      setBatchId(e.target.value);
+                      setBatchError('');
+                    }
+                  }}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                  required={courseBatches.length > 0}
+                >
+                  {courseBatches.length > 0 && (
+                    <option value="" disabled>
+                      Select a batch with available seats
+                    </option>
+                  )}
+                  {courseBatches.length === 0 ? (
+                    <option value="" disabled>
+                      No active batches for this course
+                    </option>
+                  ) : (
+                    courseBatches.map((b) => {
+                      const cap = b.maximum_capacity ?? 25;
+                      const enrolled = b.current_enrolled || 0;
+                      const isFull = enrolled >= cap;
+                      const selectedCourseName = courses.find(
+                        (c) => c.id === courseId
+                      )?.course_name;
+                      return (
+                        <option key={b.id} value={b.id} disabled={isFull}>
+                          {formatBatchOptionLabel(b, selectedCourseName)}
+                        </option>
+                      );
+                    })
+                  )}
+                  <option value="__ADD_NEW_BATCH__" className="text-blue-600 font-bold">
+                    + Add New Batch
+                  </option>
+                </select>
+                {courseBatches.length > 0 &&
+                  !courseBatches.some(
+                    (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
+                  ) && (
+                    <p role="alert" className="mt-2 text-xs text-rose-700">
+                      All batches for this course are full. Add a batch or update its capacity in
+                      Batch Management before registering.
+                    </p>
+                  )}
+                {batchError && (
+                  <p role="alert" className="mt-2 text-xs text-rose-700">
+                    {batchError}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <CounsellorSearchableDropdown
+                  counsellors={availableCounsellors}
+                  selectedId={counsellorId}
+                  disabled={role === 'counsellor'}
+                  onSelect={(c) => {
+                    setCounsellorId(c.id);
+                    setCounsellorName(c.full_name);
+                    setCounsellorError('');
+                  }}
+                  required
+                  error={counsellorError}
+                  label={
+                    role === 'counsellor' ? 'Assigned Counsellor (Locked) *' : 'Counsellor Name *'
+                  }
+                />
+                {role === 'counsellor' && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Locked to your verified counsellor profile.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Fee Details */}
+          <div className="border-t border-slate-200 pt-3">
+            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
+              Fee Details
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Input
+                label="Standard Course Fee"
+                value={`₹${courseFee.toLocaleString('en-IN')}`}
+                disabled
+              />
+              <Input
+                label="Approved Discount (₹)"
+                type="number"
+                placeholder="Enter approved discount"
+                value={discount}
+                min="0"
+                max={courseFee}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setDiscount('');
+                    setDiscountReasonError('');
+                  } else {
+                    const num = Number(val);
+                    if (num < 0) setDiscount(0);
+                    else if (num > courseFee) setDiscount(courseFee);
+                    else setDiscount(num);
+                    if (num <= 0) setDiscountReasonError('');
+                  }
+                }}
+              />
+              {discountAmount > 0 && (
+                <div className="md:col-span-2">
+                  <Input
+                    label="Discount Reason *"
+                    placeholder="e.g., Early bird discount / Merit scholarship / Sales approved"
+                    value={discountReason}
+                    onChange={(e) => {
+                      setDiscountReason(e.target.value);
+                      if (discountReasonError) setDiscountReasonError('');
+                    }}
+                    required
+                    error={discountReasonError}
+                  />
+                </div>
+              )}
+              {isFeeDueDateRequired && (
+                <div className="space-y-1 md:col-span-2">
+                  <Input
+                    label="Fee Due Date *"
+                    type="date"
+                    value={feeDueDate}
+                    min={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => {
+                      setFeeDueDate(e.target.value);
+                      if (feeDueDateError) setFeeDueDateError('');
+                    }}
+                    required
+                    error={feeDueDateError}
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Required for remaining balance of{' '}
+                    {formatINR(netPayable - (collectInitialPayment ? numericInitialPayment : 0))}.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between mt-3">
+              <div>
+                <p className="text-xs font-bold text-emerald-900">Total Net Payable Amount:</p>
+                <p className="text-[11px] text-emerald-700">
+                  Partial payments are supported; balances update after Accounts approval.
+                </p>
+              </div>
+              <span className="text-xl font-extrabold text-emerald-800">
+                {formatINR(netPayable)}
+              </span>
+            </div>
+
+            {/* Initial Admission Payment & Downpayment (Direct Fields) */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-3 mt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-emerald-600" />
+                  <div>
+                    <span className="font-bold text-xs text-slate-800 block">
+                      Initial Admission Payment (Optional)
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Leave amount blank or ₹0 to collect later, or enter an amount to submit payment now
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setInitialPaymentAmount('')}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors"
+                  >
+                    ₹0 (Pay Later)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInitialPaymentAmount(Math.round(netPayable / 2))}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800 hover:bg-blue-200 border border-blue-300 transition-colors"
+                  >
+                    50% ({formatINR(Math.round(netPayable / 2))})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInitialPaymentAmount(netPayable)}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-purple-100 text-purple-800 hover:bg-purple-200 border border-purple-300 transition-colors"
+                  >
+                    Full ({formatINR(netPayable)})
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                {/* Payment Inputs Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Amount to Collect (₹)
+                    </label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      max={netPayable}
+                      placeholder="0 (Pay Later)"
+                      value={initialPaymentAmount}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setInitialPaymentAmount(
+                          val === '' ? '' : Math.min(netPayable, Math.max(0, Number(val)))
+                        );
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Payment Mode {collectInitialPayment ? '*' : ''}
+                    </label>
+                    <select
+                      value={initialPaymentMode}
+                      onChange={(e) => changeInitialPaymentMode(e.target.value as PaymentMethod)}
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                    >
+                      <option value="UPI">UPI (GPay / PhonePe / QR)</option>
+                      <option value="Credit Card">Credit Card</option>
+                      <option value="Debit Card">Debit Card</option>
+                      <option value="Net Banking">Net Banking</option>
+                      <option value="Cash">Cash at Campus Desk</option>
+                      <option value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</option>
+                      <option value="Cheque">Cheque / Demand Draft</option>
+                    </select>
+                  </div>
+
+                  <Input
+                    label={`Actual Payment Date ${collectInitialPayment ? '*' : ''}`}
+                    type="date"
+                    value={initialPaymentDate}
+                    onChange={(e) => setInitialPaymentDate(e.target.value)}
+                    required={collectInitialPayment}
+                  />
+                </div>
+
+                {collectInitialPayment && initialPaymentMode !== 'Cash' && (
+                  <>
+                    <PaymentReferenceField
+                      id="admission-initial-payment-ref"
+                      required={collectInitialPayment}
+                      value={initialPaymentRef}
+                      onChange={setInitialPaymentRef}
+                      duplicatePayments={findPotentialDuplicatePayments(
+                        store.studentPayments || [],
+                        {
+                          reference: initialPaymentRef,
+                          amount: numericInitialPayment,
+                          paymentDate: initialPaymentDate,
+                        }
+                      )}
+                    />
+
+                    <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-xs text-slate-800 block">
+                            Bank Details
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            Institute receiving account details for fee reconciliation
+                          </span>
+                        </div>
+                        <div className="w-full sm:w-80">
+                          <BankAccountSearchableDropdown
+                            accounts={authorizedAccounts}
+                            selectedId={bankPreset}
+                            mode="fee-collection"
+                            onSelect={(acc) => {
+                              setOurBankName('');
+                              setOurBankAccountName('');
+                              setOurBankAccountId('');
+                              setOurUpiDetails('');
+                              if (acc === 'custom') {
+                                setBankPreset('custom');
+                              } else {
+                                setBankPreset(acc.id);
+                                setOurBankName(acc.bank_name);
+                                setOurBankAccountName(acc.account_holder_name);
+                                setOurBankAccountId(acc.account_number);
+                                setOurUpiDetails(acc.upi_id || '');
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <Input
+                            label="Our Bank Name *"
+                            placeholder="e.g. HDFC Bank"
+                            value={ourBankName}
+                            onChange={(e) => {
+                              setOurBankName(e.target.value);
+                              setBankPreset('custom');
+                            }}
+                            required={collectInitialPayment}
+                          />
+                        </div>
+                        <div>
+                          <Input
+                            label="Our Bank Account Name *"
+                            placeholder="e.g. Katari Charitha"
+                            value={ourBankAccountName}
+                            onChange={(e) => {
+                              setOurBankAccountName(e.target.value);
+                              setBankPreset('custom');
+                            }}
+                            required={collectInitialPayment}
+                          />
+                        </div>
+                        <div>
+                          <Input
+                            label="Our Bank Account ID *"
+                            type="text"
+                            placeholder="e.g. 50100 76776 1140"
+                            value={ourBankAccountId}
+                            onChange={(e) => {
+                              setOurBankAccountId(e.target.value);
+                              setBankPreset('custom');
+                            }}
+                            required={collectInitialPayment}
+                          />
+                        </div>
+                        <div>
+                          <Input
+                            label="Our UPI Details"
+                            type="text"
+                            placeholder="e.g. 9550499661-2@ybl (Optional)"
+                            value={ourUpiDetails}
+                            onChange={(e) => {
+                              setOurUpiDetails(e.target.value);
+                              setBankPreset('custom');
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <FileUpload
+                      key={initialPaymentMode}
+                      bucket="payment-proofs"
+                      label="Payment Proof / Transaction Image (Optional)"
+                      description="Attach a payment screenshot, bank transfer confirmation, or cheque image."
+                      value={initialPaymentProofUrl}
+                      onChange={(url) => {
+                        if (paymentProofVersion === paymentProofGeneration.current)
+                          setInitialPaymentProofUrl(url);
+                      }}
+                      onUploadingChange={(uploading) => {
+                        if (paymentProofVersion === paymentProofGeneration.current)
+                          setIsPaymentProofUploading(uploading);
+                      }}
+                    />
+                  </>
+                )}
+
+                {collectInitialPayment && (
+                  <Input
+                    label="Payment Remarks / Notes"
+                    placeholder="e.g. Initial downpayment collected during admission registration"
+                    value={initialPaymentNotes}
+                    onChange={(e) => setInitialPaymentNotes(e.target.value)}
+                  />
+                )}
+
+                {/* Live Ledger Calculation Preview */}
+                <div className="p-2.5 bg-white border border-slate-200 rounded-lg grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">Total Course Fee:</span>
+                    <span className="font-semibold text-slate-800">{formatINR(netPayable)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">Collected Now:</span>
+                    <span className="font-bold text-emerald-600">
+                      {formatINR(numericInitialPayment)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">Remaining Arrears:</span>
+                    <span
+                      className={`font-bold ${
+                        netPayable - numericInitialPayment > 0
+                          ? 'text-amber-600'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {formatINR(netPayable - numericInitialPayment)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Admission Success & Receipt Confirmation Modal */}
+      {admissionSuccessModal && (
+        <Modal
+          isOpen={!!admissionSuccessModal}
+          onClose={() => setAdmissionSuccessModal(null)}
+          title="Student Admission Confirmed!"
+          description="The student has been successfully enrolled in the academic cohort."
+          maxWidth="lg"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start space-x-3">
+              <div className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                <CheckCircle className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-bold text-sm text-emerald-950">
+                  {admissionSuccessModal.admission.student_name}
+                </h3>
+                <p className="text-emerald-800">
+                  Admission Number:{' '}
+                  <strong className="font-mono">
+                    {admissionSuccessModal.admission.admission_number}
+                  </strong>
+                </p>
+                <p className="text-emerald-900 font-medium">
+                  Student Unique ID:{' '}
+                  <strong className="font-mono bg-emerald-100/90 text-emerald-900 px-2 py-0.5 rounded border border-emerald-300">
+                    {admissionSuccessModal.student.student_unique_id ||
+                      admissionSuccessModal.admission.student_unique_id ||
+                      admissionSuccessModal.student.student_code}
+                  </strong>
+                </p>
+                <p className="text-emerald-700 text-[11px]">
+                  Course:{' '}
+                  {
+                    formatCourseDisplay({
+                      course_name: admissionSuccessModal.admission.course_name,
+                    }).baseCourseName
+                  }{' '}
+                  | Mode:{' '}
+                  {formatTrainingMode(admissionSuccessModal.admission.training_mode) ||
+                    'Mode unavailable'}{' '}
+                  | Counsellor Name:{' '}
+                  <strong className="font-semibold text-emerald-950">
+                    {admissionSuccessModal.admission.counsellor_name ||
+                      counsellorMap.get(admissionSuccessModal.admission.counsellor_id || '')
+                        ?.full_name ||
+                      'Not Assigned'}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {admissionSuccessModal.receipt ? (
+              <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-1.5 text-blue-900 font-bold">
+                    <ReceiptIcon className="h-4 w-4 text-blue-600" />
+                    <span>Official Payment Receipt Generated</span>
+                  </div>
+                  <Badge variant="success" className="text-[10px]">
+                    Payment Verified
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-blue-100">
+                  <div>
+                    <span className="text-slate-500 text-[10px] block">Receipt Number:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {admissionSuccessModal.receipt.receipt_number}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 text-[10px] block">Amount Paid Upfront:</span>
+                    <span className="font-bold text-emerald-700">
+                      {formatINR(admissionSuccessModal.receipt.payment_amount)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 text-[10px] block">Payment Mode:</span>
+                    <span className="font-medium text-slate-800">
+                      {admissionSuccessModal.receipt.payment_mode}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 text-[10px] block">Remaining Arrears:</span>
+                    <span className="font-bold text-amber-700">
+                      {formatINR(admissionSuccessModal.receipt.remaining_balance)}
+                    </span>
+                  </div>
+                </div>
+
+                {admissionSuccessModal.admission.our_bank_name && (
+                  <div className="pt-2 border-t border-blue-100 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">Credited To:</span>
+                    <span className="font-semibold text-slate-800">
+                      {admissionSuccessModal.admission.our_bank_name}
+                      {admissionSuccessModal.admission.our_bank_account_id &&
+                        ` (${maskBankAccountId(admissionSuccessModal.admission.our_bank_account_id)})`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900">
+                <p className="font-semibold text-xs">
+                  {admissionSuccessModal.paymentPending
+                    ? 'Payment Pending Approval'
+                    : 'No Upfront Payment Recorded'}
+                </p>
+                <p className="text-[11px] text-amber-700 mt-0.5">
+                  {admissionSuccessModal.paymentPending
+                    ? 'Payment proof has been sent to Accounts for approval. Verified balances and the receipt will update after approval.'
+                    : 'The student is enrolled. Record a payment from the Accounts Desk to begin fee approval.'}{' '}
+                  LMS access remains inactive until onboarding checks are completed.
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-3 border-t border-slate-100">
+              {admissionSuccessModal.receipt && (
+                <Link href={`/accounts/receipts/${admissionSuccessModal.receipt.id}`} target="_blank">
+                  <Button
+                    variant="sap"
+                    size="sm"
+                    className="w-full sm:w-auto text-xs flex items-center space-x-1"
+                  >
+                    <ReceiptIcon className="h-3.5 w-3.5" />
+                    <span>View & Print Official Receipt</span>
+                    <ExternalLink className="h-3 w-3 ml-1" />
+                  </Button>
+                </Link>
+              )}
+              <Link href={`/students/${admissionSuccessModal.student.id}`}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full sm:w-auto text-xs flex items-center space-x-1"
+                >
+                  <span>Open Student 360° Profile</span>
+                  <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                </Button>
+              </Link>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAdmissionSuccessModal(null)}
+                className="text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Create New Training Batch Modal */}
+      {isAddBatchModalOpen && (
+        <Modal
+          isOpen={isAddBatchModalOpen}
+          onClose={() => {
+            setIsAddBatchModalOpen(false);
+            setNewBatchError('');
+          }}
+          title="Create New Training Batch"
+          description={`Add a new batch for ${selectedCourse?.course_name || 'selected course'} without losing any student admission details.`}
+        >
+          <form onSubmit={handleCreateNewBatch} className="space-y-4 text-xs">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Course (Auto-Matched)
+              </label>
+              <Input
+                value={selectedCourse?.course_name || 'SAP S/4HANA Finance'}
+                disabled
+                className="bg-slate-50 text-slate-700 font-medium"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Batch Timing *
+                </label>
+                <select
+                  value={newBatchTimingPreset}
+                  onChange={(e) => setNewBatchTimingPreset(e.target.value)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+                >
+                  <option value="09:00 AM">09:00 AM (09:00 - 10:00)</option>
+                  <option value="10:00 AM">10:00 AM (10:00 - 11:00)</option>
+                  <option value="11:00 AM">11:00 AM (11:00 - 12:00)</option>
+                  <option value="12:00 PM">12:00 PM (12:00 - 13:00)</option>
+                  <option value="Custom">Custom Timing...</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Month *
+                </label>
+                <select
+                  value={newBatchMonth}
+                  onChange={(e) => setNewBatchMonth(e.target.value)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+                >
+                  {['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'].map(
+                    (m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Year *
+                </label>
+                <select
+                  value={newBatchYear}
+                  onChange={(e) => setNewBatchYear(e.target.value)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+                >
+                  <option value="26">2026 (26)</option>
+                  <option value="27">2027 (27)</option>
+                  <option value="28">2028 (28)</option>
+                </select>
+              </div>
+            </div>
+
+            {newBatchTimingPreset === 'Custom' && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Custom Start Time *
+                </label>
+                <Input
+                  type="time"
+                  value={newBatchCustomTime}
+                  onChange={(e) => setNewBatchCustomTime(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Batch Name (Auto-Suggested) *
+              </label>
+              <Input
+                placeholder="e.g. 10AM NOV 26"
+                value={newBatchName}
+                onChange={(e) => {
+                  setNewBatchName(e.target.value);
+                  if (newBatchError) setNewBatchError('');
+                }}
+                required
+              />
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Format: <code>[Time] [Month] [Year]</code> (e.g. 9AM NOV 26, 10AM NOV 26, 11AM DEC
+                26, 12PM JAN 27).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Start Date *"
+                type="date"
+                value={newBatchStartDate}
+                onChange={(e) => setNewBatchStartDate(e.target.value)}
+                required
+              />
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Training Mode *
+                </label>
+                <select
+                  value={newBatchMode}
+                  onChange={(e) => setNewBatchMode(e.target.value as 'Online' | 'Offline')}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+                >
+                  <option value="Online">Online</option>
+                  <option value="Offline">Offline</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Assigned Trainer *
+                </label>
+                <select
+                  value={newBatchTrainerId}
+                  onChange={(e) => setNewBatchTrainerId(e.target.value)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+                >
+                  <option value="">Select Trainer...</option>
+                  {availableTrainers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.full_name} ({t.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <Input
+                label="Batch Capacity *"
+                type="number"
+                min={1}
+                max={200}
+                value={newBatchCapacity}
+                onChange={(e) => setNewBatchCapacity(Number(e.target.value))}
+                required
+              />
+            </div>
+
+            {newBatchError && <p className="text-xs text-rose-600 font-medium">{newBatchError}</p>}
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsAddBatchModalOpen(false);
+                  setNewBatchError('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="sap" size="sm">
+                Create Batch
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+

@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { BulkImportModal } from '@/components/bulk-import-modal';
+import { NewAdmissionModal } from '@/components/admissions/new-admission-modal';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage, LeadCurrentStatus, LeadTrainingPreference, LeadSource, Course, Admission } from '@/types';
@@ -215,12 +216,14 @@ export default function LeadsPage() {
   ]);
   const scopeLabel = role === 'counsellor' ? 'My' : role === 'counsellor_lead' ? 'My Team' : 'All';
   const [isLoading, setIsLoading] = React.useState(true);
+  const [initialLoaded, setInitialLoaded] = React.useState(false);
 
 
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
   const [addLeadError, setAddLeadError] = React.useState('');
   const [isSubmittingLead, setIsSubmittingLead] = React.useState(false);
   const [isConvertModalOpen, setIsConvertModalOpen] = React.useState(false);
+  const [convertTargetLead, setConvertTargetLead] = React.useState<Lead | null>(null);
   const [isConverting, setIsConverting] = React.useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
 
@@ -599,6 +602,7 @@ export default function LeadsPage() {
       setLeadSnapshot({ owner: user?.id, rows: [] });
     } finally {
       setIsLoading(false);
+      setInitialLoaded(true);
     }
   }, [
     debouncedSearch,
@@ -1240,6 +1244,26 @@ export default function LeadsPage() {
       </div>
       {/* Filter and Search Bar */}
       <Card className="p-3">
+        {!initialLoaded && isLoading ? (
+          <div className="flex flex-col gap-3 animate-pulse">
+            <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+              <div className="h-8 w-full sm:w-80 bg-slate-200 rounded-lg" />
+              <div className="flex flex-wrap items-center gap-2 w-full">
+                <div className="h-6 w-12 bg-slate-200 rounded" />
+                <div className="h-6 w-14 bg-slate-200 rounded" />
+                <div className="h-6 w-20 bg-slate-200 rounded" />
+                <div className="h-6 w-24 bg-slate-200 rounded" />
+                <div className="h-6 w-16 bg-slate-200 rounded" />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="h-7 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-32 bg-slate-200 rounded" />
+              <div className="h-7 w-24 bg-slate-200 rounded" />
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
             <div className="relative w-full sm:w-80">
@@ -1344,6 +1368,7 @@ export default function LeadsPage() {
             </Button>
           </div>
         </div>
+        )}
       </Card>
 
       {/* Bulk Actions Toolbar */}
@@ -1685,7 +1710,7 @@ export default function LeadsPage() {
                                   variant="sap"
                                   size="sm"
                                   onClick={() => {
-                                    router.push(`/admissions?convertLeadId=${lead.id}`);
+                                    setConvertTargetLead(lead);
                                   }}
                                   className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap shadow-xs"
                                   title="Convert to full admission"
@@ -2867,6 +2892,15 @@ export default function LeadsPage() {
         onClose={() => setIsImportModalOpen(false)}
         defaultEntity="leads"
         onSuccess={refreshLeads}
+      />
+
+      <NewAdmissionModal
+        isOpen={!!convertTargetLead}
+        onClose={() => setConvertTargetLead(null)}
+        initialLead={convertTargetLead}
+        onSuccess={async () => {
+          await Promise.all([refreshLeads(), refreshAdmissions()]);
+        }}
       />
     </div>
   );
