@@ -256,8 +256,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
             if (pgCode === '40001' || pgMsg.includes('Conflict: workflow revision changed')) {
               throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
             }
-            if (pgCode === '22023' || pgMsg.includes('Receipt issuer identity')) {
+            if (pgMsg.includes('Receipt issuer identity')) {
               throw new Error('Database failure: Receipt issuer identity is missing or invalid. Please sign in again and retry.');
+            }
+            if (pgCode === '22023' && pgMsg) {
+              throw new Error(pgMsg);
             }
             if (pgCode === '42501' || pgMsg.includes('Unauthorized or inactive receipt issuer')) {
               throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');

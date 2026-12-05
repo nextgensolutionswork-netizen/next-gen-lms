@@ -228,7 +228,7 @@ export default function AdmissionsPage() {
   const [city, setCity] = React.useState('Hyderabad');
   const [stateCode, setStateCode] = React.useState('36');
   const [education, setEducation] = React.useState('B.Tech / MBA / B.Com');
-  const [experienceYears, setExperienceYears] = React.useState(1);
+  const [experienceYears, setExperienceYears] = React.useState<number | ''>('');
   const [employmentStatus, setEmploymentStatus] = React.useState<'Employed' | 'Unemployed' | 'Student' | 'Career Gap'>('Employed');
   const defaultCourseId = store.courses[0]?.id || '';
   const defaultBatches = (store.batches || []).filter((b) => b.course_id === defaultCourseId);
@@ -363,6 +363,7 @@ export default function AdmissionsPage() {
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
   const [discountReason, setDiscountReason] = React.useState('');
+  const [discountReasonError, setDiscountReasonError] = React.useState('');
   const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(undefined);
 
   // Bank Details (Institute Receiving Account Presets)
@@ -439,7 +440,8 @@ export default function AdmissionsPage() {
 
   // Initial Downpayment / Admission Fee Collection state
   const [collectInitialPayment, setCollectInitialPayment] = React.useState(false);
-  const [initialPaymentAmount, setInitialPaymentAmount] = React.useState(0);
+  const [initialPaymentAmount, setInitialPaymentAmount] = React.useState<number | ''>('');
+  const numericInitialPayment = Number(initialPaymentAmount) || 0;
   const [initialPaymentMode, setInitialPaymentMode] = React.useState<PaymentMethod>('UPI');
   const [initialPaymentRef, setInitialPaymentRef] = React.useState('');
   const [initialPaymentDate, setInitialPaymentDate] = React.useState(actualPaymentDate);
@@ -550,7 +552,7 @@ export default function AdmissionsPage() {
   const courseFee = feeInfo.standard_fee;
   const discountAmount = typeof discount === 'number' ? discount : 0;
   const netPayable = Math.max(0, courseFee - discountAmount);
-  const isFullPayment = (collectInitialPayment && initialPaymentAmount >= netPayable) || netPayable === 0;
+  const isFullPayment = (collectInitialPayment && numericInitialPayment >= netPayable) || netPayable === 0;
   const isFeeDueDateRequired = !isFullPayment;
 
   // Due date cleared when full payment option is toggled
@@ -627,7 +629,7 @@ export default function AdmissionsPage() {
     e.preventDefault();
     if (isSubmitting) return;
     if (initialPaymentMode !== 'Cash' && isPaymentProofUploading) return;
-    if (collectInitialPayment && (!Number.isFinite(initialPaymentAmount) || initialPaymentAmount <= 0)) { alert('Amount to Collect must be greater than zero.'); return; }
+    if (collectInitialPayment && (!Number.isFinite(numericInitialPayment) || numericInitialPayment <= 0)) { alert('Amount to Collect must be greater than zero.'); return; }
     if (collectInitialPayment && initialPaymentMode !== 'Cash' && !initialPaymentRef.trim()) { alert('Transaction reference is required for non-cash payments.'); return; }
     if (!name || !phone || !email || !address) return;
     if (!user) {
@@ -666,7 +668,7 @@ export default function AdmissionsPage() {
       admissionDate: admissionDateStr,
       netPayable,
       collectInitialPayment,
-      initialPaymentAmount: collectInitialPayment ? initialPaymentAmount : 0,
+      initialPaymentAmount: collectInitialPayment ? numericInitialPayment : 0,
     });
 
     if (!dueDateValidation.isValid) {
@@ -705,6 +707,13 @@ export default function AdmissionsPage() {
       }
     }
 
+    if (discountAmount > 0 && !discountReason.trim()) {
+      setDiscountReasonError('Discount reason is mandatory whenever a non-zero discount is entered.');
+      setIsSubmitting(false);
+      return;
+    }
+    setDiscountReasonError('');
+
     if (!counsellorId) {
       setCounsellorError('Counsellor Name is mandatory for new enrollments.');
       setIsSubmitting(false);
@@ -712,7 +721,7 @@ export default function AdmissionsPage() {
     }
     setCounsellorError('');
 
-    if (collectInitialPayment && initialPaymentAmount > 0 && initialPaymentMode !== 'Cash' && !isValidPaymentReference(initialPaymentRef)) {
+    if (collectInitialPayment && numericInitialPayment > 0 && initialPaymentMode !== 'Cash' && !isValidPaymentReference(initialPaymentRef)) {
       alert(PAYMENT_REFERENCE_ERROR);
       setIsSubmitting(false);
       return;
@@ -732,7 +741,7 @@ export default function AdmissionsPage() {
         state: INDIAN_STATE_CODES[stateCode] || 'Telangana',
         state_code: stateCode,
         education,
-        experience_years: experienceYears,
+        experience_years: Number(experienceYears) || 0,
         current_employment_status: employmentStatus,
         course_id: courseId,
         training_mode: trainingMode,
@@ -748,7 +757,7 @@ export default function AdmissionsPage() {
         counsellor_name: counsellorName || counsellorMap.get(counsellorId)?.full_name || user.full_name,
         lead_id: convertedLeadId,
         collect_initial_payment: collectInitialPayment,
-        initial_payment_amount: collectInitialPayment ? initialPaymentAmount : 0,
+        initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
         payment_mode: initialPaymentMode,
         transaction_reference: initialPaymentMode === 'Cash' ? null : initialPaymentRef,
         payment_proof_url: collectInitialPayment && initialPaymentMode !== 'Cash' ? initialPaymentProofUrl || undefined : undefined,
@@ -767,7 +776,7 @@ export default function AdmissionsPage() {
         student: result.student,
         receipt: result.receipt,
         paymentPending: !!result.payment,
-        paidAmount: collectInitialPayment ? initialPaymentAmount : 0,
+        paidAmount: collectInitialPayment ? numericInitialPayment : 0,
       });
 
       setName('');
@@ -786,8 +795,9 @@ export default function AdmissionsPage() {
       setFeeDueDate('');
       setFeeDueDateError('');
       setDiscountReason('');
+      setDiscountReasonError('');
       setCollectInitialPayment(false);
-      setInitialPaymentAmount(0);
+      setInitialPaymentAmount('');
       setInitialPaymentRef('');
       setInitialPaymentProofUrl('');
       setInitialPaymentDate(actualPaymentDate());
@@ -1526,8 +1536,13 @@ export default function AdmissionsPage() {
             <Input
               label="Experience (Years)"
               type="number"
+              min="0"
+              placeholder="e.g., 2"
               value={experienceYears}
-              onChange={(e) => setExperienceYears(Number(e.target.value))}
+              onChange={(e) => {
+                const val = e.target.value;
+                setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
+              }}
             />
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
@@ -1704,14 +1719,31 @@ export default function AdmissionsPage() {
                   const val = e.target.value;
                   if (val === '') {
                     setDiscount('');
+                    setDiscountReasonError('');
                   } else {
                     const num = Number(val);
                     if (num < 0) setDiscount(0);
                     else if (num > courseFee) setDiscount(courseFee);
                     else setDiscount(num);
+                    if (num <= 0) setDiscountReasonError('');
                   }
                 }}
               />
+              {discountAmount > 0 && (
+                <div className="md:col-span-2">
+                  <Input
+                    label="Discount Reason *"
+                    placeholder="e.g., Early bird discount / Merit scholarship / Sales approved"
+                    value={discountReason}
+                    onChange={(e) => {
+                      setDiscountReason(e.target.value);
+                      if (discountReasonError) setDiscountReasonError('');
+                    }}
+                    required
+                    error={discountReasonError}
+                  />
+                </div>
+              )}
               {!isFullPayment && (
                 <div className="space-y-1 md:col-span-2">
                   <Input
@@ -1727,7 +1759,7 @@ export default function AdmissionsPage() {
                     error={feeDueDateError}
                   />
                   <p className="text-[11px] text-slate-500">
-                    Required for remaining balance of {formatINR(netPayable - (collectInitialPayment ? initialPaymentAmount : 0))}.
+                    Required for remaining balance of {formatINR(netPayable - (collectInitialPayment ? numericInitialPayment : 0))}.
                   </p>
                 </div>
               )}
@@ -1764,7 +1796,7 @@ export default function AdmissionsPage() {
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setCollectInitialPayment(checked);
-                      if (checked && initialPaymentAmount === 0) {
+                      if (checked && numericInitialPayment === 0) {
                         setInitialPaymentAmount(netPayable);
                       }
                     }}
@@ -1815,10 +1847,12 @@ export default function AdmissionsPage() {
                         min="0.01"
                         step="0.01"
                         max={netPayable}
+                        placeholder="Enter amount"
                         value={initialPaymentAmount}
-                        onChange={(e) =>
-                          setInitialPaymentAmount(Math.min(netPayable, Math.max(0, Number(e.target.value))))
-                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setInitialPaymentAmount(val === '' ? '' : Math.min(netPayable, Math.max(0, Number(val))));
+                        }}
                         required={collectInitialPayment}
                       />
                     </div>
@@ -1851,7 +1885,7 @@ export default function AdmissionsPage() {
                         onChange={setInitialPaymentRef}
                         duplicatePayments={findPotentialDuplicatePayments(store.studentPayments || [], {
                           reference: initialPaymentRef,
-                          amount: initialPaymentAmount,
+                          amount: numericInitialPayment,
                           paymentDate: initialPaymentDate,
                         })}
                       />
@@ -1973,16 +2007,16 @@ export default function AdmissionsPage() {
                     </div>
                     <div>
                       <span className="text-slate-400 text-[10px] block">Collected Now:</span>
-                      <span className="font-bold text-emerald-600">{formatINR(initialPaymentAmount)}</span>
+                      <span className="font-bold text-emerald-600">{formatINR(numericInitialPayment)}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 text-[10px] block">Remaining Arrears:</span>
                       <span
                         className={`font-bold ${
-                          netPayable - initialPaymentAmount > 0 ? 'text-amber-600' : 'text-slate-600'
+                          netPayable - numericInitialPayment > 0 ? 'text-amber-600' : 'text-slate-600'
                         }`}
                       >
-                        {formatINR(netPayable - initialPaymentAmount)}
+                        {formatINR(netPayable - numericInitialPayment)}
                       </span>
                     </div>
                   </div>
