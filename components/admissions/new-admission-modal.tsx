@@ -728,207 +728,222 @@ export function NewAdmissionModal({
         }
       >
         <form id="new-admission-form" onSubmit={handleCreateAdmission} className="space-y-2.5 text-xs">
-          {/* Row 1: Name, Phone, Alt Phone */}
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
-            <div className="md:col-span-2">
-              <Input
-                label="Student Full Name *"
-                placeholder="e.g. Ramesh Kumar"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="md:col-span-2">
-              <PhoneInput
-                label="Phone Number"
-                countryCode={phoneCountryCode}
-                onCountryCodeChange={(code) => setPhoneCountryCode(code)}
-                phoneNumber={phone}
-                onPhoneNumberChange={(val) => {
-                  setPhone(val);
-                  if (phoneError) setPhoneError('');
-                }}
-                error={phoneError}
-                required
-                placeholder="98765 43210"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <PhoneInput
-                label="Alternate Mobile (Optional)"
-                countryCode={altPhoneCountryCode}
-                onCountryCodeChange={(code) => setAltPhoneCountryCode(code)}
-                phoneNumber={alternatePhone}
-                onPhoneNumberChange={(val) => {
-                  setAlternatePhone(val);
-                  if (alternatePhoneError) setAlternatePhoneError('');
-                }}
-                error={alternatePhoneError}
-                placeholder="98765 43211"
-              />
-            </div>
-          </div>
-
-          {/* Row 2: Email, DOB, Gender, Education, Experience */}
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
-            <div className="md:col-span-2">
-              <Input
-                label="Email Address *"
-                type="email"
-                placeholder="student@example.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (emailError) setEmailError('');
-                }}
-                required
-              />
-              {emailError && <p className="text-[11px] text-rose-500 font-medium mt-0.5">{emailError}</p>}
-            </div>
-            <Input
-              label="Date of Birth *"
-              type="date"
-              value={dob}
-              onChange={(e) => setDob(e.target.value)}
-              required
-            />
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Gender *
-              </label>
-              <select
-                value={gender}
-                onChange={(e) => setGender(e.target.value as any)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
-              >
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <Input
-              label="Education *"
-              placeholder="B.Tech / MBA"
-              value={education}
-              onChange={(e) => setEducation(e.target.value)}
-              required
-            />
-            <Input
-              label="Exp (Yrs)"
-              type="number"
-              min="0"
-              placeholder="e.g. 2"
-              value={experienceYears}
-              onChange={(e) => {
-                const val = e.target.value;
-                setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
-              }}
-            />
-          </div>
-
-          {/* Row 3: Address, City, State, Employment Status, Photo */}
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5 items-end">
-            <div className="md:col-span-2">
-              <Input
-                label="Residential Address *"
-                placeholder="House #, Street, Locality"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                required
-              />
-            </div>
-            <Input
-              label="City *"
-              placeholder="Hyderabad"
-              value={city}
-              onChange={(e) => {
-                const val = e.target.value;
-                setCity(val);
-                const resolved = resolveState(val);
-                if (resolved && resolved.code) {
-                  setStateCode(resolved.code);
-                }
-              }}
-              required
-            />
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                State *
-              </label>
-              <select
-                value={stateCode}
-                onChange={(e) => setStateCode(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
-              >
-                {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
-                  <option key={code} value={code}>
-                    {stateName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Employment
-              </label>
-              <select
-                value={employmentStatus}
-                onChange={(e) => setEmploymentStatus(e.target.value as any)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
-              >
-                <option value="Employed">Employed</option>
-                <option value="Unemployed">Unemployed</option>
-                <option value="Student">Student</option>
-                <option value="Career Gap">Career Gap</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Photo (Opt.)
-              </label>
-              <div className="flex items-center gap-1.5 h-[34px]">
-                {(photoPreview || photoUrl) && (
-                  <Image
-                    src={photoPreview || photoUrl}
-                    alt="Student photo"
-                    width={32}
-                    height={32}
-                    className="h-8 w-8 rounded-md object-cover border border-slate-200 shrink-0"
-                    unoptimized
+          {/* 1. Student Identity & Contact */}
+          <div>
+            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
+              Student & Contact Details
+            </h4>
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <div className="md:col-span-3">
+                  <Input
+                    label="Student Full Name *"
+                    placeholder="e.g. Ramesh Kumar"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
                   />
-                )}
-                <label className="cursor-pointer flex-1 min-w-0">
-                  <span className="w-full px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1 truncate">
-                    <UploadCloud className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                    <span className="truncate">
-                      {isPhotoUploading ? 'Uploading...' : photoUrl || photoPreview ? 'Change' : 'Upload'}
-                    </span>
-                  </span>
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    disabled={isPhotoUploading}
-                    onChange={handlePhotoSelect}
+                </div>
+                <div className="md:col-span-3">
+                  <Input
+                    label="Email Address *"
+                    type="email"
+                    placeholder="student@example.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (emailError) setEmailError('');
+                    }}
+                    required
                   />
-                </label>
-                {(photoUrl || photoPreview) && (
-                  <button
-                    type="button"
-                    onClick={handlePhotoRemove}
-                    title="Remove photo"
-                    className="p-1 text-rose-600 hover:bg-rose-50 rounded"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                  {emailError && <p className="text-[11px] text-rose-500 font-medium mt-0.5">{emailError}</p>}
+                </div>
+                <div className="md:col-span-3">
+                  <PhoneInput
+                    label="Phone Number"
+                    countryCode={phoneCountryCode}
+                    onCountryCodeChange={(code) => setPhoneCountryCode(code)}
+                    phoneNumber={phone}
+                    onPhoneNumberChange={(val) => {
+                      setPhone(val);
+                      if (phoneError) setPhoneError('');
+                    }}
+                    error={phoneError}
+                    required
+                    placeholder="98765 43210"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <PhoneInput
+                    label="Alternate Mobile (Opt.)"
+                    countryCode={altPhoneCountryCode}
+                    onCountryCodeChange={(code) => setAltPhoneCountryCode(code)}
+                    phoneNumber={alternatePhone}
+                    onPhoneNumberChange={(val) => {
+                      setAlternatePhone(val);
+                      if (alternatePhoneError) setAlternatePhoneError('');
+                    }}
+                    error={alternatePhoneError}
+                    placeholder="98765 43211"
+                  />
+                </div>
               </div>
-              {photoError && (
-                <p role="alert" className="text-[10px] text-rose-600 font-medium mt-0.5 truncate">
-                  {photoError}
-                </p>
-              )}
+
+              {/* 2. Personal & Professional Background */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div className="md:col-span-2">
+                  <Input
+                    label="Date of Birth *"
+                    type="date"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Gender *
+                  </label>
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value as any)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div className="md:col-span-3">
+                  <Input
+                    label="Education *"
+                    placeholder="B.Tech / MBA"
+                    value={education}
+                    onChange={(e) => setEducation(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <Input
+                    label="Exp (Yrs)"
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={experienceYears}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
+                    }}
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Employment
+                  </label>
+                  <select
+                    value={employmentStatus}
+                    onChange={(e) => setEmploymentStatus(e.target.value as any)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  >
+                    <option value="Employed">Employed</option>
+                    <option value="Unemployed">Unemployed</option>
+                    <option value="Student">Student</option>
+                    <option value="Career Gap">Career Gap</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Photo (Opt.)
+                  </label>
+                  <div className="flex items-center gap-1.5 h-[34px]">
+                    {(photoPreview || photoUrl) && (
+                      <Image
+                        src={photoPreview || photoUrl}
+                        alt="Student photo"
+                        width={32}
+                        height={32}
+                        className="h-8 w-8 rounded-md object-cover border border-slate-200 shrink-0"
+                        unoptimized
+                      />
+                    )}
+                    <label className="cursor-pointer flex-1 min-w-0">
+                      <span className="w-full px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1 truncate">
+                        <UploadCloud className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                        <span className="truncate">
+                          {isPhotoUploading ? 'Uploading...' : photoUrl || photoPreview ? 'Change' : 'Upload'}
+                        </span>
+                      </span>
+                      <input
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={isPhotoUploading}
+                        onChange={handlePhotoSelect}
+                      />
+                    </label>
+                    {(photoUrl || photoPreview) && (
+                      <button
+                        type="button"
+                        onClick={handlePhotoRemove}
+                        title="Remove photo"
+                        className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {photoError && (
+                    <p role="alert" className="text-[10px] text-rose-600 font-medium mt-0.5 truncate">
+                      {photoError}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Residential Address */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <div className="md:col-span-6">
+                  <Input
+                    label="Residential Address *"
+                    placeholder="House #, Street, Locality"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <Input
+                    label="City *"
+                    placeholder="Hyderabad"
+                    value={city}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCity(val);
+                      const resolved = resolveState(val);
+                      if (resolved && resolved.code) {
+                        setStateCode(resolved.code);
+                      }
+                    }}
+                    required
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    State *
+                  </label>
+                  <select
+                    value={stateCode}
+                    onChange={(e) => setStateCode(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
+                  >
+                    {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
+                      <option key={code} value={code}>
+                        {stateName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
 

@@ -107,6 +107,7 @@ export default function AdmissionsPage() {
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = React.useState(false);
   const [urlConvertLead, setUrlConvertLead] = React.useState<Lead | null>(null);
+  const [showMoreFilters, setShowMoreFilters] = React.useState(false);
 
   const requestGenerationRef = React.useRef(0);
   const isMountedRef = React.useRef(true);
@@ -486,51 +487,111 @@ export default function AdmissionsPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <Card className="p-3">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by student name, admission #, phone..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-            />
+      <Card className="p-2.5">
+        {viewState === 'initial_loading' ? (
+          <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between animate-pulse">
+            <div className="h-8 w-full sm:w-72 bg-slate-200 rounded-lg" />
+            <div className="flex flex-wrap items-center gap-2 w-full">
+              <div className="h-6 w-12 bg-slate-200 rounded" />
+              <div className="h-6 w-20 bg-slate-200 rounded" />
+              <div className="h-6 w-16 bg-slate-200 rounded" />
+              <div className="h-6 w-20 bg-slate-200 rounded" />
+            </div>
+          </div>
+        ) : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col lg:flex-row gap-2.5 items-center justify-between">
+            <div className="relative w-full lg:w-72 shrink-0">
+              <Search className="absolute left-3 top-2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search name, admission #, phone..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 flex-1">
+              <span className="text-xs text-slate-500 font-medium">Status:</span>
+              {['All', 'Confirmed', 'Active', 'Completed', 'On Hold'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                    statusFilter === st
+                      ? 'bg-[#0A6ED1] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowMoreFilters((v) => !v)}
+                className="text-xs h-7 px-2.5"
+              >
+                {showMoreFilters ? 'Hide Filters' : 'More Filters'}
+                {(() => {
+                  const activeCount = [
+                    instituteFilter !== 'All',
+                    counsellorFilter !== 'All',
+                  ].filter(Boolean).length;
+                  return activeCount > 0 ? (
+                    <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-[#0A6ED1] text-white text-[10px] font-bold">
+                      {activeCount}
+                    </span>
+                  ) : null;
+                })()}
+              </Button>
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('All');
+                    setInstituteFilter('All');
+                    setCounsellorFilter('All');
+                    setPeriodFilter('all');
+                    setCustomDateRange(null);
+                  }}
+                  className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 max-w-full">
-            <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
-            <select
-              aria-label="Filter by Counsellor"
-              value={counsellorFilter}
-              onChange={(e) => setCounsellorFilter(e.target.value)}
-              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-            >
-              <option value="All">All Counsellors</option>
-              {availableCounsellors.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.full_name}
-                </option>
-              ))}
-              <option value="Unassigned">Unassigned</option>
-            </select>
-            <span className="text-xs text-slate-500 font-medium">Status:</span>
-            {['All', 'Confirmed', 'Active', 'Completed', 'On Hold'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  statusFilter === st
-                    ? 'bg-[#0A6ED1] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+          {showMoreFilters && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+              <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+              <select
+                aria-label="Filter by Counsellor"
+                value={counsellorFilter}
+                onChange={(e) => setCounsellorFilter(e.target.value)}
+                className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
               >
-                {st}
-              </button>
-            ))}
-          </div>
+                <option value="All">All Counsellors</option>
+                {availableCounsellors.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name}
+                  </option>
+                ))}
+                <option value="Unassigned">Unassigned</option>
+              </select>
+            </div>
+          )}
         </div>
+        )}
       </Card>
 
       {/* Admissions Table */}
