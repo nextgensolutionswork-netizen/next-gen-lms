@@ -18,18 +18,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('permits verified active students only with explicitly enabled LMS access', async () => {
-  mocks.access.mockResolvedValue({ data: { enabled: true }, error: null });
+it('permits verified active students on /portal even before LMS conference access is enabled', async () => {
+  mocks.access.mockResolvedValue({ data: null, error: null });
   expect((await middleware(new NextRequest('http://localhost/portal'))).status).toBe(200);
+});
+it('permits verified active students on /api/conference only with explicitly enabled LMS access', async () => {
+  mocks.access.mockResolvedValue({ data: { enabled: true }, error: null });
+  expect((await middleware(new NextRequest('http://localhost/api/conference'))).status).toBe(200);
   expect(mocks.client.mock.calls.every(args => args[1] === 'synthetic-anon')).toBe(true);
 });
-it.each([null, { enabled: false }])('keeps missing or disabled LMS access blocked with useful feedback: %s', async data => {
+it.each([null, { enabled: false }])('keeps missing or disabled LMS access blocked on /api/conference: %s', async data => {
   mocks.access.mockResolvedValue({ data, error: null });
-  expect((await middleware(new NextRequest('http://localhost/portal'))).headers.get('location')).toContain('error=onboarding_pending');
+  const response = await middleware(new NextRequest('http://localhost/api/conference'));
+  expect(response.status).toBe(403);
 });
-it('distinguishes verification outages from pending onboarding while still denying access', async () => {
+it('denies /api/conference when LMS access verification errors', async () => {
   mocks.access.mockResolvedValue({ data: null, error: { message: 'private database diagnostic' } });
-  const response = await middleware(new NextRequest('http://localhost/portal'));
-  expect(response.headers.get('location')).toContain('error=access_unavailable');
-  expect(response.headers.get('location')).not.toContain('private');
+  const response = await middleware(new NextRequest('http://localhost/api/conference'));
+  expect(response.status).toBe(403);
+  const body = await response.text();
+  expect(body).not.toContain('private');
 });

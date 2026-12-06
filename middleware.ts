@@ -200,7 +200,7 @@ export async function middleware(request: NextRequest) {
 
   const isAuthenticated = Boolean(isActiveUser && (userEmail || userId));
 
-  if (isSupabaseLive && isAuthenticated && userRole === 'student' && (pathname.startsWith('/portal') || pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance'))) {
+  if (isSupabaseLive && isAuthenticated && userRole === 'student' && (pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance'))) {
     // The own_lms_access SELECT policy authorizes this lookup using the verified
     // student's session. Never elevate an LMS-access check to service_role.
     const { data: access, error: accessError } = await supabase.from('student_lms_access').select('enabled').eq('user_id', userId).maybeSingle();
