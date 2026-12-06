@@ -18,11 +18,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDate } from '@/lib/utils/formatters';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
+import { store } from '@/lib/services/data-store';
+import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
+import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import type {
   CourseModule,
   ModuleMockInterview,
   Student,
   StudentDashboardProfile,
+  SupportTimeSlot,
 } from '@/types';
 
 interface StudentDashboardHubProps {
@@ -30,6 +34,10 @@ interface StudentDashboardHubProps {
   courseName: string;
   modules: CourseModule[];
   mockInterviews: ModuleMockInterview[];
+  mode?: 'student' | 'staff';
+  canEditStudentFields?: boolean;
+  canEditConsultantFields?: boolean;
+  canEvaluateMocks?: boolean;
 }
 
 type DashboardSubTab = 'overview' | 'personal' | 'education' | 'course_plan' | 'mock_interview';
@@ -54,7 +62,18 @@ export function StudentDashboardHub({
   courseName,
   modules,
   mockInterviews,
+  mode = 'student',
+  canEditStudentFields = true,
+  canEditConsultantFields = false,
+  canEvaluateMocks = false,
 }: StudentDashboardHubProps) {
+  const consultants = React.useMemo(
+    () =>
+      (store.users || []).filter((u) =>
+        ['consultant', 'trainer', 'admin', 'super_admin'].includes(u.role)
+      ),
+    []
+  );
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -128,6 +147,40 @@ export function StudentDashboardHub({
       setSaveMessage({ type: 'success', text: 'Profile details saved successfully.' });
     } catch (err: any) {
       setSaveMessage({ type: 'error', text: err?.message || 'Unexpected error saving profile.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveOverviewConsultantFields = async () => {
+    if (!profile) return;
+    try {
+      setSaving(true);
+      setSaveMessage(null);
+      const res = await fetch(
+        `/api/students/${encodeURIComponent(student.id)}/dashboard-profile`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            course_duration: profile.course_duration,
+            consultant_id: profile.consultant_id,
+            consultant_name: profile.consultant_name,
+            support_time_slot: profile.support_time_slot,
+            shift_plan: profile.shift_plan,
+            current_topic: profile.current_topic,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setSaveMessage({ type: 'error', text: data?.error || 'Failed to save overview.' });
+        return;
+      }
+      setProfile(data.profile);
+      setSaveMessage({ type: 'success', text: 'Overview details saved.' });
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Unexpected error.' });
     } finally {
       setSaving(false);
     }
@@ -251,49 +304,149 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Duration
                 </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {profile.course_duration || 'Assigned by Consultant'}
-                </span>
+                {canEditConsultantFields ? (
+                  <Input
+                    value={profile.course_duration || ''}
+                    placeholder="e.g. 90 days (planned)"
+                    onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
+                    className="mt-1 h-8 text-xs"
+                  />
+                ) : (
+                  <span className="font-semibold text-slate-900 mt-0.5 block">
+                    {profile.course_duration || 'Assigned by Consultant'}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Assigned Consultant
                 </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {profile.consultant_name || 'Pending Assignment'}
-                </span>
+                {canEditConsultantFields ? (
+                  <select
+                    value={profile.consultant_id || ''}
+                    onChange={(e) => {
+                      const sel = consultants.find((c) => c.id === e.target.value);
+                      setProfile({
+                        ...profile,
+                        consultant_id: e.target.value || null,
+                        consultant_name: sel?.full_name || null,
+                      });
+                    }}
+                    className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
+                  >
+                    <option value="">Select Consultant...</option>
+                    {consultants.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="font-semibold text-slate-900 mt-0.5 block">
+                    {profile.consultant_name || 'Pending Assignment'}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Support Time Slot
                 </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {profile.support_time_slot ? (
-                    <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-                      <Clock className="h-3 w-3" />
-                      {profile.support_time_slot}
-                    </span>
-                  ) : (
-                    'Not Assigned'
-                  )}
-                </span>
+                {canEditConsultantFields ? (
+                  <select
+                    value={profile.support_time_slot || ''}
+                    onChange={(e) =>
+                      setProfile({
+                        ...profile,
+                        support_time_slot: (e.target.value || null) as SupportTimeSlot | null,
+                      })
+                    }
+                    className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
+                  >
+                    <option value="">Select Slot...</option>
+                    <option value="6:00 AM">6:00 AM</option>
+                    <option value="9:00 AM">9:00 AM</option>
+                    <option value="2:00 PM">2:00 PM</option>
+                  </select>
+                ) : (
+                  <span className="font-semibold text-slate-900 mt-0.5 block">
+                    {profile.support_time_slot ? (
+                      <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                        <Clock className="h-3 w-3" />
+                        {profile.support_time_slot}
+                      </span>
+                    ) : (
+                      'Not Assigned'
+                    )}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Current Topic
                 </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {profile.current_topic || sortedModules[0]?.title || '—'}
-                </span>
+                {canEditConsultantFields ? (
+                  <Input
+                    value={profile.current_topic || ''}
+                    placeholder="e.g. Accounts Payable"
+                    onChange={(e) => setProfile({ ...profile, current_topic: e.target.value })}
+                    className="mt-1 h-8 text-xs"
+                  />
+                ) : (
+                  <span className="font-semibold text-slate-900 mt-0.5 block">
+                    {profile.current_topic || sortedModules[0]?.title || '—'}
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Shift / Course Plan
                 </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {profile.shift_plan || '—'}
-                </span>
+                {canEditConsultantFields ? (
+                  <select
+                    value={profile.shift_plan || ''}
+                    onChange={(e) => setProfile({ ...profile, shift_plan: e.target.value || null })}
+                    className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
+                  >
+                    <option value="">Select Shift / Plan...</option>
+                    <option value="Morning Shift (6:00 AM – 10:00 AM)">Morning Shift (6:00 AM – 10:00 AM)</option>
+                    <option value="Day Shift (10:00 AM – 2:00 PM)">Day Shift (10:00 AM – 2:00 PM)</option>
+                    <option value="Afternoon Shift (2:00 PM – 6:00 PM)">Afternoon Shift (2:00 PM – 6:00 PM)</option>
+                    <option value="Weekend Fast-Track">Weekend Fast-Track</option>
+                    <option value="Personal 1:1 Plan">Personal 1:1 Plan</option>
+                  </select>
+                ) : (
+                  <span className="font-semibold text-slate-900 mt-0.5 block">
+                    {profile.shift_plan || '—'}
+                  </span>
+                )}
               </div>
+              {canEditConsultantFields && (
+                <div className="col-span-2 sm:col-span-3 flex items-center justify-between pt-2 border-t border-slate-100">
+                  {saveMessage ? (
+                    <span
+                      className={`text-xs font-medium ${
+                        saveMessage.type === 'success' ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {saveMessage.text}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">
+                      Consultant-managed fields
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={saving}
+                    onClick={handleSaveOverviewConsultantFields}
+                    className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                  >
+                    <Save className="h-3.5 w-3.5 mr-1.5" />
+                    {saving ? 'Saving...' : 'Save Overview'}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -492,17 +645,19 @@ export function StudentDashboardHub({
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2 border-t border-slate-100">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={saving}
-                  className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
-                >
-                  <Save className="h-3.5 w-3.5 mr-1.5" />
-                  {saving ? 'Saving...' : 'Save Personal Information'}
-                </Button>
-              </div>
+              {canEditStudentFields && (
+                <div className="flex justify-end pt-2 border-t border-slate-100">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={saving}
+                    className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                  >
+                    <Save className="h-3.5 w-3.5 mr-1.5" />
+                    {saving ? 'Saving...' : 'Save Personal Information'}
+                  </Button>
+                </div>
+              )}
             </form>
           </CardContent>
         </Card>
@@ -620,24 +775,29 @@ export function StudentDashboardHub({
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2 border-t border-slate-100">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={saving}
-                  className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
-                >
-                  <Save className="h-3.5 w-3.5 mr-1.5" />
-                  {saving ? 'Saving...' : 'Save Education & Experience'}
-                </Button>
-              </div>
+              {canEditStudentFields && (
+                <div className="flex justify-end pt-2 border-t border-slate-100">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={saving}
+                    className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                  >
+                    <Save className="h-3.5 w-3.5 mr-1.5" />
+                    {saving ? 'Saving...' : 'Save Education & Experience'}
+                  </Button>
+                </div>
+              )}
             </form>
           </CardContent>
         </Card>
       )}
 
-      {/* TAB 4: COURSE PLAN VS ACTUAL (Read-only for student, set by consultant) */}
-      {activeTab === 'course_plan' && (
+      {/* TAB 4: COURSE PLAN VS ACTUAL */}
+      {activeTab === 'course_plan' &&
+        (canEditConsultantFields ? (
+          <ConsultantStudentPlanCard studentId={student.id} canEdit={true} />
+        ) : (
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -747,11 +907,20 @@ export function StudentDashboardHub({
             </CardContent>
           </Card>
         </div>
-      )}
+        ))}
 
-      {/* TAB 5: MOCK INTERVIEW (Read-only for student) */}
+      {/* TAB 5: MOCK INTERVIEW */}
       {activeTab === 'mock_interview' && (
         <div className="space-y-4">
+          {mode === 'staff' && (
+            <StudentMockInterviewsCard
+              studentId={student.id}
+              studentName={student.full_name}
+              courseId={student.course_id}
+              batchId={student.batch_id}
+              canEvaluate={canEvaluateMocks}
+            />
+          )}
           <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-indigo-900">
               <AlertCircle className="h-4 w-4 text-indigo-600 shrink-0" />

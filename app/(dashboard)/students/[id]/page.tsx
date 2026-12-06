@@ -64,7 +64,9 @@ import {
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
-import { transferStudentBatch } from '@/lib/services/academics-service';
+import { transferStudentBatch, getModulesForCourse } from '@/lib/services/academics-service';
+import { StudentDashboardHub } from '@/components/portal/student-dashboard-hub';
+import type { CourseModule, ModuleMockInterview } from '@/types';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { issueCertificate } from '@/lib/services/certificate-service';
@@ -100,6 +102,35 @@ export default function StudentDetailsPage() {
   const { data, status: loadStatus, error: loadError, reload: reloadData } = useRecordLoad<any>(
     !authLoading && user?.id && studentId ? `${user.id}:${studentId}` : null, loadDetails
   );
+
+  const [dashboardModules, setDashboardModules] = React.useState<CourseModule[]>([]);
+  const [dashboardMocks, setDashboardMocks] = React.useState<ModuleMockInterview[]>([]);
+
+  React.useEffect(() => {
+    const stu = data?.student;
+    if (!stu?.id) return;
+    let active = true;
+    if (stu.course_id) {
+      getModulesForCourse(stu.course_id)
+        .then((mods) => {
+          if (active) setDashboardModules(mods);
+        })
+        .catch(() => {});
+    }
+    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(stu.id)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (active && resData?.success && Array.isArray(resData.interviews)) {
+          setDashboardMocks(resData.interviews);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [data?.student?.id, data?.student?.course_id]);
 
   // Quick Record Payment Modal state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = React.useState(false);
@@ -868,6 +899,20 @@ export default function StudentDetailsPage() {
         </CardContent>
       </Card>
 
+      {/* Unified 5-Tab Student Dashboard (Role-Based Permissions) */}
+      <StudentDashboardHub
+        student={student}
+        courseName={course?.course_name || student.course_name || 'SAP Course'}
+        modules={dashboardModules}
+        mockInterviews={dashboardMocks}
+        mode="staff"
+        canEditStudentFields={['super_admin', 'admin', 'consultant', 'student'].includes(role || '')}
+        canEditConsultantFields={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+      />
+
+      {false && (
+      <>
       {/* 12-Tab Navigation Bar */}
       <div className="border-b border-slate-200 overflow-x-auto">
         <nav className="flex space-x-1 min-w-max pb-px">
@@ -2425,6 +2470,8 @@ export default function StudentDetailsPage() {
             )}
           </CardContent>
         </Card>
+      )}
+      </>
       )}
 
       {/* Modal: Quick Record Fee Payment */}
