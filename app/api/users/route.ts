@@ -111,22 +111,63 @@ export async function POST(req: NextRequest) {
     }
 
     let authUserId = `usr-${Date.now()}`;
+    let generatedPassword: string | undefined = undefined;
+    const trimmedPassword = typeof password === 'string' ? password.trim() : '';
+    if (trimmedPassword && trimmedPassword.length < 8) {
+      return NextResponse.json(
+        { success: false, error: 'Password must be at least 8 characters long.' },
+        { status: 400 }
+      );
+    }
 
     // 1. Supabase Auth Admin creation if live database is enabled
     if (isLiveSupabaseEnabled()) {
       try {
         const adminClient = createAdminClient();
-        const { data: created, error: authError } = await adminClient.auth.admin.inviteUserByEmail(
-          email.trim().toLowerCase(),
-          {
-            data: {
-              full_name: full_name.trim(),
-              role: role || 'trainer',
-              phone: normalizedPhone || '',
-              assigned_course_ids: assigned_course_ids || [],
-            },
+        const userMetadata = {
+          full_name: full_name.trim(),
+          role: role || 'trainer',
+          phone: normalizedPhone || '',
+          assigned_course_ids: assigned_course_ids || [],
+        };
+
+        let createdUser: { id: string } | null = null;
+        let authError: { message: string } | null = null;
+
+        if (trimmedPassword) {
+          const res = await adminClient.auth.admin.createUser({
+            email: normalizedEmail,
+            password: trimmedPassword,
+            email_confirm: true,
+            user_metadata: userMetadata,
+          });
+          createdUser = res.data?.user || null;
+          authError = res.error;
+        } else {
+          const inviteRes = await adminClient.auth.admin.inviteUserByEmail(normalizedEmail, {
+            data: userMetadata,
+          });
+          createdUser = inviteRes.data?.user || null;
+          authError = inviteRes.error;
+
+          // Fallback to direct confirmed user creation when Supabase invite email fails (e.g. SMTP rate limit)
+          if (authError && !/already\s+(been\s+)?registered|exists/i.test(authError.message)) {
+            const fallbackPassword = `TempPass@${Math.floor(100000 + Math.random() * 900000)}`;
+            const createRes = await adminClient.auth.admin.createUser({
+              email: normalizedEmail,
+              password: fallbackPassword,
+              email_confirm: true,
+              user_metadata: userMetadata,
+            });
+            if (!createRes.error && createRes.data?.user) {
+              createdUser = createRes.data.user;
+              authError = null;
+              generatedPassword = fallbackPassword;
+            } else if (createRes.error) {
+              authError = createRes.error;
+            }
           }
-        );
+        }
 
         if (authError) {
           console.warn('[Users API] Supabase createUser error:', authError.message);
@@ -136,11 +177,11 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (created?.user) {
-          authUserId = created.user.id;
+        if (createdUser) {
+          authUserId = createdUser.id;
           const { error: profileUpsertError } = await adminClient.from('profiles').upsert({
             id: authUserId,
-            email: email.trim().toLowerCase(),
+            email: normalizedEmail,
             full_name: full_name.trim(),
             role: role || 'trainer',
             phone: normalizedPhone || null,
@@ -195,6 +236,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       user: newUser,
+      ...(generatedPassword ? { generated_password: generatedPassword } : {}),
     });
   } catch (err: any) {
     return NextResponse.json(

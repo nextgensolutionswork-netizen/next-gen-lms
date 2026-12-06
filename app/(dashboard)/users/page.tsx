@@ -65,6 +65,8 @@ export default function UsersPage() {
   const [phoneCountryCode, setPhoneCountryCode] = React.useState('+91');
   const [phoneError, setPhoneError] = React.useState('');
   const [role, setRole] = React.useState<UserRole>('trainer');
+  const [initialPassword, setInitialPassword] = React.useState('');
+  const [createSuccessMsg, setCreateSuccessMsg] = React.useState<string | null>(null);
   const [assignedCourseId, setAssignedCourseId] = React.useState(store.courses?.[0]?.id || '');
 
   // Edit User Form state
@@ -164,6 +166,14 @@ export default function UsersPage() {
       normalizedPhone = pCheck.normalized || phone;
     }
     setPhoneError('');
+    setActionError(null);
+    setCreateSuccessMsg(null);
+
+    const trimmedPwd = initialPassword.trim();
+    if (trimmedPwd && trimmedPwd.length < 8) {
+      setActionError('Initial password must be at least 8 characters long.');
+      return;
+    }
 
     try {
       const res = await fetch('/api/users', {
@@ -175,6 +185,7 @@ export default function UsersPage() {
           phone: normalizedPhone || '',
           role,
           assigned_course_ids: role === 'trainer' ? [assignedCourseId] : [],
+          ...(trimmedPwd ? { password: trimmedPwd } : {}),
         }),
       });
       const data = await res.json();
@@ -184,12 +195,19 @@ export default function UsersPage() {
       if (data.user && !store.users.some((u) => u.id === data.user.id)) {
         store.users.push(data.user);
       }
+      const effectivePwd = trimmedPwd || data.generated_password;
+      if (effectivePwd) {
+        setCreateSuccessMsg(`User created for ${email.trim().toLowerCase()} with password: ${effectivePwd}`);
+      } else {
+        setCreateSuccessMsg(`User created for ${email.trim().toLowerCase()}.`);
+      }
       setIsAddModal(false);
       setName('');
       setEmail('');
       setPhone('');
       setPhoneCountryCode('+91');
       setPhoneError('');
+      setInitialPassword('');
       refreshList();
     } catch (err: any) {
       setActionError(err.message || 'Failed to create user.');
@@ -488,12 +506,33 @@ export default function UsersPage() {
           </p>
         </div>
         {canManageUsers && (
-          <Button variant="sap" size="sm" onClick={() => setIsAddModal(true)} className="text-xs flex items-center space-x-1">
+          <Button
+            variant="sap"
+            size="sm"
+            onClick={() => {
+              setActionError(null);
+              setIsAddModal(true);
+            }}
+            className="text-xs flex items-center space-x-1"
+          >
             <Plus className="h-4 w-4" />
             <span>Add Staff Member</span>
           </Button>
         )}
       </div>
+
+      {createSuccessMsg && (
+        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-800 text-xs flex items-center justify-between gap-2 animate-in fade-in">
+          <span className="font-semibold">{createSuccessMsg}</span>
+          <button
+            type="button"
+            onClick={() => setCreateSuccessMsg(null)}
+            className="text-emerald-700 hover:underline font-medium shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {actionError && (
         <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-rose-800 text-xs flex items-center space-x-2 animate-in fade-in">
@@ -1074,6 +1113,19 @@ export default function UsersPage() {
               <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>
             </select>
+          </div>
+
+          <div>
+            <Input
+              label="Initial Password (Optional)"
+              type="text"
+              placeholder="Min 8 chars — sets password immediately without invite email"
+              value={initialPassword}
+              onChange={(e) => setInitialPassword(e.target.value)}
+            />
+            <p className="text-[10px] text-slate-400 mt-1">
+              Recommended: enter a password here so the user can log in immediately even if invite emails are rate-limited.
+            </p>
           </div>
 
           {role === 'trainer' && (
