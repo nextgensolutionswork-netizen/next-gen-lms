@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   getStudentDashboardProfile,
   upsertStudentDashboardProfile,
@@ -30,14 +32,38 @@ const WRITE_ROLES = [
   'student',
 ] as const;
 
-function resolveOwnStudentId(actor: any): string | null {
+async function resolveOwnStudentId(actor: any): Promise<string | null> {
+  const normalizedEmail = actor.email?.trim().toLowerCase();
   const found = (store.students || []).find(
     (s) =>
       s.user_id === actor.id ||
       s.id === actor.student_id ||
-      s.email?.toLowerCase() === actor.email?.toLowerCase()
+      (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
   );
-  return found?.id || null;
+  if (found?.id) return found.id;
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const admin = createAdminClient();
+      const { data: byUserId } = await admin
+        .from('students')
+        .select('id')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      if (byUserId?.id) return byUserId.id;
+
+      if (normalizedEmail) {
+        const { data: byEmail } = await admin
+          .from('students')
+          .select('id')
+          .ilike('email', normalizedEmail)
+          .maybeSingle();
+        if (byEmail?.id) return byEmail.id;
+      }
+    } catch {}
+  }
+
+  return null;
 }
 
 export async function GET(
@@ -52,7 +78,7 @@ export async function GET(
 
     const { id } = await params;
     if (auth.user.role === 'student') {
-      const ownId = resolveOwnStudentId(auth.user);
+      const ownId = await resolveOwnStudentId(auth.user);
       if (!ownId || ownId !== id) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: You can only view your own dashboard profile.' },
@@ -83,7 +109,7 @@ export async function PATCH(
 
     const { id } = await params;
     if (auth.user.role === 'student') {
-      const ownId = resolveOwnStudentId(auth.user);
+      const ownId = await resolveOwnStudentId(auth.user);
       if (!ownId || ownId !== id) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: You can only update your own profile.' },

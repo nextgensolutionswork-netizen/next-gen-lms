@@ -1,0 +1,68 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { synchronizeStudentFromAdmission } from '@/lib/auth/admission-access';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { store } from '@/lib/services/data-store';
+import type { Student } from '@/types';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: NextRequest) {
+  try {
+    const actor = await authenticatePaymentRequest(request);
+
+    const data = await paymentTransaction(actor, async () => {
+      store.reconcileAdmissionsAndStudents();
+
+      const allStudents = store.students || [];
+      const admissionsById = new Map((store.admissions || []).map((a) => [a.id, a]));
+      const admissionsByNumber = new Map(
+        (store.admissions || [])
+          .filter((a) => Boolean(a.admission_number))
+          .map((a) => [a.admission_number as string, a])
+      );
+      const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
+
+      const normalizedEmail = actor.email?.trim().toLowerCase();
+      let matched: Student | undefined = allStudents.find(
+        (s) =>
+          s.user_id === actor.id ||
+          s.id === actor.id ||
+          (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
+      );
+
+      if (!matched && actor.role !== 'student' && allStudents.length > 0) {
+        matched = allStudents[0];
+      }
+
+      if (!matched) {
+        return { student: null, course: null };
+      }
+
+      const linkedAdmission =
+        admissionsById.get(matched.admission_id) ||
+        (matched.admission_number ? admissionsByNumber.get(matched.admission_number) : undefined);
+      const course = coursesById.get(linkedAdmission?.course_id || matched.course_id) || null;
+      const syncedStudent = synchronizeStudentFromAdmission(matched, linkedAdmission, course || undefined);
+
+      return {
+        student: syncedStudent,
+        course,
+      };
+    });
+
+    return NextResponse.json(
+      { success: true, ...data },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  } catch (err: any) {
+    if (err instanceof Response) {
+      return err;
+    }
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to load student portal data.' },
+      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+}

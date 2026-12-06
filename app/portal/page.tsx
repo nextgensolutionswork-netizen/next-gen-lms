@@ -8,7 +8,6 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
-import { getStudents } from '@/lib/services/student-service';
 import { getCourses, getModulesForCourse } from '@/lib/services/academics-service';
 import type { Course, CourseModule, ModuleMockInterview, Student } from '@/types';
 
@@ -32,7 +31,8 @@ export default function StudentPortalPage() {
     () => false
   );
 
-  const [studentsList, setStudentsList] = React.useState<Student[]>(() => store.students || []);
+  const [portalStudent, setPortalStudent] = React.useState<Student | null>(null);
+  const [portalCourse, setPortalCourse] = React.useState<Course | null>(null);
   const [coursesList, setCoursesList] = React.useState<Course[]>(() => store.courses || []);
   const [modules, setModules] = React.useState<CourseModule[]>([]);
   const [mockInterviews, setMockInterviews] = React.useState<ModuleMockInterview[]>([]);
@@ -43,12 +43,17 @@ export default function StudentPortalPage() {
     let active = true;
     setHydrating(true);
     Promise.all([
-      getStudents().catch(() => store.students || []),
+      fetch('/api/portal/me', { cache: 'no-store', credentials: 'same-origin' })
+        .then((res) => res.json())
+        .catch(() => null),
       getCourses().catch(() => store.courses || []),
     ])
-      .then(([loadedStudents, loadedCourses]) => {
+      .then(([meJson, loadedCourses]) => {
         if (!active) return;
-        setStudentsList(loadedStudents);
+        if (meJson?.success) {
+          setPortalStudent(meJson.student || null);
+          setPortalCourse(meJson.course || null);
+        }
         setCoursesList(loadedCourses);
       })
       .finally(() => {
@@ -60,24 +65,27 @@ export default function StudentPortalPage() {
   }, [authLoading, user?.id]);
 
   const student = React.useMemo(() => {
+    if (portalStudent) return portalStudent;
     if (!user) return null;
-    const found = studentsList.find(
+    const localStudents = store.students || [];
+    const found = localStudents.find(
       (s) =>
         s.email?.toLowerCase() === user.email?.toLowerCase() ||
         s.id === user.id ||
         s.user_id === user.id
     );
     if (found) return found;
-    if (user.role !== 'student' && studentsList.length > 0) {
-      return studentsList[0];
+    if (user.role !== 'student' && localStudents.length > 0) {
+      return localStudents[0];
     }
     return null;
-  }, [user, studentsList]);
+  }, [portalStudent, user]);
 
   const course = React.useMemo(() => {
+    if (portalCourse) return portalCourse;
     if (!student?.course_id) return null;
     return coursesList.find((c) => c.id === student.course_id) || null;
-  }, [student?.course_id, coursesList]);
+  }, [portalCourse, student?.course_id, coursesList]);
 
   React.useEffect(() => {
     if (!student?.id) return;
