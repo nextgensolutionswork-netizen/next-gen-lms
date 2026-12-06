@@ -911,7 +911,7 @@ export default function StudentDetailsPage() {
         canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
       />
 
-      {false && (
+      {Boolean(0) && (
       <>
       {/* 12-Tab Navigation Bar */}
       <div className="border-b border-slate-200 overflow-x-auto">
