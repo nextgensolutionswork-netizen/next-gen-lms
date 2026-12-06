@@ -4,7 +4,7 @@ import { getRoleLabel } from '@/lib/utils/role-labels';
 import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Bell, Search, ExternalLink, ShieldCheck, CheckCircle2, LogOut, Menu } from 'lucide-react';
+import { Bell, Search, CheckCircle2, LogOut, Menu } from 'lucide-react';
 import { UserRole, NotificationItem } from '@/types';
 import { useAuth } from '@/components/providers/auth-provider';
 
@@ -113,26 +113,6 @@ export function Header({
 
       {/* Quick Actions & User Indicators */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-        {/* Verification Portal Link */}
-        <Link
-          href="/certificate/verify/CERT-2026-FICO-0091"
-          target="_blank"
-          className="hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-medium transition-colors"
-        >
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-          <span>Verify Certificate</span>
-          <ExternalLink className="h-3 w-3 text-slate-400" />
-        </Link>
-
-        {/* Dedicated Student LMS Portal Link */}
-        <Link
-          href="/portal"
-          className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0A6ED1] hover:bg-blue-100 text-xs font-semibold transition-colors"
-        >
-          <span>Student Portal</span>
-          <ExternalLink className="h-3 w-3" />
-        </Link>
-
         {/* Notifications */}
         <div className="relative" ref={notificationRef}>
           <button

@@ -229,7 +229,7 @@ export function Sidebar({
                     isActive('/students') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Enrolled Students (360°)
+                  Enrolled Students
                 </Link>
               </div>
             )}
@@ -260,7 +260,7 @@ export function Sidebar({
                 }`}
               >
                 <Users className="h-4 w-4 text-amber-400" />
-                <span>Enrolled Students (360°)</span>
+                <span>Enrolled Students</span>
               </Link>
             )}
           </div>

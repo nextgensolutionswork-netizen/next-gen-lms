@@ -788,35 +788,35 @@ export default function StudentDetailsPage() {
       </div>
 
       {/* Main Student Header Card */}
-      <Card className="bg-gradient-to-r from-slate-900 to-blue-950 text-white border-0 shadow-lg">
-        <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center space-x-4">
+      <Card className="bg-white border border-slate-200 border-t-4 border-t-[#0A6ED1] shadow-xs">
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
               {student.photo_url || student.profile_photo ? (
                 <Image
                   src={student.photo_url || student.profile_photo || ''}
                   alt={student.full_name}
-                  width={64}
-                  height={64}
-                  className="h-16 w-16 rounded-2xl object-cover border border-white/20 shadow-xs"
+                  width={56}
+                  height={56}
+                  className="h-14 w-14 rounded-xl object-cover border border-slate-200 shadow-2xs shrink-0"
                   unoptimized
                 />
               ) : (
-                <div className="h-16 w-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-2xl font-extrabold text-white">
+                <div className="h-14 w-14 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-xl font-extrabold text-[#0A6ED1] shrink-0">
                   {student.full_name?.charAt(0) || 'S'}
                 </div>
               )}
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-xl font-bold">{student.full_name}</h1>
-                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] px-2 py-0.5 rounded-full font-semibold">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg font-bold text-slate-900">{student.full_name}</h1>
+                  <Badge variant={student.status === 'Active' ? 'success' : 'secondary'}>
                     {student.status}
-                  </span>
+                  </Badge>
                   {canEditStudent && (
                     <button
                       type="button"
                       onClick={openEditProfileModal}
-                      className="text-xs text-blue-200 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded-md transition-colors flex items-center space-x-1 cursor-pointer"
+                      className="text-[11px] font-medium text-slate-600 hover:text-[#0A6ED1] bg-slate-100 hover:bg-blue-50 border border-slate-200 px-2 py-0.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
                       title="Edit Personal Details & Photo"
                     >
                       <Camera className="h-3 w-3" />
@@ -826,73 +826,92 @@ export default function StudentDetailsPage() {
                   {onboardingCase && (
                     <Link href={`/onboarding?search=${encodeURIComponent(student.admission_number || student.full_name)}`}>
                       <span
-                        className={`text-[10px] px-2.5 py-0.5 rounded-full font-semibold border flex items-center space-x-1 cursor-pointer hover:opacity-90 transition-opacity ${
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border inline-flex items-center gap-1 cursor-pointer hover:opacity-90 transition-opacity ${
                           onboardingCase.status === 'completed'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : onboardingCase.status === 'in_progress'
-                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                            ? 'bg-sky-50 text-sky-700 border-sky-200'
                             : onboardingCase.status === 'blocked'
-                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                            : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
                         }`}
                       >
                         <span>Onboarding: {onboardingCase.status === 'in_progress' ? 'In Progress' : onboardingCase.status.replace('_', ' ')}</span>
-                        <ExternalLink className="h-2.5 w-2.5 ml-0.5 inline" />
+                        <ExternalLink className="h-2.5 w-2.5" />
                       </span>
                     </Link>
                   )}
                 </div>
-                <p className="text-xs text-blue-200 mt-1 flex flex-wrap items-center gap-1.5">
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 mt-1.5">
                   {student.student_unique_id && (
-                    <>
-                      <span>Student ID:</span>
-                      <span className="font-mono font-bold text-emerald-300 bg-white/10 px-2 py-0.5 rounded border border-emerald-400/40">
-                        {student.student_unique_id}
-                      </span>
-                      <span className="text-slate-400">|</span>
-                    </>
+                    <span className="font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                      ID: {student.student_unique_id}
+                    </span>
                   )}
-                  <span>Code:</span>
-                  <span className="font-semibold text-white">{student.student_code}</span>
-                  <span className="text-slate-400">|</span>
-                  <span>Admission #</span>
-                  <span className="font-semibold text-white">{student.admission_number}</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 mt-2">
-                  <span className="flex items-center space-x-1">
-                    <Mail className="h-3.5 w-3.5 text-blue-300" />
+                  <span className="font-mono font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                    {student.student_code}
+                  </span>
+                  <span className="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                    {student.admission_number}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-2">
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="h-3.5 w-3.5 text-slate-400" />
                     <span>{student.email}</span>
                   </span>
-                  <span className="flex items-center space-x-1">
-                    <Phone className="h-3.5 w-3.5 text-blue-300" />
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="h-3.5 w-3.5 text-slate-400" />
                     <span>{student.phone}</span>
                   </span>
                   {student.alternate_phone && (
-                    <span className="flex items-center space-x-1" title="Alternate Mobile Number">
-                      <Phone className="h-3.5 w-3.5 text-emerald-300" />
+                    <span className="inline-flex items-center gap-1" title="Alternate Mobile Number">
+                      <Phone className="h-3.5 w-3.5 text-emerald-500" />
                       <span>Alt: {student.alternate_phone}</span>
                     </span>
                   )}
-                  <span className="flex items-center space-x-1">
-                    <MapPin className="h-3.5 w-3.5 text-blue-300" />
-                    <span>{student.address}</span>
-                  </span>
+                  {student.address && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                      <span>{student.address}</span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center space-x-4 bg-white/5 border border-white/10 p-3 rounded-xl">
-              <div className="text-center px-3 border-r border-white/10">
-                <p className="text-[10px] text-slate-400 uppercase font-semibold">Attendance</p>
-                <p className="text-lg font-bold text-white">{student.attendance_percentage}%</p>
+            <div className="grid grid-cols-3 gap-2.5 shrink-0">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-center">
+                <p className="text-[10px] text-slate-500 uppercase font-semibold">Attendance</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">{student.attendance_percentage}%</p>
               </div>
-              <div className="text-center px-3 border-r border-white/10">
-                <p className="text-[10px] text-slate-400 uppercase font-semibold">LMS Progress</p>
-                <p className="text-lg font-bold text-white">{student.course_progress}%</p>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-center">
+                <p className="text-[10px] text-slate-500 uppercase font-semibold">LMS Progress</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">{student.course_progress}%</p>
               </div>
-              <div className="text-center px-3">
-                <p className="text-[10px] text-slate-400 uppercase font-semibold">Fee Due</p>
-                <p className="text-lg font-bold text-amber-400">{formatINR(authoritativeFinancials.outstandingDue)}</p>
+              <div
+                className={`border rounded-xl px-3.5 py-2 text-center ${
+                  authoritativeFinancials.outstandingDue > 0
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-emerald-50 border-emerald-200'
+                }`}
+              >
+                <p
+                  className={`text-[10px] uppercase font-semibold ${
+                    authoritativeFinancials.outstandingDue > 0 ? 'text-amber-700' : 'text-emerald-700'
+                  }`}
+                >
+                  Fee Due
+                </p>
+                <p
+                  className={`text-base font-bold mt-0.5 ${
+                    authoritativeFinancials.outstandingDue > 0 ? 'text-amber-800' : 'text-emerald-800'
+                  }`}
+                >
+                  {formatINR(authoritativeFinancials.outstandingDue)}
+                </p>
               </div>
             </div>
           </div>
