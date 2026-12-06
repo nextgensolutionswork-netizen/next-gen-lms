@@ -1857,6 +1857,19 @@ export type MockInterviewStatus =
   | 'Not Cleared'
   | 'Absent';
 
+export interface MockInterviewRubricScores {
+  communication: number;
+  subject: number;
+  configuration: number;
+  master_data: number;
+  transaction: number;
+  reports: number;
+  business_process: number;
+  realtime_scenario: number;
+  accounting_entry: number;
+  confidence_level: number;
+}
+
 export interface ModuleMockInterview {
   id: string;
   tenant_id?: string;
@@ -1867,11 +1880,70 @@ export interface ModuleMockInterview {
   attempt_number: number;
   status: MockInterviewStatus;
   score?: number | null;
+  topics?: string | null;
+  rubric_scores?: MockInterviewRubricScores | null;
+  total_score?: number | null;
   remarks: string;
   internal_notes?: string | null;
   interview_date: string;
   evaluated_by?: string | null;
   evaluated_by_name?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SupportTimeSlot = '6:00 AM' | '9:00 AM' | '2:00 PM';
+
+export interface TopicScheduleItem {
+  id: string;
+  topic: string;
+  days: number;
+  planned_start_date?: string;
+  planned_end_date?: string;
+  actual_start_date?: string;
+  actual_end_date?: string;
+  status?: 'Upcoming' | 'In Progress' | 'Completed';
+}
+
+export interface StudentDashboardProfile {
+  id: string;
+  tenant_id?: string;
+  student_id: string;
+  // Overview (Consultant-managed)
+  course_duration?: string | null;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
+  support_time_slot?: SupportTimeSlot | null;
+  shift_plan?: string | null;
+  current_topic?: string | null;
+  // Personal Information (Student-editable)
+  aadhar_full_name?: string | null;
+  dob?: string | null;
+  gender?: 'Male' | 'Female' | 'Other' | null;
+  mobile_number?: string | null;
+  alternate_mobile_number?: string | null;
+  whatsapp_same_as_mobile: boolean;
+  whatsapp_number?: string | null;
+  email?: string | null;
+  current_city?: string | null;
+  state?: string | null;
+  native_place?: string | null;
+  current_address?: string | null;
+  // Education & Work Experience (Student-editable)
+  highest_qualification?: string | null;
+  year_of_passing?: string | null;
+  percentage_or_cgpa?: string | null;
+  current_employment_status?: string | null;
+  total_work_experience?: string | null;
+  current_or_last_company?: string | null;
+  domain_experience?: string | null;
+  career_gap_duration?: string | null;
+  // Course Plan vs Actual (Consultant-managed)
+  planned_start_date?: string | null;
+  planned_end_date?: string | null;
+  actual_start_date?: string | null;
+  actual_end_date?: string | null;
+  topic_schedule?: TopicScheduleItem[];
   created_at: string;
   updated_at: string;
 }

@@ -25,7 +25,19 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
 import { matchesBatchId, matchesCourseId, getCourses, getBatches } from '@/lib/services/academics-service';
 import { getStudents } from '@/lib/services/student-service';
-import type { Batch, Course, CourseModule, MockInterviewStatus, ModuleMockInterview, Student } from '@/types';
+import {
+  DEFAULT_RUBRIC_SCORES,
+  MockRubricFields,
+} from '@/components/academics/mock-rubric-fields';
+import type {
+  Batch,
+  Course,
+  CourseModule,
+  MockInterviewRubricScores,
+  MockInterviewStatus,
+  ModuleMockInterview,
+  Student,
+} from '@/types';
 
 const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | 'warning' | 'info' | 'secondary'> = {
   Cleared: 'success',
@@ -63,6 +75,8 @@ export default function ModuleMockInterviewsPage() {
   } | null>(null);
   const [evalStatus, setEvalStatus] = React.useState<MockInterviewStatus>('Cleared');
   const [evalScore, setEvalScore] = React.useState<string>('');
+  const [evalTopics, setEvalTopics] = React.useState<string>('');
+  const [evalRubric, setEvalRubric] = React.useState<MockInterviewRubricScores>(DEFAULT_RUBRIC_SCORES);
   const [evalDate, setEvalDate] = React.useState<string>(() => new Date().toISOString().slice(0, 10));
   const [evalRemarks, setEvalRemarks] = React.useState<string>('');
   const [evalInternalNotes, setEvalInternalNotes] = React.useState<string>('');
@@ -216,6 +230,8 @@ export default function ModuleMockInterviewsPage() {
     });
     setEvalStatus('Cleared');
     setEvalScore('');
+    setEvalTopics(mod?.title || '');
+    setEvalRubric({ ...DEFAULT_RUBRIC_SCORES });
     setEvalDate(new Date().toISOString().slice(0, 10));
     setEvalRemarks('');
     setEvalInternalNotes('');
@@ -265,6 +281,8 @@ export default function ModuleMockInterviewsPage() {
           batch_id: evalTarget.student.batch_id || selectedBatchId || null,
           status: evalStatus,
           score: evalScore.trim() === '' ? null : Number(evalScore),
+          topics: evalTopics.trim() || null,
+          rubric_scores: evalRubric,
           remarks: evalRemarks.trim(),
           internal_notes: evalInternalNotes.trim() || null,
           interview_date: new Date(evalDate).toISOString(),
@@ -646,6 +664,13 @@ export default function ModuleMockInterviewsPage() {
               />
             </div>
           </div>
+
+          <MockRubricFields
+            topics={evalTopics}
+            onTopicsChange={setEvalTopics}
+            rubric={evalRubric}
+            onChange={setEvalRubric}
+          />
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">

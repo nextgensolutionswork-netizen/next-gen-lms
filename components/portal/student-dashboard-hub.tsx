@@ -1,0 +1,897 @@
+'use client';
+
+import * as React from 'react';
+import {
+  LayoutDashboard,
+  User,
+  Briefcase,
+  CalendarDays,
+  Award,
+  CheckCircle2,
+  Save,
+  Clock,
+  AlertCircle,
+} from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { formatDate } from '@/lib/utils/formatters';
+import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
+import type {
+  CourseModule,
+  ModuleMockInterview,
+  Student,
+  StudentDashboardProfile,
+} from '@/types';
+
+interface StudentDashboardHubProps {
+  student: Student;
+  courseName: string;
+  modules: CourseModule[];
+  mockInterviews: ModuleMockInterview[];
+}
+
+type DashboardSubTab = 'overview' | 'personal' | 'education' | 'course_plan' | 'mock_interview';
+
+function getRatingInfo(pct: number | null | undefined): {
+  score: number;
+  label: string;
+  variant: 'success' | 'info' | 'warning' | 'danger' | 'secondary';
+} {
+  if (pct === null || pct === undefined) {
+    return { score: 0, label: 'Pending', variant: 'secondary' };
+  }
+  if (pct >= 80) return { score: 5, label: 'Excellent – Strong Knowledge', variant: 'success' };
+  if (pct >= 70) return { score: 4, label: 'Good – Minor Improvement Required', variant: 'info' };
+  if (pct >= 50) return { score: 3, label: 'Average – Needs More Practice', variant: 'warning' };
+  if (pct >= 40) return { score: 2, label: 'Below Average – Weak Knowledge', variant: 'danger' };
+  return { score: 1, label: 'Poor – Requires Retraining', variant: 'danger' };
+}
+
+export function StudentDashboardHub({
+  student,
+  courseName,
+  modules,
+  mockInterviews,
+}: StudentDashboardHubProps) {
+  const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
+  const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [saveMessage, setSaveMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
+      cache: 'no-store',
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && data.profile) {
+          setProfile(data.profile);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [student.id]);
+
+  const handleSaveStudentSections = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    try {
+      setSaving(true);
+      setSaveMessage(null);
+      const res = await fetch(
+        `/api/students/${encodeURIComponent(student.id)}/dashboard-profile`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            aadhar_full_name: profile.aadhar_full_name,
+            dob: profile.dob,
+            gender: profile.gender,
+            mobile_number: profile.mobile_number,
+            alternate_mobile_number: profile.alternate_mobile_number,
+            whatsapp_same_as_mobile: profile.whatsapp_same_as_mobile,
+            whatsapp_number: profile.whatsapp_same_as_mobile
+              ? profile.mobile_number
+              : profile.whatsapp_number,
+            email: profile.email,
+            current_city: profile.current_city,
+            state: profile.state,
+            native_place: profile.native_place,
+            current_address: profile.current_address,
+            highest_qualification: profile.highest_qualification,
+            year_of_passing: profile.year_of_passing,
+            percentage_or_cgpa: profile.percentage_or_cgpa,
+            current_employment_status: profile.current_employment_status,
+            total_work_experience: profile.total_work_experience,
+            current_or_last_company: profile.current_or_last_company,
+            domain_experience: profile.domain_experience,
+            career_gap_duration: profile.career_gap_duration,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setSaveMessage({ type: 'error', text: data?.error || 'Failed to save changes.' });
+        return;
+      }
+      setProfile(data.profile);
+      setSaveMessage({ type: 'success', text: 'Profile details saved successfully.' });
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Unexpected error saving profile.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Progress metrics for Overview ring
+  const sortedModules = React.useMemo(
+    () => modules.slice().sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
+    [modules]
+  );
+
+  const progressStats = React.useMemo(() => {
+    const totalMilestones = Math.max(sortedModules.length, 10);
+    let passed = 0;
+    let needsImprovement = 0;
+    for (const m of sortedModules) {
+      const latest = mockInterviews
+        .filter((i) => i.module_id === m.id)
+        .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1))[0];
+      if (latest?.status === 'Cleared') passed++;
+      else if (latest?.status === 'Not Cleared') needsImprovement++;
+    }
+    const upcoming = Math.max(0, totalMilestones - passed - needsImprovement);
+    const pct = totalMilestones > 0 ? Math.round((passed / totalMilestones) * 100) : 0;
+    return { totalMilestones, passed, needsImprovement, upcoming, pct };
+  }, [sortedModules, mockInterviews]);
+
+  const subTabs: Array<{ id: DashboardSubTab; label: string; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+    { id: 'personal', label: 'Personal Information', icon: <User className="h-3.5 w-3.5" /> },
+    { id: 'education', label: 'Education & Work Experience', icon: <Briefcase className="h-3.5 w-3.5" /> },
+    { id: 'course_plan', label: 'Course Plan vs Actual', icon: <CalendarDays className="h-3.5 w-3.5" /> },
+    { id: 'mock_interview', label: 'Mock Interview', icon: <Award className="h-3.5 w-3.5" /> },
+  ];
+
+  if (loading || !profile) {
+    return (
+      <Card>
+        <CardContent className="p-8 text-center text-xs text-slate-500 animate-pulse">
+          Loading your Student Dashboard...
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const ringRadius = 42;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (progressStats.pct / 100) * ringCircumference;
+
+  return (
+    <div className="space-y-4">
+      {/* 5-Tab Sub Navigation */}
+      <div className="bg-white border border-slate-200 rounded-xl p-1.5 flex flex-wrap gap-1 shadow-2xs">
+        {subTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setActiveTab(t.id);
+              setSaveMessage(null);
+            }}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              activeTab === t.id
+                ? 'bg-[#0A6ED1] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            {t.icon}
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: OVERVIEW */}
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    My Learning Dashboard
+                  </CardTitle>
+                  <Badge variant={student.status === 'Active' ? 'success' : 'secondary'}>
+                    {student.status}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Client ID:{' '}
+                  <span className="font-mono font-semibold text-slate-700">
+                    {student.student_unique_id || student.student_code}
+                  </span>{' '}
+                  • {courseName}
+                </p>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Joining Date
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {student.joining_date ? formatDate(student.joining_date) : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Name
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.aadhar_full_name || student.full_name}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Course
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">{courseName}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Duration
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.course_duration || 'Assigned by Consultant'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Assigned Consultant
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.consultant_name || 'Pending Assignment'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Support Time Slot
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.support_time_slot ? (
+                    <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                      <Clock className="h-3 w-3" />
+                      {profile.support_time_slot}
+                    </span>
+                  ) : (
+                    'Not Assigned'
+                  )}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Current Topic
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.current_topic || sortedModules[0]?.title || '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Shift / Course Plan
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {profile.shift_plan || '—'}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2 border-b border-slate-100">
+              <CardTitle className="text-sm font-bold text-slate-800">Training Progress</CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 flex items-center gap-4">
+              <div className="relative h-28 w-28 shrink-0 flex items-center justify-center">
+                <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100">
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="#E2E8F0"
+                    strokeWidth="10"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="#10B981"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                  />
+                </svg>
+                <div className="absolute text-center">
+                  <span className="text-lg font-extrabold text-slate-900 block leading-none">
+                    {progressStats.pct}%
+                  </span>
+                  <span className="text-[10px] text-slate-500">Completed</span>
+                </div>
+              </div>
+              <div className="space-y-1.5 text-xs">
+                <div className="font-semibold text-slate-700">
+                  {progressStats.passed} of {progressStats.totalMilestones} milestones cleared
+                </div>
+                <div className="text-emerald-700 font-medium">
+                  {progressStats.passed} topics passed
+                </div>
+                <div className="text-rose-700 font-medium">
+                  {progressStats.needsImprovement} require improvement
+                </div>
+                <div className="text-slate-500">{progressStats.upcoming} upcoming milestones</div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 2: PERSONAL INFORMATION (Student-editable) */}
+      {activeTab === 'personal' && (
+        <Card>
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-base font-bold text-slate-900">
+              Personal Information
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4">
+            <form onSubmit={handleSaveStudentSections} className="space-y-4 text-xs">
+              {saveMessage && (
+                <div
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
+                    saveMessage.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {saveMessage.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Input
+                  label="Full Name (As per Aadhar) *"
+                  value={profile.aadhar_full_name || ''}
+                  onChange={(e) => setProfile({ ...profile, aadhar_full_name: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Date of Birth"
+                  type="date"
+                  value={profile.dob || ''}
+                  onChange={(e) => setProfile({ ...profile, dob: e.target.value })}
+                />
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Gender
+                  </label>
+                  <select
+                    value={profile.gender || ''}
+                    onChange={(e) => setProfile({ ...profile, gender: e.target.value as any })}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  >
+                    <option value="">Select Gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <Input
+                  label="Mobile Number *"
+                  value={profile.mobile_number || ''}
+                  onChange={(e) => setProfile({ ...profile, mobile_number: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Alternate Mobile Number"
+                  value={profile.alternate_mobile_number || ''}
+                  onChange={(e) =>
+                    setProfile({ ...profile, alternate_mobile_number: e.target.value })
+                  }
+                />
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                      WhatsApp Number *
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={profile.whatsapp_same_as_mobile}
+                        onChange={(e) =>
+                          setProfile({
+                            ...profile,
+                            whatsapp_same_as_mobile: e.target.checked,
+                            whatsapp_number: e.target.checked
+                              ? profile.mobile_number
+                              : profile.whatsapp_number,
+                          })
+                        }
+                      />
+                      <span>Same as Mobile</span>
+                    </label>
+                  </div>
+                  <Input
+                    value={
+                      profile.whatsapp_same_as_mobile
+                        ? profile.mobile_number || ''
+                        : profile.whatsapp_number || ''
+                    }
+                    disabled={profile.whatsapp_same_as_mobile}
+                    onChange={(e) => setProfile({ ...profile, whatsapp_number: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <Input
+                  label="Email ID *"
+                  type="email"
+                  value={profile.email || ''}
+                  onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Current City *"
+                  value={profile.current_city || ''}
+                  onChange={(e) => setProfile({ ...profile, current_city: e.target.value })}
+                  required
+                />
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    State *
+                  </label>
+                  <select
+                    value={profile.state || ''}
+                    onChange={(e) => setProfile({ ...profile, state: e.target.value })}
+                    required
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  >
+                    <option value="">Select State</option>
+                    {Object.values(INDIAN_STATE_CODES).map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <Input
+                  label="Native Place"
+                  value={profile.native_place || ''}
+                  onChange={(e) => setProfile({ ...profile, native_place: e.target.value })}
+                />
+                <div className="md:col-span-2">
+                  <Input
+                    label="Current Address"
+                    value={profile.current_address || ''}
+                    onChange={(e) => setProfile({ ...profile, current_address: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving}
+                  className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  {saving ? 'Saving...' : 'Save Personal Information'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 3: EDUCATION & WORK EXPERIENCE (Student-editable) */}
+      {activeTab === 'education' && (
+        <Card>
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-base font-bold text-slate-900">
+              Education & Work Experience
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4">
+            <form onSubmit={handleSaveStudentSections} className="space-y-5 text-xs">
+              {saveMessage && (
+                <div
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
+                    saveMessage.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {saveMessage.text}
+                </div>
+              )}
+
+              <div>
+                <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
+                  Section A: Education Qualification
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <Input
+                    label="Highest Qualification *"
+                    placeholder="e.g. B.Com / MBA / B.Tech"
+                    value={profile.highest_qualification || ''}
+                    onChange={(e) =>
+                      setProfile({ ...profile, highest_qualification: e.target.value })
+                    }
+                    required
+                  />
+                  <Input
+                    label="Year of Passing *"
+                    placeholder="e.g. 2022"
+                    value={profile.year_of_passing || ''}
+                    onChange={(e) => setProfile({ ...profile, year_of_passing: e.target.value })}
+                    required
+                  />
+                  <Input
+                    label="Percentage / CGPA"
+                    placeholder="e.g. 78% or 8.2 CGPA"
+                    value={profile.percentage_or_cgpa || ''}
+                    onChange={(e) =>
+                      setProfile({ ...profile, percentage_or_cgpa: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-2">
+                  Section B: Professional Experience
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Current Employment Status *
+                    </label>
+                    <select
+                      value={profile.current_employment_status || ''}
+                      onChange={(e) =>
+                        setProfile({ ...profile, current_employment_status: e.target.value })
+                      }
+                      required
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                    >
+                      <option value="">Select Status</option>
+                      <option value="Employed">Employed</option>
+                      <option value="Unemployed">Unemployed</option>
+                      <option value="Student">Student</option>
+                      <option value="Career Gap">Career Gap</option>
+                    </select>
+                  </div>
+                  <Input
+                    label="Total Work Experience *"
+                    placeholder="e.g. 3 Years / Fresher"
+                    value={profile.total_work_experience || ''}
+                    onChange={(e) =>
+                      setProfile({ ...profile, total_work_experience: e.target.value })
+                    }
+                    required
+                  />
+                  <Input
+                    label="Current / Last Company Name"
+                    placeholder="Company name"
+                    value={profile.current_or_last_company || ''}
+                    onChange={(e) =>
+                      setProfile({ ...profile, current_or_last_company: e.target.value })
+                    }
+                  />
+                  <Input
+                    label="Functional / Domain Experience"
+                    placeholder="e.g. Finance & Accounts, Supply Chain"
+                    value={profile.domain_experience || ''}
+                    onChange={(e) => setProfile({ ...profile, domain_experience: e.target.value })}
+                  />
+                  <Input
+                    label="Career Gap Duration (if applicable)"
+                    placeholder="e.g. 6 Months / N/A"
+                    value={profile.career_gap_duration || ''}
+                    onChange={(e) =>
+                      setProfile({ ...profile, career_gap_duration: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving}
+                  className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  {saving ? 'Saving...' : 'Save Education & Experience'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 4: COURSE PLAN VS ACTUAL (Read-only for student, set by consultant) */}
+      {activeTab === 'course_plan' && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-base font-bold text-slate-900">
+                Course Plan vs Actual
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase block">
+                  Planned Start Date
+                </span>
+                <span className="text-sm font-bold text-slate-900 mt-1 block">
+                  {profile.planned_start_date ? formatDate(profile.planned_start_date) : '—'}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase block">
+                  Planned End Date
+                </span>
+                <span className="text-sm font-bold text-slate-900 mt-1 block">
+                  {profile.planned_end_date ? formatDate(profile.planned_end_date) : '—'}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
+                  Actual Start Date
+                </span>
+                <span className="text-sm font-bold text-emerald-900 mt-1 block">
+                  {profile.actual_start_date ? formatDate(profile.actual_start_date) : '—'}
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
+                  Actual End Date
+                </span>
+                <span className="text-sm font-bold text-emerald-900 mt-1 block">
+                  {profile.actual_end_date ? formatDate(profile.actual_end_date) : '—'}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-bold text-slate-800">
+                Topic-wise Schedule
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {!profile.topic_schedule || profile.topic_schedule.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  Your consultant will publish your topic-wise schedule shortly.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="px-4 py-2.5">Topic</th>
+                        <th className="px-4 py-2.5">Days</th>
+                        <th className="px-4 py-2.5">Planned Start</th>
+                        <th className="px-4 py-2.5">Planned End</th>
+                        <th className="px-4 py-2.5">Actual Start</th>
+                        <th className="px-4 py-2.5">Actual End</th>
+                        <th className="px-4 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {profile.topic_schedule.map((item, idx) => (
+                        <tr key={item.id || idx}>
+                          <td className="px-4 py-2.5 font-semibold text-slate-800">
+                            {idx + 1}. {item.topic}
+                          </td>
+                          <td className="px-4 py-2.5">{item.days}</td>
+                          <td className="px-4 py-2.5">
+                            {item.planned_start_date ? formatDate(item.planned_start_date) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {item.planned_end_date ? formatDate(item.planned_end_date) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {item.actual_start_date ? formatDate(item.actual_start_date) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {item.actual_end_date ? formatDate(item.actual_end_date) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge
+                              variant={
+                                item.status === 'Completed'
+                                  ? 'success'
+                                  : item.status === 'In Progress'
+                                  ? 'info'
+                                  : 'secondary'
+                              }
+                            >
+                              {item.status || 'Upcoming'}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 5: MOCK INTERVIEW (Read-only for student) */}
+      {activeTab === 'mock_interview' && (
+        <div className="space-y-4">
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-indigo-900">
+              <AlertCircle className="h-4 w-4 text-indigo-600 shrink-0" />
+              <span>
+                <strong>Remock Policy:</strong> Scores below <strong>50%</strong> require a remock
+                after <strong>3 days</strong>. Maximum <strong>10 mock interviews</strong> in total.
+              </span>
+            </div>
+            <Badge variant="outline" className="bg-white text-indigo-800 border-indigo-300">
+              {mockInterviews.length} / 10 Mocks Recorded
+            </Badge>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-bold text-slate-900">
+                Mock Interview Evaluation Scorecard (Max 5 per parameter · Total 50)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {mockInterviews.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  No mock interviews evaluated yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="bg-slate-50 uppercase text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="px-3 py-2.5">Topics</th>
+                        <th className="px-3 py-2.5">Mock Completed</th>
+                        <th className="px-2 py-2.5 text-center">Comm (5)</th>
+                        <th className="px-2 py-2.5 text-center">Subj (5)</th>
+                        <th className="px-2 py-2.5 text-center">Confg (5)</th>
+                        <th className="px-2 py-2.5 text-center">Master (5)</th>
+                        <th className="px-2 py-2.5 text-center">Trans (5)</th>
+                        <th className="px-2 py-2.5 text-center">Repts (5)</th>
+                        <th className="px-2 py-2.5 text-center">Bus.Proc (5)</th>
+                        <th className="px-2 py-2.5 text-center">Scenario (5)</th>
+                        <th className="px-2 py-2.5 text-center">Acct (5)</th>
+                        <th className="px-2 py-2.5 text-center">Confd (5)</th>
+                        <th className="px-3 py-2.5 text-center">Total (50)</th>
+                        <th className="px-3 py-2.5">Status / Rating</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {mockInterviews.map((rec) => {
+                        const mod = sortedModules.find((m) => m.id === rec.module_id);
+                        const r = rec.rubric_scores;
+                        const pct =
+                          rec.score !== null && rec.score !== undefined
+                            ? rec.score
+                            : rec.total_score !== null && rec.total_score !== undefined
+                            ? Math.round((rec.total_score / 50) * 100)
+                            : null;
+                        const rating = getRatingInfo(pct);
+
+                        return (
+                          <tr key={rec.id} className="hover:bg-slate-50/70">
+                            <td className="px-3 py-2.5 font-medium text-slate-800">
+                              {rec.topics || mod?.title || 'Module Mock'}
+                              {rec.remarks && (
+                                <div className="text-[10px] text-slate-500 font-normal mt-0.5">
+                                  {rec.remarks}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-slate-700">
+                              {mod?.title || '—'}
+                              <div className="text-[10px] text-slate-400">
+                                Attempt #{rec.attempt_number} · {formatDate(rec.interview_date)}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2.5 text-center">{r?.communication ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.subject ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.configuration ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.master_data ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.transaction ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.reports ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.business_process ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.realtime_scenario ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.accounting_entry ?? '—'}</td>
+                            <td className="px-2 py-2.5 text-center">{r?.confidence_level ?? '—'}</td>
+                            <td className="px-3 py-2.5 text-center font-bold text-slate-900">
+                              {rec.total_score !== null && rec.total_score !== undefined
+                                ? `${rec.total_score}/50`
+                                : pct !== null
+                                ? `${pct}%`
+                                : '—'}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="flex flex-col gap-1">
+                                <Badge variant={rec.status === 'Cleared' ? 'success' : rec.status === 'Not Cleared' ? 'danger' : 'secondary'}>
+                                  {rec.status}
+                                </Badge>
+                                {pct !== null && (
+                                  <span className="text-[10px] text-slate-600">
+                                    {pct}% ({rating.score}/5)
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Rating Scale Reference */}
+          <Card>
+            <CardHeader className="pb-2 border-b border-slate-100">
+              <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Rating Scale
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+              {[
+                { score: 5, label: 'Excellent – Strong Knowledge', pct: '80%+', cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+                { score: 4, label: 'Good – Minor Improvement', pct: '70%+', cls: 'bg-blue-50 border-blue-200 text-blue-800' },
+                { score: 3, label: 'Average – Needs Practice', pct: '50%+', cls: 'bg-amber-50 border-amber-200 text-amber-800' },
+                { score: 2, label: 'Below Average – Weak', pct: '40%+', cls: 'bg-orange-50 border-orange-200 text-orange-800' },
+                { score: 1, label: 'Poor – Requires Retraining', pct: '< 40%', cls: 'bg-rose-50 border-rose-200 text-rose-800' },
+              ].map((item) => (
+                <div key={item.score} className={`p-2 rounded-lg border ${item.cls}`}>
+                  <div className="font-bold flex items-center justify-between">
+                    <span>Score {item.score}</span>
+                    <span>{item.pct}</span>
+                  </div>
+                  <div className="text-[11px] mt-0.5">{item.label}</div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+

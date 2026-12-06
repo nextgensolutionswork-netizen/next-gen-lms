@@ -66,6 +66,7 @@ import {
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch } from '@/lib/services/academics-service';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
+import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { issueCertificate } from '@/lib/services/certificate-service';
 import { PaymentMethod } from '@/types';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
@@ -83,6 +84,7 @@ export default function StudentDetailsPage() {
     | 'assignments'
     | 'assessments'
     | 'mock_interviews'
+    | 'course_plan'
     | 'payments'
     | 'receipts'
     | 'finance'
@@ -732,6 +734,7 @@ export default function StudentDetailsPage() {
     { id: 'assignments', label: 'Assignments' },
     { id: 'assessments', label: 'Assessments' },
     { id: 'mock_interviews', label: 'Mock Interviews' },
+    { id: 'course_plan', label: 'Course Plan & Shift' },
     { id: 'payments', label: 'Payments' },
     { id: 'receipts', label: 'Receipts' },
     { id: 'finance', label: 'Finance & Ledger' },
@@ -1745,6 +1748,14 @@ export default function StudentDetailsPage() {
           courseId={student.course_id}
           batchId={student.batch_id}
           canEvaluate={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        />
+      )}
+
+      {/* Tab 6c: Consultant Course Plan, Shift & Portal Profile */}
+      {activeTab === 'course_plan' && (
+        <ConsultantStudentPlanCard
+          studentId={student.id}
+          canEdit={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         />
       )}
 

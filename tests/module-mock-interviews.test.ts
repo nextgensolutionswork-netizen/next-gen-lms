@@ -6,6 +6,10 @@ import {
   stripInternalNotesForStudent,
   updateModuleMockInterview,
 } from '@/lib/services/mock-interview-service';
+import {
+  getStudentDashboardProfile,
+  upsertStudentDashboardProfile,
+} from '@/lib/services/student-dashboard-service';
 import { store } from '@/lib/services/data-store';
 import type { UserProfile } from '@/types';
 
@@ -119,6 +123,104 @@ describe('Module-Wise Mock Interviews & Consultant Role', () => {
         consultantActor
       )
     ).rejects.toThrow('Score must be between 0 and 100.');
+  });
+
+  it('computes 10-parameter rubric total / 50, enforces max 10 mocks, and isolates student vs consultant dashboard fields', async () => {
+    const rec = await recordModuleMockInterview(
+      {
+        student_id: 'stu-01',
+        course_id: 'crs-fico-01',
+        module_id: 'mod-03',
+        topics: 'GL',
+        status: 'Not Cleared',
+        rubric_scores: {
+          communication: 2,
+          subject: 2,
+          configuration: 3,
+          master_data: 3,
+          transaction: 3,
+          reports: 3,
+          business_process: 0,
+          realtime_scenario: 0,
+          accounting_entry: 5,
+          confidence_level: 2,
+        },
+        remarks: 'Practice scenario handling and remock after 3 days.',
+      },
+      consultantActor
+    );
+    expect(rec.total_score).toBe(23);
+    expect(rec.score).toBe(46);
+
+    // Enforce max 10 mocks in total per student
+    for (let i = 2; i <= 10; i++) {
+      await recordModuleMockInterview(
+        {
+          student_id: 'stu-01',
+          course_id: 'crs-fico-01',
+          module_id: 'mod-03',
+          status: 'Cleared',
+          remarks: `Attempt ${i}`,
+        },
+        consultantActor
+      );
+    }
+    await expect(
+      recordModuleMockInterview(
+        {
+          student_id: 'stu-01',
+          course_id: 'crs-fico-01',
+          module_id: 'mod-03',
+          status: 'Cleared',
+          remarks: 'Attempt 11',
+        },
+        consultantActor
+      )
+    ).rejects.toThrow('Maximum limit of 10 mock interviews reached');
+
+    // Field-level RBAC on Student Dashboard Profile
+    store.studentDashboardProfiles = [];
+    const studentActor: UserProfile = {
+      id: 'usr-stu-01',
+      tenant_id: 'default',
+      email: 'student@nextgen.com',
+      full_name: 'Student One',
+      role: 'student',
+      is_active: true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const afterStudentSave = await upsertStudentDashboardProfile(
+      'stu-01',
+      {
+        aadhar_full_name: 'Amit Kumar Gupta',
+        highest_qualification: 'B.Com',
+        course_duration: 'HACKED',
+        support_time_slot: '6:00 AM',
+      },
+      studentActor
+    );
+    expect(afterStudentSave.aadhar_full_name).toBe('Amit Kumar Gupta');
+    expect(afterStudentSave.highest_qualification).toBe('B.Com');
+    expect(afterStudentSave.course_duration).toBeNull();
+    expect(afterStudentSave.support_time_slot).toBeNull();
+
+    const afterConsultantSave = await upsertStudentDashboardProfile(
+      'stu-01',
+      {
+        course_duration: '90 days (planned)',
+        consultant_name: 'Riya Consultant',
+        support_time_slot: '9:00 AM',
+        planned_start_date: '2026-12-07',
+        actual_start_date: '2026-12-07',
+      },
+      consultantActor
+    );
+    expect(afterConsultantSave.course_duration).toBe('90 days (planned)');
+    expect(afterConsultantSave.support_time_slot).toBe('9:00 AM');
+    const fetched = await getStudentDashboardProfile('stu-01');
+    expect(fetched.consultant_name).toBe('Riya Consultant');
   });
 });
 

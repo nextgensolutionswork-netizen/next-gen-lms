@@ -18,7 +18,16 @@ import { Modal } from '@/components/ui/modal';
 import { store } from '@/lib/services/data-store';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
 import { matchesCourseId, getCourses, getModulesForCourse } from '@/lib/services/academics-service';
-import type { CourseModule, MockInterviewStatus, ModuleMockInterview } from '@/types';
+import {
+  DEFAULT_RUBRIC_SCORES,
+  MockRubricFields,
+} from '@/components/academics/mock-rubric-fields';
+import type {
+  CourseModule,
+  MockInterviewRubricScores,
+  MockInterviewStatus,
+  ModuleMockInterview,
+} from '@/types';
 
 interface StudentMockInterviewsCardProps {
   studentId: string;
@@ -50,6 +59,8 @@ export function StudentMockInterviewsCard({
   const [selectedModule, setSelectedModule] = React.useState<CourseModule | null>(null);
   const [evalStatus, setEvalStatus] = React.useState<MockInterviewStatus>('Cleared');
   const [evalScore, setEvalScore] = React.useState('');
+  const [evalTopics, setEvalTopics] = React.useState('');
+  const [evalRubric, setEvalRubric] = React.useState<MockInterviewRubricScores>(DEFAULT_RUBRIC_SCORES);
   const [evalDate, setEvalDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [evalRemarks, setEvalRemarks] = React.useState('');
   const [evalInternalNotes, setEvalInternalNotes] = React.useState('');
@@ -110,6 +121,8 @@ export function StudentMockInterviewsCard({
     setSelectedModule(mod);
     setEvalStatus('Cleared');
     setEvalScore('');
+    setEvalTopics(mod.title || '');
+    setEvalRubric({ ...DEFAULT_RUBRIC_SCORES });
     setEvalDate(new Date().toISOString().slice(0, 10));
     setEvalRemarks('');
     setEvalInternalNotes('');
@@ -138,6 +151,8 @@ export function StudentMockInterviewsCard({
           batch_id: batchId || null,
           status: evalStatus,
           score: evalScore.trim() === '' ? null : Number(evalScore),
+          topics: evalTopics.trim() || null,
+          rubric_scores: evalRubric,
           remarks: evalRemarks.trim(),
           internal_notes: evalInternalNotes.trim() || null,
           interview_date: new Date(evalDate).toISOString(),
@@ -356,6 +371,12 @@ export function StudentMockInterviewsCard({
               />
             </div>
           </div>
+          <MockRubricFields
+            topics={evalTopics}
+            onTopicsChange={setEvalTopics}
+            rubric={evalRubric}
+            onChange={setEvalRubric}
+          />
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks for Student *</label>
             <textarea

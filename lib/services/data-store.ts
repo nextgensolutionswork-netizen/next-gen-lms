@@ -48,6 +48,7 @@ import {
   OnboardingCase,
   OnboardingAuditEvent,
   ModuleMockInterview,
+  StudentDashboardProfile,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { persistentStorage } from './persistent-storage-adapter';
@@ -259,6 +260,9 @@ class InstituteDataStore {
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
         if (Array.isArray((snapshot as any).moduleMockInterviews)) {
           this.moduleMockInterviews = (snapshot as any).moduleMockInterviews;
+        }
+        if (Array.isArray((snapshot as any).studentDashboardProfiles)) {
+          this.studentDashboardProfiles = (snapshot as any).studentDashboardProfiles;
         }
         this.reconcileAdmissionsAndStudents();
         this.reconcileDualLedgers();
@@ -3399,6 +3403,7 @@ class InstituteDataStore {
   ];
 
   public moduleMockInterviews: ModuleMockInterview[] = [];
+  public studentDashboardProfiles: StudentDashboardProfile[] = [];
 
   public onboardingCases: OnboardingCase[] = [
     {

@@ -3,7 +3,39 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { tenantId } from '@/lib/auth/tenant';
-import type { MockInterviewStatus, ModuleMockInterview, UserProfile } from '@/types';
+import type {
+  MockInterviewRubricScores,
+  MockInterviewStatus,
+  ModuleMockInterview,
+  UserProfile,
+} from '@/types';
+
+export const MAX_MOCK_INTERVIEWS_PER_STUDENT = 10;
+
+export function computeRubricTotal(rubric?: Partial<MockInterviewRubricScores> | null): number | null {
+  if (!rubric) return null;
+  const keys: Array<keyof MockInterviewRubricScores> = [
+    'communication',
+    'subject',
+    'configuration',
+    'master_data',
+    'transaction',
+    'reports',
+    'business_process',
+    'realtime_scenario',
+    'accounting_entry',
+    'confidence_level',
+  ];
+  let sum = 0;
+  for (const k of keys) {
+    const val = Number(rubric[k] ?? 0);
+    if (Number.isNaN(val) || val < 0 || val > 5) {
+      throw new Error(`Rubric parameter "${k}" must be between 0 and 5.`);
+    }
+    sum += val;
+  }
+  return sum;
+}
 
 export interface MockInterviewFilters {
   student_id?: string;
@@ -21,6 +53,9 @@ export interface CreateModuleMockInterviewInput {
   batch_id?: string | null;
   status: MockInterviewStatus;
   score?: number | null;
+  topics?: string | null;
+  rubric_scores?: MockInterviewRubricScores | null;
+  total_score?: number | null;
   remarks: string;
   internal_notes?: string | null;
   interview_date?: string;
@@ -29,6 +64,9 @@ export interface CreateModuleMockInterviewInput {
 export interface UpdateModuleMockInterviewInput {
   status?: MockInterviewStatus;
   score?: number | null;
+  topics?: string | null;
+  rubric_scores?: MockInterviewRubricScores | null;
+  total_score?: number | null;
   remarks?: string;
   internal_notes?: string | null;
   interview_date?: string;
@@ -116,13 +154,32 @@ export async function recordModuleMockInterview(
 
   const tenant = tenantId(actor);
   const now = new Date().toISOString();
-  const existingForModule = await listModuleMockInterviews({
+  const allForStudent = await listModuleMockInterviews({
     student_id: input.student_id,
-    module_id: input.module_id,
     tenant_id: tenant,
   });
+  if (allForStudent.length >= MAX_MOCK_INTERVIEWS_PER_STUDENT) {
+    throw new Error(
+      `Maximum limit of ${MAX_MOCK_INTERVIEWS_PER_STUDENT} mock interviews reached for this student.`
+    );
+  }
+  const existingForModule = allForStudent.filter((item) => item.module_id === input.module_id);
   const nextAttempt =
     existingForModule.reduce((max, item) => Math.max(max, item.attempt_number || 0), 0) + 1;
+
+  const computedTotal = computeRubricTotal(input.rubric_scores);
+  const totalScore =
+    computedTotal !== null
+      ? computedTotal
+      : input.total_score !== undefined && input.total_score !== null
+      ? Number(input.total_score)
+      : null;
+  const derivedScorePct =
+    input.score !== undefined && input.score !== null
+      ? Number(input.score)
+      : totalScore !== null
+      ? Math.round((totalScore / 50) * 100)
+      : null;
 
   const newRecord: ModuleMockInterview = {
     id: crypto.randomUUID(),
@@ -133,7 +190,10 @@ export async function recordModuleMockInterview(
     batch_id: input.batch_id || null,
     attempt_number: nextAttempt,
     status: input.status,
-    score: input.score !== undefined && input.score !== null ? Number(input.score) : null,
+    score: derivedScorePct,
+    topics: input.topics?.trim() || null,
+    rubric_scores: input.rubric_scores || null,
+    total_score: totalScore,
     remarks: (input.remarks || '').trim(),
     internal_notes: input.internal_notes?.trim() || null,
     interview_date: input.interview_date || now,

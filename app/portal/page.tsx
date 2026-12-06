@@ -122,6 +122,18 @@ const StudentPlacementHub = dynamic(
   }
 );
 
+const StudentDashboardHub = dynamic(
+  () => import('@/components/portal/student-dashboard-hub').then((mod) => mod.StudentDashboardHub),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-8 text-center text-slate-500 bg-white border border-slate-200 rounded-xl animate-pulse">
+        Loading student dashboard...
+      </div>
+    ),
+  }
+);
+
 export default function StudentPortalPage() {
   const { user, logout } = useAuth();
   const mounted = React.useSyncExternalStore(
@@ -129,7 +141,7 @@ export default function StudentPortalPage() {
     () => true,
     () => false
   );
-  const [activePortalTab, setActivePortalTab] = React.useState<'curriculum' | 'placement'>('curriculum');
+  const [activePortalTab, setActivePortalTab] = React.useState<'curriculum' | 'dashboard' | 'placement'>('curriculum');
   const student = React.useMemo(() => {
     if (!user) return null;
     const found = (store.students || []).find(
@@ -778,6 +790,18 @@ export default function StudentPortalPage() {
           </button>
 
           <button
+            onClick={() => setActivePortalTab('dashboard')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 transition-all ${
+              activePortalTab === 'dashboard'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            <User className="h-4 w-4 text-emerald-400" />
+            <span>Student Dashboard</span>
+          </button>
+
+          <button
             onClick={() => setActivePortalTab('placement')}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 transition-all ${
               activePortalTab === 'placement'
@@ -905,6 +929,13 @@ export default function StudentPortalPage() {
           <StudentPlacementHub
             student={student}
             onOpenResumeModal={() => setIsResumeModalOpen(true)}
+          />
+        ) : activePortalTab === 'dashboard' ? (
+          <StudentDashboardHub
+            student={student}
+            courseName={course?.course_name || student.course_name || 'SAP Course'}
+            modules={modules}
+            mockInterviews={moduleMockInterviews}
           />
         ) : (
           <>
