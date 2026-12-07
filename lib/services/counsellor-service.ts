@@ -235,11 +235,12 @@ export async function fetchAuthoritativeCounsellors(tenant = 'default'): Promise
         }
       }
     } catch (err) {
-      console.warn('[counsellor-service] fetchAuthoritativeCounsellors failed, falling back to local store:', err);
+      console.warn('[counsellor-service] fetchAuthoritativeCounsellors failed:', err);
     }
+    return [];
   }
 
-  // Server-side / fallback: load from store
+  // Server-side / test fallback: load from store only in non-browser test context
   try {
     const { store } = await import('@/lib/services/data-store');
     if (store) {

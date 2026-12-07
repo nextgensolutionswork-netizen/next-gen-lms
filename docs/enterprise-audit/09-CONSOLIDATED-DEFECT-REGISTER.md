@@ -1,0 +1,30 @@
+# 09 — Consolidated Defect Register
+
+**Branch Audited:** `main` (`7a41a2d`)
+
+| ID | Severity | Classification | Module | Location | Summary | Status |
+|---|---|---|---|---|---|---|
+| **AUD-SEC-01** | **P0 — Critical** | Confirmed Defect | Storage / Security | `middleware.ts:221`, `app/api/storage/signed-url/route.ts` | Unauthenticated signed-URL minting: middleware marks `/api/storage/signed*` public and `signed-url` handler has zero auth/RBAC. | Open |
+| **AUD-ENV-01** | **P0 — Critical** | Confirmed Defect | Environment / DevOps | `.env.preview` | `.env.preview` points `NEXT_PUBLIC_SUPABASE_URL` to **production** Supabase (`tgohtdzwehhjfahtgovq`) while also setting `PROD_SUPABASE_HOST_BLOCKLIST`. | Open |
+| **AUD-ENV-03** | **P1 — High** | Confirmed Defect | Release / Git | `main` (`7a41a2d`) vs `e793c74` | `main` is missing 15 commits (223 files) from `e793c74` (`Complete Phase B enterprise audit fixes and final stabilization`), leaving production/main without Phase A & B fixes. | Open |
+| **AUD-SEC-02** | **P1 — High** | Confirmed Defect | Cybersecurity | `next.config.mjs`, Live Prod `/login` | Missing `X-Frame-Options`, `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`; live `/login` returns `Access-Control-Allow-Origin: *`. | Open |
+| **AUD-SEC-03** | **P1 — High** | Confirmed Defect | Security / Middleware | `middleware.ts:28-34` | `pathname.includes('.')` bypasses middleware auth/RBAC for any URL containing a dot. | Open |
+| **AUD-SEC-04** | **P1 — High** | Confirmed Defect | API Security | `attendance/sync-meeting`, `conference/create-meeting`, `bulk-import/*`, `payments/create-order`, `upload`, `academics/courses` GET | API routes rely solely on middleware with no handler-level `authenticateApiRequest` / RBAC check. | Open |
+| **AUD-SEC-05** | **P1 — High** | Confirmed Defect | Auth Security | `app/api/auth/login/route.ts`, `lib/security/rate-limiter.ts` | `POST /api/auth/login` has no rate limiting; `checkRateLimit` is in-memory per serverless instance. | Open |
+| **AUD-RBAC-01** | **P1 — High** | Confirmed Defect | RBAC / Accounts | `middleware.ts:339`, `app/api/settings/bank-accounts/route.ts:21` | `counsellor_lead` is omitted from operational `/accounts/*` access and `GET /api/settings/bank-accounts`. | Open |
+| **AUD-FIN-01** | **P1 — High** | Confirmed Defect | Finance / SAP | `app/api/fees/payments/route.ts:231-277` | `SERVER_FEE` approval upserts `sap_server_allocations` outside `paymentTransaction`, risking split-brain state on failure. | Open |
+| **AUD-FIN-02** | **P1 — High** | Confirmed Defect | Bank Accounts | `lib/utils/bank-autofill.ts:39-84`, `app/api/settings/bank-accounts/route.ts` | `GET /api/settings/bank-accounts` does not filter by `tenant_id` or `institute_id`. | Open |
+| **AUD-DB-03** | **P1 — High** | Confirmed Defect | Settings / Persistence | `lib/services/institute-service.ts` | Institute Master create/update writes only to local disk (`store.persist()`), not Supabase. | Open |
+| **AUD-DB-04** | **P1 — High** | Confirmed Defect | Users / Auth | `app/api/users/reset-password/route.ts:36` | Looks up `targetUser` only in `store.users` instead of Supabase `profiles`, causing 404s in live serverless mode. | Open |
+| **AUD-FUNC-01** | **P1 — High** | Confirmed Defect | Mock Interviews | `app/api/academics/mock-interviews/route.ts:52` | Student lookup checks only `store.students` in memory, returning empty results for students in live serverless mode. | Open |
+| **AUD-FUNC-02** | **P1 — High** | Confirmed Defect | Placement | `app/api/placement/enrollments/route.ts:34,88` | Student lookup checks `store.students` without `user_id` or Supabase query, breaking student self-service in live mode. | Open |
+| **AUD-REQ-01** | **P1 — High** | Missing Requirement | Personal Training | `app/(dashboard)/academics/personal-training/` | Dedicated Personal Training module/API (`personal-training/page.tsx`, `/api/personal-training`) is absent on `main`. | Open |
+| **AUD-RBAC-02** | **P2 — Medium** | Confirmed Defect | Dashboard RBAC | `app/api/dashboard/metrics/route.ts:47` | `onboarding_team` is permitted to read executive financial metrics API despite being blocked from `/dashboard` in middleware. | Open |
+| **AUD-MOD-01** | **P2 — Medium** | Potential Risk | Dashboard Isolation | `app/api/dashboard/metrics/route.ts:112-116` | `courses`, `batches`, `batch_students`, `job_openings` queries lack `.eq('tenant_id', ...)` filter. | Open |
+| **AUD-SEC-06** | **P2 — Medium** | Confirmed Defect | Auth / Proxy | `lib/auth/payment-session.ts:13` | `origin !== request.nextUrl.origin` can reject valid requests behind reverse proxies (`x-forwarded-host`). | Open |
+| **AUD-DB-01** | **P2 — Medium** | Potential Risk | Database Migrations | `supabase/migrations/` | `student_unique_sequences` table is not defined in any migration on `main`. | Open |
+| **AUD-DB-02** | **P2 — Medium** | Potential Risk | Database ACL | `supabase/migrations/20261203162500_revoke_direct_sap_password_select.sql` | Column-level ACL revoking direct `sap_password` SELECT is marked unapplied pending approval. | Open |
+| **AUD-DB-05** | **P2 — Medium** | Potential Risk | Student API | `app/api/students/[id]/route.ts:87` | Direct string interpolation of `targetId` into PostgREST `.or(...)` filter. | Open |
+| **AUD-ENV-02** | **P2 — Medium** | Potential Risk | Config Hygiene | `.env.example`, `lib/supabase/client.ts:15-24` | `.env.example` contains production Supabase URL/key; `client.ts` guardrail checks stale staging ref `neiccpnxftfmmwnvtgdy`. | Open |
+| **AUD-BUILD-01** | **P2 — Medium** | Confirmed Defect | Build / Typecheck | `.next/dev/types/validator.ts`, `tsconfig.json` | Stale `.next/dev/types/validator.ts` causes `npm run typecheck` to fail on `main`. | Open |
+| **AUD-UI-01** | **P3 — Low** | Confirmed Defect | UI / Code Quality | `mock-interviews/page.tsx`, `student-mock-interviews-card.tsx`, `lib/services/*.bak` | 6 ESLint React hook warnings + 3 dead `.bak` files in `lib/services/`. | Open |

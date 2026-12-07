@@ -41,7 +41,10 @@ import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage } from '@/types';
 import { updateLeadStage, completeFollowup } from '@/lib/services/crm-service';
 import { formatDate } from '@/lib/utils/formatters';
-import { getEligibleAdmissionsCounsellors } from '@/lib/services/counsellor-service';
+import {
+  fetchAuthoritativeCounsellors,
+  type EligibleCounsellorOption,
+} from '@/lib/services/counsellor-service';
 import { tenantId } from '@/lib/auth/tenant';
 
 type UrgencyFilter = 'All' | 'Overdue' | 'Due Today' | 'Upcoming' | 'Unscheduled';
@@ -146,10 +149,21 @@ export default function FollowupsPage() {
     };
   }, [activeFollowups, getUrgency]);
 
-  // Available sales staff for filtering
-  const availableCounsellors = React.useMemo(() => {
+  const [availableCounsellors, setAvailableCounsellors] = React.useState<EligibleCounsellorOption[]>([]);
+
+  React.useEffect(() => {
+    let active = true;
     const currentTenant = (user && tenantId(user)) || 'default';
-    return getEligibleAdmissionsCounsellors(store.users || [], currentTenant);
+    fetchAuthoritativeCounsellors(currentTenant)
+      .then((list) => {
+        if (active) setAvailableCounsellors(list);
+      })
+      .catch(() => {
+        if (active) setAvailableCounsellors([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   // Filtered followups

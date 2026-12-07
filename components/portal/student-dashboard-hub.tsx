@@ -18,7 +18,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDate } from '@/lib/utils/formatters';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
-import { store } from '@/lib/services/data-store';
+import {
+  fetchAuthoritativeConsultants,
+  type EligibleConsultantOption,
+} from '@/lib/services/consultant-service';
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import type {
@@ -67,18 +70,41 @@ export function StudentDashboardHub({
   canEditConsultantFields = false,
   canEvaluateMocks = false,
 }: StudentDashboardHubProps) {
-  const consultants = React.useMemo(
-    () =>
-      (store.users || []).filter((u) =>
-        ['consultant', 'trainer', 'admin', 'super_admin'].includes(u.role)
-      ),
-    []
-  );
+  const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
+  const [consultantsLoading, setConsultantsLoading] = React.useState(false);
+  const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  React.useEffect(() => {
+    if (!canEditConsultantFields) return;
+    let active = true;
+    setConsultantsLoading(true);
+    setConsultantsError(null);
+    fetchAuthoritativeConsultants({
+      studentId: student.id,
+      courseId: student.course_id,
+      instituteId: student.institute_id,
+    })
+      .then((list) => {
+        if (active) setConsultants(list);
+      })
+      .catch((err: any) => {
+        if (active) {
+          setConsultants([]);
+          setConsultantsError(err?.message || 'Failed to load active consultants.');
+        }
+      })
+      .finally(() => {
+        if (active) setConsultantsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canEditConsultantFields, student.id, student.course_id, student.institute_id]);
 
   React.useEffect(() => {
     let active = true;
@@ -322,25 +348,50 @@ export function StudentDashboardHub({
                   Assigned Consultant
                 </span>
                 {canEditConsultantFields ? (
-                  <select
-                    value={profile.consultant_id || ''}
-                    onChange={(e) => {
-                      const sel = consultants.find((c) => c.id === e.target.value);
-                      setProfile({
-                        ...profile,
-                        consultant_id: e.target.value || null,
-                        consultant_name: sel?.full_name || null,
-                      });
-                    }}
-                    className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
-                  >
-                    <option value="">Select Consultant...</option>
-                    {consultants.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.full_name}
+                  <>
+                    <select
+                      value={profile.consultant_id || ''}
+                      disabled={consultantsLoading || Boolean(consultantsError)}
+                      onChange={(e) => {
+                        const sel = consultants.find((c) => c.id === e.target.value);
+                        setProfile({
+                          ...profile,
+                          consultant_id: e.target.value || null,
+                          consultant_name: sel?.full_name || null,
+                        });
+                      }}
+                      className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800 disabled:bg-slate-100"
+                    >
+                      <option value="">
+                        {consultantsLoading
+                          ? 'Loading consultants...'
+                          : consultantsError
+                          ? 'Unable to load consultants'
+                          : consultants.length === 0
+                          ? 'No active consultants available.'
+                          : 'Select Consultant...'}
                       </option>
-                    ))}
-                  </select>
+                      {profile.consultant_id &&
+                        !consultants.some((c) => c.id === profile.consultant_id) && (
+                          <option value={profile.consultant_id} disabled>
+                            {profile.consultant_name || profile.consultant_id} (Unavailable)
+                          </option>
+                        )}
+                      {consultants.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.display_label}
+                        </option>
+                      ))}
+                    </select>
+                    {consultantsError && (
+                      <p className="mt-1 text-[11px] text-rose-600">{consultantsError}</p>
+                    )}
+                    {!consultantsLoading && !consultantsError && consultants.length === 0 && (
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        No active consultants available.
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
                     {profile.consultant_name || 'Pending Assignment'}
@@ -796,7 +847,12 @@ export function StudentDashboardHub({
       {/* TAB 4: COURSE PLAN VS ACTUAL */}
       {activeTab === 'course_plan' &&
         (canEditConsultantFields ? (
-          <ConsultantStudentPlanCard studentId={student.id} canEdit={true} />
+          <ConsultantStudentPlanCard
+            studentId={student.id}
+            courseId={student.course_id}
+            instituteId={student.institute_id}
+            canEdit={true}
+          />
         ) : (
         <div className="space-y-4">
           <Card>

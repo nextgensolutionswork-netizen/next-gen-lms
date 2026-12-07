@@ -5,7 +5,10 @@ import { Save, Plus, Trash2, CalendarDays, Clock, User } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { store } from '@/lib/services/data-store';
+import {
+  fetchAuthoritativeConsultants,
+  type EligibleConsultantOption,
+} from '@/lib/services/consultant-service';
 import type {
   StudentDashboardProfile,
   SupportTimeSlot,
@@ -14,6 +17,8 @@ import type {
 
 interface ConsultantStudentPlanCardProps {
   studentId: string;
+  courseId?: string | null;
+  instituteId?: string | null;
   canEdit: boolean;
 }
 
@@ -27,22 +32,41 @@ const SHIFT_PLAN_OPTIONS = [
 
 export function ConsultantStudentPlanCard({
   studentId,
+  courseId,
+  instituteId,
   canEdit,
 }: ConsultantStudentPlanCardProps) {
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
+  const [consultantsLoading, setConsultantsLoading] = React.useState(true);
+  const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
 
-  const consultants = React.useMemo(
-    () =>
-      (store.users || []).filter((u) =>
-        ['consultant', 'trainer', 'admin', 'super_admin'].includes(u.role)
-      ),
-    []
-  );
+  React.useEffect(() => {
+    let active = true;
+    setConsultantsLoading(true);
+    setConsultantsError(null);
+    fetchAuthoritativeConsultants({ studentId, courseId, instituteId })
+      .then((list) => {
+        if (active) setConsultants(list);
+      })
+      .catch((err: any) => {
+        if (active) {
+          setConsultants([]);
+          setConsultantsError(err?.message || 'Failed to load active consultants.');
+        }
+      })
+      .finally(() => {
+        if (active) setConsultantsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [studentId, courseId, instituteId]);
 
   React.useEffect(() => {
     let active = true;
@@ -183,7 +207,7 @@ export function ConsultantStudentPlanCard({
             </label>
             <select
               value={profile.consultant_id || ''}
-              disabled={!canEdit}
+              disabled={!canEdit || consultantsLoading || Boolean(consultantsError)}
               onChange={(e) => {
                 const selected = consultants.find((c) => c.id === e.target.value);
                 setProfile({
@@ -194,13 +218,33 @@ export function ConsultantStudentPlanCard({
               }}
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
             >
-              <option value="">Select Consultant...</option>
+              <option value="">
+                {consultantsLoading
+                  ? 'Loading consultants...'
+                  : consultantsError
+                  ? 'Unable to load consultants'
+                  : consultants.length === 0
+                  ? 'No active consultants available.'
+                  : 'Select Consultant...'}
+              </option>
+              {profile.consultant_id &&
+                !consultants.some((c) => c.id === profile.consultant_id) && (
+                  <option value={profile.consultant_id} disabled>
+                    {profile.consultant_name || profile.consultant_id} (Unavailable)
+                  </option>
+                )}
               {consultants.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.full_name} ({c.role})
+                  {c.display_label}
                 </option>
               ))}
             </select>
+            {consultantsError && (
+              <p className="mt-1 text-[11px] text-rose-600">{consultantsError}</p>
+            )}
+            {!consultantsLoading && !consultantsError && consultants.length === 0 && (
+              <p className="mt-1 text-[11px] text-amber-700">No active consultants available.</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">

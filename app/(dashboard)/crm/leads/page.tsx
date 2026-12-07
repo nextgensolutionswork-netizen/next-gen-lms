@@ -268,12 +268,8 @@ export default function LeadsPage() {
   }, [user]);
 
   const availableCounsellors = React.useMemo(() => {
-    if (authoritativeCounsellors.length > 0) {
-      return authoritativeCounsellors;
-    }
-    const currentTenant = (user && tenantId(user)) || 'default';
-    return getEligibleAdmissionsCounsellors(store.users || [], currentTenant);
-  }, [authoritativeCounsellors, user]);
+    return authoritativeCounsellors;
+  }, [authoritativeCounsellors]);
 
   const canAccessCrm =
     hasPermission('crm:read') ||
@@ -436,10 +432,22 @@ export default function LeadsPage() {
 
   // convertBatchName is maintained upon batch modal inputs
 
-  const availableTrainers = React.useMemo(() => {
-    return (store.users || []).filter(
-      (u) => u.role === 'trainer' || u.role === 'support' || u.role === 'admin'
-    );
+  const [availableTrainers, setAvailableTrainers] = React.useState<any[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/staff?roles=trainer,support,admin', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.staff)) {
+          setAvailableTrainers(data.staff);
+        }
+      })
+      .catch(() => {
+        if (active) setAvailableTrainers([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleCreateConvertBatch = async (e: React.FormEvent) => {

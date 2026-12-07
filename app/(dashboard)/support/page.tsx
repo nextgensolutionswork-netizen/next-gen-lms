@@ -319,10 +319,23 @@ export default function SupportDeskPage() {
     await refreshList();
   };
 
-  const eligibleStaff = React.useMemo(() => {
-    return (store.users || []).filter(
-      (u) => u.role === 'support' || u.role === 'trainer' || u.role === 'admin' || u.role === 'super_admin'
-    );
+  const [eligibleStaff, setEligibleStaff] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/staff?roles=support,trainer,admin,super_admin', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.staff)) {
+          setEligibleStaff(data.staff);
+        }
+      })
+      .catch(() => {
+        if (active) setEligibleStaff([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleAssignMentor = async (e: React.FormEvent) => {
@@ -333,7 +346,7 @@ export default function SupportDeskPage() {
       const actorId = user?.id || activeUser.id;
       await assignDoubt(selectedDoubt.id, targetMentorId, actorId);
       if (delegationNote.trim()) {
-        const mentorObj = (store.users || []).find((u) => u.id === targetMentorId);
+        const mentorObj = eligibleStaff.find((u) => u.id === targetMentorId);
         await replyToDoubt(
           selectedDoubt.id,
           `[Ticket Re-assigned to ${mentorObj?.full_name || 'Staff'}] Note: ${delegationNote.trim()}`,

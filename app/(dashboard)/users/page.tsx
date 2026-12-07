@@ -94,13 +94,15 @@ export default function UsersPage() {
 
   const refreshList = async () => {
     try {
-      const res = await fetch('/api/users');
+      const res = await fetch('/api/users', { cache: 'no-store' });
       const data = await res.json();
-      if (data.success && Array.isArray(data.users)) {
+      if (res.ok && data.success && Array.isArray(data.users)) {
         setUsers(data.users);
+      } else {
+        setUsers([]);
       }
     } catch {
-      setUsers([...(store.users || [])]);
+      setUsers([]);
     } finally {
       setIsLoading(false);
     }

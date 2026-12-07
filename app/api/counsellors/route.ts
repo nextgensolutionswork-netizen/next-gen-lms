@@ -28,25 +28,22 @@ export async function GET(request: NextRequest) {
     let userCandidates: UserProfile[] = [];
 
     if (isLiveSupabaseEnabled()) {
-      try {
-        const adminClient = createAdminClient();
-        const { data: profiles, error } = await adminClient
-          .from('profiles')
-          .select('*')
-          .eq('is_active', true)
-          .order('full_name', { ascending: true });
+      const adminClient = createAdminClient();
+      const { data: profiles, error } = await adminClient
+        .from('profiles')
+        .select('*')
+        .eq('is_active', true)
+        .order('full_name', { ascending: true });
 
-        if (!error && profiles && profiles.length > 0) {
-          userCandidates = profiles as UserProfile[];
-          // Keep store.users synchronized with authoritative Supabase profiles without overwriting UUIDs
-          store.users = profiles as UserProfile[];
-        }
-      } catch (err: any) {
-        console.warn('[Counsellors API] Live Supabase query error, using local store:', err?.message);
+      if (error) {
+        return NextResponse.json(
+          { success: false, error: error.message || 'Failed to load counsellors from database.' },
+          { status: 500, headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+        );
       }
-    }
 
-    if (userCandidates.length === 0) {
+      userCandidates = (profiles || []) as UserProfile[];
+    } else {
       store.reconcileAuthoritativeStaffProfiles();
       userCandidates = store.users || [];
     }

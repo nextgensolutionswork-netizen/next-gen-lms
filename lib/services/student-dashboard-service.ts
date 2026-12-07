@@ -3,6 +3,11 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { tenantId } from '@/lib/auth/tenant';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import {
+  isConsultantInInstituteScope,
+  isEligibleConsultant,
+  matchesCourseFilter,
+} from '@/lib/services/consultant-service';
 import type { StudentDashboardProfile, UserProfile } from '@/types';
 
 const STUDENT_EDITABLE_FIELDS = [
@@ -146,6 +151,67 @@ export async function upsertStudentDashboardProfile(
     for (const key of STAFF_ONLY_FIELDS) {
       if (key in patch) {
         sanitizedPatch[key] = (patch as any)[key] ?? null;
+      }
+    }
+
+    if ('consultant_id' in sanitizedPatch) {
+      const requestedConsultantId =
+        typeof sanitizedPatch.consultant_id === 'string'
+          ? sanitizedPatch.consultant_id.trim()
+          : '';
+
+      if (!requestedConsultantId) {
+        sanitizedPatch.consultant_id = null;
+        sanitizedPatch.consultant_name = null;
+      } else if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const [{ data: consultantRow, error: consultantErr }, { data: studentRow }] =
+          await Promise.all([
+            db.from('profiles').select('*').eq('id', requestedConsultantId).maybeSingle(),
+            db
+              .from('students')
+              .select('id, tenant_id, institute_id, course_id')
+              .eq('id', studentId)
+              .maybeSingle(),
+          ]);
+
+        if (consultantErr) {
+          throw new Error('Failed to verify selected consultant.');
+        }
+
+        const consultant = consultantRow as UserProfile | null;
+        if (!consultant || tenantId(consultant) !== tenant || !isEligibleConsultant(consultant)) {
+          throw new Error('Selected consultant is inactive, deleted, or not authorized.');
+        }
+        if (
+          studentRow &&
+          !isConsultantInInstituteScope(consultant, studentRow.institute_id || null)
+        ) {
+          throw new Error('Selected consultant does not belong to the student institute.');
+        }
+        if (studentRow && !matchesCourseFilter(consultant, studentRow.course_id || null)) {
+          throw new Error('Selected consultant is not assigned to the student course.');
+        }
+
+        sanitizedPatch.consultant_id = consultant.id;
+        sanitizedPatch.consultant_name = consultant.full_name;
+      } else {
+        const localStudent = (store.students || []).find((s) => s.id === studentId);
+        const localConsultant = (store.users || []).find((u) => u.id === requestedConsultantId);
+        if (!localConsultant || tenantId(localConsultant) !== tenant || !isEligibleConsultant(localConsultant)) {
+          throw new Error('Selected consultant is inactive, deleted, or not authorized.');
+        }
+        if (
+          localStudent &&
+          !isConsultantInInstituteScope(localConsultant, localStudent.institute_id || null)
+        ) {
+          throw new Error('Selected consultant does not belong to the student institute.');
+        }
+        if (localStudent && !matchesCourseFilter(localConsultant, localStudent.course_id || null)) {
+          throw new Error('Selected consultant is not assigned to the student course.');
+        }
+        sanitizedPatch.consultant_id = localConsultant.id;
+        sanitizedPatch.consultant_name = localConsultant.full_name;
       }
     }
   }

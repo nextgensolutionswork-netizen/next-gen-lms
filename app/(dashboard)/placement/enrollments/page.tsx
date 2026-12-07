@@ -74,6 +74,26 @@ export default function PlacementEnrollmentsPage() {
     [enrollments, page, pageSize]
   );
   const [loading, setLoading] = React.useState(true);
+  const [placementOfficers, setPlacementOfficers] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/staff?roles=placement_coordinator,admin,super_admin,counsellor', {
+      cache: 'no-store',
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.staff)) {
+          setPlacementOfficers(data.staff);
+        }
+      })
+      .catch(() => {
+        if (active) setPlacementOfficers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const canManage =
     hasPermission('placement:write') ||
@@ -391,7 +411,7 @@ export default function PlacementEnrollmentsPage() {
   const handleAssignOfficer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedEnrollment) return;
-    const officer = (store.users || []).find((u) => u.id === selectedOfficerId);
+    const officer = placementOfficers.find((u) => u.id === selectedOfficerId);
     const officerName = officer?.full_name || 'Placement Officer';
     try {
       const updated = await assignPlacementOfficer(
@@ -1494,9 +1514,12 @@ export default function PlacementEnrollmentsPage() {
               onChange={(e) => setSelectedOfficerId(e.target.value)}
               className="w-full text-xs bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
             >
-              {(store.users || [])
-                .filter((u) => u.role === 'placement_coordinator' || u.role === 'admin' || u.role === 'super_admin' || u.role === 'counsellor')
-                .map((u) => (
+              {placementOfficers.length === 0 && (
+                <option value="" disabled>
+                  No active placement officers available
+                </option>
+              )}
+              {placementOfficers.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.full_name} ({getRoleLabel(u.role)})
                   </option>

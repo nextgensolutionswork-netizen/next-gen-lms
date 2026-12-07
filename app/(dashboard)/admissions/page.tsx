@@ -259,12 +259,8 @@ export default function AdmissionsPage() {
   }, [sessionKey]);
 
   const availableCounsellors = React.useMemo(() => {
-    if (authoritativeCounsellors.length > 0) {
-      return authoritativeCounsellors;
-    }
-    const currentTenant = (user && tenantId(user)) || 'default';
-    return getEligibleAdmissionsCounsellors(store.users || [], currentTenant);
-  }, [authoritativeCounsellors, user]);
+    return authoritativeCounsellors;
+  }, [authoritativeCounsellors]);
 
   const refreshList = React.useCallback(async () => {
     if (isAuthLoading) return;

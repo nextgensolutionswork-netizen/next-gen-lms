@@ -26,7 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
-import { Batch, BatchTransferAudit, Student, Course } from '@/types';
+import { Batch, BatchTransferAudit, Student, Course, UserProfile } from '@/types';
 import {
   createBatch,
   updateBatch,
@@ -104,13 +104,29 @@ export default function BatchesPage() {
   const pagedBatches = React.useMemo(() => paginateItems(visibleBatches, batchPage, batchPageSize), [visibleBatches, batchPage, batchPageSize]);
   const pagedTransferAudits = React.useMemo(() => paginateItems(transferAudits, auditPage, auditPageSize), [transferAudits, auditPage, auditPageSize]);
 
+  const [trainers, setTrainers] = React.useState<UserProfile[]>([]);
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/staff?roles=trainer', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.staff)) {
+          setTrainers(data.staff);
+        }
+      })
+      .catch(() => {
+        if (active) setTrainers([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // New Batch form state
   const [batchCode, setBatchCode] = React.useState('');
   const [batchName, setBatchName] = React.useState('');
   const [courseId, setCourseId] = React.useState(courses[0]?.id || store.courses[0]?.id || '');
-  const [trainerId, setTrainerId] = React.useState(
-    store.users.find((u) => u.role === 'trainer')?.id || user?.id || ''
-  );
+  const [trainerId, setTrainerId] = React.useState(user?.id || '');
   const [trainingMode, setTrainingMode] = React.useState<'Online' | 'Classroom' | 'Hybrid'>('Hybrid');
   const [startDate, setStartDate] = React.useState('2026-03-15');
   const [endDate, setEndDate] = React.useState('2026-06-15');
@@ -699,9 +715,9 @@ export default function BatchesPage() {
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                 Trainer *
               </label>
-              {store.users.filter((u) => u.role === 'trainer').length === 0 ? (
+              {trainers.length === 0 ? (
                 <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-medium">
-                  No trainers found in system.
+                  No active trainers found in system.
                 </div>
               ) : (
                 <select
@@ -711,7 +727,7 @@ export default function BatchesPage() {
                   required
                 >
                   <option value="" disabled>Select a trainer</option>
-                  {store.users.filter((u) => u.role === 'trainer').map((t) => (
+                  {trainers.map((t) => (
                     <option key={t.id} value={t.id}>{t.full_name}</option>
                   ))}
                 </select>
@@ -849,7 +865,10 @@ export default function BatchesPage() {
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                 required
               >
-                {store.users.filter((u) => u.role === 'trainer').map((t) => (
+                {trainers.length === 0 && (
+                  <option value="" disabled>No active trainers available</option>
+                )}
+                {trainers.map((t) => (
                   <option key={t.id} value={t.id}>{t.full_name}</option>
                 ))}
               </select>

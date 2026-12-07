@@ -1819,6 +1819,8 @@ export default function StudentDetailsPage() {
       {activeTab === 'course_plan' && (
         <ConsultantStudentPlanCard
           studentId={student.id}
+          courseId={student.course_id}
+          instituteId={student.institute_id}
           canEdit={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         />
       )}
