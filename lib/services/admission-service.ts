@@ -26,9 +26,10 @@ import { feeWorkflowService } from './fee-workflow-service';
 import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type { StudentPaymentRecord } from '@/types';
-import { validatePhoneNumber, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
+import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { matchesCourseId } from '@/lib/services/academics-service';
+import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
 import {
   getEligibleAdmissionsCounsellors,
   resolveCanonicalCounsellorId,
@@ -238,6 +239,7 @@ export function validateFeeDueDate(params: {
 
 export interface CreateAdmissionInput {
   student_name: string;
+  country_code?: string;
   phone: string;
   alternate_phone?: string;
   email: string;
@@ -423,12 +425,12 @@ export async function createAdmissionWorkflow(
   }
   const normalizedEmail = emailValidation.normalized!;
 
-  // Validate Phone Numbers
-  const phoneValidation = validatePhoneNumber('IN', input.phone, 'Phone number', true);
+  // Validate Phone Numbers (preserve international dialing codes, never force +91)
+  const phoneValidation = resolvePhoneWithCountry(input.country_code, input.phone, 'Phone number', true);
   if (!phoneValidation.isValid) {
     throw new Error(phoneValidation.error || 'Please enter a valid phone number.');
   }
-  const normalizedPhone = input.phone.trim().startsWith('+') ? input.phone.trim() : (phoneValidation.normalized || input.phone.trim());
+  const normalizedPhone = phoneValidation.normalized || (input.phone.trim().startsWith('+') ? input.phone.trim() : input.phone.trim());
 
   let normalizedAltPhone: string | undefined = undefined;
   if (input.alternate_phone && input.alternate_phone.trim()) {
@@ -436,7 +438,7 @@ export async function createAdmissionWorkflow(
     if (!altValidation.isValid) {
       throw new Error(altValidation.error || 'Please enter a valid alternate mobile number.');
     }
-    normalizedAltPhone = input.alternate_phone.trim();
+    normalizedAltPhone = altValidation.normalized || input.alternate_phone.trim();
   }
 
   // Validate Course
@@ -565,6 +567,25 @@ export async function createAdmissionWorkflow(
   const resolvedInstituteName =
     input.institute_name || linkedLead?.institute_name || resolvedInstituteObj?.name || null;
 
+  // Preserve separate WhatsApp number as alternate_phone if provided on linked lead and not overridden
+  if (!normalizedAltPhone && linkedLead?.whatsapp_number) {
+    const leadWaDigits = linkedLead.whatsapp_number.replace(/\D/g, '');
+    const primaryDigits = normalizedPhone.replace(/\D/g, '');
+    if (leadWaDigits && leadWaDigits !== primaryDigits) {
+      normalizedAltPhone = linkedLead.whatsapp_number.trim();
+    }
+  }
+
+  // Normalize training_mode ('Offline' -> 'Classroom' for DB constraint compliance)
+  const rawMode = input.training_mode || linkedLead?.training_preference || 'Online';
+  const normalizedTrainingMode: 'Online' | 'Classroom' | 'Hybrid' =
+    rawMode === 'Offline' ? 'Classroom' : (rawMode as 'Online' | 'Classroom' | 'Hybrid');
+
+  // Auto-detect Personal Training from course_name when not explicitly overridden
+  const detectedTrainingCategory = detectTrainingCategory(course?.course_name);
+  const resolvedTrainingCategory: 'Normal Training' | 'Personal Training' =
+    input.training_category || detectedTrainingCategory || 'Normal Training';
+
   // 1. Create Admission Record with RFC-4122 UUID
   const newAdmissionId = crypto.randomUUID();
   const newAdmission: Admission = {
@@ -592,8 +613,8 @@ export async function createAdmissionWorkflow(
     current_employment_status: input.current_employment_status,
     course_id: input.course_id,
     course_name: course?.course_name,
-    training_mode: input.training_mode || 'Online',
-    training_category: input.training_category || 'Normal Training',
+    training_mode: normalizedTrainingMode,
+    training_category: resolvedTrainingCategory,
     batch_id: input.batch_id,
     batch_name: batch?.batch_name,
     trainer_id: trainer?.id,

@@ -717,7 +717,7 @@ export default function AdmissionsPage() {
                           <span className="font-medium text-slate-600">{adm.phone}</span>
                           {adm.phone && (
                             <a
-                              href={`https://wa.me/${getCanonicalPhoneDigits('+91', adm.phone)}`}
+                              href={`https://wa.me/${getCanonicalPhoneDigits(undefined, adm.phone)}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               title={`Chat on WhatsApp (${adm.phone})`}

@@ -57,6 +57,7 @@ import {
   formatBatchOptionLabel,
   formatCourseDisplay,
   formatTrainingMode,
+  detectTrainingCategory,
 } from '@/lib/utils/course-batch-display';
 import type { Admission, Course, Lead, PaymentMethod, Receipt } from '@/types';
 
@@ -118,9 +119,20 @@ function NewAdmissionModalInner({
   }, [authoritativeCounsellors, user]);
 
   const initialParsedPhone = React.useMemo(
-    () => (initialLead?.phone ? parseStoredPhone(initialLead.phone) : null),
+    () => (initialLead?.phone ? parseStoredPhone(initialLead.phone, initialLead.country_code || '+91') : null),
     [initialLead]
   );
+
+  const initialParsedWhatsapp = React.useMemo(() => {
+    if (!initialLead?.whatsapp_number) return null;
+    const waDigits = initialLead.whatsapp_number.replace(/\D/g, '');
+    const phoneDigits = (initialLead.phone || '').replace(/\D/g, '');
+    if (!waDigits || waDigits === phoneDigits) return null;
+    return parseStoredPhone(
+      initialLead.whatsapp_number,
+      initialLead.whatsapp_country_code || initialLead.country_code || '+91'
+    );
+  }, [initialLead]);
 
   // Form State
   const [name, setName] = React.useState(() => initialLead?.full_name || '');
@@ -131,8 +143,12 @@ function NewAdmissionModalInner({
     () => initialLead?.country_code || initialParsedPhone?.dialCode || '+91'
   );
   const [phoneError, setPhoneError] = React.useState('');
-  const [alternatePhone, setAlternatePhone] = React.useState('');
-  const [altPhoneCountryCode, setAltPhoneCountryCode] = React.useState('+91');
+  const [alternatePhone, setAlternatePhone] = React.useState(
+    () => initialParsedWhatsapp?.nationalNumber || ''
+  );
+  const [altPhoneCountryCode, setAltPhoneCountryCode] = React.useState(
+    () => initialParsedWhatsapp?.dialCode || initialLead?.whatsapp_country_code || '+91'
+  );
   const [alternatePhoneError, setAlternatePhoneError] = React.useState('');
   const [email, setEmail] = React.useState(() => initialLead?.email || '');
   const [emailError, setEmailError] = React.useState('');
@@ -191,7 +207,11 @@ function NewAdmissionModalInner({
 
   const [trainingMode, setTrainingMode] = React.useState<
     'Online' | 'Offline' | 'Classroom' | 'Hybrid'
-  >(() => initialLead?.training_preference || 'Hybrid');
+  >(() =>
+    initialLead?.training_preference === 'Offline'
+      ? 'Classroom'
+      : initialLead?.training_preference || 'Hybrid'
+  );
   const [batchId, setBatchId] = React.useState(defaultBatch?.id || '');
   const [batchError, setBatchError] = React.useState('');
 
@@ -228,8 +248,19 @@ function NewAdmissionModalInner({
     () => initialLead?.counsellor_name || (role === 'counsellor' && user?.full_name ? user.full_name : '')
   );
   const [counsellorError, setCounsellorError] = React.useState('');
-  const [trainingCategory, setTrainingCategory] =
-    React.useState<TrainingCategory>('Normal Training');
+  const [trainingCategoryOverride, setTrainingCategoryOverride] =
+    React.useState<TrainingCategory | null>(null);
+  const activeSelectedCourse = React.useMemo(
+    () => (courses || store.courses || []).find((c) => c.id === courseId),
+    [courses, courseId]
+  );
+  const trainingCategory: TrainingCategory =
+    trainingCategoryOverride ??
+    detectTrainingCategory(activeSelectedCourse?.course_name) ??
+    'Normal Training';
+  const setTrainingCategory = React.useCallback((next: TrainingCategory) => {
+    setTrainingCategoryOverride(next);
+  }, []);
   const [discount, setDiscount] = React.useState<number | ''>('');
   const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
@@ -583,6 +614,7 @@ function NewAdmissionModalInner({
     try {
       const result = await paymentWorkflowClient.createAdmission({
         student_name: name,
+        country_code: phoneCountryCode,
         phone: phoneVal.normalized || phone,
         alternate_phone: finalAltPhone,
         email,
@@ -981,7 +1013,9 @@ function NewAdmissionModalInner({
                 </label>
                 <select
                   value={trainingCategory}
-                  onChange={(e) => setTrainingCategory(e.target.value as TrainingCategory)}
+                  onChange={(e) => {
+                    setTrainingCategory(e.target.value as TrainingCategory);
+                  }}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
                 >
                   <option value="Normal Training">Normal Training (Batch)</option>

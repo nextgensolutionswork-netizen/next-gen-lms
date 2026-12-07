@@ -346,7 +346,7 @@ export function computeExecutiveDashboardMetrics(
     isDateInPeriod(e.expense_date || e.created_at, period, customRange, now, timeZone)
   );
   const periodExpenses = periodExpensesList
-    .filter((e) => e.status === 'Paid')
+    .filter((e) => e.status === 'Paid' || e.status === 'Settled')
     .reduce((sum, e) => sum + safeAmount(e.amount), 0);
 
   const netOperatingBalance = periodCollections - periodExpenses;
