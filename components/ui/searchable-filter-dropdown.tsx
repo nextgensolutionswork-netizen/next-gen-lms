@@ -35,14 +35,19 @@ export function SearchableFilterDropdown({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
+  const closeDropdown = React.useCallback(() => {
+    setOpen(false);
+    setQuery('');
+  }, []);
+
   React.useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        closeDropdown();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') closeDropdown();
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -50,13 +55,11 @@ export function SearchableFilterDropdown({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [closeDropdown]);
 
   React.useEffect(() => {
     if (open) {
       setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
-      setQuery('');
     }
   }, [open]);
 
@@ -82,11 +85,12 @@ export function SearchableFilterDropdown({
         tabIndex={0}
         aria-label={ariaLabel}
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => (open ? closeDropdown() : setOpen(true))}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setOpen((prev) => !prev);
+            if (open) closeDropdown();
+            else setOpen(true);
           }
         }}
         className={`h-7 w-full min-w-[120px] px-2 rounded border text-[11px] font-normal normal-case tracking-normal flex items-center justify-between gap-1 cursor-pointer select-none transition-colors ${
@@ -104,7 +108,7 @@ export function SearchableFilterDropdown({
               onClick={(e) => {
                 e.stopPropagation();
                 onChange('');
-                setOpen(false);
+                closeDropdown();
               }}
               className="p-0.5 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700"
             >
@@ -136,7 +140,7 @@ export function SearchableFilterDropdown({
               type="button"
               onClick={() => {
                 onChange('');
-                setOpen(false);
+                closeDropdown();
               }}
               className={`w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between hover:bg-slate-50 ${
                 !value ? 'bg-blue-50/60 text-[#0A6ED1] font-semibold' : 'text-slate-700'
@@ -159,7 +163,7 @@ export function SearchableFilterDropdown({
                     type="button"
                     onClick={() => {
                       onChange(opt.value);
-                      setOpen(false);
+                      closeDropdown();
                     }}
                     className={`w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 hover:bg-slate-50 ${
                       isSelected ? 'bg-blue-50/60 text-[#0A6ED1] font-semibold' : 'text-slate-700'

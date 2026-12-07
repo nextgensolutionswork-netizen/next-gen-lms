@@ -68,10 +68,10 @@ export default function VendorsPage() {
   const canManageVendors =
     role === 'super_admin' || role === 'admin' || role === 'accountant' || hasPermission('vendors:write');
 
-  const [vendors, setVendors] = React.useState<Vendor[]>(() => store.vendors || []);
+  const [vendorsRevision, setVendorsRevision] = React.useState(0);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Active' | 'Archived'>('Active');
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const isInitialLoading = false;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isAddModal, setIsAddModal] = React.useState(false);
   const [editingVendor, setEditingVendor] = React.useState<Vendor | null>(null);
@@ -135,7 +135,8 @@ export default function VendorsPage() {
     }
   };
 
-  const refreshList = React.useCallback(() => {
+  const vendors = React.useMemo(() => {
+    void vendorsRevision;
     let list = [...(store.vendors || [])];
     if (statusFilter !== 'All') {
       list = list.filter((v) => {
@@ -155,13 +156,12 @@ export default function VendorsPage() {
           v.notes?.toLowerCase().includes(q)
       );
     }
-    setVendors(list);
-  }, [search, statusFilter]);
+    return list;
+  }, [search, statusFilter, vendorsRevision]);
 
-  React.useEffect(() => {
-    refreshList();
-    setIsInitialLoading(false);
-  }, [refreshList]);
+  const refreshList = React.useCallback(() => {
+    setVendorsRevision((r) => r + 1);
+  }, []);
 
   const handleManualRefresh = () => {
     setIsRefreshing(true);

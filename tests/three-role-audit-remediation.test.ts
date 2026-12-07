@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ROLE_PERMISSIONS } from '@/lib/auth/rbac';
 import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, getAuthCookieSecret } from '@/lib/security/auth-cookie';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { GET as getDbHealth } from '@/app/api/database/health/route';
 import { GET as getSettings } from '@/app/api/settings/route';
 import { GET as getReceipts } from '@/app/api/fees/receipts/route';

@@ -9,7 +9,7 @@ vi.mock('@supabase/ssr', () => ({ createServerClient: (...args: unknown[]) => {
       ? async () => ({ data: { role: 'student', is_active: true }, error: null }) : mocks.access }) }) }),
   };
 } }));
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://isolated.example.test');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'synthetic-anon');

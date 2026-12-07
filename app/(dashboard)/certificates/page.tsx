@@ -35,12 +35,8 @@ import { useAuth } from '@/components/providers/auth-provider';
 export default function CertificatesPage() {
   const { user, role, hasPermission } = useAuth();
   const [certificates, setCertificates] = React.useState<Certificate[]>(store.certificates || []);
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const isInitialLoading = false;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsInitialLoading(false);
-  }, []);
   const { page, pageSize, setPage, setPageSize } = usePagination();
   const pagedCertificates = React.useMemo(
     () => paginateItems(certificates, page, pageSize),

@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { GET as auditGet, POST as auditPost } from '@/app/api/audit-logs/route';
 import { GET as studentGet } from '@/app/api/students/[id]/route';
 import { GET as duesGet } from '@/app/api/fees/dues/route';

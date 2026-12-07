@@ -87,14 +87,38 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    const teamMembers =
-      actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
-    const scopedSnapshot = await paymentTransaction(
-      actor,
-      () => visibleWorkflowSnapshot(actor, teamMembers),
-      true,
-      true
-    );
+    const teamMembersPromise =
+      actor.role === 'counsellor_lead' ? resolveCounsellorTeamMembers(actor) : Promise.resolve(undefined);
+
+    const unavailableModules: string[] = [];
+    const db = isLiveSupabaseEnabled() ? createAdminClient() : null;
+
+    const [scopedSnapshot, supabaseCatalogResults, leads] = await Promise.all([
+      teamMembersPromise.then((teamMembers) =>
+        paymentTransaction(
+          actor,
+          () => visibleWorkflowSnapshot(actor, teamMembers),
+          true,
+          true
+        )
+      ),
+      db
+        ? Promise.all([
+            db.from('courses').select('*'),
+            db.from('batches').select('*'),
+            db.from('batch_students').select('batch_id, student_id, status'),
+            db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
+            db.from('job_openings').select('*'),
+          ])
+        : Promise.resolve(null),
+      CRM_ROLES.includes(actor.role)
+        ? getLeads({}, actor).catch((leadErr: any) => {
+            console.error('[DashboardMetricsAPI] leads query failed:', leadErr?.message || leadErr);
+            unavailableModules.push('leads');
+            return [] as any[];
+          })
+        : Promise.resolve([] as any[]),
+    ]);
 
     // Reconcile data stores
     store.reconcileDualLedgers();
@@ -105,17 +129,9 @@ export async function GET(request: NextRequest) {
     let liveBatchStudents: any[] = (store as any).batchStudents || [];
     let liveExpenses = store.expenses || [];
     let liveJobOpenings = store.jobOpenings || [];
-    const unavailableModules: string[] = [];
 
-    if (isLiveSupabaseEnabled()) {
-      const db = createAdminClient();
-      const [coursesRes, batchesRes, batchStudentsRes, expensesRes, jobsRes] = await Promise.all([
-        db.from('courses').select('*'),
-        db.from('batches').select('*'),
-        db.from('batch_students').select('batch_id, student_id, status'),
-        db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
-        db.from('job_openings').select('*'),
-      ]);
+    if (supabaseCatalogResults) {
+      const [coursesRes, batchesRes, batchStudentsRes, expensesRes, jobsRes] = supabaseCatalogResults;
       // Critical financial & catalog queries must fail loudly (never silently return 0)
       if (coursesRes.error) {
         console.error('[DashboardMetricsAPI] courses query failed:', coursesRes.error.message);
@@ -158,16 +174,6 @@ export async function GET(request: NextRequest) {
       if (!tenantId) return records as T[];
       return records.filter((r) => !r.tenant_id || r.tenant_id === tenantId) as T[];
     };
-
-    let leads: any[] = [];
-    if (CRM_ROLES.includes(actor.role)) {
-      try {
-        leads = await getLeads({}, actor);
-      } catch (leadErr: any) {
-        console.error('[DashboardMetricsAPI] leads query failed:', leadErr?.message || leadErr);
-        unavailableModules.push('leads');
-      }
-    }
 
     const liveInstitutes = getInstitutes();
 
@@ -242,6 +248,8 @@ export async function GET(request: NextRequest) {
           lifetime: {
             totalStudents: aggregated.totalStudents,
             activeStudents: aggregated.activeStudents,
+            inactiveStudents: aggregated.inactiveStudents,
+            completedStudents: aggregated.completedStudents,
             totalCourses: aggregated.totalCourses,
             activeBatches: unavailableModules.includes('batches') ? null : aggregated.activeBatches,
             upcomingDemos: unavailableModules.includes('leads') ? null : aggregated.upcomingDemos,

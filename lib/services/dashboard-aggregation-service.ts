@@ -95,6 +95,8 @@ export interface DashboardAggregationResult {
   conversionRate: string;
   totalStudents: number;
   activeStudents: number;
+  inactiveStudents: number;
+  completedStudents: number;
   totalCourses: number;
   activeBatches: number;
   upcomingDemos: number;
@@ -219,8 +221,20 @@ export function computeExecutiveDashboardMetrics(
         (p?.student_id && f.student_id === p.student_id)
     );
 
-    const rawId = (p?.institute_id ?? stu?.institute_id ?? adm?.institute_id ?? fa?.institute_id ?? '').trim();
-    const rawName = (p?.institute_name ?? stu?.institute_name ?? adm?.institute_name ?? fa?.institute_name ?? '').trim();
+    const rawId = (
+      p?.institute_id ??
+      adm?.institute_id ??
+      fa?.institute_id ??
+      (!adm ? stu?.institute_id : '') ??
+      ''
+    ).trim();
+    const rawName = (
+      p?.institute_name ??
+      adm?.institute_name ??
+      fa?.institute_name ??
+      (!adm ? stu?.institute_name : '') ??
+      ''
+    ).trim();
 
     if (!rawId && !rawName) {
       return 'unassigned';
@@ -276,9 +290,8 @@ export function computeExecutiveDashboardMetrics(
   const periodAdmissions = periodConfirmedAdmissions.map((rec) => rec.admission);
 
   const resolveAdmissionInstituteBucket = (adm: Admission): string => {
-    const stu = allStudents.find((s) => s.id === adm.student_id || s.admission_id === adm.id);
-    const rawId = (adm.institute_id ?? stu?.institute_id ?? '').trim();
-    const rawName = (adm.institute_name ?? stu?.institute_name ?? '').trim();
+    const rawId = (adm.institute_id ?? '').trim();
+    const rawName = (adm.institute_name ?? '').trim();
     if (!rawId && !rawName) return 'unassigned';
     const matched = configuredInstitutes.find((inst) => {
       if (rawId && (inst.id === rawId || canonicalInstituteKey(inst.id) === canonicalInstituteKey(rawId))) {
@@ -419,15 +432,33 @@ export function computeExecutiveDashboardMetrics(
   const periodLeads = leads.filter(
     (l) => isDateInPeriod(l.created_at, period, customRange, now, timeZone) && matchesCourse(l.interested_course_id)
   );
+  // Lead conversion must use actual lead-to-admission relationships (admissions.lead_id),
+  // excluding unrelated direct admissions without a lead_id, within consistent course & institute scope.
+  const convertedLeadIds = new Set(
+    admissions
+      .filter((a) => Boolean(a.lead_id) && matchesCourse(a.course_id))
+      .map((a) => a.lead_id as string)
+  );
   const totalLeads = periodLeads.length;
-  const convertedLeads = periodLeads.filter((l) => l.stage === 'Converted' || l.stage === 'Enrolled').length;
+  const convertedLeads = periodLeads.filter((l) => convertedLeadIds.has(l.id)).length;
   const conversionRate = formatDashboardPercentage(convertedLeads, totalLeads);
 
-  const totalStudents = students.filter((s) => matchesCourse(s.course_id)).length;
-  const activeStudents = students.filter((s) => s.status === 'Active' && matchesCourse(s.course_id)).length;
+  const courseScopedStudents = students.filter((s) => matchesCourse(s.course_id));
+  const totalStudents = courseScopedStudents.length;
+  const activeStudents = courseScopedStudents.filter((s) => s.status === 'Active').length;
+  const completedStudents = courseScopedStudents.filter((s) => s.status === 'Completed').length;
+  const inactiveStudents = courseScopedStudents.filter(
+    (s) => s.status !== 'Active' && s.status !== 'Completed'
+  ).length;
   const totalCourses = courseId === 'All' ? courses.length : courseId === UNASSIGNED_COURSE ? 0 : 1;
 
   // Relationship-based batch filtering: batches & batch_students have no tenant_id or institute_id columns
+  const todayYmd = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
   const authorizedStudentIds = new Set(students.map((s) => s.id));
   const batchStudentIds = (input.batchStudents || [])
     .filter((bs: any) => authorizedStudentIds.has(bs.student_id) && bs.status !== 'Dropped' && bs.status !== 'Transferred')
@@ -440,12 +471,17 @@ export function computeExecutiveDashboardMetrics(
   ]);
   const requiresBatchRelationshipFilter =
     instituteId !== 'All' || (input.tenantId && input.tenantId !== 'default');
-  const activeBatches = (input.batches || []).filter(
-    (b: any) =>
-      b.status === 'Active' &&
-      matchesCourse(b.course_id) &&
-      (!requiresBatchRelationshipFilter || instituteBatchIds.has(b.id))
-  ).length;
+  const activeBatches = (input.batches || []).filter((b: any) => {
+    const normStatus = String(b.status || '').trim().toLowerCase();
+    if (normStatus !== 'active' && normStatus !== 'ongoing') return false;
+    const startYmd = b.start_date ? String(b.start_date).slice(0, 10) : '';
+    const endYmd = b.end_date ? String(b.end_date).slice(0, 10) : '';
+    if (startYmd && startYmd > todayYmd) return false;
+    if (endYmd && endYmd < todayYmd) return false;
+    if (!matchesCourse(b.course_id)) return false;
+    if (requiresBatchRelationshipFilter && !instituteBatchIds.has(b.id)) return false;
+    return true;
+  }).length;
   const upcomingDemos = leads.filter((l) => l.stage === 'Demo Scheduled').length;
   const activeJobOpenings = (input.jobOpenings || []).filter((j: any) => j.status === 'Open').length;
 
@@ -484,6 +520,8 @@ export function computeExecutiveDashboardMetrics(
     conversionRate,
     totalStudents,
     activeStudents,
+    inactiveStudents,
+    completedStudents,
     sapServerMetrics,
     totalCourses,
     activeBatches,

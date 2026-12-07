@@ -331,16 +331,8 @@ export default function FeeApprovalsPage() {
     setIsLoading(false);
   }, []);
 
-  const loadFilteredPayments = React.useCallback(async (isBackground = false) => {
-    approvalsAbortRef.current?.abort();
-    const controller = new AbortController();
-    approvalsAbortRef.current = controller;
-
-    if (!isBackground) {
-      setIsFilteringPayments(true);
-    }
-
-    try {
+  const fetchFilteredPaymentsPayload = React.useCallback(
+    async (signal?: AbortSignal) => {
       const sp = new URLSearchParams();
       if (debouncedSearch.student.trim()) sp.set('student', debouncedSearch.student.trim());
       if (debouncedSearch.phone.trim()) sp.set('phone', debouncedSearch.phone.trim());
@@ -368,50 +360,66 @@ export default function FeeApprovalsPage() {
       const res = await fetch(`/api/fees/approvals?${sp.toString()}`, {
         cache: 'no-store',
         credentials: 'same-origin',
-        signal: controller.signal,
+        signal,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || `Failed to load payments (${res.status})`);
       }
+      return data;
+    },
+    [
+      debouncedSearch,
+      colDatePreset,
+      colDateFrom,
+      colDateTo,
+      colAccountHolder,
+      colCounsellor,
+      colInstitute,
+      activePaymentTab,
+      sortBy,
+      sortDir,
+      payPage,
+      payPageSize,
+    ]
+  );
 
-      if (controller.signal.aborted) return;
-
-      setPayments((data.items || []) as EnrichedApprovalPayment[]);
-      setFilteredTotalCount(Number(data.totalCount || 0));
-      setFilteredTotalAmount(Number(data.totalAmount || 0));
-      if (data.statusCounts) setStatusCounts(data.statusCounts);
-      if (data.statusAmounts) setStatusAmounts(data.statusAmounts);
-      if (data.emailDeliveries) {
-        setEmailDeliveriesByPaymentId((prev) => ({ ...prev, ...data.emailDeliveries }));
-      }
-      if (data.options) {
-        setFilterOptions(data.options);
-        optionsLoadedRef.current = true;
-      }
-    } catch (error: any) {
-      if (error?.name === 'AbortError') return;
-      setActionError(error?.message || 'Failed to load filtered payments.');
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsLoading(false);
-        setIsFilteringPayments(false);
-      }
+  const applyFilteredPaymentsPayload = React.useCallback((data: any) => {
+    setPayments((data.items || []) as EnrichedApprovalPayment[]);
+    setFilteredTotalCount(Number(data.totalCount || 0));
+    setFilteredTotalAmount(Number(data.totalAmount || 0));
+    if (data.statusCounts) setStatusCounts(data.statusCounts);
+    if (data.statusAmounts) setStatusAmounts(data.statusAmounts);
+    if (data.emailDeliveries) {
+      setEmailDeliveriesByPaymentId((prev) => ({ ...prev, ...data.emailDeliveries }));
     }
-  }, [
-    debouncedSearch,
-    colDatePreset,
-    colDateFrom,
-    colDateTo,
-    colAccountHolder,
-    colCounsellor,
-    colInstitute,
-    activePaymentTab,
-    sortBy,
-    sortDir,
-    payPage,
-    payPageSize,
-  ]);
+    if (data.options) {
+      setFilterOptions(data.options);
+      optionsLoadedRef.current = true;
+    }
+  }, []);
+
+  const loadFilteredPayments = React.useCallback(
+    async (_isBackground = false) => {
+      approvalsAbortRef.current?.abort();
+      const controller = new AbortController();
+      approvalsAbortRef.current = controller;
+      try {
+        const data = await fetchFilteredPaymentsPayload(controller.signal);
+        if (controller.signal.aborted) return;
+        applyFilteredPaymentsPayload(data);
+      } catch (error: any) {
+        if (error?.name === 'AbortError') return;
+        setActionError(error?.message || 'Failed to load filtered payments.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsFilteringPayments(false);
+        }
+      }
+    },
+    [fetchFilteredPaymentsPayload, applyFilteredPaymentsPayload]
+  );
 
   const loadData = React.useCallback(async (isBackground = false) => {
     if (activeDesk === 'fee_proposals') {
@@ -424,14 +432,54 @@ export default function FeeApprovalsPage() {
   React.useEffect(() => {
     if (!canAccessApprovals) return;
     if (activeDesk === 'payment_approvals') {
-      void loadFilteredPayments(false);
+      approvalsAbortRef.current?.abort();
+      const controller = new AbortController();
+      approvalsAbortRef.current = controller;
+      fetchFilteredPaymentsPayload(controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) {
+            applyFilteredPaymentsPayload(data);
+          }
+        })
+        .catch((error: any) => {
+          if (error?.name !== 'AbortError') {
+            setActionError(error?.message || 'Failed to load filtered payments.');
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setIsLoading(false);
+            setIsFilteringPayments(false);
+          }
+        });
+      return () => {
+        controller.abort();
+      };
     } else if (fees.length === 0) {
-      void loadProposalsData(false);
+      paymentWorkflowClient
+        .refresh()
+        .then(() => {
+          store.reconcileDualLedgers();
+          setFees([...(store.studentFees || [])]);
+          setCategories([...(store.feeCategories || [])]);
+        })
+        .catch((error: any) => {
+          setActionError(error?.message || 'Failed to load fee proposals.');
+        })
+        .finally(() => {
+          setIsLoading(false);
+        });
     }
     return () => {
       approvalsAbortRef.current?.abort();
     };
-  }, [canAccessApprovals, activeDesk, loadFilteredPayments, loadProposalsData, fees.length]);
+  }, [
+    canAccessApprovals,
+    activeDesk,
+    fetchFilteredPaymentsPayload,
+    applyFilteredPaymentsPayload,
+    fees.length,
+  ]);
 
   React.useEffect(() => {
     if (!canAccessApprovals) return;

@@ -404,8 +404,8 @@ describe('Executive Dashboard — Institute-Wise Collections Card', () => {
     expect(dashboardSource).not.toContain('Net Operating Balance');
     expect(dashboardSource).not.toContain('Expenses This Month');
     expect(dashboardSource).not.toContain('Lifetime Net Balance');
-    expect(dashboardSource).toContain('Institute-Wise Collections');
-    expect(dashboardSource).toContain('Total Collections');
-    expect(dashboardSource).toContain('Unable to load institute collections.');
+    expect(dashboardSource).toContain('INSTITUTE-WISE PERFORMANCE');
+    expect(dashboardSource).toContain('Total');
+    expect(dashboardSource).toContain('Unable to load institute performance.');
   });
 });

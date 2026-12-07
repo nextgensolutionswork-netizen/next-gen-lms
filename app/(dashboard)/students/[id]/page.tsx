@@ -106,18 +106,20 @@ export default function StudentDetailsPage() {
   const [dashboardModules, setDashboardModules] = React.useState<CourseModule[]>([]);
   const [dashboardMocks, setDashboardMocks] = React.useState<ModuleMockInterview[]>([]);
 
+  const studentRecordId = data?.student?.id as string | undefined;
+  const studentCourseId = data?.student?.course_id as string | undefined;
+
   React.useEffect(() => {
-    const stu = data?.student;
-    if (!stu?.id) return;
+    if (!studentRecordId) return;
     let active = true;
-    if (stu.course_id) {
-      getModulesForCourse(stu.course_id)
+    if (studentCourseId) {
+      getModulesForCourse(studentCourseId)
         .then((mods) => {
           if (active) setDashboardModules(mods);
         })
         .catch(() => {});
     }
-    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(stu.id)}`, {
+    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(studentRecordId)}`, {
       cache: 'no-store',
     })
       .then((res) => res.json())
@@ -130,7 +132,7 @@ export default function StudentDetailsPage() {
     return () => {
       active = false;
     };
-  }, [data?.student?.id, data?.student?.course_id]);
+  }, [studentRecordId, studentCourseId]);
 
   // Quick Record Payment Modal state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = React.useState(false);

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import fs from 'fs';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 import { getCourses, getBatches, getClassSessions, createClassSession, createAssignment, submitAssignment, gradeAssignmentSubmission } from '@/lib/services/academics-service';
 import { canAccessCourse, canAccessBatch, ROLE_PERMISSIONS } from '@/lib/auth/rbac';

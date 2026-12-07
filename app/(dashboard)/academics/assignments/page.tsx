@@ -52,12 +52,8 @@ export default function AssignmentsPage() {
   const { user, role, hasPermission } = useAuth();
   const [assignments, setAssignments] = React.useState<Assignment[]>(store.assignments);
   const [submissions, setSubmissions] = React.useState<AssignmentSubmission[]>(store.submissions);
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const isInitialLoading = false;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsInitialLoading(false);
-  }, []);
 
   const isStudent = role === 'student';
   const isTrainer = role === 'trainer';

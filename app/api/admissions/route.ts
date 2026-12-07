@@ -78,6 +78,7 @@ const schema = z.object({
   idempotency_key: z.string().trim().max(200).optional(),
   payment_plan: z.string().optional(),
   counsellor_id: z.string().optional(),
+  lean: z.boolean().optional(),
 }).passthrough();
 
 export async function GET(request: NextRequest) {
@@ -165,24 +166,18 @@ export async function POST(request: NextRequest) {
       input = schema.parse(normalizePaymentFields(await request.json())) as unknown as CreateAdmissionInput;
       targetTenant = actor.tenant_id || 'default';
 
-      if (input.lead_id) {
-        authorizedLeadRecord = await authorizedLead(input.lead_id, actor);
+      const [leadRes, courseRes] = await Promise.all([
+        input.lead_id ? authorizedLead(input.lead_id, actor) : Promise.resolve(undefined),
+        isLiveSupabaseEnabled()
+          ? createAdminClient().from('courses').select('id').eq('id', input.course_id).maybeSingle()
+          : Promise.resolve({ data: { id: input.course_id }, error: null }),
+      ]);
+      authorizedLeadRecord = leadRes;
+      if (courseRes.error) {
+        throw new Error(`Authoritative course verification failed: ${courseRes.error.message}`);
       }
-
-      // Phase 1 Fail-Closed Containment: Do not allow snapshot-only admissions when normalized course master is missing in PostgreSQL
-      if (isLiveSupabaseEnabled()) {
-        const adminDb = createAdminClient();
-        const { data: courseRow, error: courseErr } = await adminDb
-          .from('courses')
-          .select('id')
-          .eq('id', input.course_id)
-          .maybeSingle();
-        if (courseErr) {
-          throw new Error(`Authoritative course verification failed: ${courseErr.message}`);
-        }
-        if (!courseRow) {
-          throw new Error('Selected course is unavailable in the authoritative database. Admission cannot be saved without a valid course master record.');
-        }
+      if (!courseRes.data) {
+        throw new Error('Selected course is unavailable in the authoritative database. Admission cannot be saved without a valid course master record.');
       }
 
       const phoneCheck = validatePhoneNumber('IN', input.phone, 'Phone number', true);
@@ -226,6 +221,7 @@ export async function POST(request: NextRequest) {
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
+    const isLean = Boolean((input as any).lean);
     const data = await paymentTransaction(actor, async () => {
       const result = await createAdmissionWorkflow(
         {
@@ -238,6 +234,9 @@ export async function POST(request: NextRequest) {
         actor.id,
         true
       );
+      if (isLean) {
+        return { result };
+      }
       return { result, snapshot: visibleWorkflowSnapshot(actor, teamMembers) };
     });
 

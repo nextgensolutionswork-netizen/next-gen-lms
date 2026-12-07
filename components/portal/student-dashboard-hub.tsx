@@ -72,7 +72,7 @@ export function StudentDashboardHub({
   canEvaluateMocks = false,
 }: StudentDashboardHubProps) {
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
-  const [consultantsLoading, setConsultantsLoading] = React.useState(false);
+  const [consultantsLoading, setConsultantsLoading] = React.useState(canEditConsultantFields);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
@@ -83,15 +83,16 @@ export function StudentDashboardHub({
   React.useEffect(() => {
     if (!canEditConsultantFields) return;
     let active = true;
-    setConsultantsLoading(true);
-    setConsultantsError(null);
     fetchAuthoritativeConsultants({
       studentId: student.id,
       courseId: student.course_id,
       instituteId: student.institute_id,
     })
       .then((list) => {
-        if (active) setConsultants(list);
+        if (active) {
+          setConsultants(list);
+          setConsultantsError(null);
+        }
       })
       .catch((err: any) => {
         if (active) {
@@ -109,7 +110,6 @@ export function StudentDashboardHub({
 
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
     fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
       cache: 'no-store',
     })

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { verifyAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // 0. Security Guard: Detect and strip any credentials/passwords transmitted in URL query parameters
   const sensitiveParams = ['password', 'pass', 'pwd', 'secret', 'newPassword', 'confirmPassword', 'auth_password'];
   const hasSensitiveQuery = sensitiveParams.some((param) => request.nextUrl.searchParams.has(param));

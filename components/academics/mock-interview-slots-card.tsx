@@ -63,17 +63,21 @@ export function MockInterviewSlotsCard({
   const [createNotes, setCreateNotes] = React.useState('');
   const [creatingBusy, setCreatingBusy] = React.useState(false);
 
+  const fetchSlotsPayload = React.useCallback(async () => {
+    const params = new URLSearchParams();
+    if (courseId) params.set('course_id', courseId);
+    if (studentId && mode === 'student') params.set('student_id', studentId);
+    const res = await fetch(`/api/academics/mock-interview-slots?${params.toString()}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    return res.json();
+  }, [courseId, studentId, mode]);
+
   const loadSlots = React.useCallback(async () => {
     try {
       setLoading(true);
-      const params = new URLSearchParams();
-      if (courseId) params.set('course_id', courseId);
-      if (studentId && mode === 'student') params.set('student_id', studentId);
-      const res = await fetch(`/api/academics/mock-interview-slots?${params.toString()}`, {
-        cache: 'no-store',
-        credentials: 'same-origin',
-      });
-      const json = await res.json();
+      const json = await fetchSlotsPayload();
       if (json?.success && Array.isArray(json.slots)) {
         setSlots(json.slots);
       }
@@ -82,11 +86,24 @@ export function MockInterviewSlotsCard({
     } finally {
       setLoading(false);
     }
-  }, [courseId, studentId, mode]);
+  }, [fetchSlotsPayload]);
 
   React.useEffect(() => {
-    void loadSlots();
-  }, [loadSlots]);
+    let active = true;
+    fetchSlotsPayload()
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.slots)) {
+          setSlots(json.slots);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchSlotsPayload]);
 
   const availableSlots = React.useMemo(
     () => slots.filter((s) => s.status === 'Available'),

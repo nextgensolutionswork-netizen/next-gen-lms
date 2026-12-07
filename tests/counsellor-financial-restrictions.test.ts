@@ -16,7 +16,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 import { getSafeRedirectUrl } from '@/lib/auth/rbac';
 import { UserRole } from '@/types';

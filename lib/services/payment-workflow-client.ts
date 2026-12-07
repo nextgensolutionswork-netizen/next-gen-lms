@@ -145,6 +145,15 @@ export const paymentWorkflowClient = {
     const signature = JSON.stringify({ email: input.email, course_id: input.course_id, date: input.admission_date, phone: input.phone });
     const key = input.idempotency_key || keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `adm-key-${Date.now()}`);
     keys.set(signature, key);
-    return (await request({ ...input, idempotency_key: key }, '/api/admissions')).result;
+    const data = await request({ ...input, lean: true, idempotency_key: key }, '/api/admissions');
+    const res = data.result;
+    if (res) {
+      if (res.admission) store.admissions = upsertById(store.admissions, res.admission);
+      if (res.student) store.students = upsertById(store.students, res.student);
+      if (res.studentFee) store.studentFees = upsertById(store.studentFees, res.studentFee);
+      if (res.studentPayment) store.studentPayments = upsertById(store.studentPayments, res.studentPayment);
+      if (res.receipt) store.receipts = upsertById(store.receipts, res.receipt);
+    }
+    return res;
   },
 };

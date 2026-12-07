@@ -9,7 +9,7 @@ vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({
   from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.gate }) }) }),
 }) }));
 vi.mock('@/lib/supabase/db', () => ({ isLiveSupabaseEnabled: () => true }));
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 

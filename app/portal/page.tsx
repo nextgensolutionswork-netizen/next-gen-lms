@@ -41,7 +41,6 @@ export default function StudentPortalPage() {
   React.useEffect(() => {
     if (authLoading || !user?.id) return;
     let active = true;
-    setHydrating(true);
     Promise.all([
       fetch('/api/portal/me', { cache: 'no-store', credentials: 'same-origin' })
         .then((res) => res.json())
@@ -81,11 +80,12 @@ export default function StudentPortalPage() {
     return null;
   }, [portalStudent, user]);
 
+  const studentCourseId = student?.course_id;
   const course = React.useMemo(() => {
     if (portalCourse) return portalCourse;
-    if (!student?.course_id) return null;
-    return coursesList.find((c) => c.id === student.course_id) || null;
-  }, [portalCourse, student?.course_id, coursesList]);
+    if (!studentCourseId) return null;
+    return coursesList.find((c) => c.id === studentCourseId) || null;
+  }, [portalCourse, studentCourseId, coursesList]);
 
   React.useEffect(() => {
     if (!student?.id) return;

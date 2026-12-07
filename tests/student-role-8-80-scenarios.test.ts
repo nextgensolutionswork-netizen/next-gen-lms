@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { store } from '@/lib/services/data-store';
 import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 import { ROLE_PERMISSIONS, hasPermission } from '@/lib/auth/rbac';

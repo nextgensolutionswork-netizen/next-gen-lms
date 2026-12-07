@@ -49,12 +49,8 @@ export default function AssessmentsPage() {
   const [quizzes, setQuizzes] = React.useState<Quiz[]>(store.quizzes);
   const [quizQuestions, setQuizQuestions] = React.useState<QuizQuestion[]>(store.quizQuestions);
   const [attempts, setAttempts] = React.useState<QuizAttempt[]>(store.quizAttempts);
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const isInitialLoading = false;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsInitialLoading(false);
-  }, []);
 
   const isStudent = role === 'student';
   const isTrainer = role === 'trainer';
