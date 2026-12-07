@@ -113,6 +113,7 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
   };
 
   beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://mock-sap-lms.supabase.co');
     store.hydrateFromDisk();
     vi.spyOn(store, 'persist').mockImplementation(() => {});
     vi.spyOn(store, 'persistSync').mockReturnValue(true);
@@ -144,6 +145,11 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
         updated_at: new Date().toISOString(),
       });
     }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   // =========================================================================

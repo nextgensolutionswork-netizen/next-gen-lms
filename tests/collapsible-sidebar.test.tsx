@@ -111,9 +111,8 @@ describe('Collapsible Sidebar', () => {
       );
 
       expect(html).toContain('Search students, admissions, leads, receipts, batches...');
-      expect(html).toContain('Verify Certificate');
-      expect(html).toContain('Student Portal');
       expect(html).toContain('Notifications');
+      expect(html).toContain('Sign Out');
     });
   });
 

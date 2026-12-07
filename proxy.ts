@@ -114,7 +114,7 @@ export async function proxy(request: NextRequest) {
     }
 
     if (!isSignatureValid) {
-      isActiveUser = false;
+      // Clear stale/invalid app cookies, but allow live Supabase session verification below when configured.
       userEmail = null;
       userRole = null;
       userId = null;
@@ -161,8 +161,9 @@ export async function proxy(request: NextRequest) {
   }
 
   // 5. Fallback to live Supabase Auth only when no valid signed cookie was found
-  //    (and skip redundant middleware Supabase round-trips on /api/* routes, which authenticate directly)
-  if (!userId && !userEmail && isActiveUser && isSupabaseLive && !pathname.startsWith('/api/')) {
+  //    (skip redundant middleware Supabase round-trips on /api/* routes except gated LMS endpoints)
+  const isLmsGatedApi = pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance');
+  if (!userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
     try {
       const { data: { user }, error } = await supabase.auth.getUser();
       if (!error && user) {
