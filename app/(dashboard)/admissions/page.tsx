@@ -850,21 +850,6 @@ export default function AdmissionsPage() {
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {matchingStudent && (matchingStudent.outstanding_amount ?? adm.net_payable) > 0 && (
-                            <Link
-                              href={`/accounts/payments?studentId=${matchingStudent.id}&feeAccountId=fa-${adm.id}&amount=${matchingStudent.outstanding_amount ?? adm.net_payable}`}
-                            >
-                              <Button
-                                variant="sap"
-                                size="sm"
-                                className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap shadow-xs"
-                                title="Collect / Record Fee Payment"
-                              >
-                                <CreditCard className="h-3 w-3 mr-1" />
-                                <span>Collect Fee</span>
-                              </Button>
-                            </Link>
-                          )}
                           <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(profileId)}`}>Fee statement</Link>
                           <Link href={`/students/${profileId}`}>
                             <Button

@@ -206,11 +206,6 @@ export default function StudentFeesPage() {
     exportFeeLedgerToExcel(feeAccounts);
   };
 
-  const firstWithDue = feeAccounts.find((f) => safeAmount(f.outstanding_amount) > 0);
-  const recordPaymentUrl = firstWithDue
-    ? `/accounts/payments?studentId=${encodeURIComponent(firstWithDue.student_id)}&student_id=${encodeURIComponent(firstWithDue.student_id)}&student_name=${encodeURIComponent(firstWithDue.student_name || '')}&feeAccountId=${encodeURIComponent(firstWithDue.id)}&fee_id=${encodeURIComponent(firstWithDue.id)}&amount=${encodeURIComponent(safeAmount(firstWithDue.outstanding_amount))}&amount_due=${encodeURIComponent(safeAmount(firstWithDue.outstanding_amount))}`
-    : '/accounts/payments';
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -235,12 +230,6 @@ export default function StudentFeesPage() {
             <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1 text-blue-700 border-blue-200 hover:bg-blue-50">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
               <span>Approvals Desk</span>
-            </Button>
-          </Link>
-          <Link href={recordPaymentUrl}>
-            <Button variant="sap" size="sm" className="text-xs flex items-center space-x-1">
-              <Plus className="h-4 w-4" />
-              <span>Record Payment</span>
             </Button>
           </Link>
         </div>
@@ -399,13 +388,6 @@ export default function StudentFeesPage() {
                           <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(fa.student_id)}`}>Statement</Link>
                           {safeAmount(fa.outstanding_amount) > 0 ? (
                             <>
-                              <Link
-                                href={`/accounts/payments?studentId=${encodeURIComponent(fa.student_id)}&student_id=${encodeURIComponent(fa.student_id)}&student_name=${encodeURIComponent(fa.student_name || '')}&feeAccountId=${encodeURIComponent(fa.id)}&fee_id=${encodeURIComponent(fa.id)}&amount=${encodeURIComponent(safeAmount(fa.outstanding_amount))}&amount_due=${encodeURIComponent(safeAmount(fa.outstanding_amount))}&course_name=${encodeURIComponent(fa.course_name || '')}`}
-                              >
-                                <Button variant="sap" size="sm" className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap shadow-xs">
-                                  Collect
-                                </Button>
-                              </Link>
                               {canManageDiscontinuation && (
                                 <Button
                                   variant="outline"

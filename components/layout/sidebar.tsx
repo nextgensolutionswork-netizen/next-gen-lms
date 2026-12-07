@@ -423,17 +423,6 @@ export function Sidebar({
                 >
                   Student Fee Ledger
                 </Link>
-
-                {/* Payments & Receipts: Preserved for Counsellor and Finance staff */}
-                <Link
-                  href="/accounts/payments"
-                  prefetch={false}
-                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                    isActive('/accounts/payments') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Payments & Receipts
-                </Link>
                 
                 {/* Expenses & Vendors: Accounts and Admin only */}
                 {canAccessFinancialManagement && (

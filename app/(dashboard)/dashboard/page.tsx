@@ -746,7 +746,7 @@ export default function DashboardPage() {
               <CardTitle className="text-base">Recent Verified Fee Collections</CardTitle>
               <p className="text-xs text-slate-500">Verified fee collections and transaction receipts</p>
             </div>
-            <Link href="/accounts/payments">
+            <Link href="/accounts/receipts">
               <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1">
                 <span>View All</span>
                 <ArrowRight className="h-3.5 w-3.5" />

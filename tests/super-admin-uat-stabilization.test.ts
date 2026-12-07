@@ -35,12 +35,11 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
     expect(sapSrc).not.toContain('useState<SapServerSystem[]>(store.sapSystems)');
   });
 
-  it('SA-002 & SA-013: Record Payment modal resets amount on Rejoining Fee switch and uses clean Month(s) labels', () => {
-    const paySrc = fs.readFileSync(path.join(root, 'app/(dashboard)/accounts/payments/page.tsx'), 'utf8');
-    expect(paySrc).toContain("nextCat === 'REJOINING_FEE'");
-    expect(paySrc).toContain("setAmount(0);");
-    expect(paySrc).toContain('getPaymentCategoryLabel(selectedPaymentCategory)');
-    expect(paySrc).toContain("`${m} ${m === 1 ? 'Month' : 'Months'}`");
+  it('SA-002 & SA-013: /accounts/payments route is removed and payment categories utility remains intact', () => {
+    expect(fs.existsSync(path.join(root, 'app/(dashboard)/accounts/payments/page.tsx'))).toBe(false);
+    const catSrc = fs.readFileSync(path.join(root, 'lib/utils/payment-categories.ts'), 'utf8');
+    expect(catSrc).toContain('REJOINING_FEE');
+    expect(catSrc).toContain('getPaymentCategoryLabel');
   });
 
   it('SA-003 & SA-004 & SA-009: Onboarding, Placement, and Student 360 use authoritative data without hardcoded fallbacks', () => {

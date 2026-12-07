@@ -1659,7 +1659,7 @@ export default function SapServersPage() {
                     Record and verify a ₹{renewalAmount.toLocaleString('en-IN')} Server Fee payment first — paid renewals never reduce course outstanding.
                   </p>
                   <Link
-                    href={`/accounts/payments?studentId=${encodeURIComponent(renewAlloc.student_id)}&category=SERVER_FEE${renewAlloc.server_type ? `&serverType=${encodeURIComponent(renewAlloc.server_type)}` : ''}`}
+                    href={`/students/${encodeURIComponent(renewAlloc.student_id)}`}
                     className="inline-flex items-center px-3 py-1.5 rounded-md bg-[#0A6ED1] text-white font-semibold text-xs hover:bg-blue-700"
                   >
                     Record Server Fee Payment &rarr;
