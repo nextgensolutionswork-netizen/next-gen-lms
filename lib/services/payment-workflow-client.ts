@@ -136,7 +136,7 @@ export const paymentWorkflowClient = {
   },
   async rejectPayment(paymentId: string, _userId: string, reason: string) {
     const key = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `rej-key-${Date.now()}`;
-    return (await request({ action: 'reject', paymentId, idempotency_key: key, reason })).payment as StudentPaymentRecord;
+    return (await request({ action: 'reject', lean: true, paymentId, idempotency_key: key, reason })).payment as StudentPaymentRecord;
   },
   async voidReceipt(receiptId: string, reason: string, amount?: number) {
     return (await request({ action: 'void_receipt', receiptId, reason, amount })).result;
