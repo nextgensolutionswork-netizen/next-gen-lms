@@ -169,6 +169,7 @@ export default function FeeApprovalsPage() {
   const [updateBusy, setUpdateBusy] = React.useState(false);
   const updateBusyRef = React.useRef(false);
   const verifyBusyRef = React.useRef(false);
+  const lastLocalMutationAtRef = React.useRef(0);
   const [editAmount, setEditAmount] = React.useState<number>(0);
   const [editPaymentMode, setEditPaymentMode] = React.useState<PaymentMethod>('UPI');
   const [editDate, setEditDate] = React.useState<string>('');
@@ -237,9 +238,9 @@ export default function FeeApprovalsPage() {
   const [newCatRefType, setNewCatRefType] = React.useState<'Course' | 'Placement' | 'Certification' | 'Assessment' | 'Fast Track' | 'General' | 'Other'>('General');
   const [newCatDesc, setNewCatDesc] = React.useState('');
 
-  const loadData = React.useCallback(async () => {
-    setIsLoading(true);
-    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); setIsLoading(false); return; }
+  const loadData = React.useCallback(async (isBackground = false) => {
+    if (!isBackground) setIsLoading(true);
+    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); if (!isBackground) setIsLoading(false); return; }
     if (canApproveFees) {
       paymentWorkflowClient.fetchPaymentEmailDeliveries()
         .then((deliveries) => {
@@ -322,18 +323,29 @@ export default function FeeApprovalsPage() {
     if (!canAccessApprovals) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    let firstRun = true;
     const poll = async () => {
-      if (document.visibilityState !== 'hidden') await loadData();
-      if (active) timer = setTimeout(poll, 15000);
+      const modalOpen =
+        paymentVerifyModalOpen ||
+        paymentUpdateModalOpen ||
+        paymentRejectModalOpen ||
+        recordPaymentModalOpen;
+      if (document.visibilityState !== 'hidden' && (!modalOpen || firstRun)) {
+        await loadData(!firstRun);
+        firstRun = false;
+      }
+      if (active) timer = setTimeout(poll, 60000);
     };
     void poll();
-    // paymentId search query is initialized from URL search params
     return () => { active = false; clearTimeout(timer); };
-  }, [loadData, canAccessApprovals]);
+  }, [loadData, canAccessApprovals, paymentVerifyModalOpen, paymentUpdateModalOpen, paymentRejectModalOpen, recordPaymentModalOpen]);
 
   useDataSync({
     domain: 'payments',
-    onSync: loadData,
+    onSync: () => {
+      if (Date.now() - lastLocalMutationAtRef.current < 4000) return;
+      return loadData(true);
+    },
   });
 
   // Category default fee is applied during category selection change
@@ -557,7 +569,9 @@ export default function FeeApprovalsPage() {
           bank_account_discrepancy_reason: isBankDiscrepancy ? bankDiscrepancyReason.trim() : undefined,
         }
       );
+      lastLocalMutationAtRef.current = Date.now();
       const targetId = selectedPayment.id;
+      lastLocalMutationAtRef.current = Date.now();
       setPayments((prev) =>
         prev.map((p) =>
           p.id === verifiedPayment.id || p.id === targetId ? { ...p, ...verifiedPayment } : p
@@ -739,6 +753,7 @@ export default function FeeApprovalsPage() {
         user.id,
         role || 'counsellor'
       );
+      lastLocalMutationAtRef.current = Date.now();
       setPayments((prev) =>
         prev.map((p) =>
           p.id === updatedPayment.id || p.id === targetId ? { ...p, ...updatedPayment } : p

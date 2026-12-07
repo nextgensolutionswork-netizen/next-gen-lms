@@ -117,6 +117,7 @@ export function Sidebar({
           <div className="space-y-1 pb-2 border-b border-slate-800 mb-2">
             <Link
               href="/portal"
+              prefetch={false}
               className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                 pathname === '/portal'
                   ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
@@ -283,6 +284,7 @@ export function Sidebar({
               <div className="pl-9 pr-2 py-1 space-y-1">
                 <Link
                   href="/academics/courses"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/courses') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -291,6 +293,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/batches"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/batches') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -299,6 +302,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/schedule"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/schedule') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -307,6 +311,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/attendance"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/attendance') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -315,6 +320,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/assignments"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/assignments') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -323,6 +329,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/assessments"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/assessments') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -331,6 +338,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/mock-interviews"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/mock-interviews') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -339,6 +347,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/academics/sap-servers"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/academics/sap-servers') ? 'bg-slate-800 text-white font-bold text-amber-300' : 'text-slate-400 hover:text-white'
                   }`}
@@ -354,6 +363,7 @@ export function Sidebar({
         {!isTrainer && (isSupport || isOnboarding || isAccountant) && (
           <Link
             href="/academics/sap-servers"
+            prefetch={false}
             className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
               isActive('/academics/sap-servers') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
@@ -396,6 +406,7 @@ export function Sidebar({
                 {/* Student Payment Due Dates: Preserved for Counsellor and Finance staff */}
                 <Link
                   href="/accounts/dues"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/accounts/dues') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -416,6 +427,7 @@ export function Sidebar({
                 {/* Payments & Receipts: Preserved for Counsellor and Finance staff */}
                 <Link
                   href="/accounts/payments"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/accounts/payments') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -428,6 +440,7 @@ export function Sidebar({
                   <>
                     <Link
                       href="/accounts/expenses"
+                      prefetch={false}
                       className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                         isActive('/accounts/expenses') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                       }`}
@@ -436,6 +449,7 @@ export function Sidebar({
                     </Link>
                     <Link
                       href="/accounts/vendors"
+                      prefetch={false}
                       className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                         isActive('/accounts/vendors') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                       }`}
@@ -449,6 +463,7 @@ export function Sidebar({
                 {canAccessFinancialManagement && (
                   <Link
                     href="/accounts/reports"
+                    prefetch={false}
                     className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                       isActive('/accounts/reports') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                     }`}
@@ -478,6 +493,7 @@ export function Sidebar({
               <div className="pl-9 pr-2 py-1 space-y-1">
                 <Link
                   href="/placement"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     pathname === '/placement' ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -486,6 +502,7 @@ export function Sidebar({
                 </Link>
                 <Link
                   href="/placement/enrollments"
+                  prefetch={false}
                   className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                     isActive('/placement/enrollments') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
@@ -501,6 +518,7 @@ export function Sidebar({
         {isSupport && (
           <Link
             href="/support"
+            prefetch={false}
             className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
               isActive('/support') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
@@ -517,6 +535,7 @@ export function Sidebar({
         {!isOnboardingOnly && !isStudent && (
           <Link
             href="/certificates"
+            prefetch={false}
             className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
               isActive('/certificates') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
@@ -531,6 +550,7 @@ export function Sidebar({
           <div className="pt-2 border-t border-slate-800">
             <Link
               href="/portal"
+              prefetch={false}
               className="flex items-center justify-between px-3 py-2 rounded-lg bg-gradient-to-r from-blue-900 to-indigo-900 text-white text-xs font-semibold hover:from-blue-800 hover:to-indigo-800 transition-colors shadow-sm"
             >
               <div className="flex items-center space-x-2">
@@ -547,6 +567,7 @@ export function Sidebar({
           <div className="pt-2 border-t border-slate-800 space-y-1">
             <Link
               href="/users"
+              prefetch={false}
               className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                 isActive('/users') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
@@ -558,6 +579,7 @@ export function Sidebar({
             {isSuperAdmin && (
               <Link
                 href="/audit-logs"
+                prefetch={false}
                 className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                   isActive('/audit-logs') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
@@ -569,6 +591,7 @@ export function Sidebar({
 
             <Link
               href="/settings"
+              prefetch={false}
               className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                 isActive('/settings') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}

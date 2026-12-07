@@ -21,6 +21,201 @@ export function onTransactionCommit(task: () => Promise<void>): void {
   }
 }
 
+function mapRpcCommitError(error: { code?: string; message?: string; details?: string; hint?: string; constraint?: string }, tenant: string, revision: number): Error {
+  const pgCode = error.code;
+  const pgMsg = error.message || '';
+  console.error('[paymentTransaction] RPC commit failed:', {
+    code: pgCode,
+    message: pgMsg,
+    tenant,
+    expectedRevision: revision,
+  });
+  if (pgCode === '40001' || pgMsg.includes('Conflict: workflow revision changed')) {
+    return new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
+  }
+  if (pgMsg.includes('Receipt issuer identity')) {
+    return new Error('Database failure: Receipt issuer identity is missing or invalid. Please sign in again and retry.');
+  }
+  if (pgCode === '22023' && pgMsg) {
+    return new Error(pgMsg);
+  }
+  if (pgCode === '42501' || pgMsg.includes('Unauthorized or inactive receipt issuer')) {
+    return new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
+  }
+  if (pgCode === '23505') {
+    const constraint = error.constraint || '';
+    if (constraint === 'payments_transaction_reference_key' || pgMsg.includes('payments_transaction_reference_key')) {
+      return new Error('Conflict: This transaction reference is already associated with another payment.');
+    }
+    if (
+      constraint === 'payments_receipt_number_key' ||
+      constraint === 'receipts_receipt_number_key' ||
+      pgMsg.includes('payments_receipt_number_key') ||
+      pgMsg.includes('receipts_receipt_number_key')
+    ) {
+      return new Error('Conflict: Receipt number already exists. No payment was verified. Contact Accounts support.');
+    }
+    if (constraint === 'receipts_payment_id_key' || pgMsg.includes('receipts_payment_id_key')) {
+      return new Error('Conflict: This payment already has an issued receipt. Refresh and review the payment.');
+    }
+    return new Error('Conflict: A duplicate database record prevented approval. No payment was verified.');
+  }
+  return new Error('Database failure: Payment verification could not be completed. Please try again after checking the transaction status.');
+}
+
+function upsertScopedArray<T extends { id?: string }>(arr: T[], incoming: T | T[] | null | undefined): T[] {
+  const list = Array.isArray(arr) ? [...arr] : [];
+  const items = Array.isArray(incoming) ? incoming : incoming ? [incoming] : [];
+  for (const item of items) {
+    if (!item?.id) continue;
+    const idx = list.findIndex((x) => x.id === item.id);
+    if (idx >= 0) list[idx] = { ...list[idx], ...item };
+    else list.unshift(item);
+  }
+  return list;
+}
+
+/**
+ * Fast delta-only atomic transaction for single-payment Update & Approve.
+ * Fetches & commits only the affected payment/student/fee/receipt/audit delta (~4 KB)
+ * instead of the full 2.6 MB tenant snapshot, falling back to full paymentTransaction
+ * if the delta RPC is not yet deployed.
+ */
+export function paymentTransactionDelta<T>(
+  actor: UserProfile,
+  paymentId: string,
+  operation: () => Promise<T> | T
+): Promise<T> {
+  if (!isLiveSupabaseEnabled()) {
+    return paymentTransaction(actor, operation, false, false);
+  }
+
+  const run = transactionQueue.then(async () => {
+    const tenant = tenantId(actor);
+    const db = createAdminClient();
+
+    const ctxRes = await db.rpc('get_payment_delta_context', {
+      p_tenant: tenant,
+      p_payment_id: paymentId,
+    });
+
+    const rpcMissing =
+      ctxRes.error &&
+      (ctxRes.error.code === 'PGRST202' ||
+        ctxRes.error.code === '42883' ||
+        /get_payment_delta_context/i.test(ctxRes.error.message || ''));
+
+    if (rpcMissing || ctxRes.error || !ctxRes.data?.found) {
+      if (ctxRes.error && !rpcMissing) {
+        console.warn('[paymentTransactionDelta] Falling back to full transaction:', ctxRes.error.message);
+      }
+      return null;
+    }
+
+    const ctx = ctxRes.data as Record<string, any>;
+    const revision = Number(ctx.revision || 0);
+
+    // Hydrate only the scoped entities for this payment & student
+    store.studentPayments = upsertScopedArray(store.studentPayments, [
+      ...(ctx.studentPayments || []),
+      ...(ctx.studentPayment ? [ctx.studentPayment] : []),
+    ]);
+    store.payments = upsertScopedArray(store.payments, ctx.payments || []);
+    if (ctx.studentFee) store.studentFees = upsertScopedArray(store.studentFees, ctx.studentFee);
+    if (ctx.feeAccount) store.feeAccounts = upsertScopedArray(store.feeAccounts, ctx.feeAccount);
+    if (ctx.student) store.students = upsertScopedArray(store.students, ctx.student);
+    if (ctx.admission) store.admissions = upsertScopedArray(store.admissions, ctx.admission);
+    store.receipts = upsertScopedArray(store.receipts, ctx.receipts || []);
+    if (ctx.onboardingCase) store.onboardingCases = upsertScopedArray(store.onboardingCases, ctx.onboardingCase);
+
+    const userIndex = store.users.findIndex((u) => u.id === actor.id);
+    if (userIndex < 0) store.users.push(actor);
+    else store.users[userIndex] = actor;
+
+    const prevAuditLen = (store.auditLogs || []).length;
+    const originalPersist = store.persist;
+    const previousPostCommitTasks = currentPostCommitTasks;
+    const postCommitTasks: Array<() => Promise<void>> = [];
+    store.persist = () => {};
+    currentPostCommitTasks = postCommitTasks;
+
+    try {
+      const result = await operation();
+      const spId = ctx.studentPayment?.id || paymentId.replace(/^pay-/, '');
+      const updatedSp = (store.studentPayments || []).find(
+        (p) => p.id === spId || p.id === paymentId || `pay-${p.id}` === paymentId
+      );
+      const updatedLeg = (store.payments || []).find(
+        (p) => p.id === spId || p.id === `pay-${spId}` || p.id === paymentId
+      );
+      const updatedFee = updatedSp
+        ? (store.studentFees || []).find((f) => f.id === updatedSp.fee_id)
+        : null;
+      const updatedFa = updatedSp
+        ? (store.feeAccounts || []).find(
+            (fa) => fa.student_id === updatedSp.student_id || fa.id === `fa-${updatedSp.fee_id}`
+          )
+        : null;
+      const updatedStu = updatedSp
+        ? (store.students || []).find((s) => s.id === updatedSp.student_id)
+        : null;
+      const updatedRcpt = updatedSp
+        ? (store.receipts || []).find(
+            (r) =>
+              r.payment_id === updatedSp.id ||
+              r.payment_id === `pay-${updatedSp.id}` ||
+              (updatedSp.receipt_number && r.receipt_number === updatedSp.receipt_number)
+          )
+        : null;
+      const updatedOc = updatedSp
+        ? (store.onboardingCases || []).find((oc) => oc.student_id === updatedSp.student_id)
+        : null;
+      const newAudits = (store.auditLogs || []).slice(0, Math.max(0, (store.auditLogs || []).length - prevAuditLen));
+
+      const commitRes = await db.rpc('commit_fee_payment_delta', {
+        p_tenant: tenant,
+        p_revision: revision,
+        p_delta: {
+          studentPayment: updatedSp || null,
+          payment: updatedLeg || null,
+          studentFee: updatedFee || null,
+          feeAccount: updatedFa || null,
+          student: updatedStu || null,
+          receipt: updatedRcpt || null,
+          onboardingCase: updatedOc || null,
+          auditLog: newAudits[0] || null,
+        },
+      });
+
+      if (commitRes.error) {
+        throw mapRpcCommitError(commitRes.error as any, tenant, revision);
+      }
+
+      currentPostCommitTasks = previousPostCommitTasks;
+      for (const task of postCommitTasks) {
+        try {
+          await task();
+        } catch (taskErr) {
+          console.warn('Post-commit task execution error:', taskErr);
+        }
+      }
+
+      return { ok: true as const, value: result };
+    } finally {
+      currentPostCommitTasks = previousPostCommitTasks;
+      store.persist = originalPersist;
+    }
+  });
+
+  transactionQueue = run.catch(() => {});
+  return run.then((res) => {
+    if (res === null) {
+      return paymentTransaction(actor, operation, false, false);
+    }
+    return res.value;
+  });
+}
+
 /** Serialize the local adapter; use compare-and-swap for cross-process PostgreSQL commits.
  * All financial effects, receipts, audits and in-app notifications commit in one row update.
  * A stale writer fails with 409; no partial ledger changes or external effects escape.

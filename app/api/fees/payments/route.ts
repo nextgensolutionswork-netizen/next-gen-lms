@@ -10,7 +10,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
-import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { paymentTransaction, paymentTransactionDelta } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { store } from '@/lib/services/data-store';
@@ -132,8 +132,7 @@ export async function POST(request: NextRequest) {
     }
 
     let result;
-    try {
-      result = await paymentTransaction(actor, () => {
+    const runWorkflowOperation = () => {
       if (body.action === 'void_receipt') {
         if (!['accountant', 'admin', 'super_admin'].includes(actor.role)) {
           throw new Error('Forbidden: Only Accounts or Administrators can void receipts.');
@@ -228,7 +227,13 @@ export async function POST(request: NextRequest) {
         };
       }
       return { payment, snapshot: visibleWorkflowSnapshot(actor) };
-    });
+    };
+
+    try {
+      result =
+        body.action === 'update' || body.action === 'approve'
+          ? await paymentTransactionDelta(actor, body.paymentId, runWorkflowOperation)
+          : await paymentTransaction(actor, runWorkflowOperation);
     } catch (txErr) {
       if (acquiredIdemp) {
         await idempotencyService.failAsync(acquiredIdemp.key, acquiredIdemp.actorId, acquiredIdemp.tenant, acquiredIdemp.scope);
