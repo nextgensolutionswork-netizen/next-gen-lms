@@ -16,12 +16,14 @@ import {
   ShieldCheck,
   ShieldAlert,
   CreditCard,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -66,6 +68,9 @@ export default function ExpensesPage() {
   const [search, setSearch] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const hasLoadedOnceRef = React.useRef(false);
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstExpFilterRun = React.useRef(true);
   React.useEffect(() => {
@@ -131,13 +136,25 @@ export default function ExpensesPage() {
 
   // expenses list is derived from store.expenses via refreshList upon sync
 
+  const handleManualRefresh = React.useCallback(async () => {
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsInitialLoading(true);
+    }
+    try {
+      await getExpenses();
+    } catch {}
+    refreshList();
+    hasLoadedOnceRef.current = true;
+    setIsInitialLoading(false);
+    setIsRefreshing(false);
+  }, [refreshList]);
+
   useDataSync({
     domain: 'expenses',
     onSync: async () => {
-      try {
-        await getExpenses();
-      } catch {}
-      refreshList();
+      await handleManualRefresh();
     },
   });
 
@@ -297,10 +314,38 @@ export default function ExpensesPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Institute Expense & Vendor Outflows</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {expenses.length} Expenses
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleManualRefresh()}
+            disabled={isInitialLoading || isRefreshing}
+            className="text-xs flex items-center space-x-1"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+          </Button>
           <Button variant="outline" size="sm" onClick={handleExportCSV} className="text-xs flex items-center space-x-1">
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>
@@ -324,6 +369,17 @@ export default function ExpensesPage() {
       </div>
 
       {/* KPI Cards: Full Institutional Outflow Radar */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-2">
+              <div className="h-3 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-20 bg-slate-200 rounded" />
+              <div className="h-3 w-32 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-l-4 border-l-emerald-600 shadow-xs">
           <CardContent className="p-4">
@@ -375,9 +431,20 @@ export default function ExpensesPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Filters and Search Bar */}
       <Card className="p-4 shadow-xs space-y-3">
+        {isInitialLoading ? (
+          <div className="flex flex-col sm:flex-row gap-3 items-center justify-between animate-pulse">
+            <div className="h-8 w-full sm:w-80 bg-slate-200 rounded-lg" />
+            <div className="flex gap-2">
+              <div className="h-7 w-24 bg-slate-200 rounded" />
+              <div className="h-7 w-24 bg-slate-200 rounded" />
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -410,7 +477,8 @@ export default function ExpensesPage() {
         </div>
 
         {/* Category Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-slate-500 font-medium">Category:</span>
           {['All', ...categories].map((cat) => (
             <button
@@ -425,7 +493,25 @@ export default function ExpensesPage() {
               {cat}
             </button>
           ))}
+          </div>
+          {(search || categoryFilter !== 'All' || statusFilter !== 'All') && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setCategoryFilter('All');
+                setStatusFilter('All');
+              }}
+              className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Reset
+            </Button>
+          )}
         </div>
+        </>
+        )}
       </Card>
 
       {/* Expense Register Table */}
@@ -447,7 +533,21 @@ export default function ExpensesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {expenses.length === 0 ? (
+                {isInitialLoading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-36 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-16 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                      <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                      <td className="px-4 py-3 text-right"><div className="h-7 w-16 bg-slate-200 rounded ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : expenses.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
                       <Wallet className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-400" />

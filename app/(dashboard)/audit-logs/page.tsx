@@ -46,9 +46,11 @@ export default function AuditLogsPage() {
   }, [selectedModule, search, startDate, endDate, datePreset, resetPage]);
   const [selectedLog, setSelectedLog] = React.useState<AuditLog | null>(null);
   const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>(store.auditLogs || []);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
   const [isLoading, setIsLoading] = React.useState(false);
 
   const loadLogs = React.useCallback(async () => {
+    setIsLoading(true);
     try {
       const data = await getAuditLogs();
       if (Array.isArray(data)) {
@@ -57,6 +59,7 @@ export default function AuditLogsPage() {
     } catch (err) {
       console.warn('Failed to load authoritative audit logs:', err);
     } finally {
+      setIsInitialLoading(false);
       setIsLoading(false);
     }
   }, []);
@@ -320,7 +323,18 @@ export default function AuditLogsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {paginatedLogs.length === 0 ? (
+                {isInitialLoading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-7 w-24 bg-slate-200 rounded" /></td>
+                    </tr>
+                  ))
+                ) : paginatedLogs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                       No security audit logs found matching criteria.

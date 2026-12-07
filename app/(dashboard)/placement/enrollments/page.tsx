@@ -585,6 +585,17 @@ export default function PlacementEnrollmentsPage() {
       </div>
 
       {/* Quick KPI Strip */}
+      {loading ? (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Card key={i} className="p-3 animate-pulse space-y-2">
+              <div className="h-3 w-24 bg-slate-200 rounded" />
+              <div className="h-6 w-12 bg-slate-200 rounded" />
+              <div className="h-2.5 w-20 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Card className="p-3 border-l-4 border-l-slate-600">
           <p className="text-[10px] font-bold text-slate-400 uppercase">Total Enrollments</p>
@@ -612,6 +623,7 @@ export default function PlacementEnrollmentsPage() {
           <p className="text-[10px] text-rose-600">Disciplinary / Docs</p>
         </Card>
       </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
@@ -662,6 +674,22 @@ export default function PlacementEnrollmentsPage() {
             <option value="Student Withdrawn">Student Withdrawn</option>
             <option value="Re-enrollment Requested">Re-enrollment Requested</option>
           </select>
+
+          {(searchQuery || moduleFilter !== 'all' || statusFilter !== 'all') && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchQuery('');
+                setModuleFilter('all');
+                setStatusFilter('all');
+              }}
+              className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Reset
+            </Button>
+          )}
         </div>
       </div>
 
@@ -686,7 +714,24 @@ export default function PlacementEnrollmentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {enrollments.length === 0 ? (
+              {loading ? (
+                Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="p-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                    <td className="p-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                    <td className="p-3"><div className="h-3.5 w-12 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                    <td className="p-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                    <td className="p-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                    <td className="p-3 text-right"><div className="h-7 w-16 bg-slate-200 rounded ml-auto" /></td>
+                  </tr>
+                ))
+              ) : enrollments.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="p-8 text-center text-slate-400">
                     No placement enrollments matching current filters.

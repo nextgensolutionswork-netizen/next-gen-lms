@@ -48,6 +48,7 @@ import {
   OnboardingCase,
   OnboardingAuditEvent,
   ModuleMockInterview,
+  MockInterviewSlot,
   StudentDashboardProfile,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
@@ -260,6 +261,9 @@ class InstituteDataStore {
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
         if (Array.isArray((snapshot as any).moduleMockInterviews)) {
           this.moduleMockInterviews = (snapshot as any).moduleMockInterviews;
+        }
+        if (Array.isArray((snapshot as any).mockInterviewSlots)) {
+          this.mockInterviewSlots = (snapshot as any).mockInterviewSlots;
         }
         if (Array.isArray((snapshot as any).studentDashboardProfiles)) {
           this.studentDashboardProfiles = (snapshot as any).studentDashboardProfiles;
@@ -3403,6 +3407,7 @@ class InstituteDataStore {
   ];
 
   public moduleMockInterviews: ModuleMockInterview[] = [];
+  public mockInterviewSlots: MockInterviewSlot[] = [];
   public studentDashboardProfiles: StudentDashboardProfile[] = [];
 
   public onboardingCases: OnboardingCase[] = [

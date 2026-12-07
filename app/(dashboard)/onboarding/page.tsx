@@ -73,6 +73,7 @@ import {
 } from '@/lib/services/onboarding-client';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { Skeleton } from '@/components/ui/skeleton';
 import { usePagination } from '@/lib/hooks/use-pagination';
 
 export default function OnboardingPage() {
@@ -94,6 +95,8 @@ export default function OnboardingPage() {
   const [courseFilter, setCourseFilter] = React.useState<string>('All');
   const [staffFilter, setStaffFilter] = React.useState<string>('All');
   const [isLoading, setIsLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const hasLoadedOnceRef = React.useRef(false);
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
@@ -154,6 +157,11 @@ export default function OnboardingPage() {
 
   const loadData = React.useCallback(async () => {
     setPageErrorMsg(null);
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
       const params = new URLSearchParams({ includeKpis: 'true' });
       if (search.trim()) params.set('search', search.trim());
@@ -197,7 +205,9 @@ export default function OnboardingPage() {
     } catch (err: any) {
       setPageErrorMsg(err?.message || 'Failed to load onboarding cases from database.');
     } finally {
+      hasLoadedOnceRef.current = true;
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   }, [currentUserProfile, search, statusFilter, courseFilter, staffFilter, isAdmin]);
 
@@ -484,6 +494,23 @@ export default function OnboardingPage() {
             >
               {getRoleLabel(currentUserProfile.role)}
             </Badge>
+            {isLoading ? (
+              <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+            ) : (
+              <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                {cases.length} Cases
+              </Badge>
+            )}
+            {isRefreshing && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+              >
+                <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+                <span>Refreshing...</span>
+              </span>
+            )}
           </div>
         </div>
 
@@ -517,10 +544,11 @@ export default function OnboardingPage() {
             variant="outline"
             size="sm"
             onClick={loadData}
+            disabled={isLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
-            <span>Refresh</span>
+            <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${(isLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
           <Link href="/admissions">
             <Button variant="sap" size="sm" className="text-xs flex items-center space-x-1">
@@ -602,6 +630,17 @@ export default function OnboardingPage() {
       )}
 
       {/* KPI Cards */}
+      {isLoading ? (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="border-slate-200 p-3 animate-pulse space-y-2">
+              <div className="h-3 w-20 bg-slate-200 rounded" />
+              <div className="h-7 w-10 bg-slate-200 rounded" />
+              <div className="h-2.5 w-24 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <Card className="border-slate-200">
           <CardContent className="p-3">
@@ -681,6 +720,7 @@ export default function OnboardingPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* View Switcher (Admin / Super Admin) */}
       {isAdmin && (
@@ -817,7 +857,21 @@ export default function OnboardingPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {cases.length === 0 ? (
+                    {isLoading ? (
+                      Array.from({ length: 6 }).map((_, i) => (
+                        <tr key={i} className="animate-pulse">
+                          <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded mb-1" /><div className="h-2.5 w-20 bg-slate-100 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-3 w-20 bg-slate-200 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                          <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                          <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                          <td className="px-4 py-3 text-right"><div className="h-7 w-16 bg-slate-200 rounded ml-auto" /></td>
+                        </tr>
+                      ))
+                    ) : cases.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                           No onboarding cases match your current filters.

@@ -1948,6 +1948,27 @@ export interface StudentDashboardProfile {
   updated_at: string;
 }
 
+export type MockInterviewSlotStatus = 'Available' | 'Booked' | 'Completed' | 'Cancelled';
+
+export interface MockInterviewSlot {
+  id: string;
+  tenant_id?: string;
+  consultant_id: string;
+  consultant_name?: string | null;
+  course_id?: string | null;
+  module_id?: string | null;
+  mock_topic: string;
+  slot_date: string;
+  slot_time: string;
+  status: MockInterviewSlotStatus;
+  booked_student_id?: string | null;
+  booked_student_name?: string | null;
+  booked_at?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 

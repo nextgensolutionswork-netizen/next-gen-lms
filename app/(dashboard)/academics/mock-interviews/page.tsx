@@ -29,6 +29,7 @@ import {
   DEFAULT_RUBRIC_SCORES,
   MockRubricFields,
 } from '@/components/academics/mock-rubric-fields';
+import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
 import type {
   Batch,
   Course,
@@ -308,10 +309,42 @@ export default function ModuleMockInterviewsPage() {
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-xl font-bold text-slate-900">Module Mock Interviews</h1>
+          {!loading && (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {rosterRows.length} Students
+            </Badge>
+          )}
+          {refreshing && !loading && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
+          {(selectedCourseId || selectedBatchId || selectedModuleId || statusFilter !== 'All' || search) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSelectedCourseId('');
+                setSelectedBatchId('');
+                setSelectedModuleId('');
+                setStatusFilter('All');
+                setSearch('');
+              }}
+              className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Reset Filters
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -320,12 +353,22 @@ export default function ModuleMockInterviewsPage() {
             className="text-xs"
           >
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
+            {refreshing ? 'Refreshing' : 'Refresh'}
           </Button>
         </div>
       </div>
 
       {/* KPI Strip */}
+      {loading ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-2">
+              <div className="h-3 w-24 bg-slate-200 rounded" />
+              <div className="h-7 w-12 bg-slate-200 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4 flex items-center justify-between">
@@ -372,6 +415,7 @@ export default function ModuleMockInterviewsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Filters */}
       <Card>
@@ -457,6 +501,13 @@ export default function ModuleMockInterviewsPage() {
         </CardContent>
       </Card>
 
+      {/* Consultant Slot Timings & Mock Topics */}
+      <MockInterviewSlotsCard
+        mode="staff"
+        courseId={selectedCourseId || undefined}
+        modules={filteredModules}
+      />
+
       {/* Student Roster & Evaluation Table */}
       <Card>
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
@@ -472,7 +523,24 @@ export default function ModuleMockInterviewsPage() {
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <div className="p-8 text-center text-xs text-slate-500">Loading mock interview records...</div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <tbody className="divide-y divide-slate-100">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded mb-1" /><div className="h-2.5 w-20 bg-slate-100 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-12 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-10 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-36 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3 text-right"><div className="h-7 w-20 bg-slate-200 rounded ml-auto" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : rosterRows.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">
               No students match the selected course, batch, module, or status filters.

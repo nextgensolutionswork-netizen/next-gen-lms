@@ -21,6 +21,7 @@ import {
   Landmark,
   Receipt,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Vendor } from '@/types';
@@ -69,6 +71,8 @@ export default function VendorsPage() {
   const [vendors, setVendors] = React.useState<Vendor[]>(() => store.vendors || []);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Active' | 'Archived'>('Active');
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isAddModal, setIsAddModal] = React.useState(false);
   const [editingVendor, setEditingVendor] = React.useState<Vendor | null>(null);
 
@@ -153,6 +157,17 @@ export default function VendorsPage() {
     }
     setVendors(list);
   }, [search, statusFilter]);
+
+  React.useEffect(() => {
+    refreshList();
+    setIsInitialLoading(false);
+  }, [refreshList]);
+
+  const handleManualRefresh = () => {
+    setIsRefreshing(true);
+    refreshList();
+    setTimeout(() => setIsRefreshing(false), 200);
+  };
 
   // vendors list is synchronized on interaction and sync
 
@@ -363,23 +378,53 @@ export default function VendorsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Vendor Management</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {vendors.length} Vendors
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        {canManageVendors && (
+        <div className="flex items-center gap-2">
           <Button
-            variant="sap"
+            type="button"
+            variant="outline"
             size="sm"
-            onClick={() => {
-              resetForm();
-              setIsAddModal(true);
-            }}
+            onClick={handleManualRefresh}
+            disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <Plus className="h-4 w-4" />
-            <span>New Vendor</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-        )}
+          {canManageVendors && (
+            <Button
+              variant="sap"
+              size="sm"
+              onClick={() => {
+                resetForm();
+                setIsAddModal(true);
+              }}
+              className="text-xs flex items-center space-x-1"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Vendor</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card className="p-4 shadow-xs">
@@ -417,7 +462,20 @@ export default function VendorsPage() {
         </div>
       </Card>
 
-      {vendors.length === 0 ? (
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-5 animate-pulse space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="h-4 w-40 bg-slate-200 rounded" />
+                <div className="h-5 w-16 bg-slate-200 rounded-full" />
+              </div>
+              <div className="h-3 w-32 bg-slate-100 rounded" />
+              <div className="h-3 w-52 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : vendors.length === 0 ? (
         <Card className="shadow-xs">
           <CardContent className="py-12 text-center text-slate-400">
             <Building2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-400" />

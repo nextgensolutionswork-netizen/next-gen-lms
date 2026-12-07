@@ -18,11 +18,13 @@ import {
   Ban,
   AlertCircle,
   CheckCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -66,10 +68,27 @@ export default function ReceiptsListPage() {
   const [voidError, setVoidError] = React.useState<string | null>(null);
   const [voidSuccessMsg, setVoidSuccessMsg] = React.useState<string | null>(null);
 
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const hasLoadedOnceRef = React.useRef(false);
+
   const refreshList = React.useCallback(async () => {
-    try { await paymentWorkflowClient.refreshReceipts(); } catch (error: any) { setVoidError(error.message); return; }
-    store.reconcileDualLedgers();
-    setReceipts([...(store.receipts || [])]);
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsInitialLoading(true);
+    }
+    try {
+      await paymentWorkflowClient.refreshReceipts();
+      store.reconcileDualLedgers();
+      setReceipts([...(store.receipts || [])]);
+    } catch (error: any) {
+      setVoidError(error.message);
+    } finally {
+      hasLoadedOnceRef.current = true;
+      setIsInitialLoading(false);
+      setIsRefreshing(false);
+    }
   }, []);
 
   React.useEffect(() => {
@@ -217,10 +236,38 @@ export default function ReceiptsListPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Signed Official Receipts Registry
             </h1>
+            {isInitialLoading ? (
+              <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+            ) : (
+              <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                {filteredReceipts.length} Receipts
+              </Badge>
+            )}
+            {isRefreshing && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+              >
+                <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+                <span>Refreshing...</span>
+              </span>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshList()}
+            disabled={isInitialLoading || isRefreshing}
+            className="text-xs flex items-center space-x-1"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -259,6 +306,17 @@ export default function ReceiptsListPage() {
       )}
 
       {/* KPI Cards */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-2">
+              <div className="h-3 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-20 bg-slate-200 rounded" />
+              <div className="h-3 w-36 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-l-4 border-l-blue-600 shadow-xs">
           <CardContent className="p-4">
@@ -286,19 +344,37 @@ export default function ReceiptsListPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Search Bar */}
       <Card className="p-4 shadow-xs">
-        <div className="relative w-full sm:w-96">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search by receipt #, student name, admission #, or course..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-          />
+        {isInitialLoading ? (
+          <div className="h-8 w-full sm:w-96 bg-slate-200 rounded-lg animate-pulse" />
+        ) : (
+        <div className="flex items-center justify-between gap-2">
+          <div className="relative w-full sm:w-96">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search by receipt #, student name, admission #, or course..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+            />
+          </div>
+          {search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSearch('')}
+              className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            >
+              Reset
+            </Button>
+          )}
         </div>
+        )}
       </Card>
 
       {/* Receipts Table */}
@@ -321,7 +397,22 @@ export default function ReceiptsListPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredReceipts.length === 0 ? (
+                {isInitialLoading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-16 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-14 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-16 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                      <td className="px-4 py-3 text-right"><div className="h-7 w-20 bg-slate-200 rounded ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : filteredReceipts.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="px-4 py-14 text-center">
                       <div className="max-w-md mx-auto space-y-3">

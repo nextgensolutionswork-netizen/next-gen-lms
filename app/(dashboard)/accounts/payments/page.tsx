@@ -34,10 +34,12 @@ import {
   Layers,
   ArrowRight,
   ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -187,11 +189,28 @@ export default function PaymentsPage() {
     : Math.max(0, Number((currentOutstanding - safeAmount(amount)).toFixed(2)));
   const isFullPayment = isAddonPaymentCategory || (Boolean(selectedFee) && remainingOutstandingAfterPayment <= 0);
 
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const hasLoadedOnceRef = React.useRef(false);
+
   const loadData = async () => {
-    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setErrorMessage(error.message); return; }
-    store.reconcileDualLedgers();
-    setPayments([...(store.payments || [])]);
-    setStudentPayments([...(store.studentPayments || [])]);
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsInitialLoading(true);
+    }
+    try {
+      await paymentWorkflowClient.refresh();
+      store.reconcileDualLedgers();
+      setPayments([...(store.payments || [])]);
+      setStudentPayments([...(store.studentPayments || [])]);
+    } catch (error: any) {
+      setErrorMessage(error.message);
+    } finally {
+      hasLoadedOnceRef.current = true;
+      setIsInitialLoading(false);
+      setIsRefreshing(false);
+    }
   };
 
   const isUrlAmountApplied = React.useRef(false);
@@ -657,10 +676,38 @@ export default function PaymentsPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Fee Payments & Verification Desk
             </h1>
+            {isInitialLoading ? (
+              <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+            ) : (
+              <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                {filteredStudentPayments.length} Records
+              </Badge>
+            )}
+            {isRefreshing && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+              >
+                <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+                <span>Refreshing...</span>
+              </span>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadData()}
+            disabled={isInitialLoading || isRefreshing}
+            className="text-xs flex items-center space-x-1.5"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+          </Button>
           {/* Authenticated User Session Badge */}
           <div className="flex items-center space-x-2 bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
             <span className="text-slate-500 font-medium">Session:</span>
@@ -701,6 +748,17 @@ export default function PaymentsPage() {
       </div>
 
       {/* KPI Cards */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-2">
+              <div className="h-3 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-20 bg-slate-200 rounded" />
+              <div className="h-3 w-36 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Link href="/accounts/approvals?desk=payments" className="block hover:opacity-95 transition-opacity">
           <Card className="border-l-4 border-l-amber-500 shadow-xs cursor-pointer h-full">
@@ -746,6 +804,7 @@ export default function PaymentsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {successReceiptId && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
@@ -763,6 +822,15 @@ export default function PaymentsPage() {
 
       {/* Shared Search Toolbar */}
       <Card className="p-4 shadow-xs">
+        {isInitialLoading ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-pulse">
+            <div className="h-8 w-full sm:w-96 bg-slate-200 rounded-lg" />
+            <div className="flex gap-2">
+              <div className="h-8 w-40 bg-slate-200 rounded-lg" />
+              <div className="h-8 w-36 bg-slate-200 rounded-lg" />
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative w-full sm:w-96">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -787,8 +855,24 @@ export default function PaymentsPage() {
               <option value="REJOINING_FEE">Rejoining Fee</option>
             </select>
             <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+            {(search || feeCategoryFilter !== 'ALL' || instituteFilter !== 'All') && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch('');
+                  setFeeCategoryFilter('ALL');
+                  setInstituteFilter('All');
+                }}
+                className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+              >
+                Reset
+              </Button>
+            )}
           </div>
         </div>
+        )}
       </Card>
 
       {/* View Switcher Tabs */}
@@ -848,7 +932,22 @@ export default function PaymentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStudentPayments.length === 0 ? (
+                  {isInitialLoading ? (
+                    Array.from({ length: 6 }).map((_, i) => (
+                      <tr key={i} className="animate-pulse">
+                        <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded mb-1" /><div className="h-2.5 w-20 bg-slate-100 rounded" /></td>
+                        <td className="px-4 py-3"><div className="h-5 w-24 bg-slate-200 rounded-full" /></td>
+                        <td className="px-4 py-3 text-right"><div className="h-3.5 w-16 bg-slate-200 rounded ml-auto" /></td>
+                        <td className="px-4 py-3"><div className="h-3.5 w-14 bg-slate-200 rounded" /></td>
+                        <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                        <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                        <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                        <td className="px-4 py-3"><div className="h-5 w-24 bg-slate-200 rounded-full" /></td>
+                        <td className="px-4 py-3 text-right"><div className="h-3.5 w-20 bg-slate-200 rounded ml-auto" /></td>
+                        <td className="px-4 py-3 text-center"><div className="h-7 w-20 bg-slate-200 rounded mx-auto" /></td>
+                      </tr>
+                    ))
+                  ) : filteredStudentPayments.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="px-4 py-8 text-center text-slate-400">
                         No centralized payment records match your filter criteria.

@@ -28,12 +28,14 @@ import {
   MessageSquare,
   Sparkles,
   ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -99,6 +101,8 @@ export default function FollowupsPage() {
   const [isAddingNote, setIsAddingNote] = React.useState(false);
 
   const [todayStr] = React.useState(getTodayDateString);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   const getUrgency = React.useCallback((lead: Lead): 'overdue' | 'today' | 'upcoming' | 'unscheduled' => {
     if (!lead.follow_up_date) return 'unscheduled';
@@ -108,8 +112,22 @@ export default function FollowupsPage() {
     return 'upcoming';
   }, [todayStr]);
 
+  const hasLoadedOnceRef = React.useRef(false);
   const refreshLeads = React.useCallback(async () => {
-    try { setSnapshot({ owner: user?.id, rows: await getLeads() }); } catch { setSnapshot({ owner: user?.id, rows: [] }); }
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsInitialLoading(true);
+    }
+    try {
+      setSnapshot({ owner: user?.id, rows: await getLeads() });
+    } catch {
+      setSnapshot({ owner: user?.id, rows: [] });
+    } finally {
+      hasLoadedOnceRef.current = true;
+      setIsInitialLoading(false);
+      setIsRefreshing(false);
+    }
   }, [user]);
   React.useEffect(() => {
     void (async () => {
@@ -478,10 +496,38 @@ export default function FollowupsPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Follow-ups & Demo Calendar</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-28 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {filteredFollowups.length} Follow-ups
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshLeads()}
+            disabled={isInitialLoading || isRefreshing}
+            className="text-xs flex items-center space-x-1.5"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+          </Button>
           {/* View mode toggle: Cards, Timeline, Calendar */}
           <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
             <button
@@ -531,6 +577,17 @@ export default function FollowupsPage() {
       </div>
 
       {/* KPI Cards */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-3.5 animate-pulse space-y-2">
+              <div className="h-3 w-24 bg-slate-200 rounded" />
+              <div className="h-7 w-12 bg-slate-200 rounded" />
+              <div className="h-2.5 w-28 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Card className="p-3.5 bg-blue-50/50 border-blue-200">
           <div className="flex items-center justify-between">
@@ -574,9 +631,20 @@ export default function FollowupsPage() {
           <span className="text-[10px] text-emerald-700">Live faculty demos</span>
         </Card>
       </div>
+      )}
 
       {/* Filter and Search Bar */}
-      <Card className="p-4 space-y-3">
+      <Card className="p-3.5 space-y-3">
+        {isInitialLoading ? (
+          <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between animate-pulse">
+            <div className="h-8 w-full sm:w-80 bg-slate-200 rounded-lg" />
+            <div className="flex gap-2">
+              <div className="h-7 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-32 bg-slate-200 rounded" />
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -625,7 +693,8 @@ export default function FollowupsPage() {
         </div>
 
         {/* Urgency Filter Pills */}
-        <div className="flex items-center space-x-2 overflow-x-auto pt-1 border-t border-slate-100">
+        <div className="flex items-center justify-between gap-2 overflow-x-auto pt-1 border-t border-slate-100">
+          <div className="flex items-center space-x-2">
           <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Schedule:</span>
           {(['All', 'Due Today', 'Overdue', 'Upcoming', 'Unscheduled'] as UrgencyFilter[]).map((uf) => {
             const isActive = urgencyFilter === uf;
@@ -643,11 +712,47 @@ export default function FollowupsPage() {
               </button>
             );
           })}
+          </div>
+          {(search || urgencyFilter !== 'All' || stageFilter !== 'All' || counsellorFilter !== 'All') && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setUrgencyFilter('All');
+                setStageFilter('All');
+                setCounsellorFilter('All');
+              }}
+              className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 shrink-0"
+            >
+              Reset
+            </Button>
+          )}
         </div>
+        </>
+        )}
       </Card>
 
       {/* Main View Display */}
-      {viewMode === 'calendar' ? (
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="h-4 w-32 bg-slate-200 rounded" />
+                <div className="h-5 w-20 bg-slate-200 rounded-full" />
+              </div>
+              <div className="h-3 w-44 bg-slate-100 rounded" />
+              <div className="h-3 w-36 bg-slate-100 rounded" />
+              <div className="flex gap-2 pt-2">
+                <div className="h-7 w-24 bg-slate-200 rounded" />
+                <div className="h-7 w-24 bg-slate-200 rounded" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : viewMode === 'calendar' ? (
         /* Calendar View */
         <Card className="p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">

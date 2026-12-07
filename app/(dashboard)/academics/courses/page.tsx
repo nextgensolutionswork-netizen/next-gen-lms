@@ -29,6 +29,7 @@ import {
   Send,
   FileCheck,
   Paperclip,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
@@ -37,6 +38,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { store } from '@/lib/services/data-store';
 import { Course, CourseModule, Lesson, LessonType } from '@/types';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -62,9 +64,16 @@ export default function CoursesPage() {
   const [courses, setCourses] = React.useState<Course[]>(store.courses);
   const [selectedCourseId, setSelectedCourseId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const hasLoadedOnceRef = React.useRef(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const fetchCourses = React.useCallback(async () => {
+    if (hasLoadedOnceRef.current) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
       const data = await getCourses();
       setCourses(data);
@@ -73,7 +82,9 @@ export default function CoursesPage() {
       setError(err?.message || 'Failed to load courses. Please try again.');
       setCourses([...store.courses]);
     } finally {
+      hasLoadedOnceRef.current = true;
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   }, []);
 
@@ -490,22 +501,52 @@ export default function CoursesPage() {
     <div className="space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             SAP Course & Curriculum LMS
           </h1>
+          {isLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {allowedCourses.length} Courses
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        {canCreateCourse && (
+        <div className="flex items-center gap-2">
           <Button
-            variant="sap"
+            type="button"
+            variant="outline"
             size="sm"
-            onClick={openAddCourseModal}
-            className="flex items-center space-x-1 text-xs"
+            onClick={() => void fetchCourses()}
+            disabled={isLoading || isRefreshing}
+            className="flex items-center space-x-1.5 text-xs"
           >
-            <Plus className="h-4 w-4" />
-            <span>New SAP Course</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${(isLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-        )}
+          {canCreateCourse && (
+            <Button
+              variant="sap"
+              size="sm"
+              onClick={openAddCourseModal}
+              className="flex items-center space-x-1 text-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New SAP Course</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Role Scoping Notice for Trainers */}
@@ -539,8 +580,21 @@ export default function CoursesPage() {
         </div>
       )}
       {isLoading && (
-        <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl">
-          Loading course catalog and curriculum data...
+        <div className="space-y-4 animate-pulse">
+          <div className="flex gap-2 overflow-x-auto">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-9 w-40 bg-slate-200 rounded-lg shrink-0" />
+            ))}
+          </div>
+          <Card className="p-5 space-y-3">
+            <div className="h-5 w-64 bg-slate-200 rounded" />
+            <div className="h-3.5 w-full max-w-xl bg-slate-100 rounded" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-24 bg-slate-100 rounded-lg border border-slate-200" />
+              ))}
+            </div>
+          </Card>
         </div>
       )}
 

@@ -24,6 +24,7 @@ import {
 } from '@/lib/services/consultant-service';
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
+import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
 import type {
   CourseModule,
   ModuleMockInterview,
@@ -968,6 +969,13 @@ export function StudentDashboardHub({
       {/* TAB 5: MOCK INTERVIEW */}
       {activeTab === 'mock_interview' && (
         <div className="space-y-4">
+          <MockInterviewSlotsCard
+            mode={mode}
+            studentId={student.id}
+            courseId={student.course_id}
+            modules={sortedModules}
+            maxMocksReached={mockInterviews.length >= 10}
+          />
           {mode === 'staff' && (
             <StudentMockInterviewsCard
               studentId={student.id}

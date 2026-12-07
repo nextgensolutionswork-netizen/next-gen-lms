@@ -18,6 +18,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { formatINR, exportToCSV } from '@/lib/utils/formatters';
@@ -54,8 +55,14 @@ export default function FinanceReportsPage() {
   const [customEnd, setCustomEnd] = React.useState(new Date().toISOString().slice(0, 10));
   const [refreshTick, setRefreshTick] = React.useState(0);
 
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
   React.useEffect(() => {
-    if (!canAccessReports) return;
+    if (!canAccessReports) {
+      setIsInitialLoading(false);
+      return;
+    }
     paymentWorkflowClient
       .refresh()
       .then(() => {
@@ -64,6 +71,9 @@ export default function FinanceReportsPage() {
       })
       .catch(() => {
         store.reconcileDualLedgers();
+      })
+      .finally(() => {
+        setIsInitialLoading(false);
       });
   }, [canAccessReports]);
 
@@ -71,9 +81,14 @@ export default function FinanceReportsPage() {
     store.reconcileDualLedgers();
   }, [refreshTick]);
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await paymentWorkflowClient.refresh();
+    } catch {}
     store.reconcileDualLedgers();
     setRefreshTick((t) => t + 1);
+    setIsRefreshing(false);
   };
 
   const isDateInRange = (dateStr?: string, start?: string, end?: string): boolean => {
@@ -236,19 +251,30 @@ export default function FinanceReportsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Financial Intelligence & Analytics</h1>
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Syncing...</span>
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={handleRefresh}
+            onClick={() => void handleRefresh()}
+            disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
             title="Refresh Data & Reconcile Dual Ledgers"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Sync</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Syncing' : 'Sync'}</span>
           </Button>
           <Button
             variant="outline"
@@ -345,6 +371,17 @@ export default function FinanceReportsPage() {
       </Card>
 
       {/* Financial KPI Cards */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-4 animate-pulse space-y-2">
+              <div className="h-3 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-24 bg-slate-200 rounded" />
+              <div className="h-3 w-36 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-l-4 border-l-[#0A6ED1]">
           <CardContent className="p-4">
@@ -384,6 +421,7 @@ export default function FinanceReportsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* SAP Server & Add-On Fee Collections Breakdown */}
       <Card>

@@ -17,12 +17,14 @@ import {
   UserCheck,
   ChevronLeft,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { ClassSession } from '@/types';
@@ -42,6 +44,12 @@ import {
 export default function SchedulePage() {
   const { user, role, hasPermission } = useAuth();
   const [sessions, setSessions] = React.useState<ClassSession[]>(store.classSessions);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    setIsInitialLoading(false);
+  }, []);
   const [view, setView] = React.useState<'day' | 'week' | 'month' | 'all'>('month');
   const [selectedBatchFilter, setSelectedBatchFilter] = React.useState<string>('all');
   const [selectedReferenceDate, setSelectedReferenceDate] = React.useState(() =>
@@ -349,25 +357,59 @@ export default function SchedulePage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             {isStudent ? 'My Class Timetable' : 'Class Schedule & Timetable'}
           </h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {filteredSessions.length} Sessions
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        {canSchedule && (
+        <div className="flex items-center gap-2">
           <Button
-            variant="sap"
+            type="button"
+            variant="outline"
             size="sm"
             onClick={() => {
-              setDate(selectedReferenceDate);
-              setIsAddModal(true);
+              setIsRefreshing(true);
+              refreshList();
+              setTimeout(() => setIsRefreshing(false), 200);
             }}
+            disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <Plus className="h-4 w-4" />
-            <span>Schedule Session</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-        )}
+          {canSchedule && (
+            <Button
+              variant="sap"
+              size="sm"
+              onClick={() => {
+                setDate(selectedReferenceDate);
+                setIsAddModal(true);
+              }}
+              className="text-xs flex items-center space-x-1"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Schedule Session</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Timetable Navigation & View Toolbar */}

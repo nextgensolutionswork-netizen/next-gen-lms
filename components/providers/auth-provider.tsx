@@ -121,9 +121,9 @@ export function getAvatarUrl(user: UserProfile | null): string {
 
 export async function setAuthCookie(user: UserProfile) {
   if (!user) return;
-  // Production cookies belong to the server. Rewriting the payload here would
-  // invalidate its HttpOnly HMAC signature during hydration or auth events.
-  if (process.env.NODE_ENV === 'production') {
+  // Server-managed cookies (production & development) belong to /api/auth/login.
+  // Rewriting the payload here would invalidate its HttpOnly HMAC signature during hydration or auth events.
+  if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'development') {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(AUTH_COOKIE_NAME, JSON.stringify(user));
     }
@@ -385,7 +385,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
 
     try {
-      if (process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') {
+      if (
+        (process.env.NODE_ENV === 'production' ||
+          process.env.NODE_ENV === 'development' ||
+          process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') &&
+        typeof window !== 'undefined'
+      ) {
         const target = redirectTo || new URLSearchParams(window.location.search).get('redirectTo');
         const response = await fetch('/api/auth/login', {
           method: 'POST',
@@ -490,7 +495,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     setIsLoading(true);
     try {
-      if (process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') {
+      if (
+        (process.env.NODE_ENV === 'production' ||
+          process.env.NODE_ENV === 'development' ||
+          process.env.NEXT_PUBLIC_ISOLATED_QA_AUTH === 'true') &&
+        typeof window !== 'undefined'
+      ) {
         await fetch('/api/auth/logout', {
           method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' },
         });

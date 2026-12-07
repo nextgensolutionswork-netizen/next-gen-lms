@@ -17,6 +17,7 @@ import {
   RotateCcw,
   ListPlus,
   Filter,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
@@ -25,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Quiz, QuizQuestion, QuizAttempt } from '@/types';
@@ -47,6 +49,12 @@ export default function AssessmentsPage() {
   const [quizzes, setQuizzes] = React.useState<Quiz[]>(store.quizzes);
   const [quizQuestions, setQuizQuestions] = React.useState<QuizQuestion[]>(store.quizQuestions);
   const [attempts, setAttempts] = React.useState<QuizAttempt[]>(store.quizAttempts);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    setIsInitialLoading(false);
+  }, []);
 
   const isStudent = role === 'student';
   const isTrainer = role === 'trainer';
@@ -398,20 +406,56 @@ export default function AssessmentsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Assessments & Certification Exams</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-28 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {visibleQuizzes.length} Assessments
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        {canManage && (
+        <div className="flex items-center gap-2">
           <Button
-            variant="sap"
+            type="button"
+            variant="outline"
             size="sm"
-            onClick={() => setIsAddQuizModal(true)}
+            onClick={() => {
+              setIsRefreshing(true);
+              setQuizzes([...store.quizzes]);
+              setQuizQuestions([...store.quizQuestions]);
+              setAttempts([...store.quizAttempts]);
+              setTimeout(() => setIsRefreshing(false), 200);
+            }}
+            disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <Plus className="h-4 w-4" />
-            <span>New Assessment</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-        )}
+          {canManage && (
+            <Button
+              variant="sap"
+              size="sm"
+              onClick={() => setIsAddQuizModal(true)}
+              className="text-xs flex items-center space-x-1"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Assessment</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {isTrainer && (
@@ -446,7 +490,17 @@ export default function AssessmentsPage() {
       )}
 
       {/* Quizzes List Cards */}
-      {visibleQuizzes.length === 0 ? (
+      {isInitialLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="p-5 animate-pulse space-y-3">
+              <div className="h-4 w-44 bg-slate-200 rounded" />
+              <div className="h-3 w-32 bg-slate-100 rounded" />
+              <div className="h-12 w-full bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : visibleQuizzes.length === 0 ? (
         <Card className="p-12 text-center border-dashed">
           <HelpCircle className="h-12 w-12 text-slate-300 mx-auto mb-3" />
           <h3 className="font-semibold text-slate-700 text-sm">No assessments available</h3>

@@ -13,6 +13,7 @@ import {
   Download,
   ShieldAlert,
   Flag,
+  RefreshCw,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
@@ -20,6 +21,7 @@ import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { store } from '@/lib/services/data-store';
 import { Certificate } from '@/types';
 import {
@@ -33,6 +35,12 @@ import { useAuth } from '@/components/providers/auth-provider';
 export default function CertificatesPage() {
   const { user, role, hasPermission } = useAuth();
   const [certificates, setCertificates] = React.useState<Certificate[]>(store.certificates || []);
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    setIsInitialLoading(false);
+  }, []);
   const { page, pageSize, setPage, setPageSize } = usePagination();
   const pagedCertificates = React.useMemo(
     () => paginateItems(certificates, page, pageSize),
@@ -131,34 +139,68 @@ export default function CertificatesPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Course Completion Certificates</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-28 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {certificates.length} Certificates
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
-        {canIssueCertificate && (
+        <div className="flex items-center gap-2">
           <Button
-            variant="sap"
+            type="button"
+            variant="outline"
             size="sm"
             onClick={() => {
-              setReasons([]);
-              setIssuedSuccess(null);
-              const students = store.students || [];
-              const courses = store.courses || [];
-              if (students.length > 0) {
-                const currentOrFirst = students.find((s) => s.id === studentId) || students[0];
-                setStudentId(currentOrFirst.id);
-                setCourseId(currentOrFirst.course_id || (courses.find((c) => c.id === courseId)?.id) || courses[0]?.id || '');
-              } else {
-                setStudentId('');
-                setCourseId('');
-              }
-              setIsGenerateModal(true);
+              setIsRefreshing(true);
+              setCertificates([...(store.certificates || [])]);
+              setTimeout(() => setIsRefreshing(false), 200);
             }}
+            disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <Plus className="h-4 w-4" />
-            <span>Issue Certificate</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-        )}
+          {canIssueCertificate && (
+            <Button
+              variant="sap"
+              size="sm"
+              onClick={() => {
+                setReasons([]);
+                setIssuedSuccess(null);
+                const students = store.students || [];
+                const courses = store.courses || [];
+                if (students.length > 0) {
+                  const currentOrFirst = students.find((s) => s.id === studentId) || students[0];
+                  setStudentId(currentOrFirst.id);
+                  setCourseId(currentOrFirst.course_id || (courses.find((c) => c.id === courseId)?.id) || courses[0]?.id || '');
+                } else {
+                  setStudentId('');
+                  setCourseId('');
+                }
+                setIsGenerateModal(true);
+              }}
+              className="text-xs flex items-center space-x-1"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Issue Certificate</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Criteria Requirement Box */}
@@ -211,7 +253,21 @@ export default function CertificatesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {certificates.length === 0 ? (
+              {isInitialLoading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-12 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-12 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
+                    <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded" /></td>
+                    <td className="px-4 py-3 text-right"><div className="h-7 w-20 bg-slate-200 rounded ml-auto" /></td>
+                  </tr>
+                ))
+              ) : certificates.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
                     <Award className="h-8 w-8 mx-auto text-slate-300 mb-2" />
