@@ -18,6 +18,7 @@ import Link from 'next/link';
 import {
   IndianRupee,
   CheckCircle2,
+  Loader2,
   XCircle,
   AlertTriangle,
   RotateCcw,
@@ -165,6 +166,9 @@ export default function FeeApprovalsPage() {
   // Sales Payment Update Modal state
   const [paymentUpdateModalOpen, setPaymentUpdateModalOpen] = React.useState(false);
   const [updatingPayment, setUpdatingPayment] = React.useState<StudentPaymentRecord | null>(null);
+  const [updateBusy, setUpdateBusy] = React.useState(false);
+  const updateBusyRef = React.useRef(false);
+  const verifyBusyRef = React.useRef(false);
   const [editAmount, setEditAmount] = React.useState<number>(0);
   const [editPaymentMode, setEditPaymentMode] = React.useState<PaymentMethod>('UPI');
   const [editDate, setEditDate] = React.useState<string>('');
@@ -466,8 +470,8 @@ export default function FeeApprovalsPage() {
     });
   }, [payments, activePaymentTab, paymentSearchQuery]);
 
-  const { page: feePage, pageSize: feePageSize, setPage: setFeePage, setPageSize: setFeePageSize, resetPage: resetFeePage } = usePagination({ paramPrefix: 'f_' });
-  const { page: payPage, pageSize: payPageSize, setPage: setPayPage, setPageSize: setPayPageSize, resetPage: resetPayPage } = usePagination({ paramPrefix: 'p_' });
+  const { page: feePage, pageSize: feePageSize, setPage: setFeePage, setPageSize: setFeePageSize, resetPage: resetFeePage } = usePagination({ paramPrefix: 'f_', defaultPageSize: 25 });
+  const { page: payPage, pageSize: payPageSize, setPage: setPayPage, setPageSize: setPayPageSize, resetPage: resetPayPage } = usePagination({ paramPrefix: 'p_', defaultPageSize: 25 });
   const isFirstFeeFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstFeeFilterRun.current) {
@@ -507,7 +511,7 @@ export default function FeeApprovalsPage() {
 
   // Payment Actions
   const handleVerifyPayment = async () => {
-    if (!selectedPayment || verificationBusy) return;
+    if (!selectedPayment || verificationBusy || verifyBusyRef.current) return;
     if (!user) {
       setActionError('You must be logged in to verify payments.');
       return;
@@ -517,6 +521,7 @@ export default function FeeApprovalsPage() {
       return;
     }
     setActionError(null);
+    verifyBusyRef.current = true;
     setVerificationBusy(true);
     setVerificationErrors({});
 
@@ -535,6 +540,7 @@ export default function FeeApprovalsPage() {
     }
     if (Object.keys(localErrors).length > 0) {
       setVerificationErrors(localErrors);
+      verifyBusyRef.current = false;
       setVerificationBusy(false);
       return;
     }
@@ -551,20 +557,26 @@ export default function FeeApprovalsPage() {
           bank_account_discrepancy_reason: isBankDiscrepancy ? bankDiscrepancyReason.trim() : undefined,
         }
       );
-      store.reconcileDualLedgers();
-      store.persist();
+      const targetId = selectedPayment.id;
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.id === verifiedPayment.id || p.id === targetId ? { ...p, ...verifiedPayment } : p
+        )
+      );
+      setFees([...(store.studentFees || [])]);
       const emailDelivery = verifiedPayment?.email_delivery;
+      if (emailDelivery) {
+        setEmailDeliveriesByPaymentId((prev) => ({
+          ...prev,
+          [verifiedPayment.id || targetId]: emailDelivery,
+        }));
+      }
       if (emailDelivery?.status === 'sent') {
         setActionSuccess('Payment verified & credited successfully. Official receipt generated and confirmation email sent to the student.');
         setEmailStatusNotice(null);
       } else {
-        setActionSuccess('Payment verified & credited successfully. Official receipt generated.');
-        const statusLabel = emailDelivery?.status || 'pending';
-        const detail = emailDelivery?.error_message ? ` (${emailDelivery.error_message})` : '';
-        setEmailStatusNotice({
-          type: 'warning',
-          message: `Confirmation email status: ${statusLabel}${detail}. The payment remains verified and you can retry from Approved & Cleared.`,
-        });
+        setActionSuccess('Payment verified & credited successfully. Official receipt generated. Confirmation email queued for background delivery.');
+        setEmailStatusNotice(null);
       }
       setPaymentVerifyModalOpen(false);
       setSelectedPayment(null);
@@ -575,11 +587,11 @@ export default function FeeApprovalsPage() {
       setVerifiedBankAccountId('');
       setVerifiedUpiDetails('');
       setBankDiscrepancyReason('');
-      loadData();
     } catch (err: any) {
       setVerificationErrors(err.fieldErrors || { general: err.message || 'Failed to verify payment.' });
       setActionError(err.message || 'Failed to verify payment.');
     } finally {
+      verifyBusyRef.current = false;
       setVerificationBusy(false);
     }
   };
@@ -685,7 +697,7 @@ export default function FeeApprovalsPage() {
 
   const handleUpdatePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (paymentProofUploading) return;
+    if (paymentProofUploading || updateBusy || updateBusyRef.current) return;
     if (!updatingPayment || !user) return;
 
     if (!editReason.trim()) {
@@ -704,9 +716,12 @@ export default function FeeApprovalsPage() {
     }
 
     setActionError(null);
+    updateBusyRef.current = true;
+    setUpdateBusy(true);
     try {
-      await paymentWorkflowClient.updatePayment(
-        updatingPayment.id,
+      const targetId = updatingPayment.id;
+      const updatedPayment = await paymentWorkflowClient.updatePayment(
+        targetId,
         {
           amount_paid: editAmount,
           payment_mode: editPaymentMode,
@@ -724,14 +739,19 @@ export default function FeeApprovalsPage() {
         user.id,
         role || 'counsellor'
       );
-      store.reconcileDualLedgers();
-      store.persist();
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.id === updatedPayment.id || p.id === targetId ? { ...p, ...updatedPayment } : p
+        )
+      );
       setActionSuccess(`Payment for ${updatingPayment.student_name} updated successfully! Status set to Pending Approval for accountant approval.`);
       setPaymentUpdateModalOpen(false);
       setUpdatingPayment(null);
-      loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to update payment.');
+    } finally {
+      updateBusyRef.current = false;
+      setUpdateBusy(false);
     }
   };
 
@@ -3230,8 +3250,17 @@ export default function FeeApprovalsPage() {
                   onClick={handleVerifyPayment}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white"
                 >
-                  <CheckCircle2 className="h-4 w-4 mr-1.5" />
-                  <span>Confirm & Approve Payment</span>
+                  {verificationBusy ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                      <span>Approving &amp; Issuing Receipt...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 mr-1.5" />
+                      <span>Confirm &amp; Approve Payment</span>
+                    </>
+                  )}
                 </Button>
               </div>
             </div>
@@ -3517,6 +3546,7 @@ export default function FeeApprovalsPage() {
                 variant="outline"
                 size="sm"
                 type="button"
+                disabled={updateBusy}
                 onClick={() => {
                   setPaymentUpdateModalOpen(false);
                   setUpdatingPayment(null);
@@ -3524,9 +3554,18 @@ export default function FeeApprovalsPage() {
               >
                 Cancel
               </Button>
-              <Button variant="sap" size="sm" type="submit">
-                <CheckCircle className="h-4 w-4 mr-1.5" />
-                <span>Save & Resubmit to Accountant</span>
+              <Button variant="sap" size="sm" type="submit" disabled={updateBusy || paymentProofUploading}>
+                {updateBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    <span>Saving &amp; Resubmitting...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="h-4 w-4 mr-1.5" />
+                    <span>Save &amp; Resubmit to Accountant</span>
+                  </>
+                )}
               </Button>
             </div>
           </form>

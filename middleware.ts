@@ -91,13 +91,81 @@ export async function middleware(request: NextRequest) {
   let userId: string | null = null;
   let isActiveUser: boolean = true;
 
-  // 4. Verify live Supabase session first if enabled
-  if (isSupabaseLive) {
+  // 4. Fast-path: Verify HMAC-SHA256 signed auth cookie first (<0.5ms CPU, zero network round-trips)
+  const rawHeaderCookie = request.headers.get('cookie')?.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${AUTH_COOKIE_NAME}=`))?.slice(AUTH_COOKIE_NAME.length + 1);
+  const authCookie = request.cookies.get(AUTH_COOKIE_NAME)?.value || (rawHeaderCookie ? decodeURIComponent(rawHeaderCookie) : undefined);
+  const sigCookie = request.cookies.get(AUTH_SIG_COOKIE_NAME)?.value;
+
+  if (authCookie) {
+    let isSignatureValid = false;
+    if (sigCookie) {
+      try {
+        if (rawHeaderCookie && await verifyAuthCookieSignature(rawHeaderCookie, sigCookie)) {
+          isSignatureValid = true;
+        } else if (await verifyAuthCookieSignature(authCookie, sigCookie)) {
+          isSignatureValid = true;
+        } else if (await verifyAuthCookieSignature(encodeURIComponent(authCookie), sigCookie)) {
+          isSignatureValid = true;
+        }
+      } catch (cookieSigErr) {
+        console.error('[Middleware] Auth cookie signature verification failed safely:', cookieSigErr);
+        isSignatureValid = false;
+      }
+    }
+
+    if (!isSignatureValid) {
+      isActiveUser = false;
+      userEmail = null;
+      userRole = null;
+      userId = null;
+      response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+      response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+    } else {
+      try {
+        const parsed = JSON.parse(decodeURIComponent(authCookie));
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.sig && parsed.payload) {
+            const isPayloadValid = await verifyAuthCookieSignature(JSON.stringify(parsed.payload), parsed.sig);
+            if (!isPayloadValid) {
+              isActiveUser = false;
+              userEmail = null;
+              userRole = null;
+              userId = null;
+              response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+              response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
+            } else {
+              const target = parsed.payload;
+              if (target.is_active === false) {
+                isActiveUser = false;
+              } else {
+                userEmail = target.email || null;
+                userRole = target.role || null;
+                userId = target.id || null;
+              }
+            }
+          } else {
+            const target = parsed.payload || parsed;
+            if (target.is_active === false) {
+              isActiveUser = false;
+            } else {
+              userEmail = target.email || null;
+              userRole = target.role || null;
+              userId = target.id || null;
+            }
+          }
+        }
+      } catch {
+        isActiveUser = false;
+      }
+    }
+  }
+
+  // 5. Fallback to live Supabase Auth only when no valid signed cookie was found
+  //    (and skip redundant middleware Supabase round-trips on /api/* routes, which authenticate directly)
+  if (!userId && !userEmail && isActiveUser && isSupabaseLive && !pathname.startsWith('/api/')) {
     try {
       const { data: { user }, error } = await supabase.auth.getUser();
-      if (error) {
-        // No live Supabase session cookie found or network error; fall through to signed cookie verification
-      } else if (user) {
+      if (!error && user) {
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('role, is_active')
@@ -118,83 +186,7 @@ export async function middleware(request: NextRequest) {
         }
       }
     } catch {
-      // Network/Supabase service error -> fallback to signed cookie check
-    }
-  }
-
-  // 5. If not authenticated via live session, verify HMAC-signed auth cookie (next_gen_auth_user)
-  if (!userId && !userEmail && isActiveUser) {
-    const rawHeaderCookie = request.headers.get('cookie')?.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${AUTH_COOKIE_NAME}=`))?.slice(AUTH_COOKIE_NAME.length + 1);
-    const authCookie = request.cookies.get(AUTH_COOKIE_NAME)?.value || (rawHeaderCookie ? decodeURIComponent(rawHeaderCookie) : undefined);
-    const sigCookie = request.cookies.get(AUTH_SIG_COOKIE_NAME)?.value;
-
-    if (authCookie) {
-      let isSignatureValid = false;
-      if (sigCookie) {
-        try {
-          if (rawHeaderCookie && await verifyAuthCookieSignature(rawHeaderCookie, sigCookie)) {
-            isSignatureValid = true;
-          } else if (await verifyAuthCookieSignature(authCookie, sigCookie)) {
-            isSignatureValid = true;
-          } else if (await verifyAuthCookieSignature(encodeURIComponent(authCookie), sigCookie)) {
-            isSignatureValid = true;
-          } else {
-            isSignatureValid = false;
-          }
-        } catch (cookieSigErr) {
-          console.error('[Middleware] Auth cookie signature verification failed safely:', cookieSigErr);
-          isSignatureValid = false;
-        }
-      }
-
-      if (!isSignatureValid) {
-        // Tampered cookie or missing signature: reject unverified cookie
-        isActiveUser = false;
-        userEmail = null;
-        userRole = null;
-        userId = null;
-        response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
-        response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
-      } else {
-        try {
-          const parsed = JSON.parse(decodeURIComponent(authCookie));
-          if (parsed && typeof parsed === 'object') {
-            if (parsed.sig && parsed.payload) {
-              const isPayloadValid = await verifyAuthCookieSignature(JSON.stringify(parsed.payload), parsed.sig);
-              if (!isPayloadValid) {
-                isActiveUser = false;
-                userEmail = null;
-                userRole = null;
-                userId = null;
-                response.cookies.set(AUTH_COOKIE_NAME, '', { maxAge: 0, path: '/' });
-                response.cookies.set(AUTH_SIG_COOKIE_NAME, '', { maxAge: 0, path: '/' });
-              } else {
-                const target = parsed.payload;
-                if (target.is_active === false) {
-                  isActiveUser = false;
-                } else {
-                  userEmail = target.email || null;
-                  userRole = target.role || null;
-                  userId = target.id || null;
-                }
-              }
-            } else {
-              // Direct payload without embedded signature, but outer signature was validated
-              const target = parsed.payload || parsed;
-              if (target.is_active === false) {
-                isActiveUser = false;
-              } else {
-                userEmail = target.email || null;
-                userRole = target.role || null;
-                userId = target.id || null;
-              }
-            }
-          }
-        } catch {
-          // Corrupt JSON in cookie -> unauthenticated
-          isActiveUser = false;
-        }
-      }
+      // Network/Supabase service error
     }
   }
 

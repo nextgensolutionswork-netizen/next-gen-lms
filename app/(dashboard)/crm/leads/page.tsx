@@ -125,7 +125,7 @@ export default function LeadsPage() {
   const [selectedTrainingMode, setSelectedTrainingMode] = React.useState<string>('All');
   const [selectedSource, setSelectedSource] = React.useState<string>('All');
   const [selectedInstituteFilter, setSelectedInstituteFilter] = React.useState<string>('All');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 25 });
   const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstFilterRun.current) {

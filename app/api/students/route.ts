@@ -31,6 +31,9 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status') || undefined;
     const instituteId = searchParams.get('institute_id') || undefined;
     const search = searchParams.get('search')?.trim().toLowerCase() || undefined;
+    const lean = searchParams.get('lean') === 'true';
+    const pageParam = searchParams.get('page');
+    const pageSizeParam = searchParams.get('page_size');
 
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
@@ -86,15 +89,27 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      return { students, snapshot };
+      const totalItems = students.length;
+      let pagination: { page: number; pageSize: number; totalItems: number; totalPages: number } | undefined;
+      if (pageParam !== null || pageSizeParam !== null) {
+        const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 25));
+        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
+        const startIndex = (page - 1) * pageSize;
+        students = students.slice(startIndex, startIndex + pageSize);
+        pagination = { page, pageSize, totalItems, totalPages };
+      }
+
+      return { students, pagination, snapshot: lean ? undefined : snapshot };
     }, true, true);
 
     return NextResponse.json(
       {
         success: true,
-        count: data.students.length,
+        count: data.pagination ? data.pagination.totalItems : data.students.length,
         students: data.students,
-        snapshot: data.snapshot,
+        ...(data.pagination ? { pagination: data.pagination } : {}),
+        ...(data.snapshot ? { snapshot: data.snapshot } : {}),
       },
       {
         headers: {

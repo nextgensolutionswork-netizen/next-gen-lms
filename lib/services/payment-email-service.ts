@@ -617,6 +617,83 @@ async function saveDeliveryAndLog(
   return savedDelivery;
 }
 
+export async function enqueuePaymentConfirmationEmail(
+  paymentInput: string | { id: string; fee_id?: string; student_id?: string; student_name?: string; receipt_number?: string; amount_paid?: number; payment_date?: string; payment_mode?: string; status?: string; verification_status?: string; next_due_date?: string | null; tenant_id?: string },
+  options: {
+    triggerType?: PaymentEmailTriggerType;
+    triggeredBy?: string;
+    tenantId?: string;
+  } = {}
+): Promise<PaymentEmailDelivery | null> {
+  const triggerType = options.triggerType || 'auto';
+  const paymentObj = typeof paymentInput === 'string' ? null : paymentInput;
+  const paymentId = typeof paymentInput === 'string' ? paymentInput : paymentInput.id;
+  const tenant = options.tenantId || paymentObj?.tenant_id || 'default';
+  const autoIdempotencyKey = `auto_payment_email:${tenant}:${paymentId}`;
+
+  const existing = await fetchExistingDelivery(paymentId, tenant);
+  if (
+    triggerType === 'auto' &&
+    existing &&
+    (existing.status === 'sent' || existing.idempotency_key === autoIdempotencyKey)
+  ) {
+    return existing;
+  }
+
+  const nowIso = new Date().toISOString();
+  const delivery: PaymentEmailDelivery = {
+    id: existing?.id || `ped-${paymentId}`,
+    tenant_id: tenant,
+    payment_id: paymentId,
+    receipt_id: existing?.receipt_id || null,
+    receipt_number: paymentObj?.receipt_number || existing?.receipt_number || null,
+    student_id: paymentObj?.student_id || existing?.student_id || null,
+    student_email: existing?.student_email || null,
+    institute_name: existing?.institute_name || null,
+    status: 'pending',
+    trigger_type: triggerType,
+    idempotency_key: triggerType === 'auto' ? autoIdempotencyKey : existing?.idempotency_key || null,
+    provider: 'resend',
+    provider_message_id: existing?.provider_message_id || null,
+    error_message: null,
+    attempt_count: existing?.attempt_count || 0,
+    max_attempts: MAX_EMAIL_ATTEMPTS,
+    next_retry_at: nowIso,
+    last_attempt_at: existing?.last_attempt_at || null,
+    sent_at: existing?.sent_at || null,
+    payload_snapshot: {
+      studentName: paymentObj?.student_name || null,
+      receiptNumber: paymentObj?.receipt_number || null,
+      amountReceived: paymentObj?.amount_paid ?? null,
+    },
+    triggered_by: options.triggeredBy || null,
+    created_at: existing?.created_at || nowIso,
+    updated_at: nowIso,
+  };
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const db = createAdminClient();
+      const { data, error } = await db
+        .from('payment_email_deliveries')
+        .upsert(delivery, { onConflict: 'tenant_id,payment_id' })
+        .select('*')
+        .maybeSingle();
+      if (!error && data) {
+        return data as PaymentEmailDelivery;
+      }
+    } catch (err) {
+      console.warn('[PaymentEmailService] enqueuePaymentConfirmationEmail warning:', err);
+    }
+  }
+
+  const deliveries = getInMemoryDeliveries();
+  const idx = deliveries.findIndex((d) => d.tenant_id === tenant && d.payment_id === paymentId);
+  if (idx >= 0) deliveries[idx] = delivery;
+  else deliveries.unshift(delivery);
+  return delivery;
+}
+
 export async function dispatchPaymentConfirmationEmail(
   paymentInput: string | { id: string; fee_id?: string; student_id?: string; student_name?: string; receipt_number?: string; amount_paid?: number; payment_date?: string; payment_mode?: string; status?: string; verification_status?: string; next_due_date?: string | null; tenant_id?: string },
   options: {
@@ -642,11 +719,11 @@ export async function dispatchPaymentConfirmationEmail(
   const autoIdempotencyKey = `auto_payment_email:${ctx.tenantId}:${ctx.paymentId}`;
   const existing = await fetchExistingDelivery(ctx.paymentId, ctx.tenantId);
 
-  // Payment-level idempotency for automatic triggers
+  // Payment-level idempotency for automatic triggers (only short-circuit once actually sent)
   if (
     triggerType === 'auto' &&
     existing &&
-    (existing.status === 'sent' || existing.idempotency_key === autoIdempotencyKey)
+    existing.status === 'sent'
   ) {
     return {
       success: true,

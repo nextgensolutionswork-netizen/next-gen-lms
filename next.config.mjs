@@ -4,6 +4,9 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   transpilePackages: ['lucide-react'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'date-fns'],
+  },
   outputFileTracingIncludes: {
     '/**': ['./node_modules/pdfkit/js/standard-fonts/**'],
   },

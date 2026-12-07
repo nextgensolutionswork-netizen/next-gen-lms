@@ -8,6 +8,18 @@ import { store } from './data-store';
 const pending = new Map<string, Promise<any>>();
 const keys = new Map<string, string>();
 let refreshTask: Promise<any> | undefined;
+function upsertById<T extends { id?: string }>(list: T[] | undefined, item: T | null | undefined): T[] {
+  const arr = Array.isArray(list) ? list : [];
+  if (!item?.id) return arr;
+  const idx = arr.findIndex((x) => x.id === item.id);
+  if (idx >= 0) {
+    const next = [...arr];
+    next[idx] = { ...arr[idx], ...item };
+    return next;
+  }
+  return [item, ...arr];
+}
+
 async function request(body?: unknown, endpoint = '/api/fees/payments') {
   const res = await fetch(endpoint, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
@@ -17,7 +29,22 @@ async function request(body?: unknown, endpoint = '/api/fees/payments') {
       fieldErrors: data.fieldErrors,
     });
   }
-  if (data.snapshot) mergeWorkflowSnapshot(data.snapshot);
+  if (data.snapshot) {
+    mergeWorkflowSnapshot(data.snapshot);
+  } else if (data.affected || data.payment) {
+    if (data.payment) {
+      store.studentPayments = upsertById(store.studentPayments, data.payment);
+    }
+    if (data.affected?.studentFee) {
+      store.studentFees = upsertById(store.studentFees, data.affected.studentFee);
+    }
+    if (data.affected?.receipt) {
+      store.receipts = upsertById(store.receipts, data.affected.receipt);
+    }
+    if (data.affected?.student) {
+      store.students = upsertById(store.students, data.affected.student);
+    }
+  }
   return data;
 }
 export const paymentWorkflowClient = {
@@ -31,7 +58,7 @@ export const paymentWorkflowClient = {
     return refreshTask;
   },
   async refreshAdmissions() {
-    const data = await request(undefined, '/api/admissions');
+    const data = await request(undefined, '/api/admissions?lean=true');
     if (data.snapshot?.admissions) {
       store.admissions = [...data.snapshot.admissions];
     } else if (Array.isArray(data.admissions)) {
@@ -48,7 +75,7 @@ export const paymentWorkflowClient = {
     store.studentPayments = [];
     store.receipts = [];
   },
-  async refreshStudents() { return request(undefined, '/api/students'); },
+  async refreshStudents() { return request(undefined, '/api/students?lean=true'); },
   async refreshReceipts() { return request(undefined, '/api/fees/receipts'); },
   recordPayment(input: Parameters<typeof feeWorkflowService.recordPayment>[0], _userId?: string, _role?: string): Promise<StudentPaymentRecord> {
     const signature = JSON.stringify(input);
@@ -59,15 +86,26 @@ export const paymentWorkflowClient = {
     pending.set(signature, task);
     return task;
   },
-  async updatePayment(paymentId: string, input: Parameters<typeof feeWorkflowService.updatePayment>[1], _userId?: string, _role?: string) {
-    return (await request({ action: 'update', paymentId, input })).payment as StudentPaymentRecord;
+  updatePayment(paymentId: string, input: Parameters<typeof feeWorkflowService.updatePayment>[1], _userId?: string, _role?: string): Promise<StudentPaymentRecord> {
+    const signature = JSON.stringify({ action: 'update', paymentId, input });
+    if (pending.has(signature)) return pending.get(signature)!;
+    const key = keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `upd-key-${Date.now()}`);
+    keys.set(signature, key);
+    const task = request({ action: 'update', lean: true, idempotency_key: key, paymentId, input })
+      .then((data) => {
+        keys.delete(signature);
+        return data.payment as StudentPaymentRecord;
+      })
+      .finally(() => pending.delete(signature));
+    pending.set(signature, task);
+    return task;
   },
   verifyPayment(paymentId: string, _userId?: string, notes?: string, verification?: ManualPaymentVerification): Promise<StudentPaymentRecord & { email_delivery?: any }> {
     const signature = JSON.stringify({ action: 'approve', paymentId, notes: notes || '', verification: verification || null });
     if (pending.has(signature)) return pending.get(signature)!;
     const key = keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `apr-key-${Date.now()}`);
     keys.set(signature, key);
-    const task = request({ action: 'approve', paymentId, idempotency_key: key, notes, verification })
+    const task = request({ action: 'approve', lean: true, paymentId, idempotency_key: key, notes, verification })
       .then((data) => {
         keys.delete(signature);
         const payment = data.payment as StudentPaymentRecord & { email_delivery?: any };

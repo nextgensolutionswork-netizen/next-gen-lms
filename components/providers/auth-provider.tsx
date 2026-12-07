@@ -235,6 +235,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let isMounted = true;
 
+    // Immediately hydrate from cached session so layout and page data fetching don't block on auth round-trips
+    const cachedImmediate = getStoredUser();
+    if (cachedImmediate) {
+      syncManager.setRole(cachedImmediate.role);
+      currentUserIdRef.current = cachedImmediate.id;
+      setUser(cachedImmediate);
+      setRole(cachedImmediate.role);
+      setIsLoading(false);
+    }
+
     const initializeAuth = async () => {
       try {
         const db = getDb();
