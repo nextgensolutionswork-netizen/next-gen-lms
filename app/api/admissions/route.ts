@@ -16,6 +16,8 @@ import {
   validateAdmissionRegistrationOwnership,
 } from '@/lib/auth/admission-access';
 import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
+import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
+import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
@@ -85,6 +87,7 @@ export async function GET(request: NextRequest) {
       throw new Error('Forbidden: Admission access required.');
     }
 
+    const lean = request.nextUrl.searchParams.get('lean') === 'true';
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
 
@@ -95,13 +98,29 @@ export async function GET(request: NextRequest) {
         const userNameById = new Map(
           (store.users || []).filter((u) => u.full_name).map((u) => [u.id, u.full_name])
         );
-        visible.admissions = (visible.admissions || []).map((adm: any) => ({
-          ...adm,
-          counsellor_name:
-            adm.counsellor_name?.trim() ||
-            (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
-            undefined,
-        }));
+        const unifiedPayments = unifyDualLedgerPayments(
+          visible.payments || [],
+          visible.studentPayments || [],
+          {
+            students: visible.students || [],
+            feeAccounts: visible.feeAccounts || [],
+            receipts: visible.receipts || [],
+          }
+        );
+        visible.admissions = (visible.admissions || []).map((adm: any) => {
+          const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
+            students: visible.students || [],
+            feeAccounts: visible.feeAccounts || [],
+          });
+          return {
+            ...adm,
+            effective_admission_date: first.ymd,
+            counsellor_name:
+              adm.counsellor_name?.trim() ||
+              (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
+              undefined,
+          };
+        });
         return visible;
       },
       true,
@@ -109,7 +128,11 @@ export async function GET(request: NextRequest) {
     );
 
     return NextResponse.json(
-      { success: true, snapshot, admissions: snapshot.admissions || [] },
+      {
+        success: true,
+        ...(lean ? {} : { snapshot }),
+        admissions: snapshot.admissions || [],
+      },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error) {

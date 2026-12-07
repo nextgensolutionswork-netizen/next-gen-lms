@@ -6,7 +6,7 @@ import {
   Users,
   GraduationCap,
   IndianRupee,
-  TrendingUp,
+  Building2,
   CreditCard,
   Briefcase,
   Calendar,
@@ -112,8 +112,10 @@ export default function DashboardPage() {
   const periodExpensesList: any[] = metricsResponse?.recentExpenses || [];
   const periodApprovedTransactionCount: number = m?.collections?.transactionCount ?? 0;
   const periodCollections: number = m?.collections?.periodCollections ?? 0;
-  const periodExpenses: number = m?.expenses?.periodExpenses ?? 0;
-  const netOperatingBalance: number = m?.netOperatingBalance ?? 0;
+  const instituteBreakdown: Array<{ id: string; name: string; amount: number; transactions: number; admissions: number }> =
+    m?.instituteBreakdown || [];
+  const instituteTotalCollections: number = m?.instituteTotalCollections ?? periodCollections;
+  const instituteTotalAdmissions: number = m?.instituteTotalAdmissions ?? 0;
   const paymentApprovalMetrics = m?.paymentApproval || {
     approvedAmount: 0,
     approvedCount: 0,
@@ -150,15 +152,15 @@ export default function DashboardPage() {
       : "Custom Period Collections",
   }[filterPeriod];
 
-  const expensesPeriodTitle = {
-    today: "Expenses Today",
-    week: "Expenses This Week",
-    month: "Expenses This Month",
-    last_month: "Expenses Last Month",
-    all: "Total Operating Expenses",
+  const instituteCollectionsTitle = {
+    today: 'Institute-Wise Collections (Today)',
+    week: 'Institute-Wise Collections (This Week)',
+    month: 'Institute-Wise Collections (This Month)',
+    last_month: 'Institute-Wise Collections (Last Month)',
+    all: 'Institute-Wise Collections (All Time)',
     custom: customDateRange
-      ? `Operating Expenses (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
-      : "Custom Period Expenses",
+      ? `Institute-Wise Collections (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
+      : 'Institute-Wise Collections (Custom Range)',
   }[filterPeriod];
 
   const periodLabel = {
@@ -428,24 +430,54 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Card 3: Net Operating Balance */}
+        {/* Card 3: Institute-Wise Collections */}
         <Card className="border-l-4 border-l-emerald-500 h-full shadow-xs">
           <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {filterCourse !== 'All' ? 'Collections before shared expenses' : filterPeriod === 'all' ? 'Lifetime Net Balance' : `Net Operating Balance (${periodLabel})`}
-                </p>
-                <h3 className={`text-2xl font-bold mt-1 ${netOperatingBalance >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {formatINR(filterCourse === 'All' ? netOperatingBalance : periodCollections)}
-                </h3>
-                <p className="text-xs text-slate-500 mt-1">{expensesPeriodTitle} (institute-wide): {formatINR(periodExpenses)}</p>
-                {filterCourse !== 'All' && <p className="text-xs text-slate-500 mt-0.5">Shared expenses are not allocated to courses; course net balance is unavailable.</p>}
-              </div>
-              <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <TrendingUp className="h-6 w-6" />
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {instituteCollectionsTitle}
+              </p>
+              <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <Building2 className="h-5 w-5" />
               </div>
             </div>
+
+            {dashboardError ? (
+              <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2">
+                Unable to load institute collections.
+              </div>
+            ) : isMetricsLoading && !metricsResponse ? (
+              <div className="text-xs text-slate-400 py-2">Loading breakdown...</div>
+            ) : instituteBreakdown.length === 0 ? (
+              <div className="text-xs text-slate-500 py-2">No collections recorded for this period.</div>
+            ) : (
+              <div className={`space-y-1.5 text-xs ${isMetricsLoading ? 'opacity-60' : ''}`}>
+                {instituteBreakdown.map((inst) => (
+                  <div key={inst.id} className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600 truncate">
+                      {inst.name}{' '}
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        ({inst.admissions ?? 0} {(inst.admissions ?? 0) === 1 ? 'adm' : 'adms'})
+                      </span>
+                    </span>
+                    <span className="font-semibold text-slate-900 tabular-nums shrink-0">
+                      {formatINR(inst.amount)}
+                    </span>
+                  </div>
+                ))}
+                <div className="pt-1.5 mt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900">
+                    Total Collections{' '}
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      ({instituteTotalAdmissions} {instituteTotalAdmissions === 1 ? 'adm' : 'adms'})
+                    </span>
+                  </span>
+                  <span className="font-bold text-emerald-700 tabular-nums shrink-0">
+                    {formatINR(instituteTotalCollections)}
+                  </span>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 

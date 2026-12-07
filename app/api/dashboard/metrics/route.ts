@@ -14,6 +14,7 @@ import {
   formatDisplayDateRange,
 } from '@/lib/utils/dashboard-metrics';
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
+import { getInstitutes } from '@/lib/services/institute-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -168,6 +169,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const liveInstitutes = getInstitutes();
+
     const aggregated = computeExecutiveDashboardMetrics({
       period,
       customRange,
@@ -175,6 +178,7 @@ export async function GET(request: NextRequest) {
       instituteId,
       tenantId: tenantId || 'default',
       timeZone,
+      institutes: liveInstitutes,
       courses: liveCourses,
       students: scopedSnapshot.students || [],
       admissions: scopedSnapshot.admissions || [],
@@ -211,6 +215,11 @@ export async function GET(request: NextRequest) {
             periodCollections: aggregated.periodCollections,
             transactionCount: aggregated.periodApprovedPayments.length,
           },
+          instituteBreakdown: aggregated.instituteBreakdown,
+          instituteTotalCollections: aggregated.instituteTotalCollections,
+          instituteTotalAdmissions: aggregated.instituteTotalAdmissions,
+          monthlyAdmissionsBreakdown: aggregated.monthlyAdmissionsBreakdown,
+          counsellorAdmissionsBreakdown: aggregated.counsellorAdmissionsBreakdown,
           expenses: {
             periodExpenses: aggregated.periodExpenses,
             count: aggregated.periodExpensesList.length,

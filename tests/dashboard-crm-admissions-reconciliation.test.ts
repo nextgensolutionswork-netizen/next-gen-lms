@@ -131,6 +131,26 @@ describe('BUG-01 / BUG-02 / BUG-03: Dashboard, CRM & Admissions Reconciliation a
     };
 
     store.admissions = [...vinAdmissions, otherAdm];
+    store.payments = store.admissions.map((adm, idx) => ({
+      id: `pay-crm-${idx}`,
+      tenant_id: 'default',
+      student_id: adm.student_id || '',
+      admission_id: adm.id,
+      fee_account_id: `fa-${adm.id}`,
+      institute_id: adm.institute_id,
+      institute_name: adm.institute_name,
+      amount: 25000,
+      payment_date: adm.admission_date,
+      payment_mode: 'UPI',
+      status: 'Success',
+      verification_status: 'Verified',
+      payment_category: 'COURSE_FEE',
+      receipt_number: `REC-CRM-${idx + 1}`,
+      collected_by: adm.counsellor_id || vineethaa.id,
+      collected_by_name: 'Counsellor',
+      created_at: adm.created_at,
+    })) as any;
+    store.studentPayments = [];
     store.leads = [
       ...vinAdmNums.map((num, idx): Lead => ({
         id: `lead-v-${idx}`,

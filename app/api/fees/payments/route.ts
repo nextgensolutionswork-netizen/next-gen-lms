@@ -7,7 +7,7 @@ import {
 import { PaymentVerificationError } from '@/lib/services/manual-payment-verification';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
@@ -21,8 +21,17 @@ import { idempotencyService, IdempotencyConflictError } from '@/lib/services/ide
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import {
   dispatchPaymentConfirmationEmail,
+  enqueuePaymentConfirmationEmail,
   listPaymentEmailDeliveries,
 } from '@/lib/services/payment-email-service';
+
+function scheduleAfterResponse(task: () => Promise<void>): void {
+  try {
+    after(task);
+  } catch {
+    void Promise.resolve().then(task);
+  }
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,10 +58,11 @@ const details = z.object({
   server_expiry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 const command = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('record'), input: details.extend({ fee_id: z.string().min(1), student_id: z.string().optional(), enrollment_id: z.string().optional(), idempotency_key: z.string().min(1).max(200) }) }),
-  z.object({ action: z.literal('update'), paymentId: z.string(), input: details }),
+  z.object({ action: z.literal('record'), lean: z.boolean().optional(), input: details.extend({ fee_id: z.string().min(1), student_id: z.string().optional(), enrollment_id: z.string().optional(), idempotency_key: z.string().min(1).max(200) }) }),
+  z.object({ action: z.literal('update'), lean: z.boolean().optional(), idempotency_key: z.string().min(1).max(200).optional(), paymentId: z.string(), input: details }),
   z.object({
     action: z.literal('approve'),
+    lean: z.boolean().optional(),
     paymentId: z.string(),
     idempotency_key: z.string().min(1).max(200).optional(),
     notes: z.string().max(2000).optional(),
@@ -64,8 +74,8 @@ const command = z.discriminatedUnion('action', [
       bank_account_discrepancy_reason: z.string().max(2000).optional(),
     }).optional(),
   }),
-  z.object({ action: z.literal('reject'), paymentId: z.string(), reason: z.string().trim().min(1).max(2000), idempotency_key: z.string().min(1).max(200).optional() }),
-  z.object({ action: z.literal('void_receipt'), receiptId: z.string().min(1), reason: z.string().trim().min(1).max(2000), amount: z.number().finite().positive().optional() }),
+  z.object({ action: z.literal('reject'), lean: z.boolean().optional(), paymentId: z.string(), reason: z.string().trim().min(1).max(2000), idempotency_key: z.string().min(1).max(200).optional() }),
+  z.object({ action: z.literal('void_receipt'), lean: z.boolean().optional(), receiptId: z.string().min(1), reason: z.string().trim().min(1).max(2000), amount: z.number().finite().positive().optional() }),
 ]);
 
 function failure(error: unknown) {
@@ -112,8 +122,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(idemp.result);
       }
       acquiredIdemp = { key: body.input.idempotency_key, actorId: actor.id, tenant: targetTenant, scope: 'payment_record' };
-    } else if ((body.action === 'approve' || body.action === 'reject') && body.idempotency_key) {
-      const scope = body.action === 'approve' ? 'payment_approve' : 'payment_reject';
+    } else if ((body.action === 'approve' || body.action === 'reject' || body.action === 'update') && body.idempotency_key) {
+      const scope = body.action === 'approve' ? 'payment_approve' : body.action === 'update' ? 'payment_update' : 'payment_reject';
       const idemp = await idempotencyService.acquireAsync(body.idempotency_key, actor.id, targetTenant, body, scope);
       if (idemp.isExisting && idemp.result) {
         return NextResponse.json(idemp.result);
@@ -198,6 +208,25 @@ export async function POST(request: NextRequest) {
         : body.action === 'update' ? feeWorkflowService.updatePayment(body.paymentId, body.input, actor.id, actor.role)
         : body.action === 'approve' ? feeWorkflowService.verifyPayment(body.paymentId, actor.id, body.notes, body.verification)
         : feeWorkflowService.rejectPayment(body.paymentId, actor.id, body.reason);
+      if (body.lean) {
+        const affectedFee = (store.studentFees || []).find((f) => f.id === payment.fee_id) || null;
+        const affectedReceipt =
+          (store.receipts || []).find(
+            (r) =>
+              r.payment_id === payment.id ||
+              r.payment_id === `pay-${payment.id}` ||
+              (payment.receipt_number && r.receipt_number === payment.receipt_number)
+          ) || null;
+        const affectedStudent = (store.students || []).find((s) => s.id === payment.student_id) || null;
+        return {
+          payment,
+          affected: {
+            studentFee: affectedFee,
+            receipt: affectedReceipt,
+            student: affectedStudent,
+          },
+        };
+      }
       return { payment, snapshot: visibleWorkflowSnapshot(actor) };
     });
     } catch (txErr) {
@@ -212,6 +241,15 @@ export async function POST(request: NextRequest) {
       await idempotencyService.completeAsync(body.input.idempotency_key, actor.id, targetTenant, responsePayload, 'payment_record');
       emitSyncEvent('payments', 'recorded', {
         entity_id: result.payment?.id,
+        tenant_id: targetTenant,
+        actor_id: actor.id,
+      });
+    } else if (body.action === 'update') {
+      if (body.idempotency_key) {
+        await idempotencyService.completeAsync(body.idempotency_key, actor.id, targetTenant, responsePayload, 'payment_update');
+      }
+      emitSyncEvent('payments', 'updated', {
+        entity_id: result.payment?.id || body.paymentId,
         tenant_id: targetTenant,
         actor_id: actor.id,
       });
@@ -275,27 +313,36 @@ export async function POST(request: NextRequest) {
           console.warn('[Payments API] Failed to persist SAP allocation to Supabase:', sapErr);
         }
       }
+      // Enqueue durable email & PDF job synchronously, then render PDF + send email after response
+      const paymentForEmail = result.payment || body.paymentId;
       try {
-        const emailOutcome = await dispatchPaymentConfirmationEmail(result.payment || body.paymentId, {
+        const queuedDelivery = await enqueuePaymentConfirmationEmail(paymentForEmail, {
           triggerType: 'auto',
           triggeredBy: actor.id,
           tenantId: targetTenant,
         });
-        if (emailOutcome.delivery) {
-          (responsePayload as any).emailDelivery = emailOutcome.delivery;
-        } else if (emailOutcome.skipped || emailOutcome.error) {
-          (responsePayload as any).emailDelivery = {
-            payment_id: result.payment?.id,
-            status: emailOutcome.skipped ? 'skipped' : 'failed',
-            error_message: emailOutcome.error || emailOutcome.skipped,
-          };
+        if (queuedDelivery) {
+          (responsePayload as any).emailDelivery = queuedDelivery;
         }
-      } catch (emailErr: any) {
-        console.warn('[FeesPaymentsAPI] Payment confirmation email dispatch failed:', emailErr);
+        if (!queuedDelivery || queuedDelivery.status !== 'sent') {
+          scheduleAfterResponse(async () => {
+            try {
+              await dispatchPaymentConfirmationEmail(paymentForEmail, {
+                triggerType: 'auto',
+                triggeredBy: actor.id,
+                tenantId: targetTenant,
+              });
+            } catch (bgErr) {
+              console.warn('[FeesPaymentsAPI] Background payment confirmation email dispatch failed:', bgErr);
+            }
+          });
+        }
+      } catch (queueErr: any) {
+        console.warn('[FeesPaymentsAPI] Failed to enqueue payment confirmation email:', queueErr);
         (responsePayload as any).emailDelivery = {
           payment_id: result.payment?.id,
-          status: 'failed',
-          error_message: emailErr?.message || 'Email dispatch failed',
+          status: 'pending',
+          error_message: queueErr?.message || 'Queued for retry',
         };
       }
     } else if (body.action === 'reject') {

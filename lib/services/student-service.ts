@@ -12,7 +12,7 @@ export async function getStudents(filters?: {
   search?: string;
 }, signal?: AbortSignal): Promise<Student[]> {
   if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
-    const res = await fetch('/api/students', {
+    const res = await fetch('/api/students?lean=true', {
       method: 'GET',
       cache: 'no-store',
       credentials: 'same-origin',

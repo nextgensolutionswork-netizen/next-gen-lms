@@ -256,7 +256,7 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(json.metrics.lifetime.totalCourses).toBe(4);
-    expect(json.metrics.enrollment.newEnrollmentsCount).toBe(8);
+    expect(json.metrics.enrollment.newEnrollmentsCount).toBe(0); // All 8 payments are Pending Verification (excluded from confirmed admission counts)
     expect(json.metrics.lifetime.totalStudents).toBe(8);
     expect(json.metrics.lifetime.activeStudents).toBe(8);
     expect(json.metrics.lifetime.activeBatches).toBe(0);
@@ -272,7 +272,7 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
 
     const myerp = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=inst-myerp-hub', { headers: { cookie } }))).json();
-    expect(myerp.metrics.enrollment.newEnrollmentsCount).toBe(8);
+    expect(myerp.metrics.enrollment.newEnrollmentsCount).toBe(0);
     expect(myerp.metrics.lifetime.totalStudents).toBe(8);
     expect(myerp.metrics.outstandingFees.totalOutstanding).toBe(231000);
 
@@ -290,7 +290,7 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
 
     const lastMonth = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=last_month', { headers: { cookie } }))).json();
-    expect(lastMonth.metrics.enrollment.newEnrollmentsCount).toBe(8);
+    expect(lastMonth.metrics.enrollment.newEnrollmentsCount).toBe(0);
     expect(lastMonth.metrics.paymentApproval.pendingAmount).toBe(83000);
 
     for (const p of ['all', 'today', 'week', 'month', 'last_month', `custom&start_date=${TODAY_YMD}&end_date=${TODAY_YMD}`]) {
@@ -419,7 +419,7 @@ describe('Executive Dashboard Pre-Deployment Validation', () => {
     expect(json.metrics.lifetime.activeJobOpenings).toBe(1);
     expect(json.courses).toHaveLength(4);
     expect(json.recentVerifiedCollections).toHaveLength(1);
-    expect(json.recentAdmissions).toHaveLength(5);
+    expect(json.recentAdmissions).toHaveLength(1);
   });
 
   it('isolates cross-institute data (MyERP Hub, NextGen, technopad) via relationships including batches without institute_id', async () => {

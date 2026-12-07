@@ -16,7 +16,16 @@ import {
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isNonCourseAddonPayment } from '@/lib/utils/payment-categories';
 import { computeSapServerMetrics, type SapServerDashboardMetrics } from '@/lib/services/sap-entitlement-service';
-import type { Admission, Course, Lead, SapServerAllocation, Student } from '@/types';
+import {
+  filterConfirmedAdmissionsForPeriod,
+  getCounsellorAdmissionsBreakdown,
+  getMonthlyAdmissionsBreakdown,
+  resolveConfirmedAdmissions,
+  type CounsellorAdmissionSummaryRow,
+  type MonthlyAdmissionSummaryRow,
+} from '@/lib/services/admission-calculation-service';
+import { DEFAULT_INSTITUTES, UNASSIGNED_INSTITUTE_LABEL } from '@/lib/constants/institutes';
+import type { Admission, Course, InstituteBrand, Lead, SapServerAllocation, Student } from '@/types';
 
 export interface DashboardAggregationInput {
   period: DashboardPeriod;
@@ -26,6 +35,7 @@ export interface DashboardAggregationInput {
   tenantId?: string;
   timeZone?: string;
   now?: Date;
+  institutes?: readonly InstituteBrand[];
   courses: readonly Course[];
   students: readonly Student[];
   admissions: readonly Admission[];
@@ -51,12 +61,25 @@ export interface CourseBreakdownRow {
   outstanding: number;
 }
 
+export interface InstituteBreakdownRow {
+  id: string;
+  name: string;
+  amount: number;
+  transactions: number;
+  admissions: number;
+}
+
 export interface DashboardAggregationResult {
   allUnifiedPayments: UnifiedPaymentRecord[];
   periodPayments: UnifiedPaymentRecord[];
   periodApprovedPayments: UnifiedPaymentRecord[];
   recentVerifiedCollections: UnifiedPaymentRecord[];
   periodCollections: number;
+  instituteBreakdown: InstituteBreakdownRow[];
+  instituteTotalCollections: number;
+  instituteTotalAdmissions: number;
+  monthlyAdmissionsBreakdown: MonthlyAdmissionSummaryRow[];
+  counsellorAdmissionsBreakdown: CounsellorAdmissionSummaryRow[];
   periodExpensesList: any[];
   periodExpenses: number;
   netOperatingBalance: number;
@@ -178,6 +201,134 @@ export function computeExecutiveDashboardMetrics(
   const recentVerifiedCollections = getRecentVerifiedCollections(periodPayments, 5);
   const periodCollections = periodApprovedPayments.reduce((sum, p) => sum + safeAmount(p.amount), 0);
 
+  // Authoritative Institute-wise Collections derived from the exact same periodApprovedPayments population
+  const configuredInstitutes: InstituteBrand[] =
+    Array.isArray(input.institutes) && input.institutes.length > 0
+      ? [...input.institutes]
+      : DEFAULT_INSTITUTES.map((inst) => ({ ...inst }));
+
+  const resolvePaymentInstituteBucket = (p: any): string => {
+    const stu = allStudents.find((s) => s.id === p?.student_id);
+    const adm = allAdmissions.find(
+      (a) => a.student_id === p?.student_id || (p?.admission_id && a.id === p.admission_id)
+    );
+    const fa = (input.feeAccounts || []).find(
+      (f: any) =>
+        (p?.fee_account_id && f.id === p.fee_account_id) ||
+        (p?.fee_id && f.id === p.fee_id) ||
+        (p?.student_id && f.student_id === p.student_id)
+    );
+
+    const rawId = (p?.institute_id ?? stu?.institute_id ?? adm?.institute_id ?? fa?.institute_id ?? '').trim();
+    const rawName = (p?.institute_name ?? stu?.institute_name ?? adm?.institute_name ?? fa?.institute_name ?? '').trim();
+
+    if (!rawId && !rawName) {
+      return 'unassigned';
+    }
+
+    const matched = configuredInstitutes.find((inst) => {
+      if (rawId && (inst.id === rawId || canonicalInstituteKey(inst.id) === canonicalInstituteKey(rawId))) {
+        return true;
+      }
+      if (
+        rawName &&
+        (inst.name.trim().toLowerCase() === rawName.toLowerCase() ||
+          canonicalInstituteKey(inst.id) === canonicalInstituteKey(rawName))
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    return matched ? matched.id : 'unassigned';
+  };
+
+  const instituteTotals = new Map<string, { amount: number; transactions: number; admissions: number }>();
+  for (const inst of configuredInstitutes) {
+    instituteTotals.set(inst.id, { amount: 0, transactions: 0, admissions: 0 });
+  }
+  instituteTotals.set('unassigned', { amount: 0, transactions: 0, admissions: 0 });
+
+  for (const p of periodApprovedPayments) {
+    const bucketId = resolvePaymentInstituteBucket(p);
+    const current = instituteTotals.get(bucketId) || { amount: 0, transactions: 0, admissions: 0 };
+    current.amount += safeAmount(p.amount);
+    current.transactions += 1;
+    instituteTotals.set(bucketId, current);
+  }
+
+  // Authoritative Admission Month Calculation: based strictly on first verified admission-related payment date
+  const resolvedAdmissions = resolveConfirmedAdmissions(admissions, allUnifiedPayments, {
+    students: allStudents,
+    feeAccounts: input.feeAccounts || [],
+    timeZone,
+  });
+  const courseScopedResolvedAdmissions = resolvedAdmissions.filter((rec) =>
+    matchesCourse(rec.admission.course_id)
+  );
+  const periodConfirmedAdmissions = filterConfirmedAdmissionsForPeriod(
+    courseScopedResolvedAdmissions,
+    period,
+    customRange,
+    now,
+    timeZone
+  );
+  const periodAdmissions = periodConfirmedAdmissions.map((rec) => rec.admission);
+
+  const resolveAdmissionInstituteBucket = (adm: Admission): string => {
+    const stu = allStudents.find((s) => s.id === adm.student_id || s.admission_id === adm.id);
+    const rawId = (adm.institute_id ?? stu?.institute_id ?? '').trim();
+    const rawName = (adm.institute_name ?? stu?.institute_name ?? '').trim();
+    if (!rawId && !rawName) return 'unassigned';
+    const matched = configuredInstitutes.find((inst) => {
+      if (rawId && (inst.id === rawId || canonicalInstituteKey(inst.id) === canonicalInstituteKey(rawId))) {
+        return true;
+      }
+      if (
+        rawName &&
+        (inst.name.trim().toLowerCase() === rawName.toLowerCase() ||
+          canonicalInstituteKey(inst.id) === canonicalInstituteKey(rawName))
+      ) {
+        return true;
+      }
+      return false;
+    });
+    return matched ? matched.id : 'unassigned';
+  };
+
+  for (const rec of periodConfirmedAdmissions) {
+    const bucketId = resolveAdmissionInstituteBucket(rec.admission);
+    const current = instituteTotals.get(bucketId) || { amount: 0, transactions: 0, admissions: 0 };
+    current.admissions += 1;
+    instituteTotals.set(bucketId, current);
+  }
+
+  const allInstituteRows: InstituteBreakdownRow[] = [
+    ...configuredInstitutes.map((inst) => ({
+      id: inst.id,
+      name: inst.name,
+      amount: instituteTotals.get(inst.id)?.amount ?? 0,
+      transactions: instituteTotals.get(inst.id)?.transactions ?? 0,
+      admissions: instituteTotals.get(inst.id)?.admissions ?? 0,
+    })),
+    {
+      id: 'unassigned',
+      name: UNASSIGNED_INSTITUTE_LABEL,
+      amount: instituteTotals.get('unassigned')?.amount ?? 0,
+      transactions: instituteTotals.get('unassigned')?.transactions ?? 0,
+      admissions: instituteTotals.get('unassigned')?.admissions ?? 0,
+    },
+  ];
+
+  const instituteBreakdown: InstituteBreakdownRow[] = allInstituteRows.filter((row) => {
+    if (!instituteId || instituteId === 'All') return true;
+    if (instituteId === 'unassigned') return row.id === 'unassigned';
+    return row.id === instituteId || canonicalInstituteKey(row.id) === canonicalInstituteKey(instituteId);
+  });
+
+  const instituteTotalCollections = instituteBreakdown.reduce((sum, row) => sum + row.amount, 0);
+  const instituteTotalAdmissions = instituteBreakdown.reduce((sum, row) => sum + row.admissions, 0);
+
   const periodExpensesList = (input.expenses || []).filter((e) =>
     isDateInPeriod(e.expense_date || e.created_at, period, customRange, now, timeZone)
   );
@@ -187,17 +338,19 @@ export function computeExecutiveDashboardMetrics(
 
   const netOperatingBalance = periodCollections - periodExpenses;
 
-  const periodAdmissions = admissions.filter((a) => {
-    const inPeriod = isDateInPeriod(a.admission_date || a.created_at, period, customRange, now, timeZone);
-    if (!inPeriod) return false;
-    return matchesCourse(a.course_id);
-  });
-
   const paymentApprovalMetrics = calculatePaymentApprovalMetrics(periodPayments);
   const enrollmentMetrics = calculateEnrollmentMetrics(
-    admissions.filter((a) => isDateInPeriod(a.admission_date || a.created_at, period, customRange, now, timeZone)),
+    periodAdmissions,
     students,
     matchesCourse
+  );
+  const monthlyAdmissionsBreakdown = getMonthlyAdmissionsBreakdown(courseScopedResolvedAdmissions);
+  const counsellorAdmissionsBreakdown = getCounsellorAdmissionsBreakdown(
+    courseScopedResolvedAdmissions,
+    period,
+    customRange,
+    now,
+    timeZone
   );
 
   // Authoritative verified course payments per student (pending/rejected and Server/Rejoining Fee payments never reduce course outstanding fees)
@@ -311,6 +464,11 @@ export function computeExecutiveDashboardMetrics(
     periodApprovedPayments,
     recentVerifiedCollections,
     periodCollections,
+    instituteBreakdown,
+    instituteTotalCollections,
+    instituteTotalAdmissions,
+    monthlyAdmissionsBreakdown,
+    counsellorAdmissionsBreakdown,
     periodExpensesList,
     periodExpenses,
     netOperatingBalance,

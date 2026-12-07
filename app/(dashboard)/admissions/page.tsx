@@ -135,14 +135,16 @@ export default function AdmissionsPage() {
           if (a.counsellor_id !== counsellorFilter) return false;
         }
         if (periodFilter !== 'all') {
-          return isDateInPeriod(a.admission_date || a.created_at, periodFilter, customDateRange);
+          const effectiveDate = (a as any).effective_admission_date;
+          if (!effectiveDate) return false;
+          return isDateInPeriod(effectiveDate, periodFilter, customDateRange);
         }
         return true;
       }),
     [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]
   );
   const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || counsellorFilter !== 'All' || periodFilter !== 'all');
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 25 });
   const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstFilterRun.current) {

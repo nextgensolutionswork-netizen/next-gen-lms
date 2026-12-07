@@ -33,9 +33,22 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
     let revision = 0;
     if (db) {
       try {
-        const [state, roster] = await Promise.all([
+        const shouldHydrateNormalized = isLiveSupabaseEnabled() || isProductionEnvironment();
+        const [state, roster, admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
           db.from('fee_workflow_state').select('revision, snapshot').eq('tenant_id', tenant).maybeSingle(),
           db.from('profiles').select('*').eq('tenant_id', tenant),
+          shouldHydrateNormalized
+            ? db.from('admissions').select('*').eq('tenant_id', tenant)
+            : Promise.resolve({ data: null, error: null }),
+          shouldHydrateNormalized
+            ? db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant)
+            : Promise.resolve({ data: null, error: null }),
+          shouldHydrateNormalized
+            ? db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant)
+            : Promise.resolve({ data: null, error: null }),
+          shouldHydrateNormalized
+            ? db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant)
+            : Promise.resolve({ data: null, error: null }),
         ]);
         const { data, error } = state;
         if (error) {
@@ -54,13 +67,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
 
           // TASK-01: In live Supabase mode or production, PostgreSQL tables are the authoritative source.
           // Never allow a stale JSON snapshot in fee_workflow_state to restore records that were deleted from PostgreSQL.
-          if (isLiveSupabaseEnabled() || isProductionEnvironment()) {
-            const [admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
-              db.from('admissions').select('*').eq('tenant_id', tenant),
-              db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant),
-              db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant),
-              db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant),
-            ]);
+          if (shouldHydrateNormalized) {
 
             if (admsRes.error) {
               throw new Error(`Payment database unavailable: Failed to load admissions (${admsRes.error.message}).`);
@@ -227,7 +234,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
     }
     const userIndex = store.users.findIndex((u) => u.id === actor.id);
     if (userIndex < 0) store.users.push(actor); else store.users[userIndex] = actor;
-    const before = Object.fromEntries(workflowKeys.map((key) => [key, structuredClone(store[key])]));
+    const before = readOnly ? null : Object.fromEntries(workflowKeys.map((key) => [key, structuredClone(store[key])]));
     const originalPersist = store.persist;
     const previousPostCommitTasks = currentPostCommitTasks;
     let postCommitTasks: Array<() => Promise<void>> | null = null;
@@ -333,7 +340,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
       }
       return result;
     } catch (error) {
-      if (!readOnly) {
+      if (!readOnly && before) {
         currentPostCommitTasks = previousPostCommitTasks;
         Object.assign(store, before);
       }

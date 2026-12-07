@@ -5,6 +5,12 @@ import { resolveLeadScope } from '@/lib/services/lead-security';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
+import {
+  filterConfirmedAdmissionsForPeriod,
+  getCounsellorAdmissionsBreakdown,
+  resolveConfirmedAdmissions,
+} from '@/lib/services/admission-calculation-service';
+import { DashboardPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,18 +20,28 @@ export async function GET(request: NextRequest) {
       .map(u => ({ id: u.id, full_name: u.full_name }));
     let teams: { id: string; name: string; memberIds: string[] }[] = [];
     let admissions = store.admissions;
+    let payments = store.payments || [];
+    let studentPayments = store.studentPayments || [];
+    const rawPeriod = (request.nextUrl.searchParams.get('period') || 'all').toLowerCase();
+    const period: DashboardPeriod = ['today', 'week', 'month', 'last_month', 'all'].includes(rawPeriod)
+      ? (rawPeriod as DashboardPeriod)
+      : 'all';
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
       let q = db.from('profiles').select('id,full_name').eq('tenant_id', scope.actor.tenant_id!);
       if (scope.creatorIds) q = q.in('id', scope.creatorIds);
-      const [result, admResult] = await Promise.all([
+      const [result, admResult, payResult, spResult] = await Promise.all([
         q,
         db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        db.from('payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        db.from('student_payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
       if (admResult.error) throw new Error('CRM admissions lookup unavailable.');
       users = result.data || [];
       admissions = admResult.data || [];
+      payments = payResult.data || [];
+      studentPayments = spResult.data || [];
       if (scope.actor.role !== 'counsellor') {
         let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', scope.actor.tenant_id!);
         if (scope.creatorIds) tq = tq.eq('leader_id', scope.actor.id);
@@ -38,6 +54,14 @@ export async function GET(request: NextRequest) {
         }
       }
     }
+    const unifiedPayments = unifyDualLedgerPayments(payments, studentPayments);
+    const resolvedConfirmed = resolveConfirmedAdmissions(admissions, unifiedPayments);
+    const periodConfirmed = filterConfirmedAdmissionsForPeriod(resolvedConfirmed, period);
+    const counsellorBreakdown = getCounsellorAdmissionsBreakdown(resolvedConfirmed, period);
+    const counsellorConfirmedMap = new Map(
+      counsellorBreakdown.map((row) => [row.counsellorId, row.admissionsCount])
+    );
+
     const leadClassifications = leads.map(l => ({ lead: l, ...classifyLeadConversion(l, admissions) }));
     const converted = leads.filter(l => ['Converted', 'Enrolled'].includes(l.stage)).length;
     const activeConversions = leadClassifications.filter(c => c.status === 'active').length;
@@ -56,6 +80,7 @@ export async function GET(request: NextRequest) {
         ...u,
         total: uLeads.length,
         converted: uConverted,
+        confirmedAdmissions: counsellorConfirmedMap.get(u.id) ?? 0,
         activeConversions: uActive,
         historicalConversions: uHistorical,
         cancelledConversions: uCancelled,
@@ -67,6 +92,7 @@ export async function GET(request: NextRequest) {
       followups: leads.filter(l => Boolean(l.follow_up_date)).length,
       pending: leads.filter(l => !['Converted', 'Enrolled', 'Lost', 'Not Interested'].includes(l.stage)).length,
       converted,
+      confirmedAdmissions: periodConfirmed.length,
       activeConversions,
       historicalConversions,
       cancelledConversions,

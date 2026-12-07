@@ -67,8 +67,8 @@ export default function StudentsListPage() {
   const [batchFilter, setBatchFilter] = React.useState('All');
   const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
 
-  // Pagination State
-  const { page: currentPage, pageSize, setPage: setCurrentPage, setPageSize, resetPage } = usePagination();
+  // Pagination State (default 25 records per page)
+  const { page: currentPage, pageSize, setPage: setCurrentPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 25 });
 
   const refreshList = () => {
     void reload();
