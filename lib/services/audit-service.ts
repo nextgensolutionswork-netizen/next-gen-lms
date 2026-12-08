@@ -4,7 +4,7 @@ import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/d
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
 import { resolveSupabaseKey } from '@/lib/supabase/client';
-import { normalizeAuditLogRow } from './audit-normalizer';
+import { normalizeAuditLogRow, maskSensitiveAuditData } from './audit-normalizer';
 import type { AuditFacets } from './audit-query-service';
 
 export interface AuditPageResponse {
@@ -137,21 +137,33 @@ export async function recordAuditLog(
       const user = (store.users || []).find((u) => u.id === log.user_id);
       const userEmail = user?.email || (log.user_id?.includes('@') ? log.user_id : `${log.user_id || 'system'}@lms.internal`);
 
-      await supabase.from('audit_logs').insert({
+      const { error: insertErr } = await supabase.from('audit_logs').insert({
         id: crypto.randomUUID(),
         user_id: isUUID ? log.user_id : null,
         user_email: userEmail,
         action: log.action,
         module: log.module,
         record_id: log.record_id,
-        payload: {
+        payload: maskSensitiveAuditData({
+          tenant_id: log.tenant_id || 'default',
+          actor_id: log.user_id,
           user_name: log.user_name,
           user_role: log.user_role,
-          old_value: log.old_value,
-          new_value: log.new_value,
-        },
+          old_value: log.old_value ?? null,
+          new_value: log.new_value ?? null,
+        }),
         created_at: log.created_at,
       });
+      if (insertErr) {
+        console.warn('[audit-service] Supabase audit log insert failed, preserved locally:', {
+          code: insertErr.code ?? null,
+          message: insertErr.message ?? null,
+          details: insertErr.details ?? null,
+          hint: insertErr.hint ?? null,
+          action: log.action,
+          module: log.module,
+        });
+      }
     } catch (err) {
       console.warn('[audit-service] Supabase audit log insert warning, preserved locally:', err);
     }

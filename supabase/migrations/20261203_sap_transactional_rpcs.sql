@@ -84,24 +84,30 @@ BEGIN
   RETURNING * INTO v_alloc;
 
   INSERT INTO public.audit_logs (
-    user_id, user_name, user_role, action, module, record_id, tenant_id, new_value
+    user_id, user_email, module, action, record_id, payload, created_at
   ) VALUES (
     p_actor_id,
-    p_actor_name,
-    p_actor_role,
-    'SAP_PROVISIONING_CONFIRMED',
+    COALESCE(NULLIF(p_actor_name, ''), p_actor_id::text || '@lms.internal'),
     'ACADEMICS',
+    'SAP_PROVISIONING_CONFIRMED',
     v_alloc.id,
-    COALESCE(v_alloc.tenant_id, 'default'),
     jsonb_build_object(
-      'sap_user_id', v_alloc.sap_user_id,
-      'provisioning_reference', v_alloc.provisioning_reference,
+      'tenant_id', COALESCE(v_alloc.tenant_id, 'default'),
       'institute_id', v_alloc.institute_id,
-      'status', v_alloc.status,
-      'valid_from', v_alloc.valid_from,
-      'valid_to', v_alloc.valid_to,
-      'complimentary_consumed', v_alloc.complimentary_consumed
-    )
+      'actor_id', p_actor_id,
+      'user_name', p_actor_name,
+      'user_role', p_actor_role,
+      'new_value', jsonb_build_object(
+        'sap_user_id', v_alloc.sap_user_id,
+        'provisioning_reference', v_alloc.provisioning_reference,
+        'institute_id', v_alloc.institute_id,
+        'status', v_alloc.status,
+        'valid_from', v_alloc.valid_from,
+        'valid_to', v_alloc.valid_to,
+        'complimentary_consumed', v_alloc.complimentary_consumed
+      )
+    ),
+    v_now
   );
 
   RETURN v_alloc;
@@ -183,22 +189,28 @@ BEGIN
   WHERE id = p_payment_id;
 
   INSERT INTO public.audit_logs (
-    user_id, user_name, user_role, action, module, record_id, tenant_id, new_value
+    user_id, user_email, module, action, record_id, payload, created_at
   ) VALUES (
     p_actor_id,
-    p_actor_name,
-    p_actor_role,
-    'SAP_SERVER_RENEWED',
+    COALESCE(NULLIF(p_actor_name, ''), p_actor_id::text || '@lms.internal'),
     'ACADEMICS',
+    'SAP_SERVER_RENEWED',
     v_alloc.id,
-    COALESCE(v_alloc.tenant_id, 'default'),
     jsonb_build_object(
-      'payment_id', p_payment_id,
-      'server_type', v_alloc.server_type,
-      'valid_from', v_alloc.valid_from,
-      'valid_to', v_alloc.valid_to,
-      'status', v_alloc.status
-    )
+      'tenant_id', COALESCE(v_alloc.tenant_id, 'default'),
+      'institute_id', v_alloc.institute_id,
+      'actor_id', p_actor_id,
+      'user_name', p_actor_name,
+      'user_role', p_actor_role,
+      'new_value', jsonb_build_object(
+        'payment_id', p_payment_id,
+        'server_type', v_alloc.server_type,
+        'valid_from', v_alloc.valid_from,
+        'valid_to', v_alloc.valid_to,
+        'status', v_alloc.status
+      )
+    ),
+    v_now
   );
 
   RETURN v_alloc;

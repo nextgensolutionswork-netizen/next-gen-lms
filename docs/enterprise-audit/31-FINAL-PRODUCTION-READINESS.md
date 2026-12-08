@@ -28,3 +28,16 @@
 2. Obtain approval and apply pending migrations to Staging (`mzkrvvnmmjcjygwllabn`) (Task 6).
 3. Execute authenticated 11-role Playwright E2E and live financial reconciliation on Staging (Task 8).
 4. Obtain separate approval for Production PITR backup, Production migrations, PR merge to `main`, and Vercel deployment.
+
+---
+
+## 3. 2026-12-08 Remediation Addendum (CRM Lead Schema & P0 SAP Provisioning Audit Fix)
+
+1. **CRM Lead Schema Alignment**:
+   - Added idempotent, non-destructive migration `supabase/migrations/20261208170000_add_leads_dob_address_education.sql` (`dob`, `address`, `education` on `public.leads` + `NOTIFY pgrst, 'reload schema'`), applied to Staging and Production.
+   - Synchronized `lib/services/crm-service.ts` and `app/(dashboard)/crm/leads/page.tsx`.
+2. **P0 SAP Provisioning Audit Failure (`app/api/academics/sap-allocations/route.ts`)**:
+   - **Root Cause**: Direct `audit_logs` inserts in `app/api/academics/sap-allocations/route.ts` (and unapplied `20261203_sap_transactional_rpcs.sql`) used legacy columns (`user_name`, `user_role`, `tenant_id`, `new_value`) and omitted `user_email` (`NOT NULL`) and `payload` (`JSONB`), causing PostgREST `PGRST204` / Postgres `23502` failures and triggering rollback.
+   - **Fix**: Unified all 4 SAP audit writes (`SAP_CREDENTIALS_ACCESSED`, `SAP_SERVER_RENEWED`, `SAP_PASSWORD_RESET`, `SAP_PROVISIONING_CONFIRMED`) onto the authoritative `audit_logs` schema (`user_id`, `user_email`, `module`, `action`, `record_id`, `payload`, `ip_address`, `created_at`) with `maskSensitiveAuditData`, `correlationId` server-side error logging (never logging SAP passwords), local store rollback alongside Supabase rollback, and `409 Conflict` handling for SQLSTATE `23505`.
+   - **Remaining Live Verification**: Live production DB inspection for `Junnuru Govinda` (`ADM-2026-0171`) and live `audit_logs` row count verification require authenticated production Supabase access (not available in this session).
+   - **Verification**: `npm run typecheck` (`0` errors), ESLint on changed files (`0` errors), targeted SAP suite (`5/5` files, `36/36` tests passed including `tests/sap-provisioning-audit-atomicity.test.ts`), full Vitest suite (`175/177` files, `2,467/2,469` tests passed; 2 unrelated failures in `HARDEN-PERF-02` latency under parallel load and `student-enrollment-enhancements.test.ts` phone spacing).

@@ -393,22 +393,24 @@ export function activateComplimentaryServerEntitlement(
   alloc.allocated_by = actorUserId;
   alloc.updated_at = nowIso;
   const actor = (store.users || []).find((u) => u.id === actorUserId);
-  void recordAuditLog({
-    user_id: actorUserId,
-    user_name: actor?.full_name || 'Authorized Staff',
-    user_role: actor?.role || 'admin',
-    action: 'SAP_PROVISIONING_CONFIRMED',
-    module: 'ACADEMICS',
-    record_id: alloc.id,
-    tenant_id: alloc.tenant_id || 'default',
-    new_value: {
-      sap_user_id: alloc.sap_user_id,
-      provisioning_reference: alloc.provisioning_reference || null,
-      institute_id: alloc.institute_id || null,
-      status: alloc.status,
-      provisioning_status: alloc.provisioning_status,
-    },
-  });
+  if (!(options as { skipAuditLog?: boolean })?.skipAuditLog) {
+    void recordAuditLog({
+      user_id: actorUserId,
+      user_name: actor?.full_name || 'Authorized Staff',
+      user_role: actor?.role || 'admin',
+      action: 'SAP_PROVISIONING_CONFIRMED',
+      module: 'ACADEMICS',
+      record_id: alloc.id,
+      tenant_id: alloc.tenant_id || 'default',
+      new_value: {
+        sap_user_id: alloc.sap_user_id,
+        provisioning_reference: alloc.provisioning_reference || null,
+        institute_id: alloc.institute_id || null,
+        status: alloc.status,
+        provisioning_status: alloc.provisioning_status,
+      },
+    });
+  }
   return alloc;
 }
 
@@ -418,7 +420,7 @@ export function activateComplimentaryServerEntitlement(
 export function confirmSapSystemProvisioning(
   allocationId: string,
   actorUserId: string,
-  options: SapProvisioningConfirmationOptions & { activationDateYmd?: string } = {}
+  options: SapProvisioningConfirmationOptions & { activationDateYmd?: string; skipAuditLog?: boolean } = {}
 ): SapServerAllocation {
   if (options.sapProvisionedConfirmed !== true) {
     throw new Error('SAP system provisioning confirmation is required.');
@@ -465,22 +467,24 @@ export function confirmSapSystemProvisioning(
   alloc.allocated_by = actorUserId;
   alloc.updated_at = nowIso;
   const actor = (store.users || []).find((u) => u.id === actorUserId);
-  void recordAuditLog({
-    user_id: actorUserId,
-    user_name: actor?.full_name || 'Authorized Staff',
-    user_role: actor?.role || 'admin',
-    action: 'SAP_PROVISIONING_CONFIRMED',
-    module: 'ACADEMICS',
-    record_id: alloc.id,
-    tenant_id: alloc.tenant_id || 'default',
-    new_value: {
-      sap_user_id: alloc.sap_user_id,
-      provisioning_reference: alloc.provisioning_reference || null,
-      institute_id: alloc.institute_id || null,
-      status: alloc.status,
-      provisioning_status: alloc.provisioning_status,
-    },
-  });
+  if (!options.skipAuditLog) {
+    void recordAuditLog({
+      user_id: actorUserId,
+      user_name: actor?.full_name || 'Authorized Staff',
+      user_role: actor?.role || 'admin',
+      action: 'SAP_PROVISIONING_CONFIRMED',
+      module: 'ACADEMICS',
+      record_id: alloc.id,
+      tenant_id: alloc.tenant_id || 'default',
+      new_value: {
+        sap_user_id: alloc.sap_user_id,
+        provisioning_reference: alloc.provisioning_reference || null,
+        institute_id: alloc.institute_id || null,
+        status: alloc.status,
+        provisioning_status: alloc.provisioning_status,
+      },
+    });
+  }
   return alloc;
 }
 

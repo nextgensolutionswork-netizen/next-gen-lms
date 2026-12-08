@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { maskSensitiveAuditData } from '@/lib/services/audit-normalizer';
 import { store } from '@/lib/services/data-store';
 import {
   applyVerifiedServerFeePayment,
@@ -66,6 +67,68 @@ function sanitizeAllocationListRow(alloc: SapServerAllocation): SapServerAllocat
   };
 }
 
+function restoreLocalAllocationSnapshot(allocationId: string, prevLocal: SapServerAllocation | undefined) {
+  if (!prevLocal) return;
+  const idx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
+  if (idx >= 0) {
+    store.sapAllocations[idx] = { ...prevLocal };
+    store.persist();
+  }
+}
+
+async function insertSapAuditLog(
+  db: ReturnType<typeof createAdminClient>,
+  request: NextRequest,
+  params: {
+    correlationId: string;
+    actor: { id: string; email?: string; full_name?: string; role: string };
+    action: string;
+    recordId: string;
+    tenantId: string;
+    instituteId?: string | null;
+    oldValue?: Record<string, unknown> | null;
+    newValue: Record<string, unknown>;
+  }
+) {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.actor.id || '');
+  const ipAddress = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || null;
+
+  const { error } = await db.from('audit_logs').insert({
+    id: crypto.randomUUID(),
+    user_id: isUuid ? params.actor.id : null,
+    user_email: params.actor.email || `${params.actor.id || 'system'}@lms.internal`,
+    module: 'ACADEMICS',
+    action: params.action,
+    record_id: params.recordId,
+    payload: maskSensitiveAuditData({
+      tenant_id: params.tenantId || 'default',
+      institute_id: params.instituteId ?? null,
+      actor_id: params.actor.id,
+      user_name: params.actor.full_name || params.actor.email || 'Authorized Staff',
+      user_role: params.actor.role,
+      old_value: params.oldValue ?? null,
+      new_value: params.newValue,
+      correlation_id: params.correlationId,
+    }),
+    ip_address: ipAddress,
+    created_at: new Date().toISOString(),
+  });
+
+  if (error) {
+    console.error('[SAP Allocations][audit_insert_failed]', {
+      correlationId: params.correlationId,
+      action: params.action,
+      recordId: params.recordId,
+      code: (error as any).code ?? null,
+      message: error.message ?? 'Unknown audit error',
+      details: (error as any).details ?? null,
+      hint: (error as any).hint ?? null,
+    });
+  }
+
+  return { error };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
@@ -120,6 +183,7 @@ export async function POST(request: NextRequest) {
     }
 
     const actor = await authenticatePaymentRequest(request);
+    const correlationId = crypto.randomUUID();
     const raw = await request.json();
     const parsed = postSchema.safeParse(raw);
     if (!parsed.success) {
@@ -202,10 +266,25 @@ export async function POST(request: NextRequest) {
 
       if (isLiveSupabaseEnabled()) {
         const db = createAdminClient();
-        const { error: auditErr } = await db.from('audit_logs').insert(auditEntry);
+        const { error: auditErr } = await insertSapAuditLog(db, request, {
+          correlationId,
+          actor,
+          action: 'SAP_CREDENTIALS_ACCESSED',
+          recordId: alloc.id,
+          tenantId: alloc.tenant_id || 'default',
+          instituteId: alloc.institute_id || null,
+          newValue: {
+            access_type: 'API_REVEAL',
+            student_id: alloc.student_id,
+            sap_user_id: alloc.sap_user_id,
+            institute_id: alloc.institute_id || null,
+            status: alloc.status,
+            provisioning_status: alloc.provisioning_status,
+          },
+        });
         if (auditErr) {
           return NextResponse.json(
-            { success: false, error: 'Audit logging failed; credential retrieval denied.' },
+            { success: false, error: 'Audit logging failed; credential retrieval denied.', correlationId },
             { status: 500, headers: { 'Cache-Control': 'no-store' } }
           );
         }
@@ -457,15 +536,14 @@ export async function POST(request: NextRequest) {
             );
           }
 
-          const { error: auditErr } = await db.from('audit_logs').insert({
-            user_id: actor.id,
-            user_name: actor.full_name || actor.email || 'Authorized Staff',
-            user_role: actor.role,
+          const { error: auditErr } = await insertSapAuditLog(db, request, {
+            correlationId,
+            actor,
             action: 'SAP_SERVER_RENEWED',
-            module: 'ACADEMICS',
-            record_id: renewed.id,
-            tenant_id: renewed.tenant_id || 'default',
-            new_value: {
+            recordId: renewed.id,
+            tenantId: renewed.tenant_id || 'default',
+            instituteId: renewed.institute_id || null,
+            newValue: {
               payment_id: payment.id,
               server_type: renewed.server_type,
               valid_from: renewed.valid_from,
@@ -474,9 +552,17 @@ export async function POST(request: NextRequest) {
             },
           });
           if (auditErr) {
-            await db.from('sap_server_allocations').update(prevSnapshot).eq('id', renewed.id);
+            const { error: rollbackErr } = await db.from('sap_server_allocations').update(prevSnapshot).eq('id', renewed.id);
+            if (rollbackErr) {
+              console.error('[SAP Allocations][renewal_rollback_failed]', {
+                correlationId,
+                allocationId: renewed.id,
+                code: (rollbackErr as any).code ?? null,
+                message: rollbackErr.message ?? 'Unknown rollback error',
+              });
+            }
             return NextResponse.json(
-              { success: false, error: 'Audit logging failed; SAP server renewal rolled back.' },
+              { success: false, error: 'Audit logging failed; SAP server renewal rolled back.', correlationId },
               { status: 500, headers: { 'Cache-Control': 'no-store' } }
             );
           }
@@ -548,18 +634,33 @@ export async function POST(request: NextRequest) {
           .update({ sap_password: generatedPassword, updated_at: updatedAt })
           .eq('id', allocationId);
         if (saveErr) {
-          return NextResponse.json({ success: false, error: 'Failed to update SAP password.' }, { status: 500 });
+          console.error('[SAP Allocations][password_reset_save_failed]', {
+            correlationId,
+            allocationId,
+            code: (saveErr as any).code ?? null,
+            message: saveErr.message ?? 'Unknown save error',
+          });
+          return NextResponse.json({ success: false, error: 'Failed to update SAP password.', correlationId }, { status: 500 });
         }
-        await db.from('audit_logs').insert({
-          user_id: actor.id,
-          user_name: actor.full_name || actor.email || 'Academic Support',
-          user_role: actor.role,
+        const { error: auditErr } = await insertSapAuditLog(db, request, {
+          correlationId,
+          actor,
           action: 'SAP_PASSWORD_RESET',
-          module: 'ACADEMICS',
-          record_id: updatedAlloc.id,
-          tenant_id: updatedAlloc.tenant_id || 'default',
-          new_value: { sap_user_id: updatedAlloc.sap_user_id, student_id: updatedAlloc.student_id },
+          recordId: updatedAlloc.id,
+          tenantId: updatedAlloc.tenant_id || 'default',
+          instituteId: updatedAlloc.institute_id || null,
+          newValue: { sap_user_id: updatedAlloc.sap_user_id, student_id: updatedAlloc.student_id },
         });
+        if (auditErr) {
+          await db
+            .from('sap_server_allocations')
+            .update({ sap_password: targetAlloc.sap_password, updated_at: targetAlloc.updated_at })
+            .eq('id', allocationId);
+          return NextResponse.json(
+            { success: false, error: 'Audit logging failed; SAP password reset rolled back.', correlationId },
+            { status: 500, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
       } else {
         const idx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
         if (idx >= 0) store.sapAllocations[idx] = updatedAlloc;
@@ -691,12 +792,14 @@ export async function POST(request: NextRequest) {
           }
         : null;
 
+      const prevLocalCopy = prevLocal ? { ...prevLocal } : undefined;
       const updated = confirmSapSystemProvisioning(allocationId, actor.id, {
         sapProvisionedConfirmed: true,
         provisioningReference: provisioning_reference,
         activationDateYmd: activation_date,
         sapUserId: sap_user_id,
         sapPassword: sap_password,
+        skipAuditLog: isLiveSupabaseEnabled(),
       });
 
       if (isLiveSupabaseEnabled()) {
@@ -723,23 +826,45 @@ export async function POST(request: NextRequest) {
           .select('*')
           .maybeSingle();
         if (saveErr) {
-          return NextResponse.json({ success: false, error: 'Failed to persist SAP provisioning confirmation.' }, { status: 500 });
+          restoreLocalAllocationSnapshot(updated.id, prevLocalCopy);
+          console.error('[SAP Allocations][confirm_save_failed]', {
+            correlationId,
+            allocationId: updated.id,
+            code: (saveErr as any).code ?? null,
+            message: saveErr.message ?? 'Unknown save error',
+            details: (saveErr as any).details ?? null,
+            hint: (saveErr as any).hint ?? null,
+          });
+          if ((saveErr as any).code === '23505') {
+            return NextResponse.json(
+              {
+                success: false,
+                error: 'Duplicate SAP User ID or complimentary entitlement already exists for this system/enrollment.',
+                correlationId,
+              },
+              { status: 409, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          return NextResponse.json(
+            { success: false, error: 'Failed to persist SAP provisioning confirmation.', correlationId },
+            { status: 500, headers: { 'Cache-Control': 'no-store' } }
+          );
         }
         if (!savedRow) {
+          restoreLocalAllocationSnapshot(updated.id, prevLocalCopy);
           return NextResponse.json(
-            { success: false, error: 'Concurrent activation conflict: this allocation has already been activated.' },
+            { success: false, error: 'Concurrent activation conflict: this allocation has already been activated.', correlationId },
             { status: 409, headers: { 'Cache-Control': 'no-store' } }
           );
         }
-        const { error: auditErr } = await db.from('audit_logs').insert({
-          user_id: actor.id,
-          user_name: actor.full_name || actor.email || 'Authorized Staff',
-          user_role: actor.role,
+        const { error: auditErr } = await insertSapAuditLog(db, request, {
+          correlationId,
+          actor,
           action: 'SAP_PROVISIONING_CONFIRMED',
-          module: 'ACADEMICS',
-          record_id: updated.id,
-          tenant_id: updated.tenant_id || 'default',
-          new_value: {
+          recordId: updated.id,
+          tenantId: updated.tenant_id || 'default',
+          instituteId: updated.institute_id || null,
+          newValue: {
             sap_user_id: updated.sap_user_id,
             provisioning_reference: updated.provisioning_reference || null,
             institute_id: updated.institute_id || null,
@@ -752,10 +877,22 @@ export async function POST(request: NextRequest) {
         });
         if (auditErr) {
           if (prevSnapshot) {
-            await db.from('sap_server_allocations').update(prevSnapshot).eq('id', updated.id);
+            const { error: rollbackErr } = await db
+              .from('sap_server_allocations')
+              .update(prevSnapshot)
+              .eq('id', updated.id);
+            if (rollbackErr) {
+              console.error('[SAP Allocations][confirm_rollback_failed]', {
+                correlationId,
+                allocationId: updated.id,
+                code: (rollbackErr as any).code ?? null,
+                message: rollbackErr.message ?? 'Unknown rollback error',
+              });
+            }
           }
+          restoreLocalAllocationSnapshot(updated.id, prevLocalCopy);
           return NextResponse.json(
-            { success: false, error: 'Audit logging failed; SAP provisioning confirmation rolled back.' },
+            { success: false, error: 'Audit logging failed; SAP provisioning confirmation rolled back.', correlationId },
             { status: 500, headers: { 'Cache-Control': 'no-store' } }
           );
         }
