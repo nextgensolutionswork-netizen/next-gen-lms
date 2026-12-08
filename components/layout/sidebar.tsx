@@ -534,23 +534,6 @@ export function Sidebar({
           </Link>
         )}
 
-        {/* Dedicated Student Portal Switch */}
-        {!isOnboardingOnly && (
-          <div className="pt-2 border-t border-slate-800">
-            <Link
-              href="/portal"
-              prefetch={false}
-              className="flex items-center justify-between px-3 py-2 rounded-lg bg-gradient-to-r from-blue-900 to-indigo-900 text-white text-xs font-semibold hover:from-blue-800 hover:to-indigo-800 transition-colors shadow-sm"
-            >
-              <div className="flex items-center space-x-2">
-                <BookOpen className="h-4 w-4 text-blue-300" />
-                <span>Student LMS Portal</span>
-              </div>
-              <span className="text-[10px] bg-blue-500/30 px-1.5 py-0.5 rounded text-blue-200">Live</span>
-            </Link>
-          </div>
-        )}
-
         {/* Admin Tools */}
         {isAdmin && (
           <div className="pt-2 border-t border-slate-800 space-y-1">

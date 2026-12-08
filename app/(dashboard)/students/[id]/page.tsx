@@ -189,6 +189,40 @@ export default function StudentDetailsPage() {
     };
   }, [data?.student?.id]);
 
+  const autoOpenedPaymentRef = React.useRef(false);
+  React.useEffect(() => {
+    if (autoOpenedPaymentRef.current) return;
+    if (!data?.student || typeof window === 'undefined') return;
+    const isAllowedToPay =
+      role === 'accountant' ||
+      role === 'admin' ||
+      role === 'super_admin' ||
+      role === 'counsellor';
+    if (!isAllowedToPay) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('recordPayment') === '1') {
+      autoOpenedPaymentRef.current = true;
+      setPayError(null);
+      setPaySuccessMsg(null);
+      const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
+      setPayFeeId(targetFeeId);
+      const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
+      setPayAmount(due > 0 ? due : 5000);
+      setPayDate(new Date().toISOString().slice(0, 10));
+      setPayTxnRef('');
+      setPayBankUpiRef('');
+      setPayProofUrl('');
+      setPayNotes('');
+      setPayBankProfileId('');
+      setPayBankName('');
+      setPayBankAccountName('');
+      setPayBankAccountId('');
+      setPayBankUpiDetails('');
+      setIsPaymentModalOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.student?.id, role]);
+
   // Edit Personal Details Modal state (Alternate Mobile Number & Photo)
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = React.useState(false);
   const [editAltPhone, setEditAltPhone] = React.useState('');
@@ -555,6 +589,17 @@ export default function StudentDetailsPage() {
           bank_upi_reference: payBankUpiRef.trim() || undefined,
           payment_proof_url: proofToUse,
           notes: payNotes.trim() || undefined,
+          our_bank_profile_id:
+            payMode !== 'Cash' && payBankProfileId && payBankProfileId !== 'custom'
+              ? payBankProfileId
+              : undefined,
+          our_bank_name: payMode !== 'Cash' && payBankName.trim() ? payBankName.trim() : undefined,
+          our_bank_account_name:
+            payMode !== 'Cash' && payBankAccountName.trim() ? payBankAccountName.trim() : undefined,
+          our_bank_account_id:
+            payMode !== 'Cash' && payBankAccountId.trim() ? payBankAccountId.trim() : undefined,
+          our_upi_details:
+            payMode !== 'Cash' && payBankUpiDetails.trim() ? payBankUpiDetails.trim() : undefined,
           payment_category: selectedPaymentCategory,
           fee_category: isAddonCategory ? getPaymentCategoryLabel(selectedPaymentCategory) : undefined,
           ...(isServerFee && payServerType
@@ -2733,6 +2778,40 @@ export default function StudentDetailsPage() {
               />
             </div>
           </div>
+
+          {payMode !== 'Cash' && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Receiving Bank Account</label>
+                <BankAccountSearchableDropdown
+                  accounts={authorizedBankAccounts}
+                  selectedId={payBankProfileId}
+                  mode="fee-collection"
+                  allowCustom={false}
+                  onSelect={(acc) => {
+                    if (acc !== 'custom') {
+                      setPayBankProfileId(acc.id);
+                      setPayBankName(acc.bank_name);
+                      setPayBankAccountName(acc.account_holder_name);
+                      setPayBankAccountId(acc.account_number);
+                      setPayBankUpiDetails(acc.upi_id || '');
+                    }
+                  }}
+                />
+              </div>
+
+              {payBankProfileId && (
+                <div className="text-[11px] text-slate-600 grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                  <span>Bank: <strong className="text-slate-900">{payBankName}</strong></span>
+                  <span>Account Name: <strong className="text-slate-900">{payBankAccountName}</strong></span>
+                  <span>Account #: <strong className="text-slate-900">{payBankAccountId}</strong></span>
+                  {payBankUpiDetails && (
+                    <span>UPI: <strong className="text-slate-900">{payBankUpiDetails}</strong></span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <FileUpload
             bucket="payment-proofs"

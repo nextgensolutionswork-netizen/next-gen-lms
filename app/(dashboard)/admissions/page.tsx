@@ -278,7 +278,11 @@ export default function AdmissionsPage() {
     setIsFetching(true);
 
     try {
-      let list = await getAdmissions(user);
+      const [fetchedList] = await Promise.all([
+        getAdmissions(user),
+        paymentWorkflowClient.refresh().catch(() => null),
+      ]);
+      let list = fetchedList;
       if (user.role === 'counsellor') {
         const canonicalId = resolveCanonicalCounsellorId(user.id) || user.id;
         list = list.filter((a) => a.counsellor_id === user.id || a.counsellor_id === canonicalId);
@@ -846,10 +850,78 @@ export default function AdmissionsPage() {
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">{formatDate(adm.admission_date)}</td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <Badge variant="success" className="whitespace-nowrap font-medium">{adm.status}</Badge>
+                        {(() => {
+                          const admPayments = (store.studentPayments || [])
+                            .filter(
+                              (p) =>
+                                p.student_id === (matchingStudent?.id || adm.student_id)
+                            )
+                            .sort(
+                              (a, b) =>
+                                new Date(b.created_at || b.payment_date || 0).getTime() -
+                                new Date(a.created_at || a.payment_date || 0).getTime()
+                            );
+                          const latestPayment = admPayments[0];
+                          const isPaymentRejected =
+                            latestPayment?.verification_status === 'Rejected' ||
+                            latestPayment?.status === 'Rejected';
+                          return (
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge variant="success" className="whitespace-nowrap font-medium">{adm.status}</Badge>
+                              {isPaymentRejected && (
+                                <Badge
+                                  variant="danger"
+                                  className="whitespace-nowrap text-[10px] font-semibold"
+                                  title={latestPayment?.rejection_reason || 'Payment rejected by finance'}
+                                >
+                                  Payment Rejected
+                                </Badge>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {(() => {
+                            const admPayments = (store.studentPayments || [])
+                              .filter(
+                                (p) =>
+                                  p.student_id === (matchingStudent?.id || adm.student_id)
+                              )
+                              .sort(
+                                (a, b) =>
+                                  new Date(b.created_at || b.payment_date || 0).getTime() -
+                                  new Date(a.created_at || a.payment_date || 0).getTime()
+                              );
+                            const latestPayment = admPayments[0];
+                            const isPaymentRejected =
+                              latestPayment?.verification_status === 'Rejected' ||
+                              latestPayment?.status === 'Rejected';
+                            const outstanding = matchingStudent?.outstanding_amount ?? adm.net_payable;
+                            if (!isPaymentRejected && outstanding <= 0) return null;
+                            return (
+                              <Link href={`/students/${profileId}?recordPayment=1`}>
+                                <Button
+                                  variant={isPaymentRejected ? 'destructive' : 'sap'}
+                                  size="sm"
+                                  className={`h-7 px-2.5 text-xs font-semibold whitespace-nowrap shadow-xs ${
+                                    isPaymentRejected
+                                      ? ''
+                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  }`}
+                                  title={
+                                    isPaymentRejected
+                                      ? `Resubmit rejected payment (${latestPayment?.rejection_reason || 'Rejected by finance'})`
+                                      : 'Collect / Record Fee Payment'
+                                  }
+                                >
+                                  <CreditCard className="h-3 w-3 mr-1" />
+                                  <span>{isPaymentRejected ? 'Resubmit Payment' : 'Collect Fee'}</span>
+                                </Button>
+                              </Link>
+                            );
+                          })()}
                           <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(profileId)}`}>Fee statement</Link>
                           <Link href={`/students/${profileId}`}>
                             <Button
