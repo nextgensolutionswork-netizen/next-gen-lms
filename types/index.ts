@@ -153,6 +153,7 @@ export interface Lead {
   experience_years?: number;
   experience?: 'Fresher' | '0–2 Years' | '2–5 Years' | '5+ Years' | string;
   dob?: string;
+  joining_date?: string;
   address?: string;
   training_preference?: LeadTrainingPreference;
   lead_source?: LeadSource;
@@ -1086,6 +1087,8 @@ export interface SystemSettings {
 export interface SapServerSystem {
   id: string;
   system_name: string;
+  server_type?: 'SAP_ECC' | 'SAP_S4HANA';
+  sap_module?: 'FICO' | 'MM' | 'ABAP';
   sid: string;
   instance_number: string;
   server_host: string;
@@ -1093,6 +1096,7 @@ export interface SapServerSystem {
   default_client: string;
   description: string;
   status: 'Online' | 'Maintenance' | 'Offline';
+  is_active?: boolean;
   capacity?: number;
   active_users?: number;
 }

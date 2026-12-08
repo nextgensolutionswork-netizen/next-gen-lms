@@ -98,6 +98,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (actor.role === 'counsellor' && body.counsellor_id !== undefined && body.counsellor_id !== '' && body.counsellor_id !== actor.id) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Counsellors cannot assign leads to another salesperson.' },
+        { status: 403 }
+      );
+    }
     const lead = await createLead({
       ...body,
       ...(actor.role === 'counsellor' ? { counsellor_id: actor.id } : {}),

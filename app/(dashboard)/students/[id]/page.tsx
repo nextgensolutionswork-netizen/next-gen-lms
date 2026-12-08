@@ -1677,7 +1677,10 @@ export default function StudentDetailsPage() {
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-100">
                       <span className="text-slate-500">Assigned Batch:</span>
-                      <span className="font-semibold text-slate-800">{batch?.batch_name || onboardingCase.batch_name || 'Batch not assigned'}</span>
+                      <span className="font-semibold text-slate-800">
+                        {batch?.batch_name || onboardingCase.batch_name || 'Batch not assigned'}
+                        {batch?.start_time ? ` (${batch.start_time}${batch.end_time ? ` – ${batch.end_time}` : ''})` : ''}
+                      </span>
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-100">
                       <span className="text-slate-500">Designated Faculty Lead:</span>

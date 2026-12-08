@@ -51,6 +51,14 @@ import {
   parseStoredPhone,
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
+import {
+  ASSIGNED_BATCH_TIMING_OPTIONS,
+  PERSONAL_TRAINING_AVAILABILITY_NOTE,
+  filterBatchesByCourseAndInstitute,
+  mapLeadStatusToEmployment,
+  parseLeadExperienceYears,
+  resolveBatchTimingPreset,
+} from '@/lib/utils/batch-slots';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 import {
   formatCourseOptionLabel,
@@ -156,20 +164,30 @@ function NewAdmissionModalInner({
   const [photoPreview, setPhotoPreview] = React.useState('');
   const [photoError, setPhotoError] = React.useState('');
   const [isPhotoUploading, setIsPhotoUploading] = React.useState(false);
-  const [dob, setDob] = React.useState('1998-06-15');
+  const [dob, setDob] = React.useState(() => initialLead?.dob || '1998-06-15');
   const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other'>('Male');
-  const [address, setAddress] = React.useState('');
+  const [address, setAddress] = React.useState(() => initialLead?.address || '');
   const [city, setCity] = React.useState('Hyderabad');
   const [stateCode, setStateCode] = React.useState('36');
   const [education, setEducation] = React.useState(
-    () => initialLead?.current_status || 'B.Tech / MBA / B.Com'
+    () => initialLead?.education || initialLead?.current_status || 'B.Tech / MBA / B.Com'
   );
   const [experienceYears, setExperienceYears] = React.useState<number | ''>(
-    () => initialLead?.experience_years ?? ''
+    () => (initialLead ? parseLeadExperienceYears(initialLead.experience, initialLead.experience_years) : '')
   );
   const [employmentStatus, setEmploymentStatus] = React.useState<
     'Employed' | 'Unemployed' | 'Student' | 'Career Gap'
-  >('Employed');
+  >(() =>
+    initialLead
+      ? mapLeadStatusToEmployment(
+          initialLead.current_status,
+          parseLeadExperienceYears(initialLead.experience, initialLead.experience_years)
+        )
+      : 'Employed'
+  );
+  const [admissionDate, setAdmissionDate] = React.useState(
+    () => initialLead?.joining_date || new Date().toISOString().slice(0, 10)
+  );
 
   const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
   const defaultBatches = (store.batches || []).filter((b) => b.course_id === defaultCourseId);
@@ -363,7 +381,11 @@ function NewAdmissionModalInner({
     setPhotoError('');
   };
 
-  const courseBatches = (store.batches || []).filter((b) => b.course_id === courseId);
+  const courseBatches = filterBatchesByCourseAndInstitute(
+    store.batches || [],
+    courseId,
+    initialLead?.institute_id || user?.institute_id
+  );
   const selectedCourse = React.useMemo(() => {
     return (courses || store.courses || []).find((c) => c.id === courseId);
   }, [courses, courseId]);
@@ -410,26 +432,7 @@ function NewAdmissionModalInner({
       return;
     }
 
-    let startTime = '10:00';
-    let endTime = '11:00';
-    if (newBatchTimingPreset === '09:00 AM') {
-      startTime = '09:00';
-      endTime = '10:00';
-    } else if (newBatchTimingPreset === '10:00 AM') {
-      startTime = '10:00';
-      endTime = '11:00';
-    } else if (newBatchTimingPreset === '11:00 AM') {
-      startTime = '11:00';
-      endTime = '12:00';
-    } else if (newBatchTimingPreset === '12:00 PM') {
-      startTime = '12:00';
-      endTime = '13:00';
-    } else if (newBatchCustomTime) {
-      startTime = newBatchCustomTime;
-      const parts = newBatchCustomTime.split(':');
-      const h = (parseInt(parts[0], 10) + 1) % 24;
-      endTime = `${String(h).padStart(2, '0')}:${parts[1] || '00'}`;
-    }
+    const { startTime, endTime } = resolveBatchTimingPreset(newBatchTimingPreset, newBatchCustomTime);
 
     const trainer =
       availableTrainers.find((t) => t.id === newBatchTrainerId) || availableTrainers[0];
@@ -632,7 +635,7 @@ function NewAdmissionModalInner({
         training_mode: trainingMode,
         training_category: trainingCategory,
         batch_id: batchId,
-        admission_date: new Date().toISOString().slice(0, 10),
+        admission_date: admissionDate || new Date().toISOString().slice(0, 10),
         fee_due_date: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
         course_fee: courseFee,
         discount: discountAmount,
@@ -1008,19 +1011,13 @@ function NewAdmissionModalInner({
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Training Category *
-                </label>
-                <select
-                  value={trainingCategory}
-                  onChange={(e) => {
-                    setTrainingCategory(e.target.value as TrainingCategory);
-                  }}
-                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
-                >
-                  <option value="Normal Training">Normal Training (Batch)</option>
-                  <option value="Personal Training">Personal Training (1:1)</option>
-                </select>
+                <Input
+                  label="Date of Joining *"
+                  type="date"
+                  value={admissionDate}
+                  onChange={(e) => setAdmissionDate(e.target.value)}
+                  required
+                />
               </div>
 
               <div className="md:col-span-2">
@@ -1624,12 +1621,16 @@ function NewAdmissionModalInner({
                   onChange={(e) => setNewBatchTimingPreset(e.target.value)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
                 >
-                  <option value="09:00 AM">09:00 AM (09:00 - 10:00)</option>
-                  <option value="10:00 AM">10:00 AM (10:00 - 11:00)</option>
-                  <option value="11:00 AM">11:00 AM (11:00 - 12:00)</option>
-                  <option value="12:00 PM">12:00 PM (12:00 - 13:00)</option>
-                  <option value="Custom">Custom Timing...</option>
+                  {ASSIGNED_BATCH_TIMING_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  <option value="Custom">Custom Timing (6 AM – 10 PM)...</option>
                 </select>
+                {newBatchTimingPreset === 'Personal Training — Default' && (
+                  <p className="text-[10px] text-blue-700 mt-1">{PERSONAL_TRAINING_AVAILABILITY_NOTE}</p>
+                )}
               </div>
 
               <div>

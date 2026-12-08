@@ -62,6 +62,12 @@ import {
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
 import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
+import {
+  detectSapModuleFromSystemName,
+  getActiveSystemsByServerType,
+  inferSapServerType,
+  type SapModuleCode,
+} from '@/lib/utils/sap-server-catalog';
 import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
 
@@ -98,6 +104,9 @@ export default function SapServersPage() {
 
   // Allocate & Activate modal state (Pending Allocation -> Active – Complimentary)
   const [activateAlloc, setActivateAlloc] = React.useState<SapServerAllocation | null>(null);
+  const [activateServerType, setActivateServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
+  const [activateSystemId, setActivateSystemId] = React.useState('');
+  const [activateClient, setActivateClient] = React.useState('100');
   const [activateUserId, setActivateUserId] = React.useState('');
   const [activatePassword, setActivatePassword] = React.useState('');
   const [activateShowPwd, setActivateShowPwd] = React.useState(false);
@@ -153,6 +162,7 @@ export default function SapServersPage() {
 
   // Form State
   const [selectedStudentId, setSelectedStudentId] = React.useState('');
+  const [selectedServerType, setSelectedServerType] = React.useState<SapServerTypeCode>('SAP_S4HANA');
   const [selectedSystemId, setSelectedSystemId] = React.useState('');
   const [customClient, setCustomClient] = React.useState('800');
   const [validMonths, setValidMonths] = React.useState(3);
@@ -168,6 +178,8 @@ export default function SapServersPage() {
   const [isServerModalOpen, setIsServerModalOpen] = React.useState(false);
   const [editingServer, setEditingServer] = React.useState<SapServerSystem | null>(null);
   const [serverName, setServerName] = React.useState('');
+  const [serverType, setServerType] = React.useState<SapServerTypeCode>('SAP_S4HANA');
+  const [serverModule, setServerModule] = React.useState<SapModuleCode | ''>('');
   const [serverSid, setServerSid] = React.useState('');
   const [serverInstance, setServerInstance] = React.useState('00');
   const [serverHost, setServerHost] = React.useState('');
@@ -175,6 +187,7 @@ export default function SapServersPage() {
   const [serverDefaultClient, setServerDefaultClient] = React.useState('800');
   const [serverDescription, setServerDescription] = React.useState('');
   const [serverStatus, setServerStatus] = React.useState<'Online' | 'Maintenance' | 'Offline'>('Online');
+  const [serverIsActive, setServerIsActive] = React.useState(true);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const refreshData = React.useCallback(async () => {
@@ -188,9 +201,10 @@ export default function SapServersPage() {
       ]);
 
       setSystems(sysResult);
-      if (sysResult.length > 0) {
-        setSelectedSystemId((prev) => prev || sysResult[0].id);
-      }
+      setSelectedSystemId((prev) => {
+        if (prev && sysResult.some((s) => s.id === prev && s.is_active !== false)) return prev;
+        return getActiveSystemsByServerType(sysResult, 'SAP_S4HANA')[0]?.id || sysResult[0]?.id || '';
+      });
 
       if (!allocRes.ok) {
         const errBody = await allocRes.json().catch(() => ({}));
@@ -378,11 +392,22 @@ export default function SapServersPage() {
   };
 
   const openAllocateActivateModal = (alloc: SapServerAllocation) => {
+    const initialType: SapServerTypeCode =
+      (alloc.server_type as SapServerTypeCode) ||
+      inferSapServerType({ id: alloc.system_id, system_name: alloc.system_name, sid: alloc.sid }) ||
+      'SAP_ECC';
+    const matchingActive = getActiveSystemsByServerType(systems, initialType);
+    const matchedSys =
+      matchingActive.find((s) => s.id === alloc.system_id) || matchingActive[0] || systems.find((s) => s.id === alloc.system_id);
+
     setActivateAlloc(alloc);
+    setActivateServerType(initialType);
+    setActivateSystemId(matchedSys?.id || '');
+    setActivateClient(alloc.client_number || matchedSys?.default_client || (initialType === 'SAP_ECC' ? '100' : '800'));
     setActivateUserId(
       alloc.sap_user_id && alloc.sap_user_id !== 'PENDING'
         ? alloc.sap_user_id
-        : generateUniqueSapUserId(alloc.student_name, alloc.sid, allocations)
+        : generateUniqueSapUserId(alloc.student_name, matchedSys?.sid || alloc.sid, allocations)
     );
     setActivatePassword(generateSecureSapPassword());
     setActivateShowPwd(false);
@@ -428,6 +453,8 @@ export default function SapServersPage() {
           activation_date: activateDate,
           sap_user_id: activateUserId.trim(),
           sap_password: activatePassword.trim(),
+          system_id: activateSystemId || undefined,
+          client_number: activateClient.trim() || undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -535,6 +562,8 @@ export default function SapServersPage() {
   const openAddServerModal = () => {
     setEditingServer(null);
     setServerName('');
+    setServerType('SAP_S4HANA');
+    setServerModule('');
     setServerSid('');
     setServerInstance('00');
     setServerHost('');
@@ -542,13 +571,17 @@ export default function SapServersPage() {
     setServerDefaultClient('800');
     setServerDescription('');
     setServerStatus('Online');
+    setServerIsActive(true);
     setServerError(null);
     setIsServerModalOpen(true);
   };
 
   const openEditServerModal = (sys: SapServerSystem) => {
+    const inferredType = inferSapServerType(sys) || 'SAP_S4HANA';
     setEditingServer(sys);
     setServerName(sys.system_name);
+    setServerType(inferredType);
+    setServerModule(sys.sap_module || detectSapModuleFromSystemName(sys.system_name) || '');
     setServerSid(sys.sid);
     setServerInstance(sys.instance_number);
     setServerHost(sys.server_host || (sys as any).ip_or_host || '');
@@ -556,6 +589,7 @@ export default function SapServersPage() {
     setServerDefaultClient(sys.default_client);
     setServerDescription(sys.description);
     setServerStatus(sys.status);
+    setServerIsActive(sys.is_active !== false);
     setServerError(null);
     setIsServerModalOpen(true);
   };
@@ -566,9 +600,11 @@ export default function SapServersPage() {
     setServerError(null);
 
     if (!serverName.trim() || !serverSid.trim() || !serverHost.trim()) {
-      setServerError('Please provide System Name, SID (3 letters), and Server Host.');
+      setServerError('Please provide System Name, SID, and Server Host.');
       return;
     }
+
+    const resolvedModule = serverModule || detectSapModuleFromSystemName(serverName.trim());
 
     try {
       if (editingServer) {
@@ -576,37 +612,74 @@ export default function SapServersPage() {
           editingServer.id,
           {
             system_name: serverName.trim(),
+            server_type: serverType,
+            sap_module: resolvedModule,
             sid: serverSid.toUpperCase().trim(),
             instance_number: serverInstance.trim() || '00',
             server_host: serverHost.trim(),
             sap_router: serverRouter.trim() || undefined,
-            default_client: serverDefaultClient.trim() || '800',
+            default_client: serverDefaultClient.trim() || (serverType === 'SAP_ECC' ? '100' : '800'),
             description: serverDescription.trim(),
             status: serverStatus,
-          },
+            is_active: serverIsActive,
+          } as any,
           currentActorId
         );
-        setStatusMessage({ type: 'success', text: `SAP System ${serverSid.toUpperCase()} updated successfully.` });
+        setStatusMessage({ type: 'success', text: `SAP System ${serverName.trim()} (${serverSid.toUpperCase()}) updated successfully.` });
       } else {
         await createSapServerSystem(
           {
             system_name: serverName.trim(),
+            server_type: serverType,
+            sap_module: resolvedModule,
             sid: serverSid.toUpperCase().trim(),
             instance_number: serverInstance.trim() || '00',
             server_host: serverHost.trim(),
             sap_router: serverRouter.trim() || undefined,
-            default_client: serverDefaultClient.trim() || '800',
+            default_client: serverDefaultClient.trim() || (serverType === 'SAP_ECC' ? '100' : '800'),
             description: serverDescription.trim(),
             status: serverStatus,
-          },
+            is_active: serverIsActive,
+          } as any,
           currentActorId
         );
-        setStatusMessage({ type: 'success', text: `New SAP System ${serverSid.toUpperCase()} configured and available.` });
+        setStatusMessage({ type: 'success', text: `New SAP System ${serverName.trim()} (${serverSid.toUpperCase()}) configured and available.` });
       }
       setIsServerModalOpen(false);
-      refreshData();
+      void refreshData();
     } catch (err: any) {
       setServerError(err.message || 'Failed to save SAP Server System');
+    }
+  };
+
+  const handleToggleServerActive = async (sys: SapServerSystem) => {
+    if (!canManage) return;
+    const nextActive = sys.is_active === false;
+    try {
+      const res = await fetch('/api/academics/sap-systems', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'toggle_active',
+          systemId: sys.id,
+          is_active: nextActive,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Failed to ${nextActive ? 'activate' : 'deactivate'} SAP server.`);
+      }
+      const deps = typeof json.active_dependencies === 'number' ? json.active_dependencies : 0;
+      setStatusMessage({
+        type: 'success',
+        text: nextActive
+          ? `SAP System "${sys.system_name}" activated for new allocations.`
+          : `SAP System "${sys.system_name}" deactivated for new allocations (${deps} active/pending allocation(s) preserved).`,
+      });
+      void refreshData();
+    } catch (err: any) {
+      setStatusMessage({ type: 'error', text: err?.message || 'Failed to update SAP system status.' });
     }
   };
 
@@ -807,25 +880,39 @@ export default function SapServersPage() {
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
-                        SID: {sys.sid} ({sys.instance_number})
-                      </span>
-                      <h3 className="font-bold text-slate-900 text-sm mt-1">{sys.system_name}</h3>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
+                          {getSapServerTypeLabel(inferSapServerType(sys)) || 'SAP'}
+                        </span>
+                        {(sys.sap_module || detectSapModuleFromSystemName(sys.system_name)) && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
+                            {sys.sap_module || detectSapModuleFromSystemName(sys.system_name)}
+                          </span>
+                        )}
+                        <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                          SID: {sys.sid} ({sys.instance_number}) · Clt {sys.default_client}
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-slate-900 text-sm mt-1.5">{sys.system_name}</h3>
                       <p className="text-[11px] text-slate-500 font-mono mt-0.5">
                         {sys.server_host || (sys as any).ip_or_host}
                       </p>
                     </div>
-                    <Badge
-                      variant={
-                        sys.status === 'Online'
-                          ? 'success'
-                          : sys.status === 'Maintenance'
-                          ? 'warning'
-                          : 'destructive'
-                      }
-                    >
-                      {sys.status}
-                    </Badge>
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge
+                        variant={
+                          sys.is_active === false
+                            ? 'outline'
+                            : sys.status === 'Online'
+                            ? 'success'
+                            : sys.status === 'Maintenance'
+                            ? 'warning'
+                            : 'destructive'
+                        }
+                      >
+                        {sys.is_active === false ? 'Inactive' : sys.status}
+                      </Badge>
+                    </div>
                   </div>
 
                   <div className="space-y-1.5 pt-1">
@@ -885,12 +972,32 @@ export default function SapServersPage() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => handleDeleteServer(sys)}
-                          className="text-[11px] h-6 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                          title="Delete SAP Server Endpoint"
+                          onClick={() => void handleToggleServerActive(sys)}
+                          className={`text-[11px] h-6 px-2 ${
+                            sys.is_active === false
+                              ? 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                              : 'text-amber-700 border-amber-200 hover:bg-amber-50'
+                          }`}
+                          title={
+                            sys.is_active === false
+                              ? 'Activate for new allocations'
+                              : 'Deactivate for new allocations (preserves existing allocations)'
+                          }
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <span>{sys.is_active === false ? 'Activate' : 'Deactivate'}</span>
                         </Button>
+                        {sys.is_active !== false && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDeleteServer(sys)}
+                            className="text-[11px] h-6 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            title="Delete SAP Server Endpoint (only if no allocations exist)"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>
@@ -1279,26 +1386,73 @@ export default function SapServersPage() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Target SAP Enterprise System *
-            </label>
-            <select
-              value={selectedSystemId}
-              onChange={(e) => setSelectedSystemId(e.target.value)}
-              disabled={systems.length === 0}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              {systems.length === 0 ? (
-                <option value="">-- No SAP Servers Configured --</option>
-              ) : (
-                systems.map((sys) => (
-                  <option key={sys.id} value={sys.id}>
-                    {sys.system_name} ({sys.sid} - Inst: {sys.instance_number} - {sys.active_users ?? 0}/{sys.capacity ?? 50} users)
-                  </option>
-                ))
-              )}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                SAP Server Type *
+              </label>
+              <select
+                value={selectedServerType}
+                onChange={(e) => {
+                  const nextType = e.target.value as SapServerTypeCode;
+                  setSelectedServerType(nextType);
+                  const nextSystems = getActiveSystemsByServerType(systems, nextType);
+                  if (nextSystems.length > 0) {
+                    setSelectedSystemId(nextSystems[0].id);
+                    setCustomClient(nextSystems[0].default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                  } else {
+                    setSelectedSystemId('');
+                  }
+                }}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="SAP_S4HANA">SAP S/4HANA</option>
+                <option value="SAP_ECC">SAP ECC</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                SAP System *
+              </label>
+              {(() => {
+                const filteredSystems = getActiveSystemsByServerType(systems, selectedServerType);
+                const activeSys = filteredSystems.find((s) => s.id === selectedSystemId) || filteredSystems[0];
+                const detectedMod = activeSys?.sap_module || detectSapModuleFromSystemName(activeSys?.system_name);
+                return (
+                  <>
+                    <select
+                      value={selectedSystemId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedSystemId(nextId);
+                        const chosen = filteredSystems.find((s) => s.id === nextId);
+                        if (chosen?.default_client) {
+                          setCustomClient(chosen.default_client);
+                        }
+                      }}
+                      disabled={filteredSystems.length === 0}
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      {filteredSystems.length === 0 ? (
+                        <option value="">-- No Active Systems for {getSapServerTypeLabel(selectedServerType)} --</option>
+                      ) : (
+                        filteredSystems.map((sys) => (
+                          <option key={sys.id} value={sys.id}>
+                            {sys.system_name} ({sys.sid} · Clt {sys.default_client})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    {detectedMod && (
+                      <p className="text-[11px] text-indigo-700 font-semibold mt-1">
+                        Auto-identified Module: {detectedMod}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1365,11 +1519,53 @@ export default function SapServersPage() {
             </div>
           )}
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                SAP Server Type *
+              </label>
+              <select
+                value={serverType}
+                onChange={(e) => {
+                  const nextType = e.target.value as SapServerTypeCode;
+                  setServerType(nextType);
+                  if (!editingServer) {
+                    setServerDefaultClient(nextType === 'SAP_ECC' ? '100' : '800');
+                  }
+                }}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="SAP_S4HANA">SAP S/4HANA</option>
+                <option value="SAP_ECC">SAP ECC</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                SAP Module (Auto-detected)
+              </label>
+              <select
+                value={serverModule || detectSapModuleFromSystemName(serverName) || ''}
+                onChange={(e) => setServerModule((e.target.value as SapModuleCode) || '')}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="">Auto-detect from System Name</option>
+                <option value="FICO">FICO</option>
+                <option value="MM">MM</option>
+                <option value="ABAP">ABAP</option>
+              </select>
+            </div>
+          </div>
+
           <Input
             label="System Display Name *"
-            placeholder="e.g. SAP S/4HANA 2023 Enterprise Sandbox"
+            placeholder="e.g. 41 FICO, 08 MM, 48 ABAP"
             value={serverName}
-            onChange={(e) => setServerName(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setServerName(val);
+              const detected = detectSapModuleFromSystemName(val);
+              if (detected) setServerModule(detected);
+            }}
             required
           />
 
@@ -1438,6 +1634,16 @@ export default function SapServersPage() {
             />
           </div>
 
+          <label className="flex items-center space-x-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={serverIsActive}
+              onChange={(e) => setServerIsActive(e.target.checked)}
+              className="rounded border-slate-300 text-[#0A6ED1] focus:ring-[#0A6ED1]"
+            />
+            <span>Active for new student allocations (uncheck to deactivate without deleting existing allocations)</span>
+          </label>
+
           <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
             <Button type="button" variant="outline" size="sm" onClick={() => setIsServerModalOpen(false)}>
               Cancel
@@ -1498,6 +1704,77 @@ export default function SapServersPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Server Type *
+                  </label>
+                  <select
+                    value={activateServerType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as SapServerTypeCode;
+                      setActivateServerType(nextType);
+                      const nextSystems = getActiveSystemsByServerType(systems, nextType);
+                      const first = nextSystems[0];
+                      setActivateSystemId(first?.id || '');
+                      setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                    }}
+                    disabled={Boolean(activateAlloc.server_type)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100"
+                  >
+                    <option value="SAP_S4HANA">SAP S/4HANA</option>
+                    <option value="SAP_ECC">SAP ECC</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    SAP System *
+                  </label>
+                  {(() => {
+                    const available = getActiveSystemsByServerType(systems, activateServerType);
+                    const chosen = available.find((s) => s.id === activateSystemId);
+                    const detectedMod = chosen?.sap_module || detectSapModuleFromSystemName(chosen?.system_name);
+                    return (
+                      <>
+                        <select
+                          value={activateSystemId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setActivateSystemId(nextId);
+                            const sys = available.find((s) => s.id === nextId);
+                            if (sys?.default_client) setActivateClient(sys.default_client);
+                          }}
+                          className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                        >
+                          {available.length === 0 ? (
+                            <option value="">-- No Active Systems --</option>
+                          ) : (
+                            available.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.system_name} ({s.sid})
+                              </option>
+                            ))
+                          )}
+                        </select>
+                        {detectedMod && (
+                          <p className="text-[10px] text-indigo-700 font-semibold mt-1">
+                            Module: {detectedMod}
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+                <Input
+                  label="SAP Client *"
+                  value={activateClient}
+                  onChange={(e) => setActivateClient(e.target.value)}
+                  placeholder="e.g. 100 or 800"
+                  maxLength={10}
+                  required
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
                   label="SAP User ID *"
@@ -1529,6 +1806,77 @@ export default function SapServersPage() {
                     </button>
                   </div>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    Server Type *
+                  </label>
+                  <select
+                    value={activateServerType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as SapServerTypeCode;
+                      setActivateServerType(nextType);
+                      const nextSystems = getActiveSystemsByServerType(systems, nextType);
+                      const first = nextSystems[0];
+                      setActivateSystemId(first?.id || '');
+                      setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                    }}
+                    disabled={Boolean(activateAlloc.server_type)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100"
+                  >
+                    <option value="SAP_S4HANA">SAP S/4HANA</option>
+                    <option value="SAP_ECC">SAP ECC</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                    SAP System *
+                  </label>
+                  {(() => {
+                    const available = getActiveSystemsByServerType(systems, activateServerType);
+                    const chosen = available.find((s) => s.id === activateSystemId);
+                    const detectedMod = chosen?.sap_module || detectSapModuleFromSystemName(chosen?.system_name);
+                    return (
+                      <>
+                        <select
+                          value={activateSystemId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setActivateSystemId(nextId);
+                            const sys = available.find((s) => s.id === nextId);
+                            if (sys?.default_client) setActivateClient(sys.default_client);
+                          }}
+                          className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                        >
+                          {available.length === 0 ? (
+                            <option value="">-- No Active Systems --</option>
+                          ) : (
+                            available.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.system_name} ({s.sid})
+                              </option>
+                            ))
+                          )}
+                        </select>
+                        {detectedMod && (
+                          <p className="text-[10px] text-indigo-700 font-semibold mt-1">
+                            Module: {detectedMod}
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+                <Input
+                  label="SAP Client *"
+                  value={activateClient}
+                  onChange={(e) => setActivateClient(e.target.value)}
+                  placeholder="e.g. 100 or 800"
+                  maxLength={10}
+                  required
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

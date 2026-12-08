@@ -16,6 +16,7 @@ import {
   SAP_SERVER_PRICING,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
+import { detectSapModuleFromSystemName, inferSapServerType } from '@/lib/utils/sap-server-catalog';
 import { resolveAuthoritativeServerFeeAmount } from '@/lib/services/sap-pricing-service';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -37,6 +38,8 @@ const confirmSchema = z.object({
   activation_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   sap_user_id: z.string().trim().min(2).max(60).optional(),
   sap_password: z.string().trim().min(6).max(100).optional(),
+  system_id: z.string().trim().min(1).optional(),
+  client_number: z.string().trim().min(1).max(10).optional(),
 });
 
 const revealSchema = z.object({
@@ -690,7 +693,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { allocationId, provisioning_reference, activation_date, sap_user_id, sap_password } = parsed.data;
+    const { allocationId, provisioning_reference, activation_date, sap_user_id, sap_password, system_id, client_number } = parsed.data;
     if (sap_user_id && sap_user_id.trim().toUpperCase() === 'PENDING') {
       return NextResponse.json(
         { success: false, error: 'SAP User ID cannot be PENDING.' },
@@ -777,6 +780,13 @@ export async function POST(request: NextRequest) {
       const prevLocal = (store.sapAllocations || []).find((a) => a.id === allocationId);
       const prevSnapshot = prevLocal
         ? {
+            system_id: prevLocal.system_id,
+            system_name: prevLocal.system_name,
+            server_host: prevLocal.server_host,
+            sid: prevLocal.sid,
+            instance_number: prevLocal.instance_number,
+            client_number: prevLocal.client_number,
+            server_type: prevLocal.server_type,
             sap_user_id: prevLocal.sap_user_id,
             sap_password: prevLocal.sap_password,
             provisioning_status: prevLocal.provisioning_status,
@@ -791,6 +801,53 @@ export async function POST(request: NextRequest) {
             updated_at: prevLocal.updated_at,
           }
         : null;
+
+      if (system_id || client_number) {
+        let targetSystem = (store.sapSystems || []).find((s) => s.id === (system_id || prevLocal?.system_id));
+        if (isLiveSupabaseEnabled() && system_id) {
+          const db = createAdminClient();
+          const { data: sysRow } = await db
+            .from('sap_server_systems')
+            .select('*')
+            .eq('id', system_id)
+            .maybeSingle();
+          if (sysRow) {
+            targetSystem = sysRow as any;
+          }
+        }
+        if (system_id && !targetSystem) {
+          return NextResponse.json(
+            { success: false, error: 'Selected SAP Server System was not found.', correlationId },
+            { status: 404, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        if (targetSystem && ((targetSystem as any).is_active === false || targetSystem.status === 'Offline')) {
+          return NextResponse.json(
+            { success: false, error: `SAP Server System "${targetSystem.system_name}" is inactive and cannot be used for new allocations.`, correlationId },
+            { status: 409, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        if (targetSystem && prevLocal?.server_type) {
+          const inferredType = inferSapServerType(targetSystem);
+          if (inferredType && inferredType !== prevLocal.server_type) {
+            return NextResponse.json(
+              { success: false, error: `Selected SAP system (${targetSystem.system_name}) does not match allocation server type (${prevLocal.server_type}).`, correlationId },
+              { status: 400, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+        }
+        if (prevLocal && targetSystem && system_id) {
+          prevLocal.system_id = targetSystem.id;
+          prevLocal.system_name = targetSystem.system_name;
+          prevLocal.server_host = targetSystem.server_host;
+          prevLocal.sid = targetSystem.sid;
+          prevLocal.instance_number = targetSystem.instance_number;
+          prevLocal.client_number = client_number?.trim() || targetSystem.default_client || prevLocal.client_number;
+          prevLocal.server_type = inferSapServerType(targetSystem) || prevLocal.server_type;
+        } else if (prevLocal && client_number) {
+          prevLocal.client_number = client_number.trim();
+        }
+      }
 
       const prevLocalCopy = prevLocal ? { ...prevLocal } : undefined;
       const updated = confirmSapSystemProvisioning(allocationId, actor.id, {
@@ -807,6 +864,13 @@ export async function POST(request: NextRequest) {
         const { data: savedRow, error: saveErr } = await db
           .from('sap_server_allocations')
           .update({
+            system_id: updated.system_id,
+            system_name: updated.system_name,
+            server_host: updated.server_host,
+            sid: updated.sid,
+            instance_number: updated.instance_number,
+            client_number: updated.client_number,
+            server_type: updated.server_type,
             sap_user_id: updated.sap_user_id,
             sap_password: updated.sap_password,
             provisioning_status: updated.provisioning_status,
@@ -865,6 +929,11 @@ export async function POST(request: NextRequest) {
           tenantId: updated.tenant_id || 'default',
           instituteId: updated.institute_id || null,
           newValue: {
+            system_id: updated.system_id,
+            system_name: updated.system_name,
+            server_type: updated.server_type || null,
+            sap_module: detectSapModuleFromSystemName(updated.system_name) || null,
+            client_number: updated.client_number,
             sap_user_id: updated.sap_user_id,
             provisioning_reference: updated.provisioning_reference || null,
             institute_id: updated.institute_id || null,

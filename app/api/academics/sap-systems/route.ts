@@ -8,6 +8,7 @@ import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/d
 import { tenantId } from '@/lib/auth/tenant';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { canActorAccessSapAllocation } from '@/lib/services/sap-entitlement-service';
+import { detectSapModuleFromSystemName, inferSapServerType } from '@/lib/utils/sap-server-catalog';
 import type { SapServerAllocation, SapServerSystem, Student, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,8 @@ const ALLOWED_MANAGE_ROLES = ['super_admin', 'admin'];
 const createSystemSchema = z.object({
   action: z.literal('create'),
   system_name: z.string().trim().min(2).max(120),
+  server_type: z.enum(['SAP_ECC', 'SAP_S4HANA']).optional(),
+  sap_module: z.enum(['FICO', 'MM', 'ABAP']).optional(),
   sid: z.string().trim().min(2).max(10),
   instance_number: z.string().trim().min(1).max(10),
   server_host: z.string().trim().min(2).max(200),
@@ -26,6 +29,7 @@ const createSystemSchema = z.object({
   default_client: z.string().trim().min(1).max(10).optional(),
   description: z.string().trim().max(500).optional(),
   status: z.enum(['Online', 'Maintenance', 'Offline']).optional(),
+  is_active: z.boolean().optional(),
 });
 
 const updateSystemSchema = z.object({
@@ -33,6 +37,8 @@ const updateSystemSchema = z.object({
   systemId: z.string().min(1),
   data: z.object({
     system_name: z.string().trim().min(2).max(120).optional(),
+    server_type: z.enum(['SAP_ECC', 'SAP_S4HANA']).optional(),
+    sap_module: z.enum(['FICO', 'MM', 'ABAP']).optional(),
     sid: z.string().trim().min(2).max(10).optional(),
     instance_number: z.string().trim().min(1).max(10).optional(),
     server_host: z.string().trim().min(2).max(200).optional(),
@@ -40,7 +46,14 @@ const updateSystemSchema = z.object({
     default_client: z.string().trim().min(1).max(10).optional(),
     description: z.string().trim().max(500).optional(),
     status: z.enum(['Online', 'Maintenance', 'Offline']).optional(),
+    is_active: z.boolean().optional(),
   }),
+});
+
+const toggleActiveSchema = z.object({
+  action: z.literal('toggle_active'),
+  systemId: z.string().min(1),
+  is_active: z.boolean(),
 });
 
 const deleteSystemSchema = z.object({
@@ -51,6 +64,7 @@ const deleteSystemSchema = z.object({
 const postSchema = z.discriminatedUnion('action', [
   createSystemSchema,
   updateSystemSchema,
+  toggleActiveSchema,
   deleteSystemSchema,
 ]);
 
@@ -120,11 +134,18 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const visible = systems.filter((sys) => {
-      if (!canActorAccessSystem(sys, actor)) return false;
-      if (visibleSystemIdsForStudent && !visibleSystemIdsForStudent.has(sys.id)) return false;
-      return true;
-    });
+    const visible = systems
+      .filter((sys) => {
+        if (!canActorAccessSystem(sys, actor)) return false;
+        if (visibleSystemIdsForStudent && !visibleSystemIdsForStudent.has(sys.id)) return false;
+        return true;
+      })
+      .map((sys) => ({
+        ...sys,
+        server_type: inferSapServerType(sys),
+        sap_module: sys.sap_module || detectSapModuleFromSystemName(sys.system_name),
+        is_active: sys.is_active !== false,
+      }));
     return NextResponse.json(
       { success: true, systems: visible },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -168,16 +189,20 @@ export async function POST(request: NextRequest) {
     const db = isLiveSupabaseEnabled() ? createAdminClient() : null;
 
     if (parsed.data.action === 'create') {
+      const detectedModule = parsed.data.sap_module || detectSapModuleFromSystemName(parsed.data.system_name);
       const newSystem: SapServerSystem = {
         id: `sap-sys-${Date.now().toString().slice(-4)}`,
         system_name: parsed.data.system_name,
+        server_type: parsed.data.server_type,
+        sap_module: detectedModule,
         sid: parsed.data.sid.toUpperCase(),
         instance_number: parsed.data.instance_number,
         server_host: parsed.data.server_host,
         sap_router: parsed.data.sap_router || undefined,
-        default_client: parsed.data.default_client || '800',
+        default_client: parsed.data.default_client || (parsed.data.server_type === 'SAP_ECC' ? '100' : '800'),
         description: parsed.data.description || '',
         status: parsed.data.status || 'Online',
+        is_active: parsed.data.is_active !== false,
       };
 
       if (db) {
@@ -197,6 +222,7 @@ export async function POST(request: NextRequest) {
         user_id: actor.id,
         user_name: actor.full_name || 'Administrator',
         user_role: actor.role,
+        tenant_id: tenantId(actor),
         action: 'SAP_SYSTEM_CREATED',
         module: 'ACADEMICS',
         record_id: newSystem.id,
@@ -211,8 +237,11 @@ export async function POST(request: NextRequest) {
 
     if (parsed.data.action === 'update') {
       const { systemId, data } = parsed.data;
+      const detectedModule =
+        data.sap_module || (data.system_name ? detectSapModuleFromSystemName(data.system_name) : undefined);
       const updatePayload = {
         ...data,
+        ...(detectedModule ? { sap_module: detectedModule } : {}),
         ...(data.sid ? { sid: data.sid.toUpperCase() } : {}),
       };
 
@@ -259,9 +288,11 @@ export async function POST(request: NextRequest) {
           user_id: actor.id,
           user_name: actor.full_name || 'Administrator',
           user_role: actor.role,
+          tenant_id: tenantId(actor),
           action: 'SAP_SYSTEM_UPDATED',
           module: 'ACADEMICS',
           record_id: systemId,
+          old_value: existing,
           new_value: updated,
         });
 
@@ -281,9 +312,120 @@ export async function POST(request: NextRequest) {
           { status: 403, headers: { 'Cache-Control': 'no-store' } }
         );
       }
+      const oldSnapshot = { ...sys };
       Object.assign(sys, updatePayload);
       store.persist();
+      await recordAuditLog({
+        user_id: actor.id,
+        user_name: actor.full_name || 'Administrator',
+        user_role: actor.role,
+        tenant_id: tenantId(actor),
+        action: 'SAP_SYSTEM_UPDATED',
+        module: 'ACADEMICS',
+        record_id: systemId,
+        old_value: oldSnapshot,
+        new_value: { ...sys },
+      });
       return NextResponse.json({ success: true, system: sys }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    if (parsed.data.action === 'toggle_active') {
+      const { systemId, is_active } = parsed.data;
+      let activeDependencyCount = 0;
+
+      if (db) {
+        const { data: existing, error: fetchErr } = await db
+          .from('sap_server_systems')
+          .select('*')
+          .eq('id', systemId)
+          .maybeSingle();
+        if (fetchErr || !existing) {
+          return NextResponse.json(
+            { success: false, error: 'SAP server system not found.' },
+            { status: 404, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        if (!canActorAccessSystem(existing as SapServerSystem, actor)) {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: You do not have permission to modify this SAP server system.' },
+            { status: 403, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        const { count } = await db
+          .from('sap_server_allocations')
+          .select('id', { count: 'exact', head: true })
+          .eq('system_id', systemId)
+          .in('status', ['Pending Allocation', 'Active', 'Active – Complimentary', 'Active – Paid']);
+        activeDependencyCount = typeof count === 'number' ? count : 0;
+
+        const { data: updated, error } = await db
+          .from('sap_server_systems')
+          .update({ is_active })
+          .eq('id', systemId)
+          .select('*')
+          .maybeSingle();
+
+        if (error || !updated) {
+          return NextResponse.json(
+            { success: false, error: `Failed to update SAP server activation status: ${error?.message || 'Not found'}` },
+            { status: 500, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        await recordAuditLog({
+          user_id: actor.id,
+          user_name: actor.full_name || 'Administrator',
+          user_role: actor.role,
+          tenant_id: tenantId(actor),
+          action: is_active ? 'SAP_SYSTEM_ACTIVATED' : 'SAP_SYSTEM_DEACTIVATED',
+          module: 'ACADEMICS',
+          record_id: systemId,
+          old_value: { is_active: (existing as any).is_active !== false, status: (existing as any).status },
+          new_value: { is_active, active_dependencies_preserved: activeDependencyCount },
+        });
+
+        return NextResponse.json(
+          { success: true, system: updated, active_dependencies: activeDependencyCount },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      const sys = store.sapSystems.find((s) => s.id === systemId);
+      if (!sys) {
+        return NextResponse.json({ success: false, error: 'SAP server system not found.' }, { status: 404 });
+      }
+      if (!canActorAccessSystem(sys, actor)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You do not have permission to modify this SAP server system.' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+      activeDependencyCount = (store.sapAllocations || []).filter(
+        (a) =>
+          a.system_id === systemId &&
+          ['Pending Allocation', 'Active', 'Active – Complimentary', 'Active – Paid'].includes(a.status)
+      ).length;
+      const prevActive = sys.is_active !== false;
+      sys.is_active = is_active;
+      store.persist();
+
+      await recordAuditLog({
+        user_id: actor.id,
+        user_name: actor.full_name || 'Administrator',
+        user_role: actor.role,
+        tenant_id: tenantId(actor),
+        action: is_active ? 'SAP_SYSTEM_ACTIVATED' : 'SAP_SYSTEM_DEACTIVATED',
+        module: 'ACADEMICS',
+        record_id: systemId,
+        old_value: { is_active: prevActive },
+        new_value: { is_active, active_dependencies_preserved: activeDependencyCount },
+      });
+
+      return NextResponse.json(
+        { success: true, system: sys, active_dependencies: activeDependencyCount },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // delete — block deletion if ANY allocation (pending, active, expired, or historical) references this system

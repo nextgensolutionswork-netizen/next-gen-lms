@@ -72,6 +72,11 @@ import {
   DEFAULT_COUNTRY,
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
+import {
+  ASSIGNED_BATCH_TIMING_OPTIONS,
+  PERSONAL_TRAINING_AVAILABILITY_NOTE,
+  resolveBatchTimingPreset,
+} from '@/lib/utils/batch-slots';
 
 const CURRENT_STATUS_OPTIONS: LeadCurrentStatus[] = [
   'Fresher',
@@ -469,22 +474,7 @@ export default function LeadsPage() {
       return;
     }
 
-    let startTime = '10:00';
-    let endTime = '11:00';
-    if (convertBatchTimingPreset === '09:00 AM') {
-      startTime = '09:00'; endTime = '10:00';
-    } else if (convertBatchTimingPreset === '10:00 AM') {
-      startTime = '10:00'; endTime = '11:00';
-    } else if (convertBatchTimingPreset === '11:00 AM') {
-      startTime = '11:00'; endTime = '12:00';
-    } else if (convertBatchTimingPreset === '12:00 PM') {
-      startTime = '12:00'; endTime = '13:00';
-    } else if (convertBatchCustomTime) {
-      startTime = convertBatchCustomTime;
-      const parts = convertBatchCustomTime.split(':');
-      const h = (parseInt(parts[0], 10) + 1) % 24;
-      endTime = `${String(h).padStart(2, '0')}:${parts[1] || '00'}`;
-    }
+    const { startTime, endTime } = resolveBatchTimingPreset(convertBatchTimingPreset, convertBatchCustomTime);
 
     const trainer = availableTrainers.find((t) => t.id === convertBatchTrainerId) || availableTrainers[0];
     const batchCode = `BTC-${trimmedName.replace(/\s+/g, '-')}-${Date.now().toString().slice(-4)}`;
@@ -813,7 +803,7 @@ export default function LeadsPage() {
         address: address.trim() || undefined,
         training_preference: trainingPref,
         lead_source: source,
-        counsellor_id: assignedCounsellorId,
+        counsellor_id: role === 'counsellor' && user?.id ? user.id : assignedCounsellorId,
         notes: notes.trim(),
         stage: 'New',
       });
@@ -1937,26 +1927,29 @@ export default function LeadsPage() {
             </div>
           )}
           <p className="text-slate-600">Created by: {user?.full_name} (your signed-in account)</p>
-          <Input
-            label="Full Name *"
-            placeholder="e.g. Ramesh Kumar"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            required
-          />
+          <div className="p-3.5 bg-slate-50/40 border border-slate-200 rounded-lg space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Candidate Contact Details</p>
+            <Input
+              label="Full Name *"
+              placeholder="e.g. Ramesh Kumar"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
 
-          {/* Mobile Number with Country Code Dropdown */}
-          <PhoneInput
-            label="Mobile Number"
-            countryCode={countryCode}
-            onCountryCodeChange={handleCountryCodeChange}
-            phoneNumber={phone}
-            onPhoneNumberChange={handlePhoneChange}
-            error={phoneError}
-            duplicateWarning={phoneDuplicateWarning}
-            required
-            placeholder="98765 43210"
-          />
+            {/* Mobile Number with Country Code Dropdown */}
+            <PhoneInput
+              label="Mobile Number"
+              countryCode={countryCode}
+              onCountryCodeChange={handleCountryCodeChange}
+              phoneNumber={phone}
+              onPhoneNumberChange={handlePhoneChange}
+              error={phoneError}
+              duplicateWarning={phoneDuplicateWarning}
+              required
+              placeholder="98765 43210"
+            />
+          </div>
 
           {/* WhatsApp Number Section */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
@@ -2062,14 +2055,17 @@ export default function LeadsPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Assigned Sales *
+                Assigned Sales * {role === 'counsellor' && <span className="text-[10px] normal-case text-slate-500">(Locked to your login)</span>}
               </label>
               <select
-                value={counsellorId}
+                value={role === 'counsellor' && user?.id ? user.id : counsellorId}
                 onChange={(e) => setCounsellorId(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+                disabled={role === 'counsellor'}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
               >
-                {availableCounsellors.length === 0 ? (
+                {role === 'counsellor' && user ? (
+                  <option value={user.id}>{user.full_name} ({getRoleLabel(user.role)})</option>
+                ) : availableCounsellors.length === 0 ? (
                   <option value={user?.id || ''}>{user?.full_name || 'Current User'} (Staff)</option>
                 ) : (
                   availableCounsellors.map((c) => (
@@ -2555,12 +2551,13 @@ export default function LeadsPage() {
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                    Assigned Sales
+                    Assigned Sales {role === 'counsellor' && <span className="text-[10px] normal-case text-slate-500">(Locked)</span>}
                   </label>
                   <select
                     value={editCounsellorId}
                     onChange={(e) => setEditCounsellorId(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                    disabled={role === 'counsellor'}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
                   >
                     {availableCounsellors.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -2872,12 +2869,16 @@ export default function LeadsPage() {
                   onChange={(e) => setConvertBatchTimingPreset(e.target.value)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
                 >
-                  <option value="09:00 AM">09:00 AM (09:00 - 10:00)</option>
-                  <option value="10:00 AM">10:00 AM (10:00 - 11:00)</option>
-                  <option value="11:00 AM">11:00 AM (11:00 - 12:00)</option>
-                  <option value="12:00 PM">12:00 PM (12:00 - 13:00)</option>
-                  <option value="Custom">Custom Timing...</option>
+                  {ASSIGNED_BATCH_TIMING_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  <option value="Custom">Custom Timing (6 AM – 10 PM)...</option>
                 </select>
+                {convertBatchTimingPreset === 'Personal Training — Default' && (
+                  <p className="text-[10px] text-blue-700 mt-1">{PERSONAL_TRAINING_AVAILABILITY_NOTE}</p>
+                )}
               </div>
 
               {/* Month */}

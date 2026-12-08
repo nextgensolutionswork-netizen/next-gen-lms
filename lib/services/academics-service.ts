@@ -993,6 +993,15 @@ export async function createBatch(data: Omit<Batch, 'id' | 'current_enrolled' | 
   if (store.batches.some((b) => b.batch_code.trim().toLowerCase() === data.batch_code.trim().toLowerCase())) {
     throw new Error(`Batch code "${data.batch_code.trim()}" already exists.`);
   }
+  if (
+    store.batches.some(
+      (b) =>
+        b.course_id === data.course_id &&
+        b.batch_name.trim().toLowerCase() === data.batch_name.trim().toLowerCase()
+    )
+  ) {
+    throw new Error(`Batch "${data.batch_name.trim()}" already exists for this course.`);
+  }
   const trainer = store.users.find((u) => u.id === data.trainer_id);
 
   const newBatch: Batch = {
@@ -1035,6 +1044,23 @@ export async function createBatch(data: Omit<Batch, 'id' | 'current_enrolled' | 
     }
   }
 
+  void recordAuditLog({
+    user_id: data.trainer_id || 'system',
+    user_name: trainer?.full_name || 'Authorized Administrator',
+    user_role: 'admin',
+    action: 'BATCH_CREATED',
+    module: 'ACADEMICS',
+    record_id: newBatch.id,
+    tenant_id: (newBatch as any).tenant_id || 'default',
+    new_value: {
+      batch_code: newBatch.batch_code,
+      batch_name: newBatch.batch_name,
+      course_id: newBatch.course_id,
+      start_time: newBatch.start_time,
+      end_time: newBatch.end_time,
+    },
+  });
+
   emitSyncEvent('batches', 'created', {
     entity_id: newBatch.id,
   });
@@ -1058,8 +1084,35 @@ export async function updateBatch(
     if (trainer) batch.trainer_name = trainer.full_name;
   }
 
+  const prevBatchSnapshot = {
+    batch_name: batch.batch_name,
+    start_time: batch.start_time,
+    end_time: batch.end_time,
+    trainer_id: batch.trainer_id,
+    status: batch.status,
+    maximum_capacity: batch.maximum_capacity,
+  };
   Object.assign(batch, data, { updated_at: new Date().toISOString() });
   store.persist();
+
+  void recordAuditLog({
+    user_id: batch.trainer_id || 'system',
+    user_name: batch.trainer_name || 'Authorized Administrator',
+    user_role: 'admin',
+    action: 'BATCH_UPDATED',
+    module: 'ACADEMICS',
+    record_id: batchId,
+    tenant_id: (batch as any).tenant_id || 'default',
+    old_value: prevBatchSnapshot,
+    new_value: {
+      batch_name: batch.batch_name,
+      start_time: batch.start_time,
+      end_time: batch.end_time,
+      trainer_id: batch.trainer_id,
+      status: batch.status,
+      maximum_capacity: batch.maximum_capacity,
+    },
+  });
 
   if (isLiveSupabaseEnabled()) {
     try {

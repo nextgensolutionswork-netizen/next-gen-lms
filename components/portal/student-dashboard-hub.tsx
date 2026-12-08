@@ -329,6 +329,14 @@ export function StudentDashboardHub({
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Assigned Batch
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {student.batch_name || 'Not Assigned'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Duration
                 </span>
                 {canEditConsultantFields ? (

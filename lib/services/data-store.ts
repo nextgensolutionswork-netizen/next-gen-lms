@@ -1,3 +1,4 @@
+import { REVISED_SAP_SERVER_CATALOG } from '@/lib/utils/sap-server-catalog';
 import {
   UserProfile,
   Lead,
@@ -242,6 +243,7 @@ class InstituteDataStore {
         if (snapshot.auditLogs?.length) this.auditLogs = typeof window === 'undefined' ? snapshot.auditLogs : snapshot.auditLogs.filter(l => l.module?.toUpperCase() !== 'CRM');
         if (snapshot.sapSystems?.length) this.sapSystems = snapshot.sapSystems;
         else if (snapshot.sapServers?.length) this.sapSystems = snapshot.sapServers;
+        this.reconcileSapSystemsCatalog();
         if (snapshot.sapAllocations?.length) this.sapAllocations = snapshot.sapAllocations;
         if (snapshot.doubts?.length) this.doubts = snapshot.doubts;
         if (snapshot.meetingLogs?.length) this.meetingLogs = snapshot.meetingLogs;
@@ -3279,27 +3281,46 @@ class InstituteDataStore {
     },
   ];
 
+  private reconcileSapSystemsCatalog() {
+    const revisedNames = new Set(REVISED_SAP_SERVER_CATALOG.map((s) => s.system_name));
+    for (const existing of this.sapSystems) {
+      if (!revisedNames.has(existing.system_name) && existing.is_active === undefined) {
+        existing.is_active = false;
+      }
+    }
+    for (const spec of REVISED_SAP_SERVER_CATALOG) {
+      if (!this.sapSystems.some((s) => s.id === spec.id || s.system_name === spec.system_name)) {
+        this.sapSystems.push({ ...spec });
+      }
+    }
+  }
+
   public sapSystems: SapServerSystem[] = [
+    ...REVISED_SAP_SERVER_CATALOG.map((item) => ({ ...item })),
     {
       id: 'sap-sys-01',
       system_name: 'SAP S/4HANA 2022 FPS02 Enterprise Sandbox',
+      server_type: 'SAP_S4HANA',
       sid: 'S4H',
       instance_number: '00',
       server_host: 's4h.lab.next-generpsolutions.com',
       sap_router: '/H/103.212.120.45/S/3299',
       default_client: '800',
-      description: 'Dedicated S/4HANA practice sandbox with full FICO, MM, SD, and ABAP customization tables.',
+      description: 'Legacy S/4HANA sandbox (deactivated for new allocations; existing allocations preserved).',
       status: 'Online',
+      is_active: false,
     },
     {
       id: 'sap-sys-02',
       system_name: 'SAP ECC 6.0 EHP8 Production Simulation',
+      server_type: 'SAP_ECC',
       sid: 'DEV',
       instance_number: '01',
       server_host: 'ecc.lab.next-generpsolutions.com',
       default_client: '100',
-      description: 'Classic ECC environment for legacy interface, IDoc, and transaction code reference practice.',
+      description: 'Legacy ECC sandbox (deactivated for new allocations; existing allocations preserved).',
       status: 'Online',
+      is_active: false,
     },
   ];
 
