@@ -393,6 +393,23 @@ export async function createLead(
     if (data.created_by !== undefined && data.created_by !== actor.id) throw new Error('Forbidden: Cannot impersonate a creator.');
     if (data.tenant_id !== undefined && data.tenant_id !== actor.tenant_id) throw new Error('Forbidden: Tenant mismatch.');
     data = leadFields.parse(data);
+    if (data.dob !== undefined) {
+      if (data.dob && data.dob.trim()) {
+        const parsedDob = new Date(data.dob.trim());
+        if (isNaN(parsedDob.getTime())) {
+          throw new Error('Invalid date format for date of birth.');
+        }
+        data = { ...data, dob: data.dob.trim() };
+      } else {
+        data = { ...data, dob: undefined };
+      }
+    }
+    if (data.address !== undefined) {
+      data = { ...data, address: data.address.trim() || undefined };
+    }
+    if (data.education !== undefined) {
+      data = { ...data, education: data.education.trim() || undefined };
+    }
     if ((data as any).require_institute || data.institute_id !== undefined || data.institute_name !== undefined) {
       const resolvedInst = resolveActiveInstitute({
         institute_id: data.institute_id,
@@ -969,9 +986,9 @@ export async function updateLeadDetails(
       lead.dob = undefined;
     }
   }
-  if (updates.address !== undefined) lead.address = updates.address;
+  if (updates.address !== undefined) lead.address = updates.address.trim() || undefined;
   if (updates.experience_years !== undefined) lead.experience_years = updates.experience_years;
-  if (updates.education !== undefined) lead.education = updates.education;
+  if (updates.education !== undefined) lead.education = updates.education.trim() || undefined;
   // NOTE: do NOT modify lead.stage unless updates.stage is explicitly provided!
   if (updates.stage !== undefined) {
     if (lead.stage === 'Converted' && updates.stage !== 'Converted') {
@@ -1230,6 +1247,8 @@ export function convertLeadToAdmission(leadId: string, actor?: UserProfile): {
     email: lead.email,
     phone: lead.phone,
     city: '',
+    dob: lead.dob || '',
+    address: lead.address || '',
     education: lead.education || lead.current_status || '',
     experience_years: lead.experience_years ?? 0,
     course_id: lead.interested_course_id || (store.courses?.[0]?.id ?? ''),

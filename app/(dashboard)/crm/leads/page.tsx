@@ -937,8 +937,8 @@ export default function LeadsPage() {
           counsellor_id: editCounsellorId || undefined,
           notes: editNotes,
           experience: editExperience.trim() || undefined,
-          dob: editDob.trim() || undefined,
-          address: editAddress.trim() || undefined,
+          dob: editDob.trim(),
+          address: editAddress.trim(),
           // NOTE: stage is strictly omitted so it is NOT overwritten!
         },
         user.id
