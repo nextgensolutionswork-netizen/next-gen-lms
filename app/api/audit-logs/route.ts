@@ -41,8 +41,8 @@ export async function GET(req: NextRequest) {
     const authUser = auth.user;
 
     const sp = req.nextUrl.searchParams;
-    const pageParam = sp.get('page');
-    const pageSizeParam = sp.get('page_size');
+    const pageParam = req.nextUrl.searchParams.get('page');
+    const pageSizeParam = req.nextUrl.searchParams.get('page_size');
     const sortParam = sp.get('sort') === 'oldest' ? 'oldest' : 'newest';
 
     const result = await queryAuditLogs(
@@ -65,16 +65,12 @@ export async function GET(req: NextRequest) {
       authUser
     );
 
+    const { page, pageSize, total: totalItems, totalPages } = result;
     return NextResponse.json({
       success: true,
       logs: result.logs,
-      total: result.total,
-      pagination: {
-        page: result.page,
-        pageSize: result.pageSize,
-        totalItems: result.total,
-        totalPages: result.totalPages,
-      },
+      total: totalItems,
+      pagination: { page, pageSize, totalItems, totalPages },
       ...(result.facets ? { facets: result.facets } : {}),
       source: result.source,
     });

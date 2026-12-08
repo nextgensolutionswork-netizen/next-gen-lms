@@ -6,7 +6,7 @@ import { GET as getAuditLogsApi, PUT as putAuditLogsApi, PATCH as patchAuditLogs
 import { GET as exportAuditLogsApi } from '@/app/api/audit-logs/export/route';
 import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 import { store } from '@/lib/services/data-store';
-import { UserProfile } from '@/types';
+import { UserProfile, UserRole } from '@/types';
 import {
   normalizeAuditLogRow,
   maskSensitiveAuditData,
@@ -58,7 +58,7 @@ describe('P0 System Security & Audit Trail Reconciliation', () => {
     id: 'usr-amc-audit-test',
     email: 'mentor.audit@institute.edu',
     full_name: 'Academic Mentor & Consultant',
-    role: 'academic_mentor_consultant',
+    role: 'academic_mentor_consultant' as UserRole,
     is_active: true,
     tenant_id: 'default',
     created_at: '2026-12-08T00:00:00.000Z',
