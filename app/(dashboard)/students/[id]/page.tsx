@@ -915,6 +915,41 @@ export default function StudentDetailsPage() {
               </div>
             </div>
           </div>
+
+          {canRecordPayment && (
+            <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-4 text-slate-600">
+                <span>
+                  Net Payable: <strong className="text-slate-900">{formatINR(authoritativeFinancials.totalPayable)}</strong>
+                </span>
+                <span>
+                  Paid: <strong className="text-emerald-700">{formatINR(authoritativeFinancials.paidAmount)}</strong>
+                </span>
+                <span>
+                  Balance: <strong className={authoritativeFinancials.outstandingDue > 0 ? 'text-amber-700' : 'text-emerald-700'}>{formatINR(authoritativeFinancials.outstandingDue)}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="sap"
+                  size="sm"
+                  onClick={() => openRecordPaymentModal()}
+                  className="text-xs flex items-center gap-1.5"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  <span>Record Fee Payment</span>
+                </Button>
+                <Link
+                  href={`/accounts/payments?studentId=${student.id}&feeAccountId=${feeAccount?.id || ''}&amount=${authoritativeFinancials.outstandingDue}`}
+                >
+                  <Button type="button" variant="outline" size="sm" className="text-xs">
+                    Open Payment Desk &rarr;
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
