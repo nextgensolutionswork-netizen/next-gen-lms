@@ -151,6 +151,12 @@ export default function StudentDetailsPage() {
   const [payLoading, setPayLoading] = React.useState(false);
   const [payError, setPayError] = React.useState<string | null>(null);
   const [paySuccessMsg, setPaySuccessMsg] = React.useState<string | null>(null);
+  const [pagePayBanner, setPagePayBanner] = React.useState<string | null>(null);
+  const [isDiscountModalOpen, setIsDiscountModalOpen] = React.useState(false);
+  const [editDiscountAmount, setEditDiscountAmount] = React.useState<number>(0);
+  const [editDiscountReason, setEditDiscountReason] = React.useState('');
+  const [editDiscountError, setEditDiscountError] = React.useState<string | null>(null);
+  const [editDiscountSaving, setEditDiscountSaving] = React.useState(false);
   const authorizedBankAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
   const [payBankProfileId, setPayBankProfileId] = React.useState('');
   const [payBankName, setPayBankName] = React.useState('');
@@ -219,6 +225,15 @@ export default function StudentDetailsPage() {
       setPayBankAccountId('');
       setPayBankUpiDetails('');
       setIsPaymentModalOpen(true);
+    } else if (params.get('editDiscount') === '1' && role === 'super_admin') {
+      autoOpenedPaymentRef.current = true;
+      const currentDiscount = Number(
+        data.admission?.discount ?? data.feeAccount?.discount ?? data.studentFees?.[0]?.discount_amount ?? 0
+      );
+      setEditDiscountAmount(currentDiscount);
+      setEditDiscountReason(data.studentFees?.[0]?.discount_reason || '');
+      setEditDiscountError(null);
+      setIsDiscountModalOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.student?.id, role]);
@@ -620,11 +635,12 @@ export default function StudentDetailsPage() {
       await reloadData();
 
       const isCounsellor = userRole === 'counsellor';
-      setPaySuccessMsg(
-        isCounsellor || paymentRec?.status === 'Pending Approval'
-          ? `Payment of ${formatINR(payAmount)} submitted with status "Pending Approval"! Automatically forwarded to Accounts for verification at /accounts/approvals.`
-          : `Payment of ${formatINR(payAmount)} successfully recorded and verified!`
-      );
+      const successText =
+        isCounsellor || paymentRec?.status === 'Pending Approval' || paymentRec?.verification_status === 'Pending Verification'
+          ? `Payment of ${formatINR(effectivePayAmount)} submitted with status "Pending Approval" — awaiting Finance verification at /accounts/approvals.`
+          : `Payment of ${formatINR(effectivePayAmount)} successfully recorded and verified!`;
+      setPaySuccessMsg(successText);
+      setPagePayBanner(successText);
       setTimeout(() => {
         setIsPaymentModalOpen(false);
         setPaySuccessMsg(null);
@@ -975,6 +991,23 @@ export default function StudentDetailsPage() {
                 <span>
                   Balance: <strong className={authoritativeFinancials.outstandingDue > 0 ? 'text-amber-700' : 'text-emerald-700'}>{formatINR(authoritativeFinancials.outstandingDue)}</strong>
                 </span>
+                {(() => {
+                  const pendingCount = (studentPayments || []).filter(
+                    (p: any) =>
+                      p.verification_status === 'Pending Verification' ||
+                      p.status === 'Pending Approval'
+                  ).length;
+                  if (pendingCount === 0) return null;
+                  return (
+                    <Link
+                      href="/accounts/approvals?desk=payments"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-semibold hover:bg-amber-200 transition-colors"
+                    >
+                      <Clock className="h-3 w-3" />
+                      <span>{pendingCount} Pending Approval</span>
+                    </Link>
+                  );
+                })()}
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -987,6 +1020,25 @@ export default function StudentDetailsPage() {
                   <CreditCard className="h-3.5 w-3.5" />
                   <span>Record Fee Payment</span>
                 </Button>
+                {role === 'super_admin' && (admission?.id || student.admission_id || student.admission_number) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const currentDisc = Number(
+                        admission?.discount ?? feeAccount?.discount ?? studentFees?.[0]?.discount_amount ?? 0
+                      );
+                      setEditDiscountAmount(currentDisc);
+                      setEditDiscountReason(studentFees?.[0]?.discount_reason || '');
+                      setEditDiscountError(null);
+                      setIsDiscountModalOpen(true);
+                    }}
+                    className="text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                  >
+                    Edit Discount
+                  </Button>
+                )}
                 <Link
                   href={`/accounts/payments?studentId=${student.id}&feeAccountId=${feeAccount?.id || ''}&amount=${authoritativeFinancials.outstandingDue}`}
                 >
@@ -1001,6 +1053,26 @@ export default function StudentDetailsPage() {
       </Card>
 
       {/* Unified 5-Tab Student Dashboard (Role-Based Permissions) */}
+      {pagePayBanner && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span className="font-medium">{pagePayBanner}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link href="/accounts/approvals?desk=payments" className="text-[#0A6ED1] font-semibold hover:underline">
+              Open Approvals Desk &rarr;
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPagePayBanner(null)}
+              className="text-slate-500 hover:text-slate-800 font-bold px-1"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
       <StudentDashboardHub
         student={student}
         courseName={course?.course_name || student.course_name || 'SAP Course'}
@@ -2555,12 +2627,118 @@ export default function StudentDetailsPage() {
       </>
       )}
 
+      {/* Modal: Super Admin Edit Discount */}
+      {role === 'super_admin' && (
+        <Modal
+          isOpen={isDiscountModalOpen}
+          onClose={() => setIsDiscountModalOpen(false)}
+          title="Edit Post-Admission Discount"
+          description={`Student: ${student.full_name} (Super Admin Only)`}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const targetAdmId = admission?.id || student.admission_id || student.admission_number;
+              if (!targetAdmId) {
+                setEditDiscountError('No linked admission record found.');
+                return;
+              }
+              setEditDiscountError(null);
+              setEditDiscountSaving(true);
+              try {
+                const res = await fetch(`/api/admissions/${encodeURIComponent(targetAdmId)}`, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({
+                    discount: editDiscountAmount,
+                    discount_reason: editDiscountReason.trim(),
+                  }),
+                });
+                const json = await res.json();
+                if (!res.ok || !json?.success) {
+                  throw new Error(json?.error || 'Failed to update discount.');
+                }
+                await reloadData();
+                setIsDiscountModalOpen(false);
+                setPagePayBanner(
+                  `Discount updated to ${formatINR(editDiscountAmount)} (New Net Payable: ${formatINR(json.net_payable)}).`
+                );
+              } catch (err: any) {
+                setEditDiscountError(err?.message || 'Failed to update discount.');
+              } finally {
+                setEditDiscountSaving(false);
+              }
+            }}
+            className="space-y-4 text-xs"
+          >
+            {editDiscountError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 font-medium">
+                {editDiscountError}
+              </div>
+            )}
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg grid grid-cols-2 gap-2">
+              <div>
+                <span className="text-slate-500 block">Course Fee</span>
+                <strong className="text-slate-900">
+                  {formatINR(admission?.course_fee ?? feeAccount?.original_fee ?? authoritativeFinancials.totalPayable)}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Already Paid</span>
+                <strong className="text-emerald-700">{formatINR(authoritativeFinancials.paidAmount)}</strong>
+              </div>
+            </div>
+
+            <Input
+              label="Discount Amount (₹) *"
+              type="number"
+              min="0"
+              max={admission?.course_fee ?? feeAccount?.original_fee ?? authoritativeFinancials.totalPayable}
+              value={editDiscountAmount}
+              onChange={(e) => setEditDiscountAmount(Math.max(0, Number(e.target.value) || 0))}
+              required
+            />
+
+            <Input
+              label="Discount Reason (Optional)"
+              placeholder="e.g. Management Approval, Scholarship, Alumni Referral"
+              value={editDiscountReason}
+              onChange={(e) => setEditDiscountReason(e.target.value)}
+            />
+
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between">
+              <span className="text-blue-900 font-medium">New Net Payable:</span>
+              <strong className="text-sm text-blue-900">
+                {formatINR(
+                  Math.max(
+                    0,
+                    (admission?.course_fee ?? feeAccount?.original_fee ?? authoritativeFinancials.totalPayable) -
+                      editDiscountAmount
+                  )
+                )}
+              </strong>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setIsDiscountModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="sap" size="sm" disabled={editDiscountSaving}>
+                {editDiscountSaving ? 'Saving...' : 'Save Discount'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {/* Modal: Quick Record Fee Payment */}
       <Modal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
         title="Record Student Fee Payment"
-        description={`Student: ${student.full_name} (ID: ${student.student_code || student.id}) | Enrollment: ${student.admission_id || student.admission_number || 'N/A'}`}
+        description={`Student: ${student.full_name}`}
       >
         <form onSubmit={handleRecordPaymentSubmit} className="space-y-4 text-xs">
           {payError && (
@@ -2575,17 +2753,6 @@ export default function StudentDetailsPage() {
               <span>{paySuccessMsg}</span>
             </div>
           )}
-
-          <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between text-[11px]">
-            <div>
-              <span className="text-slate-500">Student ID: </span>
-              <span className="font-mono font-bold text-slate-800">{student.student_code || student.id}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Enrollment ID: </span>
-              <span className="font-mono font-bold text-slate-800">{student.admission_id || student.admission_number || 'N/A'}</span>
-            </div>
-          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

@@ -847,6 +847,14 @@ export default function AdmissionsPage() {
                         {adm.discount > 0 && (
                           <p className="text-[10px] text-emerald-600 font-medium">Disc: -{formatINR(adm.discount)}</p>
                         )}
+                        {role === 'super_admin' && (
+                          <Link
+                            href={`/students/${profileId}?editDiscount=1`}
+                            className="text-[10px] text-indigo-700 hover:underline font-medium block mt-0.5"
+                          >
+                            Edit Discount
+                          </Link>
+                        )}
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">{formatDate(adm.admission_date)}</td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
@@ -865,6 +873,9 @@ export default function AdmissionsPage() {
                           const isPaymentRejected =
                             latestPayment?.verification_status === 'Rejected' ||
                             latestPayment?.status === 'Rejected';
+                          const isPaymentPending =
+                            latestPayment?.verification_status === 'Pending Verification' ||
+                            latestPayment?.status === 'Pending Approval';
                           return (
                             <div className="flex flex-col items-start gap-1">
                               <Badge variant="success" className="whitespace-nowrap font-medium">{adm.status}</Badge>
@@ -875,6 +886,14 @@ export default function AdmissionsPage() {
                                   title={latestPayment?.rejection_reason || 'Payment rejected by finance'}
                                 >
                                   Payment Rejected
+                                </Badge>
+                              )}
+                              {isPaymentPending && (
+                                <Badge
+                                  variant="warning"
+                                  className="whitespace-nowrap text-[10px] font-semibold"
+                                >
+                                  Pending Approval
                                 </Badge>
                               )}
                             </div>
