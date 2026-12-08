@@ -60,7 +60,9 @@ import {
   addCalendarMonthsYmd,
   calculateServerFeeAmount,
   getPaymentCategoryLabel,
+  getServerValidityLabel,
   SAP_SERVER_PRICING,
+  SAP_SERVER_VALIDITY_OPTIONS,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
@@ -2765,7 +2767,7 @@ export default function StudentDetailsPage() {
                   if (val === 'SERVER_FEE') {
                     const nextType = payServerType || 'SAP_ECC';
                     setPayServerType(nextType);
-                    const defMonths = SAP_SERVER_PRICING[nextType].unitMonths;
+                    const defMonths = SAP_SERVER_PRICING[nextType].defaultValidityMonths;
                     setPayServerMonths(defMonths);
                     setPayAmount(calculateServerFeeAmount(nextType, defMonths));
                   } else if (val === 'REJOINING_FEE') {
@@ -2806,16 +2808,18 @@ export default function StudentDetailsPage() {
                       const nextType = e.target.value as SapServerTypeCode;
                       setPayServerType(nextType);
                       if (nextType) {
-                        const defMonths = SAP_SERVER_PRICING[nextType].unitMonths;
-                        setPayServerMonths(defMonths);
-                        setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+                        const nextMonths = (SAP_SERVER_VALIDITY_OPTIONS as readonly number[]).includes(payServerMonths)
+                          ? payServerMonths
+                          : SAP_SERVER_PRICING[nextType].defaultValidityMonths;
+                        setPayServerMonths(nextMonths);
+                        setPayAmount(calculateServerFeeAmount(nextType, nextMonths));
                       }
                     }}
                     className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
                   >
                     <option value="">Select Server Type...</option>
-                    <option value="SAP_ECC">SAP ECC (₹1,000 / 3 Months)</option>
-                    <option value="SAP_S4HANA">SAP S/4HANA (₹1,000 / 1 Month)</option>
+                    <option value="SAP_ECC">SAP ECC</option>
+                    <option value="SAP_S4HANA">SAP S/4HANA</option>
                   </select>
                 </div>
                 <div>
@@ -2833,9 +2837,9 @@ export default function StudentDetailsPage() {
                     }}
                     className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
                   >
-                    {(payServerType ? SAP_SERVER_PRICING[payServerType].validityOptions : [3]).map((m) => (
+                    {(payServerType ? SAP_SERVER_PRICING[payServerType].validityOptions : SAP_SERVER_VALIDITY_OPTIONS).map((m) => (
                       <option key={m} value={m}>
-                        {`${m} ${m === 1 ? 'Month' : 'Months'}`}{payServerType ? ` — ${formatINR(calculateServerFeeAmount(payServerType, m))}` : ''}
+                        {getServerValidityLabel(m)}{payServerType ? ` — ${formatINR(calculateServerFeeAmount(payServerType, m))}` : ''}
                       </option>
                     ))}
                   </select>

@@ -10,31 +10,47 @@ export const PAYMENT_CATEGORY_OPTIONS: Array<{
   { code: 'REJOINING_FEE', label: 'Rejoining Fee' },
 ];
 
+export const SAP_SERVER_VALIDITY_OPTIONS = [1, 3, 6, 12] as const;
+export type SapServerValidityMonths = (typeof SAP_SERVER_VALIDITY_OPTIONS)[number];
+
 export const SAP_SERVER_PRICING: Record<
   SapServerTypeCode,
   {
     code: SapServerTypeCode;
     label: string;
-    unitMonths: number;
-    pricePerUnit: number;
-    validityOptions: number[];
+    defaultValidityMonths: SapServerValidityMonths;
+    validityOptions: readonly SapServerValidityMonths[];
+    pricingByMonths: Record<SapServerValidityMonths, number>;
+    currency: 'INR';
     sidHints: string[];
   }
 > = {
   SAP_ECC: {
     code: 'SAP_ECC',
     label: 'SAP ECC',
-    unitMonths: 3,
-    pricePerUnit: 1000,
-    validityOptions: [3, 6, 9, 12],
+    defaultValidityMonths: 1,
+    validityOptions: SAP_SERVER_VALIDITY_OPTIONS,
+    pricingByMonths: {
+      1: 500,
+      3: 1000,
+      6: 1800,
+      12: 3500,
+    },
+    currency: 'INR',
     sidHints: ['DEV', 'ECC'],
   },
   SAP_S4HANA: {
     code: 'SAP_S4HANA',
     label: 'SAP S/4HANA',
-    unitMonths: 1,
-    pricePerUnit: 1000,
-    validityOptions: [1, 2, 3, 6, 9, 12],
+    defaultValidityMonths: 1,
+    validityOptions: SAP_SERVER_VALIDITY_OPTIONS,
+    pricingByMonths: {
+      1: 1000,
+      3: 2500,
+      6: 4500,
+      12: 8000,
+    },
+    currency: 'INR',
     sidHints: ['S4H', 'S4HANA'],
   },
 };
@@ -45,24 +61,27 @@ export function getSapServerTypeLabel(serverType?: string | null): string {
   return String(serverType || '');
 }
 
+export function getServerValidityLabel(validityMonths: number): string {
+  if (validityMonths === 1) return '1 Month';
+  if (validityMonths === 12) return '12 Months (1 Year)';
+  return `${validityMonths} Months`;
+}
+
 export function validateServerValidityMonths(
   serverType: SapServerTypeCode,
   validityMonths: number
-): number {
+): SapServerValidityMonths {
   const rule = SAP_SERVER_PRICING[serverType];
   if (!rule) {
     throw new Error('Invalid SAP Server Type selected.');
   }
   const months = Number(validityMonths);
-  if (!Number.isInteger(months) || months <= 0 || months > 36) {
-    throw new Error(`Invalid validity duration (${validityMonths}). Must be between 1 and 36 months.`);
-  }
-  if (months % rule.unitMonths !== 0) {
+  if (!Number.isInteger(months) || !rule.validityOptions.includes(months as SapServerValidityMonths)) {
     throw new Error(
-      `${rule.label} validity must be in multiples of ${rule.unitMonths} month${rule.unitMonths > 1 ? 's' : ''}.`
+      `Invalid validity duration (${validityMonths}) for ${rule.label}. Allowed options: ${rule.validityOptions.join(', ')} months.`
     );
   }
-  return months;
+  return months as SapServerValidityMonths;
 }
 
 export function calculateServerFeeAmount(
@@ -71,7 +90,7 @@ export function calculateServerFeeAmount(
 ): number {
   const months = validateServerValidityMonths(serverType, validityMonths);
   const rule = SAP_SERVER_PRICING[serverType];
-  return (months / rule.unitMonths) * rule.pricePerUnit;
+  return rule.pricingByMonths[months];
 }
 
 export function addCalendarMonthsYmd(startYmd: string, months: number): string {

@@ -10,7 +10,12 @@ import {
   confirmSapSystemProvisioning,
   generateSecureSapPassword,
 } from '@/lib/services/sap-entitlement-service';
-import { calculateServerFeeAmount, SAP_SERVER_PRICING, type SapServerTypeCode } from '@/lib/utils/payment-categories';
+import {
+  getSapServerTypeLabel,
+  SAP_SERVER_PRICING,
+  type SapServerTypeCode,
+} from '@/lib/utils/payment-categories';
+import { resolveAuthoritativeServerFeeAmount } from '@/lib/services/sap-pricing-service';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { tenantId } from '@/lib/auth/tenant';
@@ -383,7 +388,11 @@ export async function POST(request: NextRequest) {
         const validMonthsNum = Number(payment.server_validity_months);
         let expectedAmount = 0;
         try {
-          expectedAmount = calculateServerFeeAmount(payment.server_type!, validMonthsNum);
+          expectedAmount = await resolveAuthoritativeServerFeeAmount(
+            tenantId(targetAlloc as any),
+            payment.server_type!,
+            validMonthsNum
+          );
         } catch (err: any) {
           return NextResponse.json(
             { success: false, error: err?.message || 'Invalid server validity duration.' },

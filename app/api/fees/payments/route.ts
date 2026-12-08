@@ -24,6 +24,13 @@ import {
   enqueuePaymentConfirmationEmail,
   listPaymentEmailDeliveries,
 } from '@/lib/services/payment-email-service';
+import { resolveAuthoritativeServerFeeAmount } from '@/lib/services/sap-pricing-service';
+import {
+  addCalendarMonthsYmd,
+  getSapServerTypeLabel,
+  normalizePaymentCategory,
+  SAP_SERVER_VALIDITY_OPTIONS,
+} from '@/lib/utils/payment-categories';
 
 function scheduleAfterResponse(task: () => Promise<void>): void {
   try {
@@ -53,7 +60,14 @@ const details = z.object({
   payment_category: z.enum(['COURSE_FEE', 'SERVER_FEE', 'REJOINING_FEE']).optional(),
   fee_category: z.string().trim().max(100).optional(),
   server_type: z.enum(['SAP_ECC', 'SAP_S4HANA']).optional(),
-  server_validity_months: z.number().int().positive().max(36).optional(),
+  server_validity_months: z
+    .number()
+    .int()
+    .refine(
+      (v) => (SAP_SERVER_VALIDITY_OPTIONS as readonly number[]).includes(v),
+      'Server validity must be 1, 3, 6, or 12 months.'
+    )
+    .optional(),
   server_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   server_expiry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -114,6 +128,35 @@ export async function POST(request: NextRequest) {
     if (raw?.input) raw.input = normalizePaymentFields(raw.input);
     const body = command.parse(raw);
     const targetTenant = actor.tenant_id || 'default';
+
+    if (
+      (body.action === 'record' || body.action === 'update' || body.action === 'resubmit') &&
+      normalizePaymentCategory(body.input.payment_category || body.input.fee_category) === 'SERVER_FEE'
+    ) {
+      if (body.input.server_type !== 'SAP_ECC' && body.input.server_type !== 'SAP_S4HANA') {
+        throw new Error('Server Type (SAP ECC or SAP S/4HANA) is required for Server Fee payments.');
+      }
+      if (!body.input.server_validity_months) {
+        throw new Error('Server validity duration is required for Server Fee payments.');
+      }
+      if (!body.input.server_start_date || !/^\d{4}-\d{2}-\d{2}$/.test(body.input.server_start_date)) {
+        throw new Error('Valid Server Start Date (YYYY-MM-DD) is required for Server Fee payments.');
+      }
+      const expectedServerAmount = await resolveAuthoritativeServerFeeAmount(
+        targetTenant,
+        body.input.server_type,
+        body.input.server_validity_months
+      );
+      if (Math.abs(body.input.amount_paid - expectedServerAmount) > 0.01) {
+        throw new Error(
+          `Invalid Server Fee amount: ${getSapServerTypeLabel(body.input.server_type)} for ${body.input.server_validity_months} month${body.input.server_validity_months > 1 ? 's' : ''} must be ₹${expectedServerAmount.toLocaleString('en-IN')}.`
+        );
+      }
+      body.input.server_expiry_date = addCalendarMonthsYmd(
+        body.input.server_start_date,
+        body.input.server_validity_months
+      );
+    }
 
     let acquiredIdemp: { key: string; actorId: string; tenant: string; scope: string } | null = null;
     if (body.action === 'record') {

@@ -1165,6 +1165,10 @@ export class FeeWorkflowService {
       our_bank_account_name?: string;
       our_bank_account_id?: string;
       our_upi_details?: string;
+      payment_category?: string;
+      server_type?: string;
+      server_validity_months?: number;
+      server_start_date?: string;
     },
     updaterUserId: string,
     updaterRole = 'counsellor'
@@ -1186,17 +1190,40 @@ export class FeeWorkflowService {
 
     const fee = this.getStudentFeeById(payment.fee_id);
     if (!fee) throw new Error('Associated fee not found.');
-    updates = normalizePaymentFields({ ...updates, payment_mode: updates.payment_mode || payment.payment_mode });
+    updates = {
+      ...updates,
+      ...normalizePaymentFields({ ...updates, payment_mode: updates.payment_mode || payment.payment_mode }),
+    };
     validatePaymentEntry({ ...payment, ...updates });
     const isAddonCategory = isNonCourseAddonPayment(payment);
-    if (payment.payment_category === 'SERVER_FEE' && payment.server_type && payment.server_validity_months) {
+    const effectiveCategory = updates.payment_category
+      ? normalizePaymentCategory(updates.payment_category)
+      : normalizePaymentCategory(payment.payment_category || payment.fee_category);
+    if (effectiveCategory === 'SERVER_FEE') {
+      const targetServerType = updates.server_type ?? payment.server_type;
+      const targetValidityMonths = updates.server_validity_months ?? payment.server_validity_months;
+      const targetStartDate = updates.server_start_date ?? payment.server_start_date;
+      if (targetServerType !== 'SAP_ECC' && targetServerType !== 'SAP_S4HANA') {
+        throw new Error('Server Type (SAP ECC or SAP S/4HANA) is required for Server Fee payments.');
+      }
+      if (!targetValidityMonths) {
+        throw new Error('Server validity duration is required for Server Fee payments.');
+      }
+      if (!targetStartDate || !/^\d{4}-\d{2}-\d{2}$/.test(targetStartDate)) {
+        throw new Error('Valid Server Start Date (YYYY-MM-DD) is required for Server Fee payments.');
+      }
+      const validatedMonths = validateServerValidityMonths(targetServerType, targetValidityMonths);
       const targetAmt = updates.amount_paid ?? payment.amount_paid;
-      const expectedAmt = calculateServerFeeAmount(payment.server_type, payment.server_validity_months);
+      const expectedAmt = calculateServerFeeAmount(targetServerType, validatedMonths);
       if (Math.abs(targetAmt - expectedAmt) > 0.01) {
         throw new Error(
-          `Invalid Server Fee amount: ${getSapServerTypeLabel(payment.server_type)} for ${payment.server_validity_months} month(s) must be ₹${expectedAmt.toLocaleString('en-IN')}.`
+          `Invalid Server Fee amount: ${getSapServerTypeLabel(targetServerType)} for ${validatedMonths} month${validatedMonths > 1 ? 's' : ''} must be ₹${expectedAmt.toLocaleString('en-IN')}.`
         );
       }
+      payment.server_type = targetServerType;
+      payment.server_validity_months = validatedMonths;
+      payment.server_start_date = targetStartDate;
+      payment.server_expiry_date = addCalendarMonthsYmd(targetStartDate, validatedMonths);
     }
     this.validatePaymentDetails(
       fee,

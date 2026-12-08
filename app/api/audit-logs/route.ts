@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizedLead } from '@/lib/services/lead-security';
-import { getLeads } from '@/lib/services/crm-service';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
-import { isLiveSupabaseEnabled, getDb } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
 import { resolveSupabaseKey } from '@/lib/supabase/client';
 import { tenantId } from '@/lib/auth/tenant';
 import { AuditLog, UserRole } from '@/types';
+import { queryAuditLogs } from '@/lib/services/audit-query-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +30,6 @@ function getAuditLogSupabaseClient() {
 
 export async function GET(req: NextRequest) {
   try {
-    store.hydrateFromDisk();
-
     // 1. RBAC Authentication & Session Verification
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin', 'admin'],
@@ -42,44 +40,43 @@ export async function GET(req: NextRequest) {
     }
     const authUser = auth.user;
 
-    // 2. Fetch from Supabase if configured, otherwise serve durable local store
-    if (isLiveSupabaseEnabled()) {
-      try {
-        const supabase = getDb();
-        const { data, error } = await supabase
-          .from('audit_logs')
-          .select('*')
-          .order('created_at', { ascending: false });
+    const sp = req.nextUrl.searchParams;
+    const pageParam = sp.get('page');
+    const pageSizeParam = sp.get('page_size');
+    const sortParam = sp.get('sort') === 'oldest' ? 'oldest' : 'newest';
 
-        if (!error && data && data.length > 0) {
-          store.auditLogs = data as AuditLog[];
-        }
-      } catch (err) {
-        console.warn('[AuditLogs API] Supabase query warning, falling back to local store:', err);
-      }
-    }
+    const result = await queryAuditLogs(
+      {
+        page: pageParam ? Number(pageParam) : undefined,
+        pageSize: pageSizeParam ? Number(pageSizeParam) : undefined,
+        sort: sortParam,
+        module: sp.get('module') || undefined,
+        action: sp.get('action') || undefined,
+        user: sp.get('user') || undefined,
+        role: sp.get('role') || undefined,
+        instituteId: sp.get('institute_id') || undefined,
+        recordId: sp.get('record_id') || undefined,
+        search: sp.get('q') || sp.get('search') || undefined,
+        startDate: sp.get('start_date') || undefined,
+        endDate: sp.get('end_date') || undefined,
+        includeFacets: sp.get('include_facets') === 'true',
+        includeUnified: sp.get('include_unified') === 'true',
+      },
+      authUser
+    );
 
-    const allowedLeadIds = new Set((await getLeads({}, authUser)).map(l => l.id));
-    const visibleLogs = (store.auditLogs || []).filter(l => l.module?.toUpperCase() !== 'CRM' || allowedLeadIds.has(l.record_id));
-    const pageParam = req.nextUrl.searchParams.get('page');
-    const pageSizeParam = req.nextUrl.searchParams.get('page_size');
-    if (pageParam !== null || pageSizeParam !== null) {
-      const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 10));
-      const totalItems = visibleLogs.length;
-      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-      const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
-      const startIndex = (page - 1) * pageSize;
-      return NextResponse.json({
-        success: true,
-        logs: visibleLogs.slice(startIndex, startIndex + pageSize),
-        total: totalItems,
-        pagination: { page, pageSize, totalItems, totalPages },
-      });
-    }
     return NextResponse.json({
       success: true,
-      logs: visibleLogs,
-      total: visibleLogs.length,
+      logs: result.logs,
+      total: result.total,
+      pagination: {
+        page: result.page,
+        pageSize: result.pageSize,
+        totalItems: result.total,
+        totalPages: result.totalPages,
+      },
+      ...(result.facets ? { facets: result.facets } : {}),
+      source: result.source,
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -90,6 +87,28 @@ export async function GET(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+function methodNotAllowedResponse() {
+  return NextResponse.json(
+    {
+      success: false,
+      error: 'Audit logs are append-only and immutable. Modification or deletion is forbidden.',
+    },
+    { status: 405 }
+  );
+}
+
+export async function PUT() {
+  return methodNotAllowedResponse();
+}
+
+export async function PATCH() {
+  return methodNotAllowedResponse();
+}
+
+export async function DELETE() {
+  return methodNotAllowedResponse();
 }
 
 /**

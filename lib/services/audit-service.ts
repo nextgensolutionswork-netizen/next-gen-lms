@@ -1,9 +1,25 @@
 import { store } from './data-store';
 import { AuditLog } from '@/types';
-import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
 import { resolveSupabaseKey } from '@/lib/supabase/client';
+import { normalizeAuditLogRow } from './audit-normalizer';
+import type { AuditFacets } from './audit-query-service';
+
+export interface AuditPageResponse {
+  success: boolean;
+  logs: ReturnType<typeof normalizeAuditLogRow>[];
+  total: number;
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+  facets?: AuditFacets;
+  source?: string;
+}
 
 function getAuditSupabaseClient() {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -19,56 +35,61 @@ function getAuditSupabaseClient() {
   return createBrowserClient(url, anonKey);
 }
 
-export async function getAuditLogs(): Promise<AuditLog[]> {
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/audit-logs');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.logs)) {
-          store.auditLogs = data.logs;
-          return data.logs;
-        }
-      } else if (res.status === 403) {
-        console.warn('Unauthorized audit trail access blocked by server RBAC.');
-        return [];
-      }
-    } catch { return []; }
-    return [];
-  }
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from('audit_logs')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('[audit-service] Supabase audit logs direct query failed:', error.message || error);
-        throw new Error(`Failed to retrieve authoritative audit logs: ${error.message || error}`);
-      }
-
-      if (Array.isArray(data)) {
-        store.auditLogs = data as AuditLog[];
-        return data as AuditLog[];
-      }
-    } catch (err: any) {
-      if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
-        throw err;
-      }
-      console.warn('Supabase audit logs direct query error, falling back to local persistent store:', err);
+export async function fetchAuditLogsPage(params: Record<string, string | number | boolean | undefined>): Promise<AuditPageResponse> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '' && v !== 'All') {
+      qs.set(k, String(v));
     }
   }
+  const res = await fetch(`/api/audit-logs?${qs.toString()}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || `Failed to load audit logs (HTTP ${res.status})`);
+  }
+  return data as AuditPageResponse;
+}
 
-  if (isProductionEnvironment()) {
-    return [];
+export async function getAuditLogs(): Promise<AuditLog[]> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/audit-logs?page=1&page_size=25', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (res.status === 403) {
+      console.warn('Unauthorized audit trail access blocked by server RBAC.');
+      return [];
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !Array.isArray(data.logs)) {
+      throw new Error(data.error || `Failed to load authoritative audit logs (HTTP ${res.status})`);
+    }
+    return data.logs;
   }
 
-  return [...(store.auditLogs || [])].filter(l => l.module?.toUpperCase() !== 'CRM').sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  );
+  if (isLiveSupabaseEnabled() || isProductionEnvironment()) {
+    const supabase = getAuditSupabaseClient();
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('id, user_id, user_email, module, action, record_id, payload, ip_address, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error('[audit-service] Supabase audit logs direct query failed:', error.message || error);
+      throw new Error(`Failed to retrieve authoritative audit logs: ${error.message || error}`);
+    }
+
+    return Array.isArray(data) ? data.map(normalizeAuditLogRow) : [];
+  }
+
+  return [...(store.auditLogs || [])]
+    .filter((l) => l.module?.toUpperCase() !== 'CRM')
+    .map(normalizeAuditLogRow)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
 
 export async function recordAuditLog(

@@ -55,7 +55,9 @@ import {
 import { isEffectiveActiveSapStatus } from '@/lib/utils/sap-server-status';
 import {
   addCalendarMonthsYmd,
+  calculateServerFeeAmount,
   getSapServerTypeLabel,
+  getServerValidityLabel,
   SAP_SERVER_PRICING,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
@@ -484,7 +486,7 @@ export default function SapServersPage() {
     if (!renewAlloc || !canRenewPaid) return;
     setRenewError(null);
     if (!renewSelectedPaymentId) {
-      setRenewError('A verified Server Fee payment (₹1,000) is required before renewing SAP access.');
+      setRenewError('A verified Server Fee payment is required before renewing SAP access.');
       return;
     }
     setIsRenewing(true);
@@ -1138,7 +1140,7 @@ export default function SapServersPage() {
                                     size="sm"
                                     onClick={() => void openRenewModal(alloc)}
                                     className="text-[11px] h-7 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                                    title="Renew SAP Server Access (Requires Verified ₹1,000 Server Fee Payment)"
+                                    title="Renew SAP Server Access (Requires Verified Server Fee Payment)"
                                   >
                                     <RefreshCw className="h-3 w-3 mr-1" />
                                     <span>Renew</span>
@@ -1594,8 +1596,17 @@ export default function SapServersPage() {
       {/* Paid SAP Server Renewal Modal */}
       {renewAlloc && (() => {
         const plan = renewAlloc.server_type ? SAP_SERVER_PRICING[renewAlloc.server_type as SapServerTypeCode] : undefined;
-        const renewalMonths = plan?.unitMonths ?? (renewAlloc.server_type === 'SAP_ECC' ? 3 : 1);
-        const renewalAmount = plan?.pricePerUnit ?? 1000;
+        const selectedPayment =
+          renewVerifiedPayments.find((p) => p.id === renewSelectedPaymentId) || renewVerifiedPayments[0];
+        const renewalMonths =
+          Number(selectedPayment?.server_validity_months) ||
+          plan?.defaultValidityMonths ||
+          (renewAlloc.server_type === 'SAP_ECC' ? 3 : 1);
+        const renewalAmount = selectedPayment
+          ? Number(selectedPayment.amount_paid)
+          : renewAlloc.server_type
+          ? calculateServerFeeAmount(renewAlloc.server_type as SapServerTypeCode, renewalMonths)
+          : 0;
         const effectiveSt = getEffectiveSapAllocationStatus(renewAlloc, { referenceDate: now });
         const startBasis =
           isEffectiveActiveSapStatus(effectiveSt) && renewAlloc.valid_to
@@ -1628,7 +1639,9 @@ export default function SapServersPage() {
                 <div>
                   <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Renewal Plan</span>
                   <p className="font-bold text-slate-900">
-                    ₹{renewalAmount.toLocaleString('en-IN')} for {renewalMonths} {renewalMonths === 1 ? 'Month' : 'Months'}
+                    {selectedPayment
+                      ? `${getServerValidityLabel(renewalMonths)} — ₹${renewalAmount.toLocaleString('en-IN')}`
+                      : `${getSapServerTypeLabel(renewAlloc.server_type)} (1, 3, 6, or 12 Months)`}
                   </p>
                   <p className="text-[11px] text-slate-500">
                     {renewAlloc.sid} ({effectiveSt})
@@ -1656,7 +1669,7 @@ export default function SapServersPage() {
                     No unapplied verified Server Fee payment found for this student.
                   </p>
                   <p className="text-amber-800">
-                    Record and verify a ₹{renewalAmount.toLocaleString('en-IN')} Server Fee payment first — paid renewals never reduce course outstanding.
+                    Record and verify a Server Fee payment (1, 3, 6, or 12 months) first — paid renewals never reduce course outstanding.
                   </p>
                   <Link
                     href={`/students/${encodeURIComponent(renewAlloc.student_id)}`}

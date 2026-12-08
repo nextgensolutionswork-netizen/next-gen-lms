@@ -6,7 +6,15 @@ import { POST as paymentsRoute } from '@/app/api/fees/payments/route';
 import { GET as sapAllocationsGet, POST as sapAllocationsPost } from '@/app/api/academics/sap-allocations/route';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { isPaymentApproved, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
-import { isNonCourseAddonPayment, normalizePaymentCategory, calculateServerFeeAmount } from '@/lib/utils/payment-categories';
+import {
+  addCalendarMonthsYmd,
+  calculateServerFeeAmount,
+  getServerValidityLabel,
+  isNonCourseAddonPayment,
+  normalizePaymentCategory,
+  SAP_SERVER_PRICING,
+  SAP_SERVER_VALIDITY_OPTIONS,
+} from '@/lib/utils/payment-categories';
 import { buildPaymentConfirmationEmailContent, resolvePaymentEmailContext } from '@/lib/services/payment-email-service';
 import {
   grantComplimentaryServerEntitlements,
@@ -246,14 +254,14 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     const courseBody = await courseRes.json();
     const coursePayId = courseBody.payment.id;
 
-    // 2. Record Server Fee (SAP ECC, 6 months = ₹2,000) -> Pending Approval
+    // 2. Record Server Fee (SAP ECC, 6 months = ₹1,800) -> Pending Approval
     const serverRes = await paymentsRoute(makePostRequest(counsellor, {
       action: 'record',
       input: {
         fee_id: FEE_ID,
         student_id: STUDENT_ID,
         enrollment_id: ADMISSION_ID,
-        amount_paid: 2000,
+        amount_paid: 1800,
         payment_mode: 'UPI',
         payment_date: '2026-03-02',
         transaction_reference: '22222',
@@ -316,11 +324,11 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(store.studentFees[0].paid_amount).toBe(10000);
     expect(store.studentFees[0].outstanding_amount).toBe(20000);
 
-    // 5. Accountant approves Server Fee (SAP ECC 6 months = ₹2,000) -> must NOT reduce course outstanding, and MUST activate SAP allocation!
+    // 5. Accountant approves Server Fee (SAP ECC 6 months = ₹1,800) -> must NOT reduce course outstanding, and MUST activate SAP allocation!
     const appServerRes = await paymentsRoute(makePostRequest(accountant, {
       action: 'approve',
       paymentId: serverPayId,
-      verification: { reference: '22222', amount: '2000', payment_date: '2026-03-02' },
+      verification: { reference: '22222', amount: '1800', payment_date: '2026-03-02' },
     }));
     expect(appServerRes.status).toBe(200);
     expect(store.studentFees[0].paid_amount).toBe(10000);
@@ -358,11 +366,11 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(authFin.paidAmount).toBe(10000);
     expect(authFin.outstandingDue).toBe(20000);
 
-    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 2,000 + 5,000 = 17,000) without double counting
+    // 8. Verified Collections & Executive Dashboard include all 3 verified payments (10,000 + 1,800 + 5,000 = 16,800) without double counting
     const unified = unifyDualLedgerPayments(store.payments, store.studentPayments, { receipts: store.receipts });
     const approved = unified.filter(isPaymentApproved);
     expect(approved).toHaveLength(3);
-    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(17000);
+    expect(approved.reduce((sum, p) => sum + p.amount, 0)).toBe(16800);
     expect(approved.filter((p) => isNonCourseAddonPayment(p))).toHaveLength(2);
     expect(approved.map((p) => normalizePaymentCategory(p.payment_category || p.fee_category)).sort()).toEqual([
       'COURSE_FEE',
@@ -386,7 +394,7 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       jobOpenings: [],
       period: 'all',
     });
-    expect(dashboardMetrics.periodCollections).toBe(17000);
+    expect(dashboardMetrics.periodCollections).toBe(16800);
     expect(dashboardMetrics.totalOutstanding).toBe(20000);
     expect(dashboardMetrics.periodApprovedPayments).toHaveLength(3);
 
@@ -409,8 +417,15 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
   });
 
   it('rejects unauthorized Server Fee pricing/validity and extends active SAP S/4HANA renewals from existing expiry', async () => {
+    expect(calculateServerFeeAmount('SAP_ECC', 1)).toBe(500);
     expect(calculateServerFeeAmount('SAP_ECC', 3)).toBe(1000);
-    expect(calculateServerFeeAmount('SAP_S4HANA', 2)).toBe(2000);
+    expect(calculateServerFeeAmount('SAP_ECC', 6)).toBe(1800);
+    expect(calculateServerFeeAmount('SAP_ECC', 12)).toBe(3500);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 1)).toBe(1000);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 3)).toBe(2500);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 6)).toBe(4500);
+    expect(calculateServerFeeAmount('SAP_S4HANA', 12)).toBe(8000);
+    expect(() => calculateServerFeeAmount('SAP_S4HANA', 2)).toThrow(/Allowed options: 1, 3, 6, 12/i);
 
     // Unauthorized manual price change for SAP ECC 3 months (₹1,500 instead of ₹1,000) must fail
     const badPriceRes = await paymentsRoute(makePostRequest(counsellor, {
@@ -478,38 +493,40 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
       updated_at: '2026-01-01T00:00:00Z',
     });
 
-    // Record SAP S/4HANA 2-month renewal (₹2,000)
+    // Record SAP S/4HANA 3-month renewal (₹2,500) with tampered expiry date that backend must ignore
     const renewRes = await paymentsRoute(makePostRequest(counsellor, {
       action: 'record',
       input: {
         fee_id: FEE_ID,
         student_id: STUDENT_ID,
         enrollment_id: ADMISSION_ID,
-        amount_paid: 2000,
+        amount_paid: 2500,
         payment_mode: 'UPI',
         payment_date: '2026-03-05',
         transaction_reference: '66666',
         payment_proof_url: '/api/fees/proof?path=renew.png',
         payment_category: 'SERVER_FEE',
         server_type: 'SAP_S4HANA',
-        server_validity_months: 2,
+        server_validity_months: 3,
         server_start_date: '2026-03-05',
+        server_expiry_date: '2099-12-31',
         idempotency_key: 'idem-renew-1',
       },
     }));
     expect(renewRes.status).toBe(200);
     const renewBody = await renewRes.json();
+    expect(renewBody.payment.server_expiry_date).toBe('2026-06-05');
 
-    // Approve renewal -> extends existing 2099-06-15 by 2 months -> 2099-08-15!
+    // Approve renewal -> extends existing 2099-06-15 by 3 months -> 2099-09-15!
     const appRenewRes = await paymentsRoute(makePostRequest(accountant, {
       action: 'approve',
       paymentId: renewBody.payment.id,
-      verification: { reference: '66666', amount: '2000', payment_date: '2026-03-05' },
+      verification: { reference: '66666', amount: '2500', payment_date: '2026-03-05' },
     }));
     expect(appRenewRes.status).toBe(200);
     const appRenewBody = await appRenewRes.json();
-    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-08-15');
-    expect(appRenewBody.payment.server_expiry_date).toBe('2099-08-15');
+    expect(store.sapAllocations.find((a) => a.id === 'alloc-active-s4h')?.valid_to).toBe('2099-09-15');
+    expect(appRenewBody.payment.server_expiry_date).toBe('2099-09-15');
   });
 
   it('supports rejecting Server Fee / Rejoining Fee and voiding a Server Fee receipt without altering course outstanding', async () => {
@@ -959,5 +976,87 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(legacyEcc.valid_to).toBe('2099-08-15');
     expect(legacyEcc.sap_user_id).toBe('SAP_LEGACY01');
     expect(legacyEcc.sap_password).toBe('ExistingStrongPassword!99');
+  });
+
+  it('validates all 8 SAP Server Fee pricing combinations, month-end calendar expiry dates, and renewal API', async () => {
+    const expectedMatrix: Array<{ serverType: 'SAP_ECC' | 'SAP_S4HANA'; months: 1 | 3 | 6 | 12; amount: number }> = [
+      { serverType: 'SAP_ECC', months: 1, amount: 500 },
+      { serverType: 'SAP_ECC', months: 3, amount: 1000 },
+      { serverType: 'SAP_ECC', months: 6, amount: 1800 },
+      { serverType: 'SAP_ECC', months: 12, amount: 3500 },
+      { serverType: 'SAP_S4HANA', months: 1, amount: 1000 },
+      { serverType: 'SAP_S4HANA', months: 3, amount: 2500 },
+      { serverType: 'SAP_S4HANA', months: 6, amount: 4500 },
+      { serverType: 'SAP_S4HANA', months: 12, amount: 8000 },
+    ];
+
+    expect(SAP_SERVER_VALIDITY_OPTIONS).toEqual([1, 3, 6, 12]);
+    expect(getServerValidityLabel(1)).toBe('1 Month');
+    expect(getServerValidityLabel(3)).toBe('3 Months');
+    expect(getServerValidityLabel(6)).toBe('6 Months');
+    expect(getServerValidityLabel(12)).toBe('12 Months (1 Year)');
+    expect(SAP_SERVER_PRICING.SAP_ECC.validityOptions).toEqual([1, 3, 6, 12]);
+    expect(SAP_SERVER_PRICING.SAP_S4HANA.validityOptions).toEqual([1, 3, 6, 12]);
+
+    // Month-end calendar date clamping checks
+    expect(addCalendarMonthsYmd('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addCalendarMonthsYmd('2024-01-31', 1)).toBe('2024-02-29'); // leap year
+    expect(addCalendarMonthsYmd('2026-01-31', 3)).toBe('2026-04-30');
+    expect(addCalendarMonthsYmd('2026-08-31', 6)).toBe('2027-02-28');
+    expect(addCalendarMonthsYmd('2024-02-29', 12)).toBe('2025-02-28');
+    expect(addCalendarMonthsYmd('2026-03-15', 12)).toBe('2027-03-15');
+
+    // Verify all 8 combinations record, validate, approve, and compute exact expiry
+    for (let i = 0; i < expectedMatrix.length; i++) {
+      const { serverType, months, amount } = expectedMatrix[i];
+      expect(calculateServerFeeAmount(serverType, months)).toBe(amount);
+
+      // Tampered amount must be rejected
+      const badRes = await paymentsRoute(makePostRequest(counsellor, {
+        action: 'record',
+        input: {
+          fee_id: FEE_ID,
+          student_id: STUDENT_ID,
+          enrollment_id: ADMISSION_ID,
+          amount_paid: amount + 100,
+          payment_mode: 'UPI',
+          payment_date: '2026-01-31',
+          transaction_reference: `${91000 + i}`,
+          payment_proof_url: `/api/fees/proof?path=bad-${i}.png`,
+          payment_category: 'SERVER_FEE',
+          server_type: serverType,
+          server_validity_months: months,
+          server_start_date: '2026-01-31',
+          idempotency_key: `idem-bad-matrix-${i}`,
+        },
+      }));
+      expect(badRes.status).toBe(400);
+
+      // Valid record
+      const recRes = await paymentsRoute(makePostRequest(counsellor, {
+        action: 'record',
+        input: {
+          fee_id: FEE_ID,
+          student_id: STUDENT_ID,
+          enrollment_id: ADMISSION_ID,
+          amount_paid: amount,
+          payment_mode: 'UPI',
+          payment_date: '2026-01-31',
+          transaction_reference: `${92000 + i}`,
+          payment_proof_url: `/api/fees/proof?path=ok-${i}.png`,
+          payment_category: 'SERVER_FEE',
+          server_type: serverType,
+          server_validity_months: months,
+          server_start_date: '2026-01-31',
+          idempotency_key: `idem-ok-matrix-${i}`,
+        },
+      }));
+      expect(recRes.status).toBe(200);
+      const recBody = await recRes.json();
+      expect(recBody.payment.amount_paid).toBe(amount);
+      expect(recBody.payment.server_type).toBe(serverType);
+      expect(recBody.payment.server_validity_months).toBe(months);
+      expect(recBody.payment.server_expiry_date).toBe(addCalendarMonthsYmd('2026-01-31', months));
+    }
   });
 });
