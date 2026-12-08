@@ -9,7 +9,7 @@ vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({
   from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.gate }) }) }),
 }) }));
 vi.mock('@/lib/supabase/db', () => ({ isLiveSupabaseEnabled: () => true }));
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 
@@ -31,14 +31,14 @@ it('F02: financial authentication rejects a cookie-only unknown actor after live
   const signature = await generateAuthCookieSignature(value);
   await expect(
     authenticatePaymentRequest(new NextRequest('http://localhost:3117/api/fees/payments', { headers: { cookie: `${AUTH_COOKIE_NAME}=${value}; ${AUTH_SIG_COOKIE_NAME}=${signature}` } }))
-  ).rejects.toThrow('Unauthorized: Unknown or unverified user profile.');
+  ).rejects.toThrow('Unauthorized: Signed session required.');
 });
 it.each(['missing row', 'database error'])('F03: student access gate fails closed for %s', async (condition) => {
   mocks.gate.mockResolvedValue({ data: null, error: condition === 'database error' ? new Error('database unavailable') : null });
   const val = identity('student');
   const sig = await generateAuthCookieSignature(val);
-  const response = await middleware(new NextRequest('http://localhost:3117/portal', { headers: { cookie: `${AUTH_COOKIE_NAME}=${val}; ${AUTH_SIG_COOKIE_NAME}=${sig}` } }));
-  expect(response.headers.get('location')).toContain(condition === 'database error'
-    ? '/login?error=access_unavailable'
-    : '/login?error=onboarding_pending');
+  const response = await middleware(new NextRequest('http://localhost:3117/api/conference', { headers: { cookie: `${AUTH_COOKIE_NAME}=${val}; ${AUTH_SIG_COOKIE_NAME}=${sig}` } }));
+  expect(response.status).toBe(403);
+  const body = await response.text();
+  expect(body).not.toContain('database unavailable');
 });

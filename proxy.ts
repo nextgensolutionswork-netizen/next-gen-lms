@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { verifyAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   // 0. Security Guard: Detect and strip any credentials/passwords transmitted in URL query parameters
   const sensitiveParams = ['password', 'pass', 'pwd', 'secret', 'newPassword', 'confirmPassword', 'auth_password'];
   const hasSensitiveQuery = sensitiveParams.some((param) => request.nextUrl.searchParams.has(param));
@@ -114,7 +114,7 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!isSignatureValid) {
-      isActiveUser = false;
+      // Clear stale/invalid app cookies, but allow live Supabase session verification below when configured.
       userEmail = null;
       userRole = null;
       userId = null;
@@ -161,8 +161,9 @@ export async function middleware(request: NextRequest) {
   }
 
   // 5. Fallback to live Supabase Auth only when no valid signed cookie was found
-  //    (and skip redundant middleware Supabase round-trips on /api/* routes, which authenticate directly)
-  if (!userId && !userEmail && isActiveUser && isSupabaseLive && !pathname.startsWith('/api/')) {
+  //    (skip redundant middleware Supabase round-trips on /api/* routes except gated LMS endpoints)
+  const isLmsGatedApi = pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance');
+  if (!userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
     try {
       const { data: { user }, error } = await supabase.auth.getUser();
       if (!error && user) {
@@ -323,15 +324,20 @@ export async function middleware(request: NextRequest) {
   // 15. Financial workspace boundary: Deny-by-default for all /accounts/* routes (NG-03)
   if (isAuthenticated && (pathname === '/accounts' || pathname.startsWith('/accounts/'))) {
     const isSensitiveDesk = ['/accounts/approvals', '/accounts/expenses', '/accounts/vendors', '/accounts/reports'].some((p) => pathname.startsWith(p));
-    const isOperationalDesk = ['/accounts/fees', '/accounts/payments', '/accounts/installments', '/accounts/receipts', '/accounts/dues', '/accounts/statements/'].some((p) => pathname.startsWith(p));
+    const isOperationalDesk = ['/accounts/fees', '/accounts/installments', '/accounts/receipts', '/accounts/dues', '/accounts/statements/'].some((p) => pathname.startsWith(p));
+    const isRemovedPaymentsRoute = pathname === '/accounts/payments' || pathname.startsWith('/accounts/payments/');
 
     let isAllowed = false;
     if (userRole === 'super_admin' || userRole === 'admin' || userRole === 'accountant') {
       isAllowed = true;
-    } else if (userRole === 'counsellor' && isOperationalDesk && !isSensitiveDesk) {
+    } else if (userRole === 'counsellor' && (isOperationalDesk || isRemovedPaymentsRoute) && !isSensitiveDesk) {
       isAllowed = true;
     } else if (userRole === 'student' && ['/accounts/receipts/', '/accounts/statements/'].some(p => pathname.startsWith(p) && pathname.length > p.length)) {
       isAllowed = true;
+    }
+
+    if (isAllowed && isRemovedPaymentsRoute) {
+      return createRedirect('/accounts/fees');
     }
 
     if (!isAllowed) {

@@ -250,13 +250,9 @@ describe('TASK-07: Modal Scrolling, Whitespace, Responsive Layout & UX Optimizat
     expect(leads).toContain('id="create-lead-form"');
     expect(leads).toContain('Confirm Admission & Create Profile');
 
-    const admissions = readComponent('app/(dashboard)/admissions/page.tsx');
+    const admissions = readComponent('components/admissions/new-admission-modal.tsx');
     expect(admissions).toContain('form="new-admission-form"');
     expect(admissions).toContain('id="new-admission-form"');
-
-    const payments = readComponent('app/(dashboard)/accounts/payments/page.tsx');
-    expect(payments).toContain('form="record-payment-form"');
-    expect(payments).toContain('id="record-payment-form"');
 
     const expenses = readComponent('app/(dashboard)/accounts/expenses/page.tsx');
     expect(expenses).toContain('form="create-expense-form"');

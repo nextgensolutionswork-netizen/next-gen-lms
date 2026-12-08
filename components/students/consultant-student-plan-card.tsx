@@ -48,11 +48,12 @@ export function ConsultantStudentPlanCard({
 
   React.useEffect(() => {
     let active = true;
-    setConsultantsLoading(true);
-    setConsultantsError(null);
     fetchAuthoritativeConsultants({ studentId, courseId, instituteId })
       .then((list) => {
-        if (active) setConsultants(list);
+        if (active) {
+          setConsultants(list);
+          setConsultantsError(null);
+        }
       })
       .catch((err: any) => {
         if (active) {
@@ -70,7 +71,6 @@ export function ConsultantStudentPlanCard({
 
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
     fetch(`/api/students/${encodeURIComponent(studentId)}/dashboard-profile`, {
       cache: 'no-store',
     })

@@ -75,18 +75,23 @@ export function StudentMockInterviewsCard({
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
   );
 
+  const fetchStudentMockPayload = React.useCallback(async () => {
+    const [res] = await Promise.all([
+      fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(studentId)}`, { cache: 'no-store' }),
+      getCourses().catch(() => []),
+    ]);
+    const mods = await getModulesForCourse(courseId).catch(() =>
+      (store.modules || []).filter((m) => matchesCourseId(m.course_id, courseId))
+    );
+    const data = await res.json();
+    return { mods, data };
+  }, [studentId, courseId]);
+
   const loadData = React.useCallback(async () => {
     try {
       setLoading(true);
-      const [res] = await Promise.all([
-        fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(studentId)}`, { cache: 'no-store' }),
-        getCourses().catch(() => []),
-      ]);
-      const mods = await getModulesForCourse(courseId).catch(() =>
-        (store.modules || []).filter((m) => matchesCourseId(m.course_id, courseId))
-      );
+      const { mods, data } = await fetchStudentMockPayload();
       setCourseModules(mods.slice().sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
-      const data = await res.json();
       if (data?.success && Array.isArray(data.interviews)) {
         setInterviews(data.interviews);
       }
@@ -95,11 +100,29 @@ export function StudentMockInterviewsCard({
     } finally {
       setLoading(false);
     }
-  }, [studentId, courseId]);
+  }, [fetchStudentMockPayload]);
 
   React.useEffect(() => {
-    if (studentId) loadData();
-  }, [studentId, loadData]);
+    if (!studentId) return;
+    let active = true;
+    fetchStudentMockPayload()
+      .then(({ mods, data }) => {
+        if (!active) return;
+        setCourseModules(mods.slice().sort((a, b) => (a.order_index || 0) - (b.order_index || 0)));
+        if (data?.success && Array.isArray(data.interviews)) {
+          setInterviews(data.interviews);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load student mock interviews:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [studentId, fetchStudentMockPayload]);
 
   const summary = React.useMemo(() => {
     let cleared = 0;

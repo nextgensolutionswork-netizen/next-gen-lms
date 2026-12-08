@@ -55,12 +55,12 @@ export default function FinanceReportsPage() {
   const [customEnd, setCustomEnd] = React.useState(new Date().toISOString().slice(0, 10));
   const [refreshTick, setRefreshTick] = React.useState(0);
 
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [loadingReports, setLoadingReports] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const isInitialLoading = canAccessReports && loadingReports;
 
   React.useEffect(() => {
     if (!canAccessReports) {
-      setIsInitialLoading(false);
       return;
     }
     paymentWorkflowClient
@@ -73,7 +73,7 @@ export default function FinanceReportsPage() {
         store.reconcileDualLedgers();
       })
       .finally(() => {
-        setIsInitialLoading(false);
+        setLoadingReports(false);
       });
   }, [canAccessReports]);
 

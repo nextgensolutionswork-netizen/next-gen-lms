@@ -135,6 +135,8 @@ export default function DashboardPage() {
   const conversionRate: string = m?.leads?.conversionRate ?? '0%';
   const totalStudents: number = m?.lifetime?.totalStudents ?? 0;
   const activeStudents: number = m?.lifetime?.activeStudents ?? 0;
+  const inactiveStudents: number = m?.lifetime?.inactiveStudents ?? 0;
+  const completedStudents: number = m?.lifetime?.completedStudents ?? 0;
   const totalCourses: number = m?.lifetime?.totalCourses ?? 0;
   const activeBatches: number | null = m?.lifetime?.activeBatches ?? null;
   const upcomingDemos: number | null = m?.lifetime?.upcomingDemos ?? null;
@@ -150,17 +152,6 @@ export default function DashboardPage() {
     custom: customDateRange
       ? `Collections (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
       : "Custom Period Collections",
-  }[filterPeriod];
-
-  const instituteCollectionsTitle = {
-    today: 'Institute-Wise Collections (Today)',
-    week: 'Institute-Wise Collections (This Week)',
-    month: 'Institute-Wise Collections (This Month)',
-    last_month: 'Institute-Wise Collections (Last Month)',
-    all: 'Institute-Wise Collections (All Time)',
-    custom: customDateRange
-      ? `Institute-Wise Collections (${formatDisplayDateRange(customDateRange.startDate, customDateRange.endDate)})`
-      : 'Institute-Wise Collections (Custom Range)',
   }[filterPeriod];
 
   const periodLabel = {
@@ -420,7 +411,7 @@ export default function DashboardPage() {
                   {formatINR(filterPeriod === 'all' ? totalOutstanding : pendingAmountInPeriod)}
                 </h3>
                 <p className="text-xs text-amber-600 font-medium mt-1">
-                  {pendingAccountsCount} {pendingAccountsCount === 1 ? 'account' : 'accounts'} with an outstanding balance
+                  Current balance across {pendingAccountsCount} {pendingAccountsCount === 1 ? 'account' : 'accounts'} (pending txns excluded)
                 </p>
               </div>
               <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
@@ -430,13 +421,16 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Card 3: Institute-Wise Collections */}
+        {/* Card 3: Institute-Wise Performance */}
         <Card className="border-l-4 border-l-emerald-500 h-full shadow-xs">
           <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between gap-2 mb-2.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {instituteCollectionsTitle}
-              </p>
+            <div className="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  INSTITUTE-WISE PERFORMANCE
+                </p>
+                <p className="text-[11px] text-slate-400">{periodLabel}</p>
+              </div>
               <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <Building2 className="h-5 w-5" />
               </div>
@@ -444,35 +438,38 @@ export default function DashboardPage() {
 
             {dashboardError ? (
               <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2">
-                Unable to load institute collections.
+                Unable to load institute performance.
               </div>
             ) : isMetricsLoading && !metricsResponse ? (
               <div className="text-xs text-slate-400 py-2">Loading breakdown...</div>
             ) : instituteBreakdown.length === 0 ? (
-              <div className="text-xs text-slate-500 py-2">No collections recorded for this period.</div>
+              <div className="text-xs text-slate-500 py-2">No collections or admissions recorded for this period.</div>
             ) : (
-              <div className={`space-y-1.5 text-xs ${isMetricsLoading ? 'opacity-60' : ''}`}>
-                {instituteBreakdown.map((inst) => (
-                  <div key={inst.id} className="flex items-center justify-between gap-2">
-                    <span className="text-slate-600 truncate">
-                      {inst.name}{' '}
-                      <span className="text-[11px] text-slate-400 font-medium">
-                        ({inst.admissions ?? 0} {(inst.admissions ?? 0) === 1 ? 'adm' : 'adms'})
+              <div className={`text-xs ${isMetricsLoading ? 'opacity-60' : ''}`}>
+                <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 pb-1 mb-1 border-b border-slate-100 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span>Institute</span>
+                  <span className="text-right">Admissions</span>
+                  <span className="text-right">Collections</span>
+                </div>
+                <div className="space-y-1">
+                  {instituteBreakdown.map((inst) => (
+                    <div key={inst.id} className="grid grid-cols-[1fr_auto_auto] gap-x-3 items-center">
+                      <span className="text-slate-600 truncate">{inst.name}</span>
+                      <span className="font-medium text-slate-700 tabular-nums text-right">
+                        {inst.admissions ?? 0}
                       </span>
-                    </span>
-                    <span className="font-semibold text-slate-900 tabular-nums shrink-0">
-                      {formatINR(inst.amount)}
-                    </span>
-                  </div>
-                ))}
-                <div className="pt-1.5 mt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-900">
-                    Total Collections{' '}
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      ({instituteTotalAdmissions} {instituteTotalAdmissions === 1 ? 'adm' : 'adms'})
-                    </span>
+                      <span className="font-semibold text-slate-900 tabular-nums text-right">
+                        {formatINR(inst.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="pt-1.5 mt-1.5 border-t border-slate-200 grid grid-cols-[1fr_auto_auto] gap-x-3 items-center">
+                  <span className="font-bold text-slate-900">Total</span>
+                  <span className="font-bold text-slate-900 tabular-nums text-right">
+                    {instituteTotalAdmissions}
                   </span>
-                  <span className="font-bold text-emerald-700 tabular-nums shrink-0">
+                  <span className="font-bold text-emerald-700 tabular-nums text-right">
                     {formatINR(instituteTotalCollections)}
                   </span>
                 </div>
@@ -541,7 +538,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Card 6: Student Enrollment (NEW) */}
+        {/* Card 6: Student Enrollment */}
         <Card className="border-l-4 border-l-violet-500 h-full shadow-xs">
           <CardContent className="p-4 flex flex-col justify-between h-full">
             <div className="flex items-start justify-between">
@@ -549,23 +546,32 @@ export default function DashboardPage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Student Enrollment
                 </p>
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-3 gap-2 pt-1">
                   <div>
-                    <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">New Enrolled</p>
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
+                    <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">New Enrolled</p>
+                    <h3 className="text-lg font-bold text-slate-900 truncate">
                       {enrollmentMetrics.newEnrollmentsCount}
                     </h3>
-                    <p className="text-[11px] text-violet-600 font-medium truncate">
-                      {filterPeriod === 'all' ? 'All time' : periodLabel}
+                    <p className="text-[10px] text-violet-600 font-medium truncate" title="Enrollments with verified admission payment in selected period">
+                      {filterPeriod === 'all' ? 'Verified adm.' : periodLabel}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Active Students</p>
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
-                      {enrollmentMetrics.activeStudentsCount}
+                    <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Total Roster</p>
+                    <h3 className="text-lg font-bold text-slate-900 truncate">
+                      {totalStudents}
                     </h3>
-                    <p className="text-[11px] text-emerald-600 font-medium truncate">
-                      Current roster
+                    <p className="text-[10px] text-slate-500 font-medium truncate">
+                      All enrolled
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Active</p>
+                    <h3 className="text-lg font-bold text-emerald-700 truncate">
+                      {activeStudents}
+                    </h3>
+                    <p className="text-[10px] text-slate-500 font-medium truncate">
+                      {inactiveStudents} Inact · {completedStudents} Comp
                     </p>
                   </div>
                 </div>
@@ -740,7 +746,7 @@ export default function DashboardPage() {
               <CardTitle className="text-base">Recent Verified Fee Collections</CardTitle>
               <p className="text-xs text-slate-500">Verified fee collections and transaction receipts</p>
             </div>
-            <Link href="/accounts/payments">
+            <Link href="/accounts/receipts">
               <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1">
                 <span>View All</span>
                 <ArrowRight className="h-3.5 w-3.5" />

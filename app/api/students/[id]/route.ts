@@ -13,6 +13,7 @@ import { store } from '@/lib/services/data-store';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { StudentSyncError, syncLinkedStudentContact } from '@/lib/services/student-sync-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -207,6 +208,63 @@ export async function GET(
       { success: false, error: message },
       {
         status: message.startsWith('Unauthorized') ? 401 : message.startsWith('Forbidden') ? 403 : 500,
+        headers: { 'Cache-Control': 'private, no-store' },
+      }
+    );
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const actor = await authenticatePaymentRequest(request);
+    const resolvedParams = await params;
+    const studentId = decodeURIComponent(String(resolvedParams.id || '')).trim();
+    if (!studentId) {
+      return NextResponse.json(
+        { success: false, error: 'Student ID is required.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    const body = await request.json();
+    const result = await syncLinkedStudentContact({
+      studentId,
+      admissionId: typeof body?.admissionId === 'string' ? body.admissionId : undefined,
+      leadId: typeof body?.leadId === 'string' ? body.leadId : undefined,
+      updates: {
+        full_name: body?.full_name,
+        country_code: body?.country_code,
+        phone: body?.phone,
+        alternate_phone: body?.alternate_phone,
+        whatsapp_country_code: body?.whatsapp_country_code,
+        whatsapp_number: body?.whatsapp_number,
+        email: body?.email,
+        training_category: body?.training_category,
+        training_mode: body?.training_mode,
+      },
+      reason: typeof body?.reason === 'string' ? body.reason : '',
+      actor,
+    });
+
+    return NextResponse.json(
+      { success: true, sync: result },
+      { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  } catch (error: unknown) {
+    if (error instanceof StudentSyncError) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: error.code },
+        { status: error.statusCode, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    const message = error instanceof Error ? error.message : 'Failed to synchronize student contact details.';
+    return NextResponse.json(
+      { success: false, error: message },
+      {
+        status: message.startsWith('Unauthorized') ? 401 : message.startsWith('Access denied') || message.startsWith('Forbidden') ? 403 : 500,
         headers: { 'Cache-Control': 'private, no-store' },
       }
     );

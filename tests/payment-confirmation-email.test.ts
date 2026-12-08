@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as paymentsPost } from '@/app/api/fees/payments/route';
 import { POST as paymentEmailPost, GET as paymentEmailGet } from '@/app/api/fees/payments/email/route';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignature, getAuthCookieSecret } from '@/lib/security/auth-cookie';
@@ -151,6 +151,10 @@ describe('Payment Confirmation Email — Auto Trigger, PDF Attachment, Queue, Id
     (store as any).paymentEmailLogs = [];
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('sends automatic confirmation email with PDF attachment & dynamic institute branding upon accountant verification', async () => {
     seedQaPaymentScenario({
       paymentId: 'pay-qa-email-01',
@@ -214,8 +218,14 @@ describe('Payment Confirmation Email — Auto Trigger, PDF Attachment, Queue, Id
 
     expect(json).toMatchObject({ success: true });
     expect(res.status).toBe(200);
-    expect(json.emailDelivery.status).toBe('sent');
-    expect(json.emailDelivery.provider_message_id).toBe('re_msg_qa_001');
+    expect(json.emailDelivery.status).toBe('pending');
+
+    await vi.waitFor(async () => {
+      const logs = await listPaymentEmailLogs('default', 'pay-qa-email-01');
+      expect(logs).toHaveLength(1);
+      expect(logs[0].status).toBe('sent');
+      expect(logs[0].provider_message_id).toBe('re_msg_qa_001');
+    });
 
     expect(resendSpy).toHaveBeenCalledTimes(1);
     const callArg = resendSpy.mock.calls[0][0];
@@ -229,10 +239,10 @@ describe('Payment Confirmation Email — Auto Trigger, PDF Attachment, Queue, Id
     expect(callArg.attachments![0].contentType).toBe('application/pdf');
     expect(Buffer.from(callArg.attachments![0].content, 'base64').slice(0, 4).toString()).toBe('%PDF');
 
-    const logs = await listPaymentEmailLogs('default', 'pay-qa-email-01');
-    expect(logs).toHaveLength(1);
-    expect(logs[0].status).toBe('sent');
-    expect(logs[0].provider_message_id).toBe('re_msg_qa_001');
+    const deliveries = await listPaymentEmailDeliveries('default');
+    const sentDelivery = deliveries.find((d) => d.payment_id === 'pay-qa-email-01')!;
+    expect(sentDelivery.status).toBe('sent');
+    expect(sentDelivery.provider_message_id).toBe('re_msg_qa_001');
   });
 
   it('does not roll back verified payment on email failure and enqueues for durable retry', async () => {
@@ -280,8 +290,14 @@ describe('Payment Confirmation Email — Auto Trigger, PDF Attachment, Queue, Id
     expect(res.status).toBe(200);
     expect(json.success).toBe(true);
     expect(json.payment.verification_status).toBe('Verified');
-    expect(json.emailDelivery.status).toBe('retrying');
-    expect(json.emailDelivery.error_message).toContain('Resend 503');
+    expect(json.emailDelivery.status).toBe('pending');
+
+    await vi.waitFor(async () => {
+      const deliveries = await listPaymentEmailDeliveries('default');
+      const queued = deliveries.find((d) => d.payment_id === 'pay-qa-fail-02');
+      expect(queued?.status).toBe('retrying');
+      expect(queued?.error_message).toContain('Resend 503');
+    });
 
     // Simulate queue item becoming due and Resend recovering
     const deliveries = await listPaymentEmailDeliveries('default');

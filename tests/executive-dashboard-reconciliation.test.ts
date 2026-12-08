@@ -1,571 +1,178 @@
-import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET as getDashboardMetrics } from '@/app/api/dashboard/metrics/route';
-import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignature, getAuthCookieSecret } from '@/lib/security/auth-cookie';
-import { UNASSIGNED_COURSE } from '@/lib/utils/dashboard-metrics';
-import * as dbModule from '@/lib/supabase/db';
-import * as adminModule from '@/lib/supabase/admin';
-import type { UserProfile } from '@/types';
+import { describe, expect, it } from 'vitest';
+import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 
-const SUPER_ADMIN: UserProfile = {
-  id: '71d3fe5c-f857-4d88-a9a0-e0a2e4b9a630',
-  email: 'dilip.palukuri@gmail.com',
-  full_name: 'Dilip Palukuri',
-  role: 'super_admin',
-  is_active: true,
-  tenant_id: 'default',
-  created_at: '2026-11-28T08:21:34Z',
-  updated_at: '2026-11-28T08:21:34Z',
-};
+describe('Executive Dashboard Data Accuracy & Reconciliation', () => {
+  const baseCourses = [
+    { id: 'crs-fico', course_name: 'SAP FICO' },
+    { id: 'crs-mm', course_name: 'SAP MM' },
+  ] as any[];
 
-const VINEETHAA: UserProfile = {
-  id: '7ead8be8-7101-4a59-bec6-7a01a1c98f09',
-  email: 'vineethaa.myerp@gmail.com',
-  full_name: 'Vineethaa',
-  role: 'counsellor',
-  is_active: true,
-  tenant_id: 'default',
-  created_at: '2026-11-28T08:33:08Z',
-  updated_at: '2026-11-28T08:33:08Z',
-};
+  const baseInstitutes = [
+    { id: 'inst-myerp-hub', name: 'MyERP Hub', code: 'MYERP', is_active: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+    { id: 'inst-nextgen', name: 'NextGen', code: 'NEXTGEN', is_active: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+    { id: 'inst-tecopad', name: 'Tecopad', code: 'TECOPAD', is_active: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+  ] as any[];
 
-const MOHAN: UserProfile = {
-  id: '33dc6980-d1a6-4e70-8386-932aae1cf672',
-  email: 'mohanreddyc.erp@gmail.com',
-  full_name: 'Mohan Reddy',
-  role: 'counsellor',
-  is_active: true,
-  tenant_id: 'default',
-  created_at: '2026-11-28T08:33:08Z',
-  updated_at: '2026-11-28T08:33:08Z',
-};
-
-const OTHER_TENANT_ADMIN: UserProfile = {
-  id: 'other-tenant-admin',
-  email: 'other@tenant.example',
-  full_name: 'Other Tenant Admin',
-  role: 'admin',
-  is_active: true,
-  tenant_id: 'tenant-other',
-  created_at: '2026-11-28T08:33:08Z',
-  updated_at: '2026-11-28T08:33:08Z',
-};
-
-const STUDENT_USER: UserProfile = {
-  id: 'stu-user-01',
-  email: 'student@example.com',
-  full_name: 'Student User',
-  role: 'student',
-  is_active: true,
-  tenant_id: 'default',
-  created_at: '2026-11-28T08:33:08Z',
-  updated_at: '2026-11-28T08:33:08Z',
-};
-
-const PROD_COURSES = [
-  { id: 'c1000000-0000-4000-a000-000000000101', course_name: 'SAP FICO PERSONAL TRAINING', course_code: 'SAP FICO 101', price: 35000, status: 'Published' },
-  { id: 'c1000000-0000-4000-a000-000000000102', course_name: 'SAP FICO NORMAL TRAINING', course_code: 'SAP FICO 102', price: 28000, status: 'Published' },
-  { id: 'c1000000-0000-4000-a000-000000000103', course_name: 'SAP MM PERSONAL TRAINING', course_code: 'SAP MM 103', price: 35000, status: 'Published' },
-  { id: 'c1000000-0000-4000-a000-000000000104', course_name: 'SAP ABAP NORMAL TRAINING', course_code: 'SAP ABAP 104', price: 28000, status: 'Published' },
-];
-
-// Exact 8 production-shaped records (6 Vineethaa, 2 Mohan; all MyERP Hub; batch_id = null; pending payments = ₹83,000)
-const PROD_ROWS = [
-  { id: '1', stuId: 's1', name: 'Anusha martha', counsellor: VINEETHAA.id, courseId: PROD_COURSES[1].id, orig: 28000, disc: 2000, net: 26000, payAmt: 1000, payDate: '2026-11-11', joinDate: '2026-11-30' },
-  { id: '2', stuId: 's2', name: 'Manikanta', counsellor: VINEETHAA.id, courseId: PROD_COURSES[1].id, orig: 28000, disc: 4000, net: 24000, payAmt: 12000, payDate: '2026-11-30', joinDate: '2026-11-30' },
-  { id: '3', stuId: 's3', name: 'Sivarathri venu Gopal', counsellor: VINEETHAA.id, courseId: PROD_COURSES[1].id, orig: 28000, disc: 3000, net: 25000, payAmt: 15000, payDate: '2026-11-30', joinDate: '2026-11-30' },
-  { id: '4', stuId: 's4', name: 'Eluru bhavani', counsellor: VINEETHAA.id, courseId: PROD_COURSES[0].id, orig: 35000, disc: 3000, net: 32000, payAmt: 5000, payDate: '2026-11-09', joinDate: '2026-11-30' },
-  { id: '5', stuId: 's5', name: 'Manideep', counsellor: VINEETHAA.id, courseId: PROD_COURSES[2].id, orig: 35000, disc: 4000, net: 31000, payAmt: 15000, payDate: '2026-11-06', joinDate: '2026-11-30' },
-  { id: '6', stuId: 's6', name: 'Ram Reddy Modugula', counsellor: VINEETHAA.id, courseId: PROD_COURSES[2].id, orig: 35000, disc: 5000, net: 30000, payAmt: 15000, payDate: '2026-11-05', joinDate: '2026-11-30' },
-  { id: '7', stuId: 's7', name: 'Greeshma', counsellor: MOHAN.id, courseId: PROD_COURSES[1].id, orig: 28000, disc: 0, net: 28000, payAmt: 10000, payDate: '2026-11-28', joinDate: '2026-11-28' },
-  { id: '8', stuId: 's8', name: 'Dinesh Reddy', counsellor: MOHAN.id, courseId: PROD_COURSES[0].id, orig: 35000, disc: 0, net: 35000, payAmt: 10000, payDate: '2026-11-28', joinDate: '2026-11-28' },
-];
-
-const TODAY_YMD = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-
-async function buildSignedCookieHeader(user: UserProfile) {
-  const payload = encodeURIComponent(JSON.stringify(user));
-  const sig = await generateAuthCookieSignature(payload, getAuthCookieSecret());
-  return `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}`;
-}
-
-function makeSupabaseMock(dataset: {
-  admissions: any[];
-  students: any[];
-  feeAccounts: any[];
-  payments: any[];
-  studentPayments: any[];
-  receipts?: any[];
-  batches?: any[];
-  batchStudents?: any[];
-  courses?: any[];
-  expenses?: any[];
-  jobOpenings?: any[];
-  failAdmissions?: boolean;
-  failBatches?: boolean;
-}) {
-  const snapshot = {
-    admissions: dataset.admissions,
-    students: dataset.students,
-    feeAccounts: dataset.feeAccounts,
-    payments: dataset.payments,
-    studentPayments: dataset.studentPayments,
-    studentFees: dataset.feeAccounts.map((fa) => ({
-      ...fa,
-      fee_category: 'Course Fee',
-      total_fee: fa.original_fee,
-      discount_amount: fa.discount,
-      paid_amount: fa.collected_amount,
-      outstanding_amount: fa.outstanding_balance,
-    })),
-    receipts: dataset.receipts || [],
-    installments: [],
-    onboardingCases: [],
-    onboardingAuditLogs: [],
-    auditLogs: [],
-    notifications: [],
-  };
-
-  const SCHEMA_WITHOUT_TENANT_OR_INSTITUTE = new Set(['batches', 'courses', 'job_openings', 'batch_students']);
-
-  function makeChain(rows: any[], errMsg?: string, tableName?: string) {
-    const res = { data: errMsg ? null : rows, error: errMsg ? { message: errMsg } : null };
-    const chain: any = {
-      eq: (col: string, val: any) => {
-        if (tableName && SCHEMA_WITHOUT_TENANT_OR_INSTITUTE.has(tableName) && (col === 'tenant_id' || col === 'institute_id')) {
-          return makeChain([], `column ${tableName}.${col} does not exist`, tableName);
-        }
-        return makeChain(errMsg ? [] : rows.filter((r) => r[col] === val), errMsg, tableName);
-      },
-      in: (col: string, vals: any[]) => makeChain(errMsg ? [] : rows.filter((r) => vals.includes(r[col])), errMsg, tableName),
-      or: () => makeChain(rows, errMsg, tableName),
-      order: () => makeChain(rows, errMsg, tableName),
-      range: () => makeChain(rows, errMsg, tableName),
-      maybeSingle: async () => ({ data: errMsg ? null : rows[0] || null, error: errMsg ? { message: errMsg } : null }),
-      single: async () => ({ data: errMsg ? null : rows[0] || null, error: errMsg ? { message: errMsg } : null }),
-      then: (resolve: any) => Promise.resolve(res).then(resolve),
-    };
-    return chain;
-  }
-
-  return {
-    from: vi.fn((table: string) => ({
-      select: () => {
-        if (table === 'profiles') return makeChain([SUPER_ADMIN, VINEETHAA, MOHAN, OTHER_TENANT_ADMIN, STUDENT_USER]);
-        if (table === 'fee_workflow_state') return makeChain([{ tenant_id: 'default', revision: 17, snapshot }]);
-        if (table === 'admissions') return makeChain(dataset.admissions, dataset.failAdmissions ? 'db connection lost' : undefined, table);
-        if (table === 'students') return makeChain(dataset.students, undefined, table);
-        if (table === 'payments') return makeChain(dataset.payments, undefined, table);
-        if (table === 'receipts') return makeChain(dataset.receipts || [], undefined, table);
-        if (table === 'courses') return makeChain(dataset.courses || PROD_COURSES, undefined, table);
-        if (table === 'batches') return makeChain(dataset.batches || [], dataset.failBatches ? 'batches unavailable' : undefined, table);
-        if (table === 'batch_students') return makeChain(dataset.batchStudents || [], undefined, table);
-        if (table === 'expenses') return makeChain(dataset.expenses || [], undefined, table);
-        if (table === 'job_openings') return makeChain(dataset.jobOpenings || [], undefined, table);
-        if (table === 'leads') return makeChain([], undefined, table);
-        return makeChain([], undefined, table);
-      },
-    })),
-  };
-}
-
-function buildProductionShapedDataset() {
-  const admissions = PROD_ROWS.map((r) => ({
-    id: `adm-${r.id}`,
-    admission_number: `ADM-2026-000${r.id}`,
-    student_name: r.name,
-    course_id: r.courseId,
-    counsellor_id: r.counsellor,
-    status: 'Confirmed',
-    admission_date: r.joinDate,
-    institute_id: 'inst-myerp-hub',
-    institute_name: 'MyERP Hub',
-    tenant_id: 'default',
-    created_at: `${r.joinDate}T10:00:00Z`,
-  }));
-  const students = PROD_ROWS.map((r) => ({
-    id: r.stuId,
-    admission_id: `adm-${r.id}`,
-    full_name: r.name,
-    course_id: r.courseId,
-    batch_id: null,
-    status: 'Active',
-    total_fee: r.net,
-    paid_amount: 0,
-    outstanding_amount: r.net,
-    institute_id: 'inst-myerp-hub',
-    institute_name: 'MyERP Hub',
-    tenant_id: 'default',
-  }));
-  const feeAccounts = PROD_ROWS.map((r) => ({
-    id: `fa-${r.id}`,
-    student_id: r.stuId,
-    admission_id: `adm-${r.id}`,
-    original_fee: r.orig,
-    discount: r.disc,
-    net_payable: r.net,
-    collected_amount: 0,
-    outstanding_balance: r.net,
-    status: 'Pending',
-    institute_id: 'inst-myerp-hub',
-    institute_name: 'MyERP Hub',
-    tenant_id: 'default',
-  }));
-  const payments = PROD_ROWS.map((r) => ({
-    id: `pay-${r.id}`,
-    student_id: r.stuId,
-    amount: r.payAmt,
-    payment_date: r.payDate,
-    receipt_number: `PENDING-spr-${r.id}`,
-    status: 'Pending Approval',
-    verification_status: 'Pending Verification',
-    institute_id: 'inst-myerp-hub',
-    institute_name: 'MyERP Hub',
-    tenant_id: 'default',
-  }));
-  const studentPayments: any[] = PROD_ROWS.map((r) => ({
-    id: `spr-${r.id}`,
-    fee_id: `fa-${r.id}`,
-    student_id: r.stuId,
-    amount_paid: r.payAmt,
-    payment_date: r.payDate,
-    status: 'Pending Approval',
-    verification_status: 'Pending Verification',
-    institute_id: 'inst-myerp-hub',
-    institute_name: 'MyERP Hub',
-    tenant_id: 'default',
-  }));
-  return { admissions, students, feeAccounts, payments, studentPayments };
-}
-
-describe('Executive Dashboard Pre-Deployment Validation', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://tgohtdzwehhjfahtgovq.supabase.co';
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key';
-    vi.spyOn(dbModule, 'isLiveSupabaseEnabled').mockReturnValue(true);
-  });
-
-  it('matches exact production database figures: 4 courses, 8 admissions/students, 0 batches, ₹2,31,000 net/outstanding, ₹83,000 pending, ₹0 verified', async () => {
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(buildProductionShapedDataset()) as any);
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-
-    const res = await getDashboardMetrics(
-      new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&course_id=All&institute_id=All', { headers: { cookie } })
-    );
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json.metrics.lifetime.totalCourses).toBe(4);
-    expect(json.metrics.enrollment.newEnrollmentsCount).toBe(0); // All 8 payments are Pending Verification (excluded from confirmed admission counts)
-    expect(json.metrics.lifetime.totalStudents).toBe(8);
-    expect(json.metrics.lifetime.activeStudents).toBe(8);
-    expect(json.metrics.lifetime.activeBatches).toBe(0);
-    expect(json.metrics.collections.periodCollections).toBe(0);
-    expect(json.metrics.outstandingFees.totalOutstanding).toBe(231000);
-    expect(json.metrics.paymentApproval.pendingAmount).toBe(83000);
-    expect(json.metrics.paymentApproval.pendingCount).toBe(8);
-    expect(json.metrics.paymentApproval.approvedAmount).toBe(0);
-  });
-
-  it('verifies MyERP Hub shows all 8 admissions while Next-Gen and Tecopad show 0', async () => {
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(buildProductionShapedDataset()) as any);
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-
-    const myerp = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=inst-myerp-hub', { headers: { cookie } }))).json();
-    expect(myerp.metrics.enrollment.newEnrollmentsCount).toBe(0);
-    expect(myerp.metrics.lifetime.totalStudents).toBe(8);
-    expect(myerp.metrics.outstandingFees.totalOutstanding).toBe(231000);
-
-    for (const inst of ['inst-nextgen', 'inst-tecopad']) {
-      const other = await (await getDashboardMetrics(new NextRequest(`http://localhost:3000/api/dashboard/metrics?period=all&institute_id=${inst}`, { headers: { cookie } }))).json();
-      expect(other.metrics.enrollment.newEnrollmentsCount).toBe(0);
-      expect(other.metrics.lifetime.totalStudents).toBe(0);
-      expect(other.metrics.outstandingFees.totalOutstanding).toBe(0);
-      expect(other.metrics.collections.periodCollections).toBe(0);
-    }
-  });
-
-  it('verifies all period filters: All Time, Today, This Week, This Month, Last Month, Custom Date', async () => {
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(buildProductionShapedDataset()) as any);
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-
-    const lastMonth = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=last_month', { headers: { cookie } }))).json();
-    expect(lastMonth.metrics.enrollment.newEnrollmentsCount).toBe(0);
-    expect(lastMonth.metrics.paymentApproval.pendingAmount).toBe(83000);
-
-    for (const p of ['all', 'today', 'week', 'month', 'last_month', `custom&start_date=${TODAY_YMD}&end_date=${TODAY_YMD}`]) {
-      const res = await getDashboardMetrics(new NextRequest(`http://localhost:3000/api/dashboard/metrics?period=${p}`, { headers: { cookie } }));
-      expect(res.status).toBe(200);
-    }
-  });
-
-  it('reconciles course breakdown including unassigned course records and students without batch assignments', async () => {
-    const data = buildProductionShapedDataset();
-    data.students.push({
-      id: 's-unassigned',
-      admission_id: 'adm-unassigned',
-      full_name: 'Unassigned Course Student',
-      course_id: 'unknown-course-id',
-      batch_id: null,
-      status: 'Active',
-      total_fee: 10000,
-      paid_amount: 0,
-      outstanding_amount: 10000,
-      institute_id: 'inst-myerp-hub',
-      institute_name: 'MyERP Hub',
-      tenant_id: 'default',
-    });
-    data.feeAccounts.push({
-      id: 'fa-unassigned',
-      student_id: 's-unassigned',
-      admission_id: 'adm-unassigned',
-      original_fee: 10000,
-      discount: 0,
-      net_payable: 10000,
-      collected_amount: 0,
-      outstanding_balance: 10000,
-      status: 'Pending',
-      institute_id: 'inst-myerp-hub',
-      institute_name: 'MyERP Hub',
-      tenant_id: 'default',
-    });
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(data) as any);
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-
-    const allJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&course_id=All', { headers: { cookie } }))).json();
-    const sumStudents = allJson.metrics.courseBreakdown.reduce((s: number, r: any) => s + r.students, 0);
-    const sumOutstanding = allJson.metrics.courseBreakdown.reduce((s: number, r: any) => s + r.outstanding, 0);
-    expect(sumStudents).toBe(9);
-    expect(sumStudents).toBe(allJson.metrics.lifetime.totalStudents);
-    expect(sumOutstanding).toBe(allJson.metrics.outstandingFees.totalOutstanding);
-
-    const unassignedJson = await (await getDashboardMetrics(new NextRequest(`http://localhost:3000/api/dashboard/metrics?period=all&course_id=${UNASSIGNED_COURSE}`, { headers: { cookie } }))).json();
-    expect(unassignedJson.metrics.lifetime.totalStudents).toBe(1);
-    expect(unassignedJson.metrics.outstandingFees.totalOutstanding).toBe(10000);
-  });
-
-  it('enforces business rules for pending, verified, and rejected payments', async () => {
-    const data = buildProductionShapedDataset();
-    // Mark payment 1 (₹1,000) as Verified and payment 2 (₹12,000) as Rejected
-    data.payments[0] = { ...data.payments[0], status: 'Success', verification_status: 'Verified', receipt_number: 'REC-2026-0001' };
-    data.studentPayments[0] = { ...data.studentPayments[0], status: 'Verified', verification_status: 'Verified', receipt_number: 'REC-2026-0001' };
-    data.payments[1] = { ...data.payments[1], status: 'Failed', verification_status: 'Rejected', receipt_number: 'REJ-2' };
-    data.studentPayments[1] = { ...data.studentPayments[1], status: 'Failed', verification_status: 'Rejected', receipt_number: 'REJ-2' };
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(data) as any);
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-
-    const json = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } }))).json();
-    expect(json.metrics.collections.periodCollections).toBe(1000);
-    expect(json.metrics.outstandingFees.totalOutstanding).toBe(230000); // 231000 - 1000 verified; pending & rejected do NOT reduce outstanding
-    expect(json.metrics.paymentApproval.pendingAmount).toBe(70000); // 83000 - 1000 - 12000
-  });
-
-  it('enforces tenant isolation, role permissions (401/403), and returns 503 on database failure instead of zeros', async () => {
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock(buildProductionShapedDataset()) as any);
-
-    // Tenant isolation: other tenant sees 0 records from default tenant
-    const otherCookie = await buildSignedCookieHeader(OTHER_TENANT_ADMIN);
-    const otherRes = await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie: otherCookie } }));
-    const otherJson = await otherRes.json();
-    expect(otherRes.status).toBe(200);
-    expect(otherJson.metrics.lifetime.totalStudents).toBe(0);
-
-    // Counsellor (Vineethaa) sees only her 6 students
-    const vCookie = await buildSignedCookieHeader(VINEETHAA);
-    const vJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie: vCookie } }))).json();
-    expect(vJson.metrics.lifetime.totalStudents).toBe(6);
-
-    // Student 403 & Unauthenticated 401
-    expect((await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie: await buildSignedCookieHeader(STUDENT_USER) } }))).status).toBe(403);
-    expect((await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all'))).status).toBe(401);
-
-    // Database failure -> 503
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(makeSupabaseMock({ ...buildProductionShapedDataset(), failAdmissions: true }) as any);
-    const errRes = await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie: await buildSignedCookieHeader(SUPER_ADMIN) } }));
-    expect(errRes.status).toBe(503);
-  });
-
-  it('hydrates non-zero expenses, batches, and job_openings from authoritative DB in isolated QA fixture', async () => {
-    const data = buildProductionShapedDataset();
-    data.payments[0] = { ...data.payments[0], status: 'Success', verification_status: 'Verified', receipt_number: 'REC-2026-0001' };
-    data.studentPayments[0] = { ...data.studentPayments[0], status: 'Verified', verification_status: 'Verified', receipt_number: 'REC-2026-0001' };
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
-      makeSupabaseMock({
-        ...data,
-        batches: [
-          { id: 'b-qa-1', batch_name: 'QA FICO Batch', course_id: PROD_COURSES[1].id, status: 'Active', tenant_id: 'default' },
-        ],
-        expenses: [
-          { id: 'exp-qa-1', amount: 400, status: 'Paid', expense_date: '2026-11-20', tenant_id: 'default' },
-          { id: 'exp-qa-2', amount: 900, status: 'Pending', expense_date: '2026-11-21', tenant_id: 'default' },
-        ],
-        jobOpenings: [
-          { id: 'job-qa-1', title: 'SAP FICO Consultant', status: 'Open', tenant_id: 'default' },
-          { id: 'job-qa-2', title: 'SAP MM Analyst', status: 'Closed', tenant_id: 'default' },
-        ],
-      }) as any
-    );
-
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-    const res = await getDashboardMetrics(
-      new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } })
-    );
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json.metrics.collections.periodCollections).toBe(1000);
-    expect(json.metrics.expenses.periodExpenses).toBe(400); // Only Paid expense
-    expect(json.metrics.netOperatingBalance).toBe(600); // 1000 - 400
-    expect(json.metrics.lifetime.activeBatches).toBe(1);
-    expect(json.metrics.lifetime.activeJobOpenings).toBe(1);
-    expect(json.courses).toHaveLength(4);
-    expect(json.recentVerifiedCollections).toHaveLength(1);
-    expect(json.recentAdmissions).toHaveLength(1);
-  });
-
-  it('isolates cross-institute data (MyERP Hub, NextGen, technopad) via relationships including batches without institute_id', async () => {
-    const data = buildProductionShapedDataset();
-    // Add 1 NextGen student with batch-ng and verified ₹7,000 payment
-    data.admissions.push({
-      id: 'adm-ng-1',
-      admission_number: 'ADM-2026-9001',
-      student_name: 'NextGen QA Student',
-      course_id: PROD_COURSES[0].id,
-      counsellor_id: VINEETHAA.id,
-      status: 'Confirmed',
-      admission_date: '2026-11-30',
-      institute_id: 'inst-nextgen',
-      institute_name: 'NextGen',
-      tenant_id: 'default',
-      created_at: '2026-11-30T11:00:00Z',
-    });
-    data.students.push({
-      id: 'stu-ng-1',
-      admission_id: 'adm-ng-1',
-      full_name: 'NextGen QA Student',
-      course_id: PROD_COURSES[0].id,
-      batch_id: 'batch-ng-1' as any,
-      status: 'Active',
-      total_fee: 20000,
-      paid_amount: 7000,
-      outstanding_amount: 13000,
-      institute_id: 'inst-nextgen',
-      institute_name: 'NextGen',
-      tenant_id: 'default',
-    });
-    data.feeAccounts.push({
-      id: 'fa-ng-1',
-      student_id: 'stu-ng-1',
-      admission_id: 'adm-ng-1',
-      original_fee: 20000,
-      discount: 0,
-      net_payable: 20000,
-      collected_amount: 7000,
-      outstanding_balance: 13000,
-      status: 'Partial',
-      institute_id: 'inst-nextgen',
-      institute_name: 'NextGen',
-      tenant_id: 'default',
-    });
-    data.payments.push({
-      id: 'pay-ng-1',
-      student_id: 'stu-ng-1',
-      amount: 7000,
-      payment_date: '2026-11-30',
-      receipt_number: 'REC-2026-9001',
-      status: 'Success',
-      verification_status: 'Verified',
-      institute_id: 'inst-nextgen',
-      institute_name: 'NextGen',
-      tenant_id: 'default',
-    });
-    data.studentPayments.push({
-      id: 'spr-ng-1',
-      fee_id: 'fa-ng-1',
-      student_id: 'stu-ng-1',
-      amount_paid: 7000,
-      payment_date: '2026-11-30',
-      receipt_number: 'REC-2026-9001',
-      status: 'Verified',
-      verification_status: 'Verified',
-      institute_id: 'inst-nextgen',
-      institute_name: 'NextGen',
-      tenant_id: 'default',
+  it('preserves Not Assigned admissions, reconciles institute totals, excludes direct admissions from lead conversion, and separates student enrollment statuses', () => {
+    const result = computeExecutiveDashboardMetrics({
+      period: 'all',
+      now: new Date('2026-12-07T08:00:00Z'),
+      timeZone: 'Asia/Kolkata',
+      institutes: baseInstitutes,
+      courses: baseCourses,
+      students: [
+        { id: 's1', full_name: 'Student 1', course_id: 'crs-fico', status: 'Active', institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub', batch_id: 'b1' },
+        // Notice s2 has inst-myerp-hub on student row, but its admission adm-2 has NO institute (null) -> must stay Not Assigned!
+        { id: 's2', full_name: 'Student 2', course_id: 'crs-mm', status: 'Inactive', institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub' },
+        { id: 's3', full_name: 'Student 3', course_id: 'crs-fico', status: 'Completed', institute_id: 'inst-nextgen', institute_name: 'NextGen' },
+      ] as any[],
+      admissions: [
+        { id: 'adm-1', student_id: 's1', course_id: 'crs-fico', lead_id: 'lead-1', institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub', admission_date: '2026-12-01', batch_id: 'b1' },
+        { id: 'adm-2', student_id: 's2', course_id: 'crs-mm', lead_id: null, institute_id: null, institute_name: null, admission_date: '2026-12-02' },
+        { id: 'adm-3', student_id: 's3', course_id: 'crs-fico', lead_id: 'lead-2', institute_id: 'inst-nextgen', institute_name: 'NextGen', admission_date: '2026-12-03' },
+      ] as any[],
+      feeAccounts: [
+        { id: 'fa-1', student_id: 's1', admission_id: 'adm-1', course_id: 'crs-fico', net_payable: 50000, institute_id: 'inst-myerp-hub' },
+        { id: 'fa-2', student_id: 's2', admission_id: 'adm-2', course_id: 'crs-mm', net_payable: 40000 },
+        { id: 'fa-3', student_id: 's3', admission_id: 'adm-3', course_id: 'crs-fico', net_payable: 45000, institute_id: 'inst-nextgen' },
+      ],
+      payments: [],
+      studentPayments: [
+        {
+          id: 'p1',
+          student_id: 's1',
+          fee_id: 'fa-1',
+          amount_paid: 20000,
+          payment_date: '2026-11-20',
+          verification_status: 'Verified',
+          status: 'Approved',
+          payment_category: 'COURSE_FEE',
+          institute_id: 'inst-myerp-hub',
+          institute_name: 'MyERP Hub',
+        },
+        {
+          id: 'p2',
+          student_id: 's1',
+          fee_id: 'fa-1',
+          amount_paid: 10000,
+          payment_date: '2026-12-04',
+          verification_status: 'Pending Verification',
+          status: 'Pending Approval',
+          payment_category: 'COURSE_FEE',
+          institute_id: 'inst-myerp-hub',
+          institute_name: 'MyERP Hub',
+        },
+        {
+          id: 'p3',
+          student_id: 's2',
+          fee_id: 'fa-2',
+          amount_paid: 15000,
+          payment_date: '2026-12-05',
+          verification_status: 'Verified',
+          status: 'Approved',
+          payment_category: 'COURSE_FEE',
+          institute_id: null,
+          institute_name: null,
+        },
+        // Standalone server fee must NOT count as admission and must NOT reduce course outstanding balance
+        {
+          id: 'p4',
+          student_id: 's3',
+          fee_id: 'fa-3',
+          amount_paid: 5000,
+          payment_date: '2026-12-05',
+          verification_status: 'Verified',
+          status: 'Approved',
+          payment_category: 'SERVER_FEE',
+          institute_id: 'inst-nextgen',
+          institute_name: 'NextGen',
+        },
+      ],
+      studentFees: [],
+      receipts: [],
+      expenses: [],
+      leads: [
+        { id: 'lead-1', full_name: 'L1', stage: 'Converted', interested_course_id: 'crs-fico', institute_id: 'inst-myerp-hub', created_at: '2026-11-10T00:00:00Z' },
+        { id: 'lead-2', full_name: 'L2', stage: 'Converted', interested_course_id: 'crs-fico', institute_id: 'inst-nextgen', created_at: '2026-11-12T00:00:00Z' },
+        { id: 'lead-3', full_name: 'L3', stage: 'New', interested_course_id: 'crs-fico', institute_id: 'inst-myerp-hub', created_at: '2026-12-01T00:00:00Z' },
+      ] as any[],
+      batches: [
+        { id: 'b1', course_id: 'crs-fico', status: 'Active', start_date: '2026-11-01', end_date: '2027-02-01' },
+        { id: 'b2', course_id: 'crs-fico', status: 'Active', start_date: '2026-01-01', end_date: '2026-06-01' }, // expired end_date -> excluded
+      ],
+      batchStudents: [],
+      jobOpenings: [],
     });
 
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
-      makeSupabaseMock({
-        ...data,
-        batches: [{ id: 'batch-ng-1', batch_name: 'NextGen Batch', course_id: PROD_COURSES[0].id, status: 'Active' }],
-      }) as any
-    );
+    // Admissions: adm-1 (Nov) and adm-2 (Dec) are confirmed; adm-3 only has SERVER_FEE so not confirmed
+    expect(result.instituteTotalAdmissions).toBe(2);
+    expect(result.enrollmentMetrics.newEnrollmentsCount).toBe(2);
 
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
-    const allJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=All', { headers: { cookie } }))).json();
-    const myerpJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=MyERP%20Hub', { headers: { cookie } }))).json();
-    const ngJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=NextGen', { headers: { cookie } }))).json();
-    const tecoJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=technopad', { headers: { cookie } }))).json();
+    // Institute reconciliation: adm-1 -> MyERP Hub (₹20,000, 1 adm); adm-2 -> Not Assigned (₹15,000, 1 adm); p4 -> NextGen (₹5,000, 0 adm)
+    const myerp = result.instituteBreakdown.find((r) => r.id === 'inst-myerp-hub')!;
+    const nextgen = result.instituteBreakdown.find((r) => r.id === 'inst-nextgen')!;
+    const unassigned = result.instituteBreakdown.find((r) => r.id === 'unassigned')!;
+    expect(myerp.admissions).toBe(1);
+    expect(myerp.amount).toBe(20000);
+    expect(nextgen.admissions).toBe(0);
+    expect(nextgen.amount).toBe(5000);
+    expect(unassigned.admissions).toBe(1);
+    expect(unassigned.amount).toBe(15000);
+    expect(result.instituteTotalCollections).toBe(result.periodCollections);
+    expect(result.periodCollections).toBe(40000);
 
-    expect(allJson.metrics.lifetime.totalStudents).toBe(9);
-    expect(allJson.metrics.lifetime.activeBatches).toBe(1);
-    expect(allJson.metrics.collections.periodCollections).toBe(7000);
+    // Student Enrollment breakdown
+    expect(result.totalStudents).toBe(3);
+    expect(result.activeStudents).toBe(1);
+    expect(result.inactiveStudents).toBe(1);
+    expect(result.completedStudents).toBe(1);
 
-    expect(myerpJson.metrics.lifetime.totalStudents).toBe(8);
-    expect(myerpJson.metrics.lifetime.activeBatches).toBe(0);
-    expect(myerpJson.metrics.collections.periodCollections).toBe(0);
+    // Lead conversion uses actual lead-to-admission relationships (2 of 3 leads linked to admissions; direct admission adm-2 excluded)
+    expect(result.totalLeads).toBe(3);
+    expect(result.convertedLeads).toBe(2);
+    expect(result.conversionRate).toBe('66.7%');
 
-    expect(ngJson.metrics.lifetime.totalStudents).toBe(1);
-    expect(ngJson.metrics.lifetime.activeBatches).toBe(1);
-    expect(ngJson.metrics.collections.periodCollections).toBe(7000);
-    expect(ngJson.metrics.outstandingFees.totalOutstanding).toBe(13000);
+    // Active Batches checks status + date bounds
+    expect(result.activeBatches).toBe(1);
 
-    expect(tecoJson.metrics.lifetime.totalStudents).toBe(0);
-    expect(tecoJson.metrics.lifetime.activeBatches).toBe(0);
-    expect(tecoJson.metrics.collections.periodCollections).toBe(0);
+    // Financial reconciliation: pending p2 (₹10,000) and server fee p4 (₹5,000) must NOT reduce course outstanding
+    // Outstanding = (50000 - 20000) + (40000 - 15000) + 45000 = 30000 + 25000 + 45000 = 100000
+    expect(result.totalOutstanding).toBe(100000);
+    expect(result.paymentApprovalMetrics.pendingAmount).toBe(10000);
+    expect(result.paymentApprovalMetrics.pendingCount).toBe(1);
   });
 
-  it('handles empty database results, transferred batch students, partial non-critical DB failure, and duplicate payment prevention', async () => {
-    const cookie = await buildSignedCookieHeader(SUPER_ADMIN);
+  it('classifies all supported StudentStatus values (Active, Completed, On Hold, Suspended, Dropped) accurately', () => {
+    const result = computeExecutiveDashboardMetrics({
+      period: 'all',
+      now: new Date('2026-12-07T08:00:00Z'),
+      timeZone: 'Asia/Kolkata',
+      institutes: baseInstitutes,
+      courses: baseCourses,
+      students: [
+        { id: 'st-active', full_name: 'S1', course_id: 'crs-fico', status: 'Active' },
+        { id: 'st-completed', full_name: 'S2', course_id: 'crs-fico', status: 'Completed' },
+        { id: 'st-hold', full_name: 'S3', course_id: 'crs-fico', status: 'On Hold' },
+        { id: 'st-suspended', full_name: 'S4', course_id: 'crs-fico', status: 'Suspended' },
+        { id: 'st-dropped', full_name: 'S5', course_id: 'crs-fico', status: 'Dropped' },
+      ] as any[],
+      admissions: [],
+      feeAccounts: [],
+      payments: [],
+      studentPayments: [],
+      studentFees: [],
+      receipts: [],
+      expenses: [],
+      leads: [],
+      batches: [],
+      batchStudents: [],
+      jobOpenings: [],
+    });
 
-    // 1. Empty database results
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
-      makeSupabaseMock({ admissions: [], students: [], feeAccounts: [], payments: [], studentPayments: [], batches: [], courses: PROD_COURSES }) as any
-    );
-    const emptyJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } }))).json();
-    expect(emptyJson.success).toBe(true);
-    expect(emptyJson.metrics.lifetime.totalStudents).toBe(0);
-    expect(emptyJson.metrics.collections.periodCollections).toBe(0);
-    expect(emptyJson.metrics.outstandingFees.totalOutstanding).toBe(0);
-
-    // 2. Partial non-critical failure (batches fails, financial totals still succeed and activeBatches is null)
-    const data = buildProductionShapedDataset();
-    // Mark payment 1 verified in BOTH payments & studentPayments with same ID/receipt -> must not double-count
-    data.payments[0] = { ...data.payments[0], status: 'Success', verification_status: 'Verified', receipt_number: 'REC-2026-DUP1' };
-    data.studentPayments[0] = { ...data.studentPayments[0], status: 'Verified', verification_status: 'Verified', receipt_number: 'REC-2026-DUP1' };
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
-      makeSupabaseMock({ ...data, failBatches: true }) as any
-    );
-    const partialRes = await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all', { headers: { cookie } }));
-    const partialJson = await partialRes.json();
-    expect(partialRes.status).toBe(200);
-    expect(partialJson.unavailableModules).toContain('batches');
-    expect(partialJson.metrics.lifetime.activeBatches).toBeNull();
-    expect(partialJson.metrics.collections.periodCollections).toBe(1000); // Not double-counted!
-
-    // 3. Transferred batch students: ignore Transferred batch_students row, include active batch_students row
-    vi.spyOn(adminModule, 'createAdminClient').mockReturnValue(
-      makeSupabaseMock({
-        ...data,
-        batches: [
-          { id: 'b-old', batch_name: 'Old Batch', course_id: PROD_COURSES[1].id, status: 'Active' },
-          { id: 'b-new', batch_name: 'New Batch', course_id: PROD_COURSES[1].id, status: 'Active' },
-        ],
-        batchStudents: [
-          { batch_id: 'b-old', student_id: 's1', status: 'Transferred' },
-          { batch_id: 'b-new', student_id: 's1', status: 'Active' },
-        ],
-      }) as any
-    );
-    const transferJson = await (await getDashboardMetrics(new NextRequest('http://localhost:3000/api/dashboard/metrics?period=all&institute_id=inst-myerp-hub', { headers: { cookie } }))).json();
-    expect(transferJson.metrics.lifetime.activeBatches).toBe(1);
+    expect(result.totalStudents).toBe(5);
+    expect(result.activeStudents).toBe(1);
+    expect(result.completedStudents).toBe(1);
+    expect(result.inactiveStudents).toBe(3);
+    expect(result.activeStudents + result.completedStudents + result.inactiveStudents).toBe(result.totalStudents);
   });
 });

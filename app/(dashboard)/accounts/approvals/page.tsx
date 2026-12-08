@@ -43,7 +43,19 @@ import {
   Phone,
   Mail,
   RefreshCw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
+import { SearchableFilterDropdown, type SearchableFilterOption } from '@/components/ui/searchable-filter-dropdown';
+import type {
+  EnrichedApprovalPayment,
+  FeeApprovalFilterOptions,
+  PaymentApprovalStatusFilter,
+  PaymentSortField,
+  SortDirection,
+} from '@/lib/services/fee-approvals-query-service';
+import type { PaymentDatePreset } from '@/lib/utils/kolkata-date';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -97,16 +109,40 @@ export default function FeeApprovalsPage() {
 
   const [fees, setFees] = React.useState<StudentFee[]>([]);
   const [categories, setCategories] = React.useState<FeeCategoryItem[]>([]);
-  const [payments, setPayments] = React.useState<StudentPaymentRecord[]>([]);
+  const [payments, setPayments] = React.useState<EnrichedApprovalPayment[]>([]);
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  const [isFilteringPayments, setIsFilteringPayments] = React.useState<boolean>(false);
+
+  // Server-side filtered summary & dynamic dropdown options
+  const [filteredTotalCount, setFilteredTotalCount] = React.useState<number>(0);
+  const [filteredTotalAmount, setFilteredTotalAmount] = React.useState<number>(0);
+  const [statusCounts, setStatusCounts] = React.useState<Record<PaymentApprovalStatusFilter, number>>({
+    'Pending Verification': 0,
+    Verified: 0,
+    Rejected: 0,
+    All: 0,
+  });
+  const [statusAmounts, setStatusAmounts] = React.useState<Record<PaymentApprovalStatusFilter, number>>({
+    'Pending Verification': 0,
+    Verified: 0,
+    Rejected: 0,
+    All: 0,
+  });
+  const [filterOptions, setFilterOptions] = React.useState<FeeApprovalFilterOptions>({
+    accountHolders: [],
+    counsellors: [],
+    institutes: [],
+  });
+  const optionsLoadedRef = React.useRef(false);
+  const approvalsAbortRef = React.useRef<AbortController | null>(null);
 
   // Fee Proposals filters
   const [activeTab, setActiveTab] = React.useState<string>('Pending Accountant Approval');
   const [categoryFilter, setCategoryFilter] = React.useState<string>('All');
   const [searchQuery, setSearchQuery] = React.useState<string>('');
 
-  // Payment Approvals filters
-  const [activePaymentTab, setActivePaymentTab] = React.useState<string>('Pending Verification');
+  // Payment Approvals filters (column-wise + status + sort)
+  const [activePaymentTab, setActivePaymentTab] = React.useState<PaymentApprovalStatusFilter>('Pending Verification');
   const [paymentSearchQuery, setPaymentSearchQuery] = React.useState<string>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -114,6 +150,51 @@ export default function FeeApprovalsPage() {
     }
     return '';
   });
+  const [colStudentQuery, setColStudentQuery] = React.useState<string>('');
+  const [colPhoneQuery, setColPhoneQuery] = React.useState<string>('');
+  const [colAmountMode, setColAmountMode] = React.useState<'range' | 'exact'>('exact');
+  const [colAmountExact, setColAmountExact] = React.useState<string>('');
+  const [colAmountMin, setColAmountMin] = React.useState<string>('');
+  const [colAmountMax, setColAmountMax] = React.useState<string>('');
+  const [colDatePreset, setColDatePreset] = React.useState<PaymentDatePreset>('all');
+  const [colDateFrom, setColDateFrom] = React.useState<string>('');
+  const [colDateTo, setColDateTo] = React.useState<string>('');
+  const [colAccountHolder, setColAccountHolder] = React.useState<string>('');
+  const [colCounsellor, setColCounsellor] = React.useState<string>('');
+  const [colInstitute, setColInstitute] = React.useState<string>('');
+  const [sortBy, setSortBy] = React.useState<PaymentSortField>('payment_date');
+  const [sortDir, setSortDir] = React.useState<SortDirection>('desc');
+
+  // 300ms debounced text/numeric inputs for server-side filtering
+  const [debouncedSearch, setDebouncedSearch] = React.useState({
+    global: paymentSearchQuery,
+    student: '',
+    phone: '',
+    amountExact: '',
+    amountMin: '',
+    amountMax: '',
+  });
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch({
+        global: paymentSearchQuery,
+        student: colStudentQuery,
+        phone: colPhoneQuery,
+        amountExact: colAmountMode === 'exact' ? colAmountExact : '',
+        amountMin: colAmountMode === 'range' ? colAmountMin : '',
+        amountMax: colAmountMode === 'range' ? colAmountMax : '',
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [
+    paymentSearchQuery,
+    colStudentQuery,
+    colPhoneQuery,
+    colAmountMode,
+    colAmountExact,
+    colAmountMin,
+    colAmountMax,
+  ]);
 
   const canApproveFees = role === 'accountant' || role === 'super_admin' || role === 'admin';
   const canProposeFee = hasPermission('accounts:write') || role === 'counsellor' || role === 'admin' || role === 'super_admin';
@@ -169,6 +250,7 @@ export default function FeeApprovalsPage() {
   const [updateBusy, setUpdateBusy] = React.useState(false);
   const updateBusyRef = React.useRef(false);
   const verifyBusyRef = React.useRef(false);
+  const lastLocalMutationAtRef = React.useRef(0);
   const [editAmount, setEditAmount] = React.useState<number>(0);
   const [editPaymentMode, setEditPaymentMode] = React.useState<PaymentMethod>('UPI');
   const [editDate, setEditDate] = React.useState<string>('');
@@ -237,103 +319,193 @@ export default function FeeApprovalsPage() {
   const [newCatRefType, setNewCatRefType] = React.useState<'Course' | 'Placement' | 'Certification' | 'Assessment' | 'Fast Track' | 'General' | 'Other'>('General');
   const [newCatDesc, setNewCatDesc] = React.useState('');
 
-  const loadData = React.useCallback(async () => {
-    setIsLoading(true);
-    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); setIsLoading(false); return; }
-    if (canApproveFees) {
-      paymentWorkflowClient.fetchPaymentEmailDeliveries()
-        .then((deliveries) => {
-          const map: Record<string, any> = {};
-          for (const d of deliveries) {
-            if (d?.payment_id) map[d.payment_id] = d;
-          }
-          setEmailDeliveriesByPaymentId(map);
-        })
-        .catch(() => {});
-    }
+  const { page: feePage, pageSize: feePageSize, setPage: setFeePage, setPageSize: setFeePageSize, resetPage: resetFeePage } = usePagination({ paramPrefix: 'f_', defaultPageSize: 25 });
+  const { page: payPage, pageSize: payPageSize, setPage: setPayPage, setPageSize: setPayPageSize, resetPage: resetPayPage } = usePagination({ paramPrefix: 'p_', defaultPageSize: 25 });
+
+  const loadProposalsData = React.useCallback(async (isBackground = false) => {
+    if (!isBackground) setIsLoading(true);
+    try { await paymentWorkflowClient.refresh(); } catch (error: any) { setActionError(error.message); if (!isBackground) setIsLoading(false); return; }
     store.reconcileDualLedgers();
     setFees([...(store.studentFees || [])]);
     setCategories([...(store.feeCategories || [])]);
-    // Unify dual-ledger payments so mirrored records are deduplicated
-    const unified = unifyDualLedgerPayments(store.payments || [], store.studentPayments || [], {
-      receipts: store.receipts || [],
-      students: store.students || [],
-      studentFees: store.studentFees || [],
-      courses: store.courses || [],
-    });
-
-    // Map to StudentPaymentRecord shape preserving authoritative IDs for approval/rejection actions
-    const spList: StudentPaymentRecord[] = unified.map((u) => {
-      const origSp = (store.studentPayments || []).find((sp) =>
-        sp.id === u.id || sp.id === (u as any).student_payment_id || `pay-${sp.id}` === u.id || sp.id === (u.id || '').replace(/^pay-/, '')
-      );
-      return {
-        id: origSp?.id || (u as any).student_payment_id || u.id.replace(/^pay-/, ''),
-        fee_id: origSp?.fee_id || (u as any).fee_id || u.fee_account_id,
-        enrollment_id: origSp?.enrollment_id || (u as any).enrollment_id,
-        installment_id: origSp?.installment_id || u.installment_id,
-        student_id: origSp?.student_id || u.student_id,
-        student_name: origSp?.student_name || u.student_name || 'Student',
-        admission_number: origSp?.admission_number || u.admission_number || '',
-        student_unique_id: origSp?.student_unique_id || (u as any).student_unique_id,
-        student_code: origSp?.student_code || (u as any).student_code,
-        student_phone: origSp?.student_phone || (u as any).student_phone || (u as any).phone,
-        counsellor_id: origSp?.counsellor_id || (u as any).counsellor_id,
-        counsellor_name: origSp?.counsellor_name || (u as any).counsellor_name,
-        fee_category: origSp?.fee_category || (u as any).fee_category || u.course_name || 'Course Fee',
-        amount_paid: typeof u.amount === 'number' ? u.amount : origSp?.amount_paid || 0,
-        payment_date: origSp?.payment_date || u.payment_date,
-        payment_mode: origSp?.payment_mode || (u.payment_mode as any) || 'Cash',
-        transaction_reference: origSp?.transaction_reference || u.transaction_reference,
-        bank_upi_reference: origSp?.bank_upi_reference || (u as any).bank_upi_reference,
-        receipt_number: origSp?.receipt_number || u.receipt_number,
-        payment_proof_url: origSp?.payment_proof_url || (u as any).payment_proof_url,
-        notes: origSp?.notes || u.notes,
-        recorded_by: origSp?.recorded_by || u.collected_by,
-        recorded_by_name: origSp?.recorded_by_name || u.collected_by_name || 'Staff',
-        recorded_by_role: origSp?.recorded_by_role || (u as any).recorded_by_role || 'counsellor',
-        verification_status: (u.verification_status as any) || origSp?.verification_status || 'Pending Verification',
-        verified_by: origSp?.verified_by || (u as any).verified_by,
-        verified_by_name: origSp?.verified_by_name || (u as any).verified_by_name,
-        verified_at: origSp?.verified_at || (u as any).verified_at,
-        updated_at: origSp?.updated_at || (u as any).updated_at,
-        updated_by: origSp?.updated_by || (u as any).updated_by,
-        updated_by_name: origSp?.updated_by_name || (u as any).updated_by_name,
-        created_at: origSp?.created_at || u.created_at || new Date().toISOString(),
-        status: (u.status as any) || origSp?.status,
-        our_bank_profile_id: origSp?.our_bank_profile_id || (u as any).our_bank_profile_id,
-        our_bank_name: origSp?.our_bank_name || (u as any).our_bank_name,
-        our_bank_account_name: origSp?.our_bank_account_name || (u as any).our_bank_account_name,
-        our_bank_account_id: origSp?.our_bank_account_id || (u as any).our_bank_account_id,
-        our_upi_details: origSp?.our_upi_details || (u as any).our_upi_details,
-        verified_our_bank_name: origSp?.verified_our_bank_name || (u as any).verified_our_bank_name,
-        verified_our_bank_account_name: origSp?.verified_our_bank_account_name || (u as any).verified_our_bank_account_name,
-        verified_our_bank_account_id: origSp?.verified_our_bank_account_id || (u as any).verified_our_bank_account_id,
-        verified_bank_profile_id: origSp?.verified_bank_profile_id || (u as any).verified_bank_profile_id,
-        verified_our_upi_details: origSp?.verified_our_upi_details || (u as any).verified_our_upi_details,
-        bank_account_discrepancy_reason: origSp?.bank_account_discrepancy_reason || (u as any).bank_account_discrepancy_reason,
-      };
-    });
-    setPayments(spList);
     setIsLoading(false);
-  }, [canApproveFees]);
+  }, []);
+
+  const fetchFilteredPaymentsPayload = React.useCallback(
+    async (signal?: AbortSignal) => {
+      const sp = new URLSearchParams();
+      if (debouncedSearch.student.trim()) sp.set('student', debouncedSearch.student.trim());
+      if (debouncedSearch.phone.trim()) sp.set('phone', debouncedSearch.phone.trim());
+      if (debouncedSearch.global.trim()) sp.set('q', debouncedSearch.global.trim());
+      if (debouncedSearch.amountExact.trim()) sp.set('amountExact', debouncedSearch.amountExact.trim());
+      if (debouncedSearch.amountMin.trim()) sp.set('amountMin', debouncedSearch.amountMin.trim());
+      if (debouncedSearch.amountMax.trim()) sp.set('amountMax', debouncedSearch.amountMax.trim());
+      if (colDatePreset !== 'all') sp.set('datePreset', colDatePreset);
+      if (colDatePreset === 'custom') {
+        if (colDateFrom) sp.set('dateFrom', colDateFrom);
+        if (colDateTo) sp.set('dateTo', colDateTo);
+      }
+      if (colAccountHolder) sp.set('accountHolder', colAccountHolder);
+      if (colCounsellor) sp.set('counsellor', colCounsellor);
+      if (colInstitute) sp.set('institute', colInstitute);
+      sp.set('status', activePaymentTab);
+      sp.set('sortBy', sortBy);
+      sp.set('sortDir', sortDir);
+      sp.set('limit', String(payPageSize));
+      sp.set('offset', String(Math.max(0, (payPage - 1) * payPageSize)));
+      if (!optionsLoadedRef.current) {
+        sp.set('includeOptions', 'true');
+      }
+
+      const res = await fetch(`/api/fees/approvals?${sp.toString()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Failed to load payments (${res.status})`);
+      }
+      return data;
+    },
+    [
+      debouncedSearch,
+      colDatePreset,
+      colDateFrom,
+      colDateTo,
+      colAccountHolder,
+      colCounsellor,
+      colInstitute,
+      activePaymentTab,
+      sortBy,
+      sortDir,
+      payPage,
+      payPageSize,
+    ]
+  );
+
+  const applyFilteredPaymentsPayload = React.useCallback((data: any) => {
+    setPayments((data.items || []) as EnrichedApprovalPayment[]);
+    setFilteredTotalCount(Number(data.totalCount || 0));
+    setFilteredTotalAmount(Number(data.totalAmount || 0));
+    if (data.statusCounts) setStatusCounts(data.statusCounts);
+    if (data.statusAmounts) setStatusAmounts(data.statusAmounts);
+    if (data.emailDeliveries) {
+      setEmailDeliveriesByPaymentId((prev) => ({ ...prev, ...data.emailDeliveries }));
+    }
+    if (data.options) {
+      setFilterOptions(data.options);
+      optionsLoadedRef.current = true;
+    }
+  }, []);
+
+  const loadFilteredPayments = React.useCallback(
+    async (_isBackground = false) => {
+      approvalsAbortRef.current?.abort();
+      const controller = new AbortController();
+      approvalsAbortRef.current = controller;
+      try {
+        const data = await fetchFilteredPaymentsPayload(controller.signal);
+        if (controller.signal.aborted) return;
+        applyFilteredPaymentsPayload(data);
+      } catch (error: any) {
+        if (error?.name === 'AbortError') return;
+        setActionError(error?.message || 'Failed to load filtered payments.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsFilteringPayments(false);
+        }
+      }
+    },
+    [fetchFilteredPaymentsPayload, applyFilteredPaymentsPayload]
+  );
+
+  const loadData = React.useCallback(async (isBackground = false) => {
+    if (activeDesk === 'fee_proposals') {
+      await loadProposalsData(isBackground);
+    } else {
+      await loadFilteredPayments(isBackground);
+    }
+  }, [activeDesk, loadProposalsData, loadFilteredPayments]);
+
+  React.useEffect(() => {
+    if (!canAccessApprovals) return;
+    if (activeDesk === 'payment_approvals') {
+      approvalsAbortRef.current?.abort();
+      const controller = new AbortController();
+      approvalsAbortRef.current = controller;
+      fetchFilteredPaymentsPayload(controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) {
+            applyFilteredPaymentsPayload(data);
+          }
+        })
+        .catch((error: any) => {
+          if (error?.name !== 'AbortError') {
+            setActionError(error?.message || 'Failed to load filtered payments.');
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setIsLoading(false);
+            setIsFilteringPayments(false);
+          }
+        });
+      return () => {
+        controller.abort();
+      };
+    } else if (fees.length === 0) {
+      paymentWorkflowClient
+        .refresh()
+        .then(() => {
+          store.reconcileDualLedgers();
+          setFees([...(store.studentFees || [])]);
+          setCategories([...(store.feeCategories || [])]);
+        })
+        .catch((error: any) => {
+          setActionError(error?.message || 'Failed to load fee proposals.');
+        })
+        .finally(() => {
+          setIsLoading(false);
+        });
+    }
+    return () => {
+      approvalsAbortRef.current?.abort();
+    };
+  }, [
+    canAccessApprovals,
+    activeDesk,
+    fetchFilteredPaymentsPayload,
+    applyFilteredPaymentsPayload,
+    fees.length,
+  ]);
 
   React.useEffect(() => {
     if (!canAccessApprovals) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      if (document.visibilityState !== 'hidden') await loadData();
-      if (active) timer = setTimeout(poll, 15000);
+      const modalOpen =
+        paymentVerifyModalOpen ||
+        paymentUpdateModalOpen ||
+        paymentRejectModalOpen ||
+        recordPaymentModalOpen;
+      if (document.visibilityState !== 'hidden' && !modalOpen) {
+        await loadData(true);
+      }
+      if (active) timer = setTimeout(poll, 60000);
     };
-    void poll();
-    // paymentId search query is initialized from URL search params
+    timer = setTimeout(poll, 60000);
     return () => { active = false; clearTimeout(timer); };
-  }, [loadData, canAccessApprovals]);
+  }, [loadData, canAccessApprovals, paymentVerifyModalOpen, paymentUpdateModalOpen, paymentRejectModalOpen, recordPaymentModalOpen]);
 
   useDataSync({
     domain: 'payments',
-    onSync: loadData,
+    onSync: () => {
+      if (Date.now() - lastLocalMutationAtRef.current < 4000) return;
+      return loadData(true);
+    },
   });
 
   // Category default fee is applied during category selection change
@@ -394,84 +566,83 @@ export default function FeeApprovalsPage() {
     .filter((f) => f.approval_status === 'Approved')
     .reduce((sum, f) => sum + f.final_payable, 0);
 
-  // Counts & sums for Payment Approvals desk using shared accounting rules
-  const pendingPayments = React.useMemo(() => payments.filter((p) => isPaymentPending(p)), [payments]);
-  const verifiedPayments = React.useMemo(() => payments.filter((p) => isPaymentApproved(p)), [payments]);
-  const rejectedPayments = React.useMemo(() => payments.filter((p) => !isPaymentPending(p) && !isPaymentApproved(p)), [payments]);
+  // Server-computed counts & sums for Payment Approvals desk
+  const pendingPaymentsCount = statusCounts['Pending Verification'] || 0;
+  const verifiedPaymentsCount = statusCounts.Verified || 0;
+  const rejectedPaymentsCount = statusCounts.Rejected || 0;
+  const allPaymentsCount = statusCounts.All || 0;
 
-  const pendingPaymentsCount = pendingPayments.length;
-  const verifiedPaymentsCount = verifiedPayments.length;
-  const rejectedPaymentsCount = rejectedPayments.length;
+  const totalPendingPaymentsAmount = statusAmounts['Pending Verification'] || 0;
+  const totalVerifiedPaymentsAmount = statusAmounts.Verified || 0;
+  const totalPaymentsAmount = statusAmounts.All || 0;
 
-  const totalPendingPaymentsAmount = pendingPayments.reduce((sum, p) => sum + safeAmount(p.amount_paid), 0);
-  const totalVerifiedPaymentsAmount = verifiedPayments.reduce((sum, p) => sum + safeAmount(p.amount_paid), 0);
-  const totalPaymentsAmount = payments.reduce((sum, p) => sum + safeAmount(p.amount_paid), 0);
-
-  // Filtered Payments List
-  const filteredPayments = React.useMemo(() => {
-    return payments.filter((p) => {
-      if (activePaymentTab === 'Pending Verification' && !isPaymentPending(p)) {
-        return false;
+  const togglePaymentSort = React.useCallback(
+    (field: PaymentSortField) => {
+      if (sortBy === field) {
+        setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+      } else {
+        setSortBy(field);
+        setSortDir(field === 'student_name' ? 'asc' : 'desc');
       }
-      if (activePaymentTab === 'Verified' && !isPaymentApproved(p)) {
-        return false;
-      }
-      if (activePaymentTab === 'Rejected' && (isPaymentPending(p) || isPaymentApproved(p))) {
-        return false;
-      }
-      if (paymentSearchQuery.trim()) {
-        const q = paymentSearchQuery.toLowerCase();
-        const matchingStudent = (store.students || []).find(
-          (s) => (p.student_id && s.id === p.student_id) || (p.admission_number && s.admission_number === p.admission_number)
-        );
-        const matchingAdmission = (store.admissions || []).find(
-          (a) => (p.admission_number && a.admission_number === p.admission_number) || (p.student_id && a.student_id === p.student_id)
-        );
+    },
+    [sortBy]
+  );
 
-        const matchesStudent = p.student_name?.toLowerCase().includes(q) || p.admission_number?.toLowerCase().includes(q);
-        const matchesLmsId =
-          matchingStudent?.student_unique_id?.toLowerCase().includes(q) ||
-          matchingStudent?.student_code?.toLowerCase().includes(q) ||
-          matchingAdmission?.student_unique_id?.toLowerCase().includes(q) ||
-          p.student_unique_id?.toLowerCase().includes(q) ||
-          p.student_code?.toLowerCase().includes(q);
-        const matchesPhone =
-          matchingStudent?.phone?.includes(q) ||
-          matchingAdmission?.phone?.includes(q) ||
-          p.student_phone?.includes(q) ||
-          (p as any).phone?.includes(q);
-        const matchesAccount =
-          p.our_bank_account_name?.toLowerCase().includes(q) ||
-          p.verified_our_bank_account_name?.toLowerCase().includes(q) ||
-          p.our_bank_name?.toLowerCase().includes(q);
-        const matchesCounsellor =
-          matchingAdmission?.counsellor_name?.toLowerCase().includes(q) ||
-          p.counsellor_name?.toLowerCase().includes(q);
-        const matchesCategory = p.fee_category?.toLowerCase().includes(q);
-        const matchesTxn = p.transaction_reference?.toLowerCase().includes(q) || p.bank_upi_reference?.toLowerCase().includes(q);
-        const matchesRecorded = p.recorded_by_name?.toLowerCase().includes(q) || p.updated_by_name?.toLowerCase().includes(q);
-        const matchesNotes = p.notes?.toLowerCase().includes(q);
-
-        if (
-          !matchesStudent &&
-          !matchesLmsId &&
-          !matchesPhone &&
-          !matchesAccount &&
-          !matchesCounsellor &&
-          !matchesCategory &&
-          !matchesTxn &&
-          !matchesRecorded &&
-          !matchesNotes
-        ) {
-          return false;
-        }
-      }
-      return true;
+  const handleResetAllPaymentFilters = React.useCallback(() => {
+    setPaymentSearchQuery('');
+    setColStudentQuery('');
+    setColPhoneQuery('');
+    setColAmountMode('exact');
+    setColAmountExact('');
+    setColAmountMin('');
+    setColAmountMax('');
+    setColDatePreset('all');
+    setColDateFrom('');
+    setColDateTo('');
+    setColAccountHolder('');
+    setColCounsellor('');
+    setColInstitute('');
+    setActivePaymentTab('Pending Verification');
+    setSortBy('payment_date');
+    setSortDir('desc');
+    setDebouncedSearch({
+      global: '',
+      student: '',
+      phone: '',
+      amountExact: '',
+      amountMin: '',
+      amountMax: '',
     });
-  }, [payments, activePaymentTab, paymentSearchQuery]);
+    resetPayPage();
+  }, [resetPayPage]);
 
-  const { page: feePage, pageSize: feePageSize, setPage: setFeePage, setPageSize: setFeePageSize, resetPage: resetFeePage } = usePagination({ paramPrefix: 'f_', defaultPageSize: 25 });
-  const { page: payPage, pageSize: payPageSize, setPage: setPayPage, setPageSize: setPayPageSize, resetPage: resetPayPage } = usePagination({ paramPrefix: 'p_', defaultPageSize: 25 });
+  const activePaymentFilterCount = React.useMemo(() => {
+    let count = 0;
+    if (paymentSearchQuery.trim()) count += 1;
+    if (colStudentQuery.trim()) count += 1;
+    if (colPhoneQuery.trim()) count += 1;
+    if (colAmountMode === 'exact' ? colAmountExact.trim() : colAmountMin.trim() || colAmountMax.trim()) count += 1;
+    if (colDatePreset !== 'all') count += 1;
+    if (colAccountHolder) count += 1;
+    if (colCounsellor) count += 1;
+    if (colInstitute) count += 1;
+    if (activePaymentTab !== 'Pending Verification') count += 1;
+    return count;
+  }, [
+    paymentSearchQuery,
+    colStudentQuery,
+    colPhoneQuery,
+    colAmountMode,
+    colAmountExact,
+    colAmountMin,
+    colAmountMax,
+    colDatePreset,
+    colAccountHolder,
+    colCounsellor,
+    colInstitute,
+    activePaymentTab,
+  ]);
+
   const isFirstFeeFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstFeeFilterRun.current) {
@@ -480,6 +651,7 @@ export default function FeeApprovalsPage() {
     }
     resetFeePage();
   }, [activeTab, searchQuery, resetFeePage]);
+
   const isFirstPayFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstPayFilterRun.current) {
@@ -487,14 +659,33 @@ export default function FeeApprovalsPage() {
       return;
     }
     resetPayPage();
-  }, [activePaymentTab, paymentSearchQuery, resetPayPage]);
+  }, [
+    activePaymentTab,
+    debouncedSearch,
+    colDatePreset,
+    colDateFrom,
+    colDateTo,
+    colAccountHolder,
+    colCounsellor,
+    colInstitute,
+    sortBy,
+    sortDir,
+    resetPayPage,
+  ]);
+
   const pagedFees = React.useMemo(
     () => paginateItems(filteredFees, feePage, feePageSize),
     [filteredFees, feePage, feePageSize]
   );
+  const filteredPayments = payments;
   const pagedPayments = React.useMemo(
-    () => paginateItems(filteredPayments, payPage, payPageSize),
-    [filteredPayments, payPage, payPageSize]
+    () => ({
+      items: payments,
+      page: payPage,
+      pageSize: payPageSize,
+      totalItems: filteredTotalCount,
+    }),
+    [payments, payPage, payPageSize, filteredTotalCount]
   );
 
   // Separation of duties helper:
@@ -558,11 +749,31 @@ export default function FeeApprovalsPage() {
         }
       );
       const targetId = selectedPayment.id;
+      const amt = safeAmount(verifiedPayment.amount_paid ?? selectedPayment.amount_paid);
+      lastLocalMutationAtRef.current = Date.now();
       setPayments((prev) =>
-        prev.map((p) =>
-          p.id === verifiedPayment.id || p.id === targetId ? { ...p, ...verifiedPayment } : p
-        )
+        activePaymentTab === 'Pending Verification'
+          ? prev.filter((p) => p.id !== targetId && p.id !== verifiedPayment.id)
+          : prev.map((p) =>
+              p.id === verifiedPayment.id || p.id === targetId
+                ? { ...p, ...verifiedPayment, norm_status: 'Verified' as const }
+                : p
+            )
       );
+      setStatusCounts((prev) => ({
+        ...prev,
+        'Pending Verification': Math.max(0, (prev['Pending Verification'] || 0) - 1),
+        Verified: (prev.Verified || 0) + 1,
+      }));
+      setStatusAmounts((prev) => ({
+        ...prev,
+        'Pending Verification': Math.max(0, (prev['Pending Verification'] || 0) - amt),
+        Verified: (prev.Verified || 0) + amt,
+      }));
+      if (activePaymentTab === 'Pending Verification') {
+        setFilteredTotalCount((c) => Math.max(0, c - 1));
+        setFilteredTotalAmount((a) => Math.max(0, a - amt));
+      }
       setFees([...(store.studentFees || [])]);
       const emailDelivery = verifiedPayment?.email_delivery;
       if (emailDelivery) {
@@ -639,14 +850,37 @@ export default function FeeApprovalsPage() {
     }
     setActionError(null);
     try {
-      await paymentWorkflowClient.rejectPayment(selectedPayment.id, user.id, paymentRejectionReason);
-      store.reconcileDualLedgers();
-      store.persist();
+      const targetId = selectedPayment.id;
+      const amt = safeAmount(selectedPayment.amount_paid);
+      const rejected = await paymentWorkflowClient.rejectPayment(targetId, user.id, paymentRejectionReason);
+      lastLocalMutationAtRef.current = Date.now();
+      setPayments((prev) =>
+        activePaymentTab === 'Pending Verification'
+          ? prev.filter((p) => p.id !== targetId && p.id !== rejected?.id)
+          : prev.map((p) =>
+              p.id === targetId || p.id === rejected?.id
+                ? { ...p, ...rejected, norm_status: 'Rejected' as const }
+                : p
+            )
+      );
+      setStatusCounts((prev) => ({
+        ...prev,
+        'Pending Verification': Math.max(0, (prev['Pending Verification'] || 0) - 1),
+        Rejected: (prev.Rejected || 0) + 1,
+      }));
+      setStatusAmounts((prev) => ({
+        ...prev,
+        'Pending Verification': Math.max(0, (prev['Pending Verification'] || 0) - amt),
+        Rejected: (prev.Rejected || 0) + amt,
+      }));
+      if (activePaymentTab === 'Pending Verification') {
+        setFilteredTotalCount((c) => Math.max(0, c - 1));
+        setFilteredTotalAmount((a) => Math.max(0, a - amt));
+      }
       setActionSuccess(`Payment of ${formatINR(selectedPayment.amount_paid)} has been rejected.`);
       setPaymentRejectModalOpen(false);
       setSelectedPayment(null);
       setPaymentRejectionReason('');
-      loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to reject payment.');
     }
@@ -739,6 +973,7 @@ export default function FeeApprovalsPage() {
         user.id,
         role || 'counsellor'
       );
+      lastLocalMutationAtRef.current = Date.now();
       setPayments((prev) =>
         prev.map((p) =>
           p.id === updatedPayment.id || p.id === targetId ? { ...p, ...updatedPayment } : p
@@ -1739,7 +1974,7 @@ export default function FeeApprovalsPage() {
                   </p>
                   <CreditCard className="h-4 w-4 text-slate-500" />
                 </div>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{payments.length}</h3>
+                <h3 className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? '—' : allPaymentsCount}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Total: <span className="font-semibold text-slate-700">{formatINR(totalPaymentsAmount)}</span>
                   <span className="block text-[10px] text-slate-400 mt-0.5">All Statuses: Verified, Pending & Rejected</span>
@@ -1754,10 +1989,10 @@ export default function FeeApprovalsPage() {
               {/* Payment Status Tabs */}
               <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
                 {[
-                  { id: 'Pending Verification', label: 'Pending Approval', count: pendingPaymentsCount },
-                  { id: 'Verified', label: 'Approved & Cleared', count: verifiedPaymentsCount },
-                  { id: 'Rejected', label: 'Rejected', count: rejectedPaymentsCount },
-                  { id: 'All', label: 'All Recorded Payments', count: payments.length },
+                  { id: 'Pending Verification' as const, label: 'Pending Approval', count: pendingPaymentsCount },
+                  { id: 'Verified' as const, label: 'Approved & Cleared', count: verifiedPaymentsCount },
+                  { id: 'Rejected' as const, label: 'Rejected', count: rejectedPaymentsCount },
+                  { id: 'All' as const, label: 'All Recorded Payments', count: allPaymentsCount },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1782,46 +2017,293 @@ export default function FeeApprovalsPage() {
                 ))}
               </div>
 
-              {/* Search Box */}
-              <div className="relative flex-1 lg:w-72 w-full">
-                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search student, LMS ID, phone, account holder, counsellor..."
-                  value={paymentSearchQuery}
-                  onChange={(e) => setPaymentSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                />
+              {/* Search Box & Reset */}
+              <div className="flex items-center gap-2 flex-1 lg:max-w-md w-full justify-end">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Quick search student, LMS ID, phone, txn ref..."
+                    value={paymentSearchQuery}
+                    onChange={(e) => setPaymentSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetAllPaymentFilters}
+                  className="h-8 px-2.5 text-xs whitespace-nowrap border-slate-200 text-slate-700 hover:bg-slate-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                  Reset All Filters
+                  {activePaymentFilterCount > 0 && (
+                    <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-blue-100 text-[#0A6ED1] text-[10px] font-semibold">
+                      {activePaymentFilterCount}
+                    </span>
+                  )}
+                </Button>
               </div>
+            </div>
+
+            {/* Filtered Summary Bar */}
+            <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-4">
+                <span>
+                  Filtered Records:{' '}
+                  <strong className="text-slate-900 font-semibold">{filteredTotalCount}</strong>
+                </span>
+                <span>
+                  Total Payment Amount:{' '}
+                  <strong className="text-emerald-700 font-mono font-semibold">
+                    {formatINR(filteredTotalAmount)}
+                  </strong>
+                </span>
+                {isFilteringPayments && (
+                  <span className="inline-flex items-center gap-1 text-[#0A6ED1] text-[11px]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Filtering...
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Date filter &amp; totals use actual payment date (Asia/Kolkata)
+              </span>
             </div>
           </Card>
 
-          {/* Payment Approvals Table (7 Custom Columns) */}
+          {/* Payment Approvals Table with Column-wise Filters & Sorting */}
           <Card className="shadow-xs overflow-hidden">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold tracking-wider">
-                    <tr>
-                      <th className="px-4 py-3">Student & LMS ID</th>
-                      <th className="px-4 py-3">Phone Number</th>
-                      <th className="px-4 py-3 text-right">Amount Paid</th>
-                      <th className="px-4 py-3">Payment Date</th>
-                      <th className="px-4 py-3">Account Holder Name</th>
-                      <th className="px-4 py-3">Counsellor Name</th>
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr className="uppercase font-semibold tracking-wider text-[11px]">
+                      <th className="px-3 pt-3 pb-1.5">
+                        <button
+                          type="button"
+                          onClick={() => togglePaymentSort('student_name')}
+                          className="inline-flex items-center gap-1 hover:text-[#0A6ED1] uppercase font-semibold"
+                        >
+                          <span>Student &amp; LMS ID</span>
+                          {sortBy === 'student_name' ? (
+                            sortDir === 'asc' ? <ArrowUp className="h-3 w-3 text-[#0A6ED1]" /> : <ArrowDown className="h-3 w-3 text-[#0A6ED1]" />
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="px-3 pt-3 pb-1.5">Phone Number</th>
+                      <th className="px-3 pt-3 pb-1.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => togglePaymentSort('amount_paid')}
+                          className="inline-flex items-center gap-1 hover:text-[#0A6ED1] uppercase font-semibold ml-auto"
+                        >
+                          <span>Amount Paid</span>
+                          {sortBy === 'amount_paid' ? (
+                            sortDir === 'asc' ? <ArrowUp className="h-3 w-3 text-[#0A6ED1]" /> : <ArrowDown className="h-3 w-3 text-[#0A6ED1]" />
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="px-3 pt-3 pb-1.5">
+                        <button
+                          type="button"
+                          onClick={() => togglePaymentSort('payment_date')}
+                          className="inline-flex items-center gap-1 hover:text-[#0A6ED1] uppercase font-semibold"
+                        >
+                          <span>Payment Date</span>
+                          {sortBy === 'payment_date' ? (
+                            sortDir === 'asc' ? <ArrowUp className="h-3 w-3 text-[#0A6ED1]" /> : <ArrowDown className="h-3 w-3 text-[#0A6ED1]" />
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="px-3 pt-3 pb-1.5">Account Holder Name</th>
+                      <th className="px-3 pt-3 pb-1.5">Counsellor Name</th>
+                      <th className="px-3 pt-3 pb-1.5">Institute</th>
+                      <th className="px-3 pt-3 pb-1.5">Payment Status</th>
                       {activePaymentTab === 'Verified' && (
                         <>
-                          <th className="px-4 py-3">Email Status</th>
-                          <th className="px-4 py-3">Email Sent At</th>
+                          <th className="px-3 pt-3 pb-1.5">Email Status</th>
+                          <th className="px-3 pt-3 pb-1.5">Email Sent At</th>
                         </>
                       )}
-                      <th className="px-4 py-3 text-center">Actions</th>
+                      <th className="px-3 pt-3 pb-1.5 text-center">Actions</th>
+                    </tr>
+                    {/* Compact Column-wise Filter Row */}
+                    <tr className="bg-slate-50/80 border-b border-slate-200 align-top">
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <input
+                          type="text"
+                          aria-label="Filter by Student Name or LMS ID"
+                          placeholder="Name or LMS ID..."
+                          value={colStudentQuery}
+                          onChange={(e) => setColStudentQuery(e.target.value)}
+                          className="h-7 w-full min-w-[130px] px-2 text-[11px] bg-white border border-slate-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                        />
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <input
+                          type="text"
+                          aria-label="Filter by Phone Number"
+                          placeholder="Phone..."
+                          value={colPhoneQuery}
+                          onChange={(e) => setColPhoneQuery(e.target.value)}
+                          className="h-7 w-full min-w-[105px] px-2 text-[11px] bg-white border border-slate-200 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                        />
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <div className="flex flex-col gap-1 min-w-[125px]">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setColAmountMode((m) => (m === 'exact' ? 'range' : 'exact'))}
+                              className="h-7 px-1.5 text-[10px] font-medium rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 shrink-0"
+                              title="Toggle Exact Amount vs Min–Max Range"
+                            >
+                              {colAmountMode === 'exact' ? 'Exact' : 'Range'}
+                            </button>
+                            {colAmountMode === 'exact' ? (
+                              <input
+                                type="number"
+                                min="0"
+                                aria-label="Filter by Exact Amount Paid"
+                                placeholder="Exact ₹"
+                                value={colAmountExact}
+                                onChange={(e) => setColAmountExact(e.target.value)}
+                                className="h-7 w-full px-1.5 text-[11px] bg-white border border-slate-200 rounded text-slate-800 text-right focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                              />
+                            ) : (
+                              <div className="flex items-center gap-1 w-full">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  aria-label="Minimum Amount Paid"
+                                  placeholder="Min"
+                                  value={colAmountMin}
+                                  onChange={(e) => setColAmountMin(e.target.value)}
+                                  className="h-7 w-1/2 px-1 text-[11px] bg-white border border-slate-200 rounded text-slate-800 text-right focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  aria-label="Maximum Amount Paid"
+                                  placeholder="Max"
+                                  value={colAmountMax}
+                                  onChange={(e) => setColAmountMax(e.target.value)}
+                                  className="h-7 w-1/2 px-1 text-[11px] bg-white border border-slate-200 rounded text-slate-800 text-right focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <div className="flex flex-col gap-1 min-w-[120px]">
+                          <select
+                            aria-label="Filter by Payment Date"
+                            value={colDatePreset}
+                            onChange={(e) => setColDatePreset(e.target.value as PaymentDatePreset)}
+                            className="h-7 w-full px-1.5 text-[11px] bg-white border border-slate-200 rounded text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                          >
+                            <option value="all">All Dates</option>
+                            <option value="today">Today</option>
+                            <option value="this_week">This Week</option>
+                            <option value="this_month">This Month</option>
+                            <option value="last_month">Last Month</option>
+                            <option value="custom">Custom Range</option>
+                          </select>
+                          {colDatePreset === 'custom' && (
+                            <div className="flex flex-col gap-1">
+                              <input
+                                type="date"
+                                aria-label="Payment Date From"
+                                value={colDateFrom}
+                                onChange={(e) => setColDateFrom(e.target.value)}
+                                className="h-6 px-1 text-[10px] bg-white border border-slate-200 rounded text-slate-700"
+                              />
+                              <input
+                                type="date"
+                                aria-label="Payment Date To"
+                                value={colDateTo}
+                                onChange={(e) => setColDateTo(e.target.value)}
+                                className="h-6 px-1 text-[10px] bg-white border border-slate-200 rounded text-slate-700"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <SearchableFilterDropdown
+                          ariaLabel="Filter by Account Holder Name"
+                          value={colAccountHolder}
+                          onChange={setColAccountHolder}
+                          options={filterOptions.accountHolders}
+                          placeholder="All Accounts"
+                          searchPlaceholder="Search bank / holder..."
+                        />
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <SearchableFilterDropdown
+                          ariaLabel="Filter by Counsellor Name"
+                          value={colCounsellor}
+                          onChange={setColCounsellor}
+                          options={filterOptions.counsellors}
+                          placeholder="All Counsellors"
+                          searchPlaceholder="Search counsellor..."
+                        />
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <SearchableFilterDropdown
+                          ariaLabel="Filter by Institute"
+                          value={colInstitute}
+                          onChange={setColInstitute}
+                          options={filterOptions.institutes}
+                          placeholder="All Institutes"
+                          searchPlaceholder="Search institute..."
+                        />
+                      </th>
+                      <th className="px-3 pb-2.5 pt-1 font-normal">
+                        <select
+                          aria-label="Filter by Payment Status"
+                          value={activePaymentTab}
+                          onChange={(e) => setActivePaymentTab(e.target.value as PaymentApprovalStatusFilter)}
+                          className="h-7 w-full min-w-[105px] px-1.5 text-[11px] bg-white border border-slate-200 rounded text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                        >
+                          <option value="Pending Verification">Pending</option>
+                          <option value="Verified">Verified</option>
+                          <option value="Rejected">Rejected</option>
+                          <option value="All">All Statuses</option>
+                        </select>
+                      </th>
+                      {activePaymentTab === 'Verified' && (
+                        <>
+                          <th className="px-3 pb-2.5 pt-1 font-normal" />
+                          <th className="px-3 pb-2.5 pt-1 font-normal" />
+                        </>
+                      )}
+                      <th className="px-3 pb-2.5 pt-1 font-normal text-center">
+                        <button
+                          type="button"
+                          onClick={handleResetAllPaymentFilters}
+                          disabled={activePaymentFilterCount === 0}
+                          className="h-7 px-2 text-[10px] font-medium rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                          title="Reset all column filters"
+                        >
+                          Reset
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredPayments.length === 0 ? (
                       <tr>
-                        <td colSpan={activePaymentTab === 'Verified' ? 9 : 7} className="px-4 py-12 text-center text-slate-400">
+                        <td colSpan={activePaymentTab === 'Verified' ? 11 : 9} className="px-4 py-12 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center space-y-2">
                             <CreditCard className="h-8 w-8 text-slate-300" />
                             <p className="font-medium text-slate-500">No payment records found in this category.</p>
@@ -2059,6 +2541,24 @@ export default function FeeApprovalsPage() {
                                 </div>
                                 <span className="font-medium text-xs text-slate-800">{counsellorName}</span>
                               </div>
+                            </td>
+
+                            {/* Column 7: Institute */}
+                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                              <span className="text-xs text-slate-700">
+                                {p.institute_name || effectiveAdm?.institute_name || matchingStudent?.institute_name || 'Not Assigned'}
+                              </span>
+                            </td>
+
+                            {/* Column 8: Payment Status */}
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              {isPaymentPending(p) ? (
+                                <Badge variant="warning" className="text-[10px]">Pending</Badge>
+                              ) : isPaymentApproved(p) ? (
+                                <Badge variant="success" className="text-[10px]">Verified</Badge>
+                              ) : (
+                                <Badge variant="danger" className="text-[10px]">Rejected</Badge>
+                              )}
                             </td>
 
                             {activePaymentTab === 'Verified' && (() => {

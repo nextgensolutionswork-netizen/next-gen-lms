@@ -58,8 +58,8 @@ export default function ModuleMockInterviewsPage() {
   const [batches, setBatches] = React.useState<Batch[]>(() => store.batches || []);
   const [allModules, setAllModules] = React.useState<CourseModule[]>(() => store.modules || []);
   const [allStudents, setAllStudents] = React.useState<Student[]>(() => store.students || []);
-  const allLessons = store.lessons || [];
-  const allLessonProgress = store.lessonProgress || [];
+  const allLessons = React.useMemo(() => store.lessons || [], []);
+  const allLessonProgress = React.useMemo(() => store.lessonProgress || [], []);
 
   const [selectedCourseId, setSelectedCourseId] = React.useState<string>('');
   const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
@@ -92,15 +92,20 @@ export default function ModuleMockInterviewsPage() {
     records: ModuleMockInterview[];
   } | null>(null);
 
+  const fetchInterviewPayload = React.useCallback(async () => {
+    const [intRes, loadedCourses, loadedBatches, loadedStudents] = await Promise.all([
+      fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
+      getCourses().catch(() => store.courses || []),
+      getBatches().catch(() => store.batches || []),
+      getStudents().catch(() => store.students || []),
+    ]);
+    return { intRes, loadedCourses, loadedBatches, loadedStudents };
+  }, []);
+
   const loadInterviews = React.useCallback(async () => {
     try {
       setRefreshing(true);
-      const [intRes, loadedCourses, loadedBatches, loadedStudents] = await Promise.all([
-        fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
-        getCourses().catch(() => store.courses || []),
-        getBatches().catch(() => store.batches || []),
-        getStudents().catch(() => store.students || []),
-      ]);
+      const { intRes, loadedCourses, loadedBatches, loadedStudents } = await fetchInterviewPayload();
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
@@ -114,11 +119,31 @@ export default function ModuleMockInterviewsPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [fetchInterviewPayload]);
 
   React.useEffect(() => {
-    loadInterviews();
-  }, [loadInterviews]);
+    let active = true;
+    fetchInterviewPayload()
+      .then(({ intRes, loadedCourses, loadedBatches, loadedStudents }) => {
+        if (!active) return;
+        if (intRes?.success && Array.isArray(intRes.interviews)) {
+          setInterviews(intRes.interviews);
+        }
+        setCourses(loadedCourses);
+        setBatches(loadedBatches);
+        setAllModules([...(store.modules || [])]);
+        setAllStudents(loadedStudents);
+      })
+      .catch((err) => {
+        console.error('Failed to load mock interviews:', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchInterviewPayload]);
 
   const filteredBatches = React.useMemo(() => {
     if (!selectedCourseId) return batches;
@@ -132,17 +157,15 @@ export default function ModuleMockInterviewsPage() {
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
   }, [allModules, selectedCourseId]);
 
-  React.useEffect(() => {
-    if (selectedModuleId && !filteredModules.some((m) => m.id === selectedModuleId)) {
-      setSelectedModuleId('');
-    }
-  }, [filteredModules, selectedModuleId]);
+  const effectiveModuleId = React.useMemo(
+    () => (selectedModuleId && filteredModules.some((m) => m.id === selectedModuleId) ? selectedModuleId : ''),
+    [filteredModules, selectedModuleId]
+  );
 
-  React.useEffect(() => {
-    if (selectedBatchId && !filteredBatches.some((b) => b.id === selectedBatchId)) {
-      setSelectedBatchId('');
-    }
-  }, [filteredBatches, selectedBatchId]);
+  const effectiveBatchId = React.useMemo(
+    () => (selectedBatchId && filteredBatches.some((b) => b.id === selectedBatchId) ? selectedBatchId : ''),
+    [filteredBatches, selectedBatchId]
+  );
 
   const getModuleCompletionPct = React.useCallback(
     (studentId: string, moduleId: string) => {
@@ -161,8 +184,8 @@ export default function ModuleMockInterviewsPage() {
     if (selectedCourseId) {
       students = students.filter((s) => matchesCourseId(s.course_id, selectedCourseId));
     }
-    if (selectedBatchId) {
-      students = students.filter((s) => matchesBatchId(s.batch_id, selectedBatchId));
+    if (effectiveBatchId) {
+      students = students.filter((s) => matchesBatchId(s.batch_id, effectiveBatchId));
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -177,12 +200,12 @@ export default function ModuleMockInterviewsPage() {
     return students
       .map((student) => {
         const moduleRecords = interviews
-          .filter((i) => i.student_id === student.id && (!selectedModuleId || i.module_id === selectedModuleId))
+          .filter((i) => i.student_id === student.id && (!effectiveModuleId || i.module_id === effectiveModuleId))
           .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1));
 
         const latest = moduleRecords[0] || null;
         const effectiveStatus: MockInterviewStatus = latest?.status || 'Pending';
-        const modulePct = selectedModuleId ? getModuleCompletionPct(student.id, selectedModuleId) : student.course_progress || 0;
+        const modulePct = effectiveModuleId ? getModuleCompletionPct(student.id, effectiveModuleId) : student.course_progress || 0;
         const batchName = batches.find((b) => matchesBatchId(student.batch_id, b.id))?.batch_name || 'Unassigned';
 
         return {
@@ -199,8 +222,8 @@ export default function ModuleMockInterviewsPage() {
   }, [
     allStudents,
     selectedCourseId,
-    selectedBatchId,
-    selectedModuleId,
+    effectiveBatchId,
+    effectiveModuleId,
     search,
     interviews,
     statusFilter,
@@ -348,7 +371,7 @@ export default function ModuleMockInterviewsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadInterviews}
+            onClick={() => void loadInterviews()}
             disabled={refreshing}
             className="text-xs"
           >

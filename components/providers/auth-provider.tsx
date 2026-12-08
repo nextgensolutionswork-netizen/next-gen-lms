@@ -216,16 +216,36 @@ export function getStoredUser(): UserProfile | null {
   return null;
 }
 
+const subscribeNoop = () => () => {};
+let lastStoredUserRaw: string | null = null;
+let lastStoredUserParsed: UserProfile | null = null;
+function getStoredUserSnapshot(): UserProfile | null {
+  if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(AUTH_COOKIE_NAME);
+  if (raw === lastStoredUserRaw) return lastStoredUserParsed;
+  lastStoredUserRaw = raw;
+  lastStoredUserParsed = getStoredUser();
+  return lastStoredUserParsed;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Server and first browser render must match. Restore the profile in the
-  // effect below, after hydration, rather than reading browser storage here.
-  const [user, setUser] = React.useState<UserProfile | null>(null);
-  const [role, setRole] = React.useState<UserRole>('super_admin');
-  const [isLoading, setIsLoading] = React.useState(true);
+  const [liveUser, setUser] = React.useState<UserProfile | null>(null);
+  const [liveRole, setRole] = React.useState<UserRole>('super_admin');
+  const [liveLoading, setIsLoading] = React.useState(true);
+  const [authResolved, setAuthResolved] = React.useState(false);
   const currentUserIdRef = React.useRef<string | null>(null);
+
+  const cachedImmediate = React.useSyncExternalStore(
+    subscribeNoop,
+    getStoredUserSnapshot,
+    () => null
+  );
+  const user = authResolved ? liveUser : (liveUser ?? cachedImmediate);
+  const role = authResolved || liveUser ? liveRole : (cachedImmediate?.role ?? liveRole);
+  const isLoading = liveLoading && (authResolved || !cachedImmediate);
 
   React.useEffect(() => {
     currentUserIdRef.current = user?.id ?? null;
@@ -235,14 +255,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let isMounted = true;
 
-    // Immediately hydrate from cached session so layout and page data fetching don't block on auth round-trips
-    const cachedImmediate = getStoredUser();
-    if (cachedImmediate) {
-      syncManager.setRole(cachedImmediate.role);
-      currentUserIdRef.current = cachedImmediate.id;
-      setUser(cachedImmediate);
-      setRole(cachedImmediate.role);
-      setIsLoading(false);
+    const initialCached = getStoredUserSnapshot();
+    if (initialCached) {
+      syncManager.setRole(initialCached.role);
     }
 
     const initializeAuth = async () => {
@@ -295,6 +310,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } finally {
         if (isMounted) {
+          setAuthResolved(true);
           setIsLoading(false);
         }
       }

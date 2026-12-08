@@ -44,12 +44,8 @@ import {
 export default function SchedulePage() {
   const { user, role, hasPermission } = useAuth();
   const [sessions, setSessions] = React.useState<ClassSession[]>(store.classSessions);
-  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const isInitialLoading = false;
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsInitialLoading(false);
-  }, []);
   const [view, setView] = React.useState<'day' | 'week' | 'month' | 'all'>('month');
   const [selectedBatchFilter, setSelectedBatchFilter] = React.useState<string>('all');
   const [selectedReferenceDate, setSelectedReferenceDate] = React.useState(() =>

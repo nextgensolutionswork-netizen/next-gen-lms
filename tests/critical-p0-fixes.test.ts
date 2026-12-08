@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { store } from '@/lib/services/data-store';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
@@ -223,10 +223,9 @@ describe('Critical P0 Blockers Verification Suite (NG-01, NG-02, NG-03, NG-05)',
       }
     });
 
-    it('allows accountant and admin full access to all /accounts/* subroutes', async () => {
+    it('allows accountant and admin full access to all /accounts/* subroutes and redirects removed /accounts/payments', async () => {
       const allAccountsRoutes = [
         '/accounts/fees',
-        '/accounts/payments',
         '/accounts/reports',
         '/accounts/approvals',
         '/accounts/installments',
@@ -242,12 +241,15 @@ describe('Critical P0 Blockers Verification Suite (NG-01, NG-02, NG-03, NG-05)',
         const resAdm = await middleware(reqAdm);
         expect(resAdm.status).toBe(200);
       }
+
+      const redirAcc = await middleware(createMockRequest('http://localhost:3000/accounts/payments', accountantPayload));
+      expect(redirAcc.status).toBe(307);
+      expect(redirAcc.headers.get('location')).toContain('/accounts/fees');
     });
 
-    it('allows counsellor operational desks (/fees, /payments, /installments, /receipts) but blocks sensitive desks', async () => {
+    it('allows counsellor operational desks (/fees, /installments, /receipts), redirects /payments, and blocks sensitive desks', async () => {
       const allowedForCounsellor = [
         '/accounts/fees',
-        '/accounts/payments',
         '/accounts/installments',
         '/accounts/receipts',
       ];

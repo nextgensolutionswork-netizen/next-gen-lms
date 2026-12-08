@@ -383,8 +383,20 @@ export function normalizeToE164(dialCodeOrCountry: string, rawPhone: string): st
  */
 export function getCanonicalPhoneDigits(countryCode?: string, phone?: string): string {
   if (!phone) return '';
-  const cleanPhone = phone.replace(/\D/g, '');
+  const trimmed = phone.trim();
+  const cleanPhone = trimmed.replace(/\D/g, '');
   if (!cleanPhone) return '';
+
+  // If the phone string itself carries an explicit international '+' prefix,
+  // respect its embedded dial code instead of forcing a caller-provided default like '+91'.
+  if (trimmed.startsWith('+')) {
+    const parsed = parseStoredPhone(trimmed, countryCode || '+91');
+    const embeddedDial = parsed.dialCode.replace(/\D/g, '');
+    if (embeddedDial && cleanPhone.startsWith(embeddedDial)) {
+      return cleanPhone;
+    }
+    return `${embeddedDial}${cleanPhone}`;
+  }
 
   const country = countryCode ? getCountry(countryCode) : null;
   const cleanCountry = country ? country.dialCode.replace(/\D/g, '') : '';
@@ -480,4 +492,25 @@ export function findDuplicateLeadByPhone<
     const lDigits = getCanonicalPhoneDigits(l.country_code, l.phone);
     return lDigits === targetDigits;
   });
+}
+
+/**
+ * Validates and normalizes a phone number with international dial-code awareness.
+ * Preserves explicit '+' country codes (e.g. +61, +1, +44, +971, +91) instead of forcing 'IN'.
+ */
+export function resolvePhoneWithCountry(
+  countryCodeOrDial: string | undefined,
+  rawPhone: string,
+  fieldLabel = 'Phone number',
+  required = true
+): PhoneValidationResult {
+  const trimmed = (rawPhone || '').trim();
+  if (!trimmed) {
+    return validatePhoneNumber(countryCodeOrDial || 'IN', trimmed, fieldLabel, required);
+  }
+  if (trimmed.startsWith('+')) {
+    const parsed = parseStoredPhone(trimmed, countryCodeOrDial || '+91');
+    return validatePhoneNumber(parsed.dialCode, parsed.nationalNumber, fieldLabel, required);
+  }
+  return validatePhoneNumber(countryCodeOrDial || 'IN', trimmed, fieldLabel, required);
 }

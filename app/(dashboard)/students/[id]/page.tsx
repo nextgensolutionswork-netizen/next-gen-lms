@@ -106,18 +106,20 @@ export default function StudentDetailsPage() {
   const [dashboardModules, setDashboardModules] = React.useState<CourseModule[]>([]);
   const [dashboardMocks, setDashboardMocks] = React.useState<ModuleMockInterview[]>([]);
 
+  const studentRecordId = data?.student?.id as string | undefined;
+  const studentCourseId = data?.student?.course_id as string | undefined;
+
   React.useEffect(() => {
-    const stu = data?.student;
-    if (!stu?.id) return;
+    if (!studentRecordId) return;
     let active = true;
-    if (stu.course_id) {
-      getModulesForCourse(stu.course_id)
+    if (studentCourseId) {
+      getModulesForCourse(studentCourseId)
         .then((mods) => {
           if (active) setDashboardModules(mods);
         })
         .catch(() => {});
     }
-    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(stu.id)}`, {
+    fetch(`/api/academics/mock-interviews?student_id=${encodeURIComponent(studentRecordId)}`, {
       cache: 'no-store',
     })
       .then((res) => res.json())
@@ -130,7 +132,7 @@ export default function StudentDetailsPage() {
     return () => {
       active = false;
     };
-  }, [data?.student?.id, data?.student?.course_id]);
+  }, [studentRecordId, studentCourseId]);
 
   // Quick Record Payment Modal state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = React.useState(false);
@@ -1187,15 +1189,6 @@ export default function StudentDetailsPage() {
                     Record Fee Payment
                   </Button>
                 )}
-                <Link href={`/accounts/payments?studentId=${student.id}&feeAccountId=${feeAccount?.id || ''}&amount=${authoritativeFinancials.outstandingDue}`}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full text-xs"
-                  >
-                    Open Payment Desk &rarr;
-                  </Button>
-                </Link>
               </div>
             </CardContent>
           </Card>
@@ -1876,11 +1869,6 @@ export default function StudentDetailsPage() {
                   Record Payment
                 </Button>
               )}
-              <Link href={`/accounts/payments?studentId=${student.id}&feeAccountId=${feeAccount?.id || ''}&amount=${feeAccount?.outstanding_amount || 0}`}>
-                <Button variant="outline" size="sm" className="text-xs">
-                  Payment Desk &rarr;
-                </Button>
-              </Link>
             </div>
           </CardHeader>
           <CardContent className="p-0">
@@ -1895,13 +1883,12 @@ export default function StudentDetailsPage() {
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Recorded By</th>
                   <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(!studentPayments || studentPayments.length === 0) && (!payments || payments.length === 0) ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                       No payment records found for this student.
                     </td>
                   </tr>
@@ -1951,13 +1938,6 @@ export default function StudentDetailsPage() {
                           {p.recorded_by_name || p.collected_by_name || 'Finance Staff'}
                         </td>
                         <td className="px-4 py-3 text-slate-500">{formatDate(p.payment_date)}</td>
-                        <td className="px-4 py-3 text-right">
-                          <Link href={`/accounts/payments?search=${encodeURIComponent(student.student_code || student.id)}`}>
-                            <Button variant="outline" size="sm" className="text-[11px] h-6 px-2">
-                              Desk
-                            </Button>
-                          </Link>
-                        </td>
                       </tr>
                     );
                   })

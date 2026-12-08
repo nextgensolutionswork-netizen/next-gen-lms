@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST as loginPostHandler } from '@/app/api/auth/login/route';
 import { POST as logoutPostHandler, GET as logoutGetHandler } from '@/app/api/auth/logout/route';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { verifyAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, getAuthCookieSecret } from '@/lib/security/auth-cookie';
 import { store } from '@/lib/services/data-store';
 import { verifyUserCredentials } from '@/lib/auth/credentials';

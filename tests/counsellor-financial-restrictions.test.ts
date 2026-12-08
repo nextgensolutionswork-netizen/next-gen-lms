@@ -16,7 +16,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 import { getSafeRedirectUrl } from '@/lib/auth/rbac';
 import { UserRole } from '@/types';
@@ -98,12 +98,12 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
       expect(res.headers.get('location')).toBeNull();
     });
 
-    it('allows Counsellor direct access to Payments & Receipts (/accounts/payments)', async () => {
+    it('redirects Counsellor direct access from removed /accounts/payments to /accounts/fees', async () => {
       const req = createMockAuthRequest('http://localhost:3000/accounts/payments', 'counsellor');
       const res = await middleware(req);
 
-      expect(res.status).toBe(200);
-      expect(res.headers.get('location')).toBeNull();
+      expect(res.status).toBe(307);
+      expect(res.headers.get('location')).toContain('/accounts/fees');
     });
 
     it('BUG-CO-003: allows Counsellor direct access to Student Payment Due Dates (/accounts/dues)', async () => {
@@ -153,13 +153,13 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
     );
 
     it.each(['super_admin', 'admin', 'accountant'] as UserRole[])(
-      'allows %s access to Payments & Receipts (/accounts/payments)',
+      'redirects %s from removed /accounts/payments to /accounts/fees',
       async (role) => {
         const req = createMockAuthRequest('http://localhost:3000/accounts/payments', role);
         const res = await middleware(req);
 
-        expect(res.status).toBe(200);
-        expect(res.headers.get('location')).toBeNull();
+        expect(res.status).toBe(307);
+        expect(res.headers.get('location')).toContain('/accounts/fees');
       }
     );
   });
@@ -188,9 +188,9 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
       expect(redirect).toBe('/accounts/fees');
     });
 
-    it('allows /accounts/payments for Counsellor', () => {
+    it('redirects removed /accounts/payments for Counsellor to /crm/leads in getSafeRedirectUrl', () => {
       const redirect = getSafeRedirectUrl('counsellor', '/accounts/payments');
-      expect(redirect).toBe('/accounts/payments');
+      expect(redirect).toBe('/crm/leads');
     });
 
     it('allows /accounts/receipts/:id for Counsellor', () => {
@@ -294,7 +294,7 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
     it('BUG-CO-003: getSafeRedirectUrl permits Counsellor access to /accounts/dues', () => {
       expect(getSafeRedirectUrl('counsellor', '/accounts/dues')).toBe('/accounts/dues');
       expect(getSafeRedirectUrl('counsellor', '/accounts/fees')).toBe('/accounts/fees');
-      expect(getSafeRedirectUrl('counsellor', '/accounts/payments')).toBe('/accounts/payments');
+      expect(getSafeRedirectUrl('counsellor', '/accounts/payments')).toBe('/crm/leads');
       expect(getSafeRedirectUrl('counsellor', '/accounts/approvals')).toBe('/crm/leads');
       expect(getSafeRedirectUrl('counsellor', '/accounts/expenses')).toBe('/crm/leads');
       expect(getSafeRedirectUrl('counsellor', '/accounts/reports')).toBe('/crm/leads');

@@ -288,13 +288,6 @@ export default function ReceiptsListPage() {
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             <span>Export Excel</span>
           </Button>
-
-          <Link href="/accounts/payments">
-            <Button variant="sap" size="sm" className="text-xs flex items-center space-x-1 shadow-sm">
-              <Plus className="h-4 w-4" />
-              <span>Collect Fee Payment</span>
-            </Button>
-          </Link>
         </div>
       </div>
 
@@ -444,11 +437,6 @@ export default function ReceiptsListPage() {
                             <p className="text-xs text-slate-500">
                               Fee collections verified by an Accountant will automatically generate official payment receipts here.
                             </p>
-                            <Link href="/accounts/payments">
-                              <Button variant="sap" size="sm" className="text-xs mt-1">
-                                Go to Payments Desk
-                              </Button>
-                            </Link>
                           </>
                         )}
                       </div>

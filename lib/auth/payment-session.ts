@@ -51,8 +51,9 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
       const targetPayload = decoded.payload || decoded;
       const targetId = targetPayload.id;
       const targetEmail = targetPayload.email;
+      const useLiveCache = allowReadCache && isLiveSupabaseEnabled();
       let matchedUser: UserProfile | undefined =
-        allowReadCache
+        useLiveCache
           ? (targetId ? getCachedProfile(`id:${targetId}`) : undefined) ||
             (targetEmail ? getCachedProfile(`email:${targetEmail.toLowerCase()}`) : undefined)
           : undefined;
@@ -69,10 +70,12 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
             const { data: profileByEmail } = await adminClient.from('profiles').select('*').eq('email', targetEmail.toLowerCase()).maybeSingle();
             if (profileByEmail) matchedUser = profileByEmail as UserProfile;
           }
+          if (matchedUser && matchedUser.is_active !== false) {
+            setCachedProfile(matchedUser);
+          }
         } else {
           matchedUser = store.users.find((u) => u.id === targetId || (targetEmail && u.email?.toLowerCase() === targetEmail.toLowerCase()));
         }
-        if (matchedUser) setCachedProfile(matchedUser);
       }
 
       if (matchedUser) {

@@ -57,6 +57,7 @@ import {
   formatBatchOptionLabel,
   formatCourseDisplay,
   formatTrainingMode,
+  detectTrainingCategory,
 } from '@/lib/utils/course-batch-display';
 import type { Admission, Course, Lead, PaymentMethod, Receipt } from '@/types';
 
@@ -67,7 +68,12 @@ export interface NewAdmissionModalProps {
   onSuccess?: (result: any) => void | Promise<void>;
 }
 
-export function NewAdmissionModal({
+export function NewAdmissionModal(props: NewAdmissionModalProps) {
+  if (!props.isOpen) return null;
+  return <NewAdmissionModalInner key={props.initialLead?.id || 'manual'} {...props} />;
+}
+
+function NewAdmissionModalInner({
   isOpen,
   onClose,
   initialLead,
@@ -112,15 +118,39 @@ export function NewAdmissionModal({
     return getEligibleAdmissionsCounsellors(store.users || [], currentTenant);
   }, [authoritativeCounsellors, user]);
 
+  const initialParsedPhone = React.useMemo(
+    () => (initialLead?.phone ? parseStoredPhone(initialLead.phone, initialLead.country_code || '+91') : null),
+    [initialLead]
+  );
+
+  const initialParsedWhatsapp = React.useMemo(() => {
+    if (!initialLead?.whatsapp_number) return null;
+    const waDigits = initialLead.whatsapp_number.replace(/\D/g, '');
+    const phoneDigits = (initialLead.phone || '').replace(/\D/g, '');
+    if (!waDigits || waDigits === phoneDigits) return null;
+    return parseStoredPhone(
+      initialLead.whatsapp_number,
+      initialLead.whatsapp_country_code || initialLead.country_code || '+91'
+    );
+  }, [initialLead]);
+
   // Form State
-  const [name, setName] = React.useState('');
-  const [phone, setPhone] = React.useState('');
-  const [phoneCountryCode, setPhoneCountryCode] = React.useState('+91');
+  const [name, setName] = React.useState(() => initialLead?.full_name || '');
+  const [phone, setPhone] = React.useState(
+    () => initialParsedPhone?.nationalNumber || initialLead?.phone || ''
+  );
+  const [phoneCountryCode, setPhoneCountryCode] = React.useState(
+    () => initialLead?.country_code || initialParsedPhone?.dialCode || '+91'
+  );
   const [phoneError, setPhoneError] = React.useState('');
-  const [alternatePhone, setAlternatePhone] = React.useState('');
-  const [altPhoneCountryCode, setAltPhoneCountryCode] = React.useState('+91');
+  const [alternatePhone, setAlternatePhone] = React.useState(
+    () => initialParsedWhatsapp?.nationalNumber || ''
+  );
+  const [altPhoneCountryCode, setAltPhoneCountryCode] = React.useState(
+    () => initialParsedWhatsapp?.dialCode || initialLead?.whatsapp_country_code || '+91'
+  );
   const [alternatePhoneError, setAlternatePhoneError] = React.useState('');
-  const [email, setEmail] = React.useState('');
+  const [email, setEmail] = React.useState(() => initialLead?.email || '');
   const [emailError, setEmailError] = React.useState('');
   const [photoUrl, setPhotoUrl] = React.useState('');
   const [photoPreview, setPhotoPreview] = React.useState('');
@@ -131,13 +161,17 @@ export function NewAdmissionModal({
   const [address, setAddress] = React.useState('');
   const [city, setCity] = React.useState('Hyderabad');
   const [stateCode, setStateCode] = React.useState('36');
-  const [education, setEducation] = React.useState('B.Tech / MBA / B.Com');
-  const [experienceYears, setExperienceYears] = React.useState<number | ''>('');
+  const [education, setEducation] = React.useState(
+    () => initialLead?.current_status || 'B.Tech / MBA / B.Com'
+  );
+  const [experienceYears, setExperienceYears] = React.useState<number | ''>(
+    () => initialLead?.experience_years ?? ''
+  );
   const [employmentStatus, setEmploymentStatus] = React.useState<
     'Employed' | 'Unemployed' | 'Student' | 'Career Gap'
   >('Employed');
 
-  const defaultCourseId = store.courses[0]?.id || '';
+  const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
   const defaultBatches = (store.batches || []).filter((b) => b.course_id === defaultCourseId);
   const defaultBatch = defaultBatches.find(
     (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
@@ -173,7 +207,11 @@ export function NewAdmissionModal({
 
   const [trainingMode, setTrainingMode] = React.useState<
     'Online' | 'Offline' | 'Classroom' | 'Hybrid'
-  >('Hybrid');
+  >(() =>
+    initialLead?.training_preference === 'Offline'
+      ? 'Classroom'
+      : initialLead?.training_preference || 'Hybrid'
+  );
   const [batchId, setBatchId] = React.useState(defaultBatch?.id || '');
   const [batchError, setBatchError] = React.useState('');
 
@@ -203,66 +241,33 @@ export function NewAdmissionModal({
     );
   }, []);
 
-  const [counsellorId, setCounsellorId] = React.useState('');
-  const [counsellorName, setCounsellorName] = React.useState('');
+  const [counsellorId, setCounsellorId] = React.useState(
+    () => initialLead?.counsellor_id || (role === 'counsellor' && user?.id ? user.id : '')
+  );
+  const [counsellorName, setCounsellorName] = React.useState(
+    () => initialLead?.counsellor_name || (role === 'counsellor' && user?.full_name ? user.full_name : '')
+  );
   const [counsellorError, setCounsellorError] = React.useState('');
-  const [trainingCategory, setTrainingCategory] =
-    React.useState<TrainingCategory>('Normal Training');
+  const [trainingCategoryOverride, setTrainingCategoryOverride] =
+    React.useState<TrainingCategory | null>(null);
+  const activeSelectedCourse = React.useMemo(
+    () => (courses || store.courses || []).find((c) => c.id === courseId),
+    [courses, courseId]
+  );
+  const trainingCategory: TrainingCategory =
+    trainingCategoryOverride ??
+    detectTrainingCategory(activeSelectedCourse?.course_name) ??
+    'Normal Training';
+  const setTrainingCategory = React.useCallback((next: TrainingCategory) => {
+    setTrainingCategoryOverride(next);
+  }, []);
   const [discount, setDiscount] = React.useState<number | ''>('');
   const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
   const [discountReason, setDiscountReason] = React.useState('');
   const [discountReasonError, setDiscountReasonError] = React.useState('');
-  const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(undefined);
-
-  // Lock counsellor for counsellor role when creating manually
-  React.useEffect(() => {
-    if (role === 'counsellor' && user?.id && !counsellorId) {
-      setCounsellorId(user.id);
-      setCounsellorName(user.full_name || '');
-    }
-  }, [role, user?.id, user?.full_name, counsellorId]);
-
-  // Pre-fill form whenever opened with an initialLead
-  React.useEffect(() => {
-    if (!isOpen) return;
-    if (initialLead) {
-      setConvertedLeadId(initialLead.id);
-      setName(initialLead.full_name || '');
-      const parsedLeadPhone = parseStoredPhone(initialLead.phone || '');
-      setPhoneCountryCode(initialLead.country_code || parsedLeadPhone.dialCode || '+91');
-      setPhone(parsedLeadPhone.nationalNumber || initialLead.phone || '');
-      setPhoneError('');
-      setEmail(initialLead.email || '');
-      setEmailError('');
-      if (initialLead.interested_course_id) {
-        setCourseId(initialLead.interested_course_id);
-        const matchingBatches = (store.batches || []).filter(
-          (b) => b.course_id === initialLead.interested_course_id
-        );
-        const availableBatch = matchingBatches.find(
-          (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
-        );
-        setBatchId(availableBatch?.id || '');
-      }
-      if (initialLead.counsellor_id) {
-        setCounsellorId(initialLead.counsellor_id);
-        setCounsellorName(initialLead.counsellor_name || '');
-      }
-      if (initialLead.training_preference) {
-        setTrainingMode(initialLead.training_preference);
-      }
-      if (initialLead.experience_years) {
-        setExperienceYears(initialLead.experience_years);
-      }
-      if (initialLead.current_status) {
-        setEducation(initialLead.current_status);
-      }
-    } else {
-      setConvertedLeadId(undefined);
-    }
-  }, [isOpen, initialLead]);
+  const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(() => initialLead?.id);
 
   // Bank Details
   const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
@@ -609,6 +614,7 @@ export function NewAdmissionModal({
     try {
       const result = await paymentWorkflowClient.createAdmission({
         student_name: name,
+        country_code: phoneCountryCode,
         phone: phoneVal.normalized || phone,
         alternate_phone: finalAltPhone,
         email,
@@ -1007,7 +1013,9 @@ export function NewAdmissionModal({
                 </label>
                 <select
                   value={trainingCategory}
-                  onChange={(e) => setTrainingCategory(e.target.value as TrainingCategory)}
+                  onChange={(e) => {
+                    setTrainingCategory(e.target.value as TrainingCategory);
+                  }}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
                 >
                   <option value="Normal Training">Normal Training (Batch)</option>

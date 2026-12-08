@@ -408,4 +408,78 @@ describe('Payment Workflow Performance & Financial Safety', () => {
     expect(updateBlock).not.toContain('loadData()');
     expect(updateBlock).toContain('setPayments((prev) =>');
   });
+
+  it('benchmarks 10 iterations each of Save & Resubmit and Confirm & Approve under 1.5s/2s targets', async () => {
+    vi.spyOn(emailService, 'dispatchPaymentConfirmationEmail').mockResolvedValue({ success: true });
+
+    const updateTimes: number[] = [];
+    const approveTimes: number[] = [];
+
+    for (let i = 0; i < 10; i++) {
+      seedWorkflowFixture();
+
+      const t0 = performance.now();
+      const updRes = await paymentsPost(
+        makeSignedRequest(
+          {
+            action: 'update',
+            lean: true,
+            idempotency_key: `bench-upd-${i}`,
+            paymentId: 'sp-perf-1',
+            input: {
+              amount_paid: 25000,
+              payment_mode: 'UPI',
+              payment_date: '2026-11-27',
+              transaction_reference: String(10000 + i),
+              our_bank_name: 'HDFC Bank',
+              our_bank_account_name: 'Charitha',
+              our_bank_account_id: '501000123456',
+              next_due_date: '2026-12-20',
+              payment_proof_url: '/api/fees/proof?path=proofs/existing-slip.png',
+              notes: `[Update Reason]: Benchmark iteration ${i}`,
+            },
+          },
+          COUNSELLOR
+        )
+      );
+      updateTimes.push(performance.now() - t0);
+      expect(updRes.status).toBe(200);
+
+      const t1 = performance.now();
+      const aprRes = await paymentsPost(
+        makeSignedRequest(
+          {
+            action: 'approve',
+            lean: true,
+            idempotency_key: `bench-apr-${i}`,
+            paymentId: 'sp-perf-1',
+            notes: `Benchmark verify ${i}`,
+            verification: {
+              reference: String(10000 + i),
+              amount: '25000',
+              payment_date: '2026-11-27',
+            },
+          },
+          ACCOUNTANT
+        )
+      );
+      approveTimes.push(performance.now() - t1);
+      expect(aprRes.status).toBe(200);
+    }
+
+    const sortedUpd = [...updateTimes].sort((a, b) => a - b);
+    const sortedApr = [...approveTimes].sort((a, b) => a - b);
+    const medianUpd = sortedUpd[Math.floor(sortedUpd.length * 0.5)];
+    const p95Upd = sortedUpd[Math.min(sortedUpd.length - 1, Math.floor(sortedUpd.length * 0.95))];
+    const medianApr = sortedApr[Math.floor(sortedApr.length * 0.5)];
+    const p95Apr = sortedApr[Math.min(sortedApr.length - 1, Math.floor(sortedApr.length * 0.95))];
+
+    console.log('[PERF BENCHMARK 10x]', {
+      saveAndResubmit: { medianMs: Math.round(medianUpd), p95Ms: Math.round(p95Upd), maxMs: Math.round(Math.max(...updateTimes)) },
+      confirmAndApprove: { medianMs: Math.round(medianApr), p95Ms: Math.round(p95Apr), maxMs: Math.round(Math.max(...approveTimes)) },
+    });
+
+    expect(p95Upd).toBeLessThan(1500);
+    expect(p95Apr).toBeLessThan(2000);
+  });
 });

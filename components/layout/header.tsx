@@ -29,24 +29,85 @@ export function Header({
 }: HeaderProps) {
   const { logout, user } = useAuth();
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = React.useState(0);
+  const [hasMoreNotifications, setHasMoreNotifications] = React.useState(false);
+  const [loadingMoreNotifications, setLoadingMoreNotifications] = React.useState(false);
+  const inFlightNotifRef = React.useRef<Promise<void> | null>(null);
+  const lastFetchedAtRef = React.useRef<number>(0);
+
+  const fetchNotifications = React.useCallback(
+    async (options: { offset?: number; append?: boolean; signal?: AbortSignal } = {}) => {
+      if (!user?.id) return;
+      if (!options.append && inFlightNotifRef.current) {
+        return inFlightNotifRef.current;
+      }
+      const offset = options.offset ?? 0;
+      const task = (async () => {
+        try {
+          if (options.append) setLoadingMoreNotifications(true);
+          const response = await fetch(`/api/workflow/notifications?limit=20&offset=${offset}`, {
+            cache: 'no-store',
+            signal: options.signal,
+          });
+          const data = await response.json().catch(() => null);
+          if (response.ok && data?.success) {
+            const incoming = Array.isArray(data.notifications) ? data.notifications : [];
+            setNotifications((prev) => (options.append ? [...prev, ...incoming] : incoming));
+            setUnreadCount(
+              typeof data.unreadCount === 'number'
+                ? data.unreadCount
+                : incoming.filter((n: NotificationItem) => !n.is_read).length
+            );
+            setHasMoreNotifications(Boolean(data.hasMore));
+            lastFetchedAtRef.current = Date.now();
+          }
+        } catch {
+          // Isolate notification failures from layout and primary pages
+        } finally {
+          if (options.append) setLoadingMoreNotifications(false);
+        }
+      })();
+      if (!options.append) {
+        inFlightNotifRef.current = task.finally(() => {
+          inFlightNotifRef.current = null;
+        });
+      }
+      return task;
+    },
+    [user?.id]
+  );
+
   React.useEffect(() => {
     if (!user?.id) return;
     let active = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        if (document.visibilityState !== 'hidden') {
-          const response = await fetch('/api/workflow/notifications', { cache: 'no-store', signal: controller.signal });
-          const data = await response.json();
-          if (active && response.ok) setNotifications(data.notifications || []);
-        }
-      } catch {}
-      if (active) timer = setTimeout(refresh, 15000);
+    const scheduleNext = () => {
+      if (active) {
+        timer = setTimeout(() => {
+          if (active && document.visibilityState !== 'hidden') {
+            void fetchNotifications({ signal: controller.signal }).finally(scheduleNext);
+          } else {
+            scheduleNext();
+          }
+        }, 60000);
+      }
     };
-    void refresh();
-    return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [user?.id]);
+    // Defer initial notification fetch slightly so primary page API requests get network priority
+    const initialTimer = setTimeout(() => {
+      if (active && document.visibilityState !== 'hidden') {
+        void fetchNotifications({ signal: controller.signal }).finally(scheduleNext);
+      } else {
+        scheduleNext();
+      }
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(initialTimer);
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [user?.id, fetchNotifications]);
   const [showNotifications, setShowNotifications] = React.useState(false);
   const notificationRef = React.useRef<HTMLDivElement>(null);
 
@@ -116,19 +177,39 @@ export function Header({
         {/* Notifications */}
         <div className="relative" ref={notificationRef}>
           <button
-            onClick={() => setShowNotifications(!showNotifications)}
+            onClick={() => {
+              const next = !showNotifications;
+              setShowNotifications(next);
+              if (next && Date.now() - lastFetchedAtRef.current > 5000) {
+                void fetchNotifications();
+              }
+            }}
             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors relative"
             title="Notifications"
           >
             <Bell className="h-4 w-4" />
-            {notifications.some((n) => !n.is_read) && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500" />}
+            {unreadCount > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500" />}
           </button>
 
           {showNotifications && (
             <div className="fixed left-3 right-3 sm:absolute sm:left-auto sm:right-0 mt-2 sm:w-80 rounded-xl bg-white shadow-xl border border-slate-200 py-2 z-50 text-xs">
               <div className="px-4 py-2 border-b border-slate-100 font-bold text-slate-800 flex justify-between items-center">
-                <span>Notifications ({notifications.filter((n) => !n.is_read).length} new)</span>
-                <button type="button" className="text-[10px] text-blue-600 hover:underline" onClick={async () => { const response = await fetch('/api/workflow/notifications', { method: 'POST' }); if (response.ok) setNotifications((items) => items.map((n) => ({ ...n, is_read: true }))); }}>Mark all read</button>
+                <span>Notifications ({unreadCount} new)</span>
+                <button
+                  type="button"
+                  className="text-[10px] text-blue-600 hover:underline"
+                  onClick={async () => {
+                    try {
+                      const response = await fetch('/api/workflow/notifications', { method: 'POST' });
+                      if (response.ok) {
+                        setNotifications((items) => items.map((n) => ({ ...n, is_read: true })));
+                        setUnreadCount(0);
+                      }
+                    } catch {}
+                  }}
+                >
+                  Mark all read
+                </button>
               </div>
               <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
                 {notifications.length === 0 && <p className="p-3 text-slate-500">No notifications yet.</p>}
@@ -139,6 +220,18 @@ export function Header({
                     <span className="text-[10px] text-slate-400 mt-1 block">{new Date(notification.created_at).toLocaleString()}</span>
                   </Link>
                 ))}
+                {hasMoreNotifications && (
+                  <div className="p-2 text-center">
+                    <button
+                      type="button"
+                      disabled={loadingMoreNotifications}
+                      onClick={() => void fetchNotifications({ offset: notifications.length, append: true })}
+                      className="text-[11px] font-medium text-[#0A6ED1] hover:underline disabled:opacity-50"
+                    >
+                      {loadingMoreNotifications ? 'Loading...' : 'Load older notifications'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

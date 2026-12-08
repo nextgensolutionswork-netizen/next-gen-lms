@@ -1,210 +1,376 @@
 'use client';
 
-import * as React from 'react';
+import React from 'react';
 import Link from 'next/link';
 import {
-  Wallet,
-  Plus,
-  Search,
+  AlertCircle,
   CheckCircle,
-  XCircle,
-  Clock,
-  Filter,
   Download,
-  AlertTriangle,
-  ArrowRight,
-  ShieldCheck,
-  ShieldAlert,
-  CreditCard,
+  Plus,
   RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Wallet,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
-import { store } from '@/lib/services/data-store';
-import { Expense, ExpenseCategory, ExpenseStatus, PaymentMethod } from '@/types';
-import {
-  getExpenses,
-  createExpense,
-  approveExpense,
-  markExpenseAsPaid,
-  validateAndSettleExpense,
-  rejectExpense,
-  submitExpenseForApproval,
-  getExpenseCategories,
-  createExpenseCategory,
-} from '@/lib/services/finance-service';
+import { Expense, ExpenseCategory, PaymentMethod, Vendor } from '@/types';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { formatINR, formatDate, exportToCSV } from '@/lib/utils/formatters';
 import { exportExpensesToExcel } from '@/lib/utils/excel-export';
 
-function safeAmount(val: unknown): number {
-  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  if (!val) return 0;
-  const num = Number(val);
-  return Number.isFinite(num) ? num : 0;
+interface ExpenseSummary {
+  totalCount: number;
+  totalSettledAmount: number;
+  settledCount: number;
+  approvedPendingAmount: number;
+  approvedCount: number;
+  pendingApprovalAmount: number;
+  pendingApprovalCount: number;
+  totalCommittedAmount: number;
+}
+
+interface InstituteOption {
+  id: string;
+  name: string;
+  code: string;
+}
+
+interface BankAccountOption {
+  id: string;
+  label: string;
+  account_holder_name: string;
+  bank_name: string;
+}
+
+const DEFAULT_CATEGORIES: string[] = [
+  'Facility Rent',
+  'Trainer Honorarium',
+  'Electricity & Utilities',
+  'Cloud & Servers',
+  'Marketing & Ads',
+  'Software Licenses',
+  'Office Supplies',
+  'Miscellaneous',
+];
+
+const FALLBACK_BANK_ACCOUNTS: BankAccountOption[] = [
+  {
+    id: 'bank-hdfc-primary',
+    label: 'HDFC Bank - Next-Gen ERP Solutions (A/C: 50200088921)',
+    account_holder_name: 'Next-Gen ERP Solutions',
+    bank_name: 'HDFC Bank',
+  },
+  {
+    id: 'bank-icici-vendor',
+    label: 'ICICI Bank - Next-Gen Institute (A/C: 00120501928)',
+    account_holder_name: 'Next-Gen Institute',
+    bank_name: 'ICICI Bank',
+  },
+  {
+    id: 'bank-sbi-ops',
+    label: 'State Bank of India - Operations (A/C: 33182749102)',
+    account_holder_name: 'Next-Gen ERP Solutions',
+    bank_name: 'State Bank of India',
+  },
+];
+
+const EMPTY_SUMMARY: ExpenseSummary = {
+  totalCount: 0,
+  totalSettledAmount: 0,
+  settledCount: 0,
+  approvedPendingAmount: 0,
+  approvedCount: 0,
+  pendingApprovalAmount: 0,
+  pendingApprovalCount: 0,
+  totalCommittedAmount: 0,
+};
+
+const REQUEST_TIMEOUT_MS = 10000;
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 export default function ExpensesPage() {
-  const { user, role, hasPermission } = useAuth();
+  const { user, role, isLoading: isAuthLoading, hasPermission } = useAuth();
   const canAccessExpenses =
     hasPermission('expenses:read') ||
     hasPermission('accounts:read') ||
-    role === 'accountant' ||
-    role === 'admin' ||
-    role === 'super_admin';
+    ['super_admin', 'admin', 'accountant'].includes(role);
+  const canApprove =
+    hasPermission('expenses:approve') ||
+    ['super_admin', 'admin'].includes(role);
+  const canRecordExpense = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canDisburse = ['super_admin', 'admin', 'accountant'].includes(role);
 
-  const canApprove = role === 'super_admin' || role === 'admin' || hasPermission('expenses:approve');
-  const canRecordExpense = role === 'super_admin' || role === 'admin' || role === 'accountant' || hasPermission('expenses:write');
-  const canDisburse = role === 'super_admin' || role === 'admin' || role === 'accountant' || hasPermission('accounts:write');
-  const [expenses, setExpenses] = React.useState<Expense[]>(() => store.expenses || []);
-  const [categories, setCategories] = React.useState<string[]>(() => store.getExpenseCategories());
+  const [expenses, setExpenses] = React.useState<(Expense & { institute_id?: string; institute_name?: string })[]>([]);
+  const [summary, setSummary] = React.useState<ExpenseSummary>(EMPTY_SUMMARY);
+  const [totalCount, setTotalCount] = React.useState(0);
+  const [categories, setCategories] = React.useState<string[]>(DEFAULT_CATEGORIES);
+  const [vendors, setVendors] = React.useState<Vendor[]>([]);
+  const [institutes, setInstitutes] = React.useState<InstituteOption[]>([]);
+  const [bankAccounts, setBankAccounts] = React.useState<BankAccountOption[]>(FALLBACK_BANK_ACCOUNTS);
+
   const [search, setSearch] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
+  const [instituteFilter, setInstituteFilter] = React.useState('All');
+  const [dateFrom, setDateFrom] = React.useState('');
+  const [dateTo, setDateTo] = React.useState('');
+
   const [isInitialLoading, setIsInitialLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
   const hasLoadedOnceRef = React.useRef(false);
-  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
-  const isFirstExpFilterRun = React.useRef(true);
-  React.useEffect(() => {
-    if (isFirstExpFilterRun.current) {
-      isFirstExpFilterRun.current = false;
-      return;
-    }
-    resetPage();
-  }, [categoryFilter, statusFilter, search, resetPage]);
-  const pagedExpenses = React.useMemo(() => paginateItems(expenses, page, pageSize), [expenses, page, pageSize]);
-  const [isAddModal, setIsAddModal] = React.useState(false);
 
-  // New Category Modal State
+  const [isAddModal, setIsAddModal] = React.useState(false);
+  const [isSubmittingCreate, setIsSubmittingCreate] = React.useState(false);
+  const [createError, setCreateError] = React.useState('');
+  const [category, setCategory] = React.useState<ExpenseCategory>('Facility Rent');
+  const [vendorId, setVendorId] = React.useState('');
+  const [instituteId, setInstituteId] = React.useState('');
+  const [description, setDescription] = React.useState('');
+  const [amount, setAmount] = React.useState(15000);
+  const [paymentMode, setPaymentMode] = React.useState<PaymentMethod>('Bank Transfer');
+  const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [reference, setReference] = React.useState('');
+  const [status, setStatus] = React.useState<'Pending Approval' | 'Draft'>('Pending Approval');
+
   const [isAddCategoryModal, setIsAddCategoryModal] = React.useState(false);
   const [newCategoryName, setNewCategoryName] = React.useState('');
   const [categoryError, setCategoryError] = React.useState('');
 
-  // New Expense form state - defaults strictly to Pending Approval (zero bypass)
-  const [category, setCategory] = React.useState<ExpenseCategory>('Rent');
-  const [vendorId, setVendorId] = React.useState((store.vendors || [])[0]?.id || '');
-  const [description, setDescription] = React.useState('');
-  const [amount, setAmount] = React.useState(25000);
-  const [paymentMode, setPaymentMode] = React.useState<PaymentMethod>('Bank Transfer');
-  const [date, setDate] = React.useState(new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = React.useState('');
-  const [status, setStatus] = React.useState<ExpenseStatus>('Pending Approval');
-
-  // Validate Expense & Settlement Modal State
   const [validateExpense, setValidateExpense] = React.useState<Expense | null>(null);
-  const [validateRef, setValidateRef] = React.useState('');
+  const [isSettling, setIsSettling] = React.useState(false);
   const [validateMode, setValidateMode] = React.useState<PaymentMethod>('Bank Transfer');
-  const [validateDate, setValidateDate] = React.useState(new Date().toISOString().slice(0, 10));
-  const [validateBankAccount, setValidateBankAccount] = React.useState(
-    'HDFC Bank - Next-Gen ERP Solutions (A/C: 50200088921)'
-  );
+  const [validateRef, setValidateRef] = React.useState('');
+  const [validateDate, setValidateDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [validateBankAccount, setValidateBankAccount] = React.useState(FALLBACK_BANK_ACCOUNTS[0].label);
   const [validateError, setValidateError] = React.useState('');
 
-  const refreshList = React.useCallback(() => {
-    let list = [...(store.expenses || [])];
-    if (categoryFilter !== 'All') {
-      list = list.filter((e) => e.category === categoryFilter);
-    }
-    if (statusFilter !== 'All') {
-      if (statusFilter === 'Settled') {
-        list = list.filter((e) => e.status === 'Settled' || e.status === 'Paid');
-      } else {
-        list = list.filter((e) => e.status === statusFilter);
-      }
-    }
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (e) =>
-          e.expense_code?.toLowerCase().includes(q) ||
-          e.description?.toLowerCase().includes(q) ||
-          e.vendor_name?.toLowerCase().includes(q) ||
-          e.reference?.toLowerCase().includes(q) ||
-          e.category?.toLowerCase().includes(q)
-      );
-    }
-    setExpenses(list);
-  }, [categoryFilter, statusFilter, search]);
+  const { page, pageSize, setPage, setPageSize, resetPage } = usePagination({
+    defaultPageSize: 10,
+  });
 
-  // expenses list is derived from store.expenses via refreshList upon sync
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const fetchExpenses = React.useCallback(
+    async (opts?: { isBackgroundRefresh?: boolean; signal?: AbortSignal }) => {
+      if (!canAccessExpenses) {
+        return;
+      }
+
+      const controller = new AbortController();
+      const parentSignal = opts?.signal;
+      const onParentAbort = () => controller.abort();
+      if (parentSignal) {
+        if (parentSignal.aborted) {
+          controller.abort();
+        } else {
+          parentSignal.addEventListener('abort', onParentAbort, { once: true });
+        }
+      }
+
+      const timeoutId = setTimeout(() => {
+        controller.abort(new Error('Expenses request timed out after 10 seconds.'));
+      }, REQUEST_TIMEOUT_MS);
+
+      try {
+        const params = new URLSearchParams();
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        if (categoryFilter !== 'All') params.set('category', categoryFilter);
+        if (statusFilter !== 'All') params.set('status', statusFilter);
+        if (instituteFilter !== 'All') params.set('instituteId', instituteFilter);
+        if (dateFrom) params.set('dateFrom', dateFrom);
+        if (dateTo) params.set('dateTo', dateTo);
+        params.set('page', String(page));
+        params.set('pageSize', String(pageSize));
+
+        const res = await fetch(`/api/expenses?${params.toString()}`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(payload?.error || `Failed to load expenses (HTTP ${res.status})`);
+        }
+
+        setExpenses(Array.isArray(payload.items) ? payload.items : []);
+        setSummary(payload.summary || EMPTY_SUMMARY);
+        setTotalCount(typeof payload.totalCount === 'number' ? payload.totalCount : 0);
+        if (Array.isArray(payload.categories) && payload.categories.length > 0) {
+          setCategories(payload.categories);
+        }
+        if (Array.isArray(payload.vendors)) {
+          setVendors(payload.vendors);
+        }
+        if (Array.isArray(payload.institutes)) {
+          setInstitutes(payload.institutes);
+        }
+        if (Array.isArray(payload.authorizedBankAccounts) && payload.authorizedBankAccounts.length > 0) {
+          setBankAccounts(payload.authorizedBankAccounts);
+          setValidateBankAccount((prev) =>
+            payload.authorizedBankAccounts.some((b: BankAccountOption) => b.label === prev)
+              ? prev
+              : payload.authorizedBankAccounts[0].label
+          );
+        }
+        setLoadError(null);
+        hasLoadedOnceRef.current = true;
+      } catch (err: unknown) {
+        if (parentSignal?.aborted) return;
+        const msg =
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Loading expenses timed out. Please check your connection and retry.'
+            : getErrorMessage(err, 'Unable to load expenses from server.');
+        setLoadError(msg);
+      } finally {
+        clearTimeout(timeoutId);
+        if (parentSignal) {
+          parentSignal.removeEventListener('abort', onParentAbort);
+        }
+        setIsInitialLoading(false);
+        if (opts?.isBackgroundRefresh) {
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [
+      canAccessExpenses,
+      debouncedSearch,
+      categoryFilter,
+      statusFilter,
+      instituteFilter,
+      dateFrom,
+      dateTo,
+      page,
+      pageSize,
+    ]
+  );
+
+  React.useEffect(() => {
+    if (isAuthLoading) return;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        return fetchExpenses({ signal: controller.signal });
+      }
+      return undefined;
+    });
+    return () => controller.abort();
+  }, [isAuthLoading, fetchExpenses]);
 
   const handleManualRefresh = React.useCallback(async () => {
-    if (hasLoadedOnceRef.current) {
-      setIsRefreshing(true);
-    } else {
-      setIsInitialLoading(true);
-    }
-    try {
-      await getExpenses();
-    } catch {}
-    refreshList();
-    hasLoadedOnceRef.current = true;
-    setIsInitialLoading(false);
-    setIsRefreshing(false);
-  }, [refreshList]);
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setActionError(null);
+    await fetchExpenses({ isBackgroundRefresh: true });
+  }, [isRefreshing, fetchExpenses]);
 
   useDataSync({
     domain: 'expenses',
     onSync: async () => {
-      await handleManualRefresh();
+      if (hasLoadedOnceRef.current) {
+        await handleManualRefresh();
+      }
     },
   });
 
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!description || !amount) return;
+    if (isSubmittingCreate) return;
+    setCreateError('');
+    setActionError(null);
+
+    if (!description.trim() || !amount || amount <= 0) {
+      setCreateError('Please enter a valid description and positive amount.');
+      return;
+    }
     if (!user) {
-      alert('Please log in to record an expense.');
+      setCreateError('Please log in to record an expense.');
       return;
     }
     if (!canRecordExpense) {
-      alert('Access Denied: You do not have permission to record expenditures.');
+      setCreateError('Access Denied: You do not have permission to record expenditures.');
       return;
     }
 
-    // Workflow governance: new expense requisitions strictly enter 'Draft' or 'Pending Approval'
-    const initialStatus: ExpenseStatus = status === 'Draft' ? 'Draft' : 'Pending Approval';
+    const selectedInst = institutes.find((i) => i.id === instituteId);
+    setIsSubmittingCreate(true);
+    try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    await createExpense(
-      {
-        expense_date: date,
-        category,
-        vendor_id: vendorId,
-        description,
-        amount,
-        payment_mode: paymentMode,
-        reference,
-        status: initialStatus,
-      },
-      user.id
-    );
+      const res = await fetch('/api/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          expense_date: date,
+          category,
+          vendor_id: vendorId || null,
+          institute_id: instituteId || null,
+          institute_name: selectedInst?.name || null,
+          description: description.trim(),
+          amount: Number(amount),
+          payment_mode: paymentMode,
+          reference: reference.trim() || null,
+          status: status === 'Draft' ? 'Draft' : 'Pending Approval',
+          idempotency_key: idempotencyKey,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to record expense.');
+      }
 
-    setIsAddModal(false);
-    setDescription('');
-    setReference('');
-    setStatus('Pending Approval');
-    refreshList();
+      setIsAddModal(false);
+      setDescription('');
+      setReference('');
+      setVendorId('');
+      setStatus('Pending Approval');
+      resetPage();
+      await fetchExpenses({ isBackgroundRefresh: true });
+    } catch (err: unknown) {
+      setCreateError(getErrorMessage(err, 'Failed to record expense.'));
+    } finally {
+      setIsSubmittingCreate(false);
+    }
   };
 
   const handleApprove = async (id: string) => {
-    const exp = (store.expenses || []).find((e) => e.id === id);
+    const exp = expenses.find((e) => e.id === id);
     if (!exp) return;
+    setActionError(null);
 
     if (!user) {
-      alert('Please log in to approve expenses.');
+      setActionError('Please log in to approve expenses.');
       return;
     }
 
     if (exp.amount > 50000 && role !== 'super_admin') {
-      alert(
+      setActionError(
         `Approval Policy Requirement: Expenses exceeding ₹50,000 (₹${exp.amount.toLocaleString(
           'en-IN'
         )}) require Super Admin (Director) authorization.`
@@ -213,28 +379,37 @@ export default function ExpensesPage() {
     }
 
     if (!canApprove) {
-      alert('Access Denied: Only administrators or authorized managers can approve expenses.');
+      setActionError('Access Denied: Only administrators or authorized managers can approve expenses.');
       return;
     }
 
     try {
-      await approveExpense(id, user.id);
-      refreshList();
-    } catch (err: any) {
-      alert(err.message || 'Failed to approve expense');
+      const res = await fetch('/api/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', expenseId: id }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to approve expense.');
+      }
+      await fetchExpenses({ isBackgroundRefresh: true });
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to approve expense.'));
     }
   };
 
   const handleReject = async (id: string) => {
-    const exp = (store.expenses || []).find((e) => e.id === id);
+    const exp = expenses.find((e) => e.id === id);
     if (!exp) return;
+    setActionError(null);
 
     if (!user) {
-      alert('Please log in.');
+      setActionError('Please log in.');
       return;
     }
     if (!canApprove) {
-      alert('Access Denied: Only administrators or authorized managers can reject expenses.');
+      setActionError('Access Denied: Only administrators or authorized managers can reject expenses.');
       return;
     }
 
@@ -242,23 +417,40 @@ export default function ExpensesPage() {
     if (!reason || !reason.trim()) return;
 
     try {
-      await rejectExpense(id, user.id, reason.trim());
-      refreshList();
-    } catch (err: any) {
-      alert(err.message || 'Failed to reject expense');
+      const res = await fetch('/api/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reject', expenseId: id, reason: reason.trim() }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to reject expense.');
+      }
+      await fetchExpenses({ isBackgroundRefresh: true });
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to reject expense.'));
     }
   };
 
   const handleSubmitDraft = async (id: string) => {
+    setActionError(null);
     if (!user) {
-      alert('Please log in.');
+      setActionError('Please log in.');
       return;
     }
     try {
-      await submitExpenseForApproval(id, user.id);
-      refreshList();
-    } catch (err: any) {
-      alert(err.message || 'Failed to submit draft expense');
+      const res = await fetch('/api/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'submit', expenseId: id }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to submit draft expense.');
+      }
+      await fetchExpenses({ isBackgroundRefresh: true });
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to submit draft expense.'));
     }
   };
 
@@ -270,21 +462,16 @@ export default function ExpensesPage() {
     exportExpensesToExcel(expenses, 'FY 2025-26');
   };
 
-  const totalSettledOutflows = expenses
-    .filter((e) => e.status === 'Paid' || e.status === 'Settled')
-    .reduce((sum, e) => sum + safeAmount(e.amount), 0);
+  const hasActiveFilters = Boolean(
+    search ||
+      categoryFilter !== 'All' ||
+      statusFilter !== 'All' ||
+      instituteFilter !== 'All' ||
+      dateFrom ||
+      dateTo
+  );
 
-  const approvedPendingPayment = expenses
-    .filter((e) => e.status === 'Approved')
-    .reduce((sum, e) => sum + safeAmount(e.amount), 0);
-
-  const pendingApprovalAmount = expenses
-    .filter((e) => e.status === 'Pending Approval')
-    .reduce((sum, e) => sum + safeAmount(e.amount), 0);
-
-  const totalCommittedOutflows = totalSettledOutflows + approvedPendingPayment;
-
-  if (!canAccessExpenses) {
+  if (!isAuthLoading && !canAccessExpenses) {
     return (
       <div className="p-6 max-w-4xl mx-auto space-y-6">
         <Card className="border-red-200 bg-red-50/50 shadow-sm">
@@ -320,7 +507,7 @@ export default function ExpensesPage() {
             <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
           ) : (
             <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
-              {expenses.length} Expenses
+              {totalCount} Expenses
             </Badge>
           )}
           {isRefreshing && (
@@ -343,14 +530,21 @@ export default function ExpensesPage() {
             disabled={isInitialLoading || isRefreshing}
             className="text-xs flex items-center space-x-1"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${(isInitialLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isInitialLoading || isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+            />
             <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
           <Button variant="outline" size="sm" onClick={handleExportCSV} className="text-xs flex items-center space-x-1">
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExportExcel} className="text-xs flex items-center space-x-1 text-emerald-700 border-emerald-300 hover:bg-emerald-50">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportExcel}
+            className="text-xs flex items-center space-x-1 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+          >
             <Download className="h-3.5 w-3.5" />
             <span>Excel Ledger</span>
           </Button>
@@ -358,7 +552,10 @@ export default function ExpensesPage() {
             <Button
               variant="sap"
               size="sm"
-              onClick={() => setIsAddModal(true)}
+              onClick={() => {
+                setCreateError('');
+                setIsAddModal(true);
+              }}
               className="text-xs flex items-center space-x-1"
             >
               <Plus className="h-4 w-4" />
@@ -368,7 +565,51 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      {/* KPI Cards: Full Institutional Outflow Radar */}
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg border border-rose-200 bg-rose-50 text-rose-900"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold">Failed to load expenses</p>
+              <p className="text-xs text-rose-700 mt-0.5">{loadError}</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setIsInitialLoading(true);
+              setLoadError(null);
+              void fetchExpenses();
+            }}
+            className="text-xs border-rose-300 text-rose-800 hover:bg-rose-100 shrink-0"
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-amber-700 hover:text-amber-900 font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* KPI Cards */}
       {isInitialLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -380,57 +621,51 @@ export default function ExpensesPage() {
           ))}
         </div>
       ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-l-4 border-l-emerald-600 shadow-xs">
-          <CardContent className="p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Settled Outflows</p>
-            <h3 className="text-2xl font-bold text-emerald-700 mt-1">{formatINR(totalSettledOutflows)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-              <span>Settled & Reconciled</span>
-              <span className="font-semibold text-emerald-600">
-                {expenses.filter((e) => e.status === 'Paid' || e.status === 'Settled').length} settled
-              </span>
-            </p>
-          </CardContent>
-        </Card>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="border-l-4 border-l-emerald-600 shadow-xs">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Settled Outflows</p>
+              <h3 className="text-2xl font-bold text-emerald-700 mt-1">{formatINR(summary.totalSettledAmount)}</h3>
+              <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
+                <span>Settled & Reconciled</span>
+                <span className="font-semibold text-emerald-600">{summary.settledCount} settled</span>
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-l-4 border-l-blue-600 shadow-xs">
-          <CardContent className="p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Approved (Awaiting Payment)</p>
-            <h3 className="text-2xl font-bold text-blue-700 mt-1">{formatINR(approvedPendingPayment)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-              <span>Ready for Disbursement</span>
-              <span className="font-semibold text-blue-600">
-                {expenses.filter((e) => e.status === 'Approved').length} approved
-              </span>
-            </p>
-          </CardContent>
-        </Card>
+          <Card className="border-l-4 border-l-blue-600 shadow-xs">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Approved (Awaiting Payment)</p>
+              <h3 className="text-2xl font-bold text-blue-700 mt-1">{formatINR(summary.approvedPendingAmount)}</h3>
+              <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
+                <span>Ready for Disbursement</span>
+                <span className="font-semibold text-blue-600">{summary.approvedCount} approved</span>
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-l-4 border-l-amber-500 shadow-xs">
-          <CardContent className="p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Pending Approval</p>
-            <h3 className="text-2xl font-bold text-amber-700 mt-1">{formatINR(pendingApprovalAmount)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-              <span>Under Review</span>
-              <span className="font-semibold text-amber-600">
-                {expenses.filter((e) => e.status === 'Pending Approval').length} pending
-              </span>
-            </p>
-          </CardContent>
-        </Card>
+          <Card className="border-l-4 border-l-amber-500 shadow-xs">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Pending Approval</p>
+              <h3 className="text-2xl font-bold text-amber-700 mt-1">{formatINR(summary.pendingApprovalAmount)}</h3>
+              <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
+                <span>Under Review</span>
+                <span className="font-semibold text-amber-600">{summary.pendingApprovalCount} pending</span>
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-l-4 border-l-slate-800 shadow-xs">
-          <CardContent className="p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Committed Outflow</p>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{formatINR(totalCommittedOutflows)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-              <span>Settled + Approved Liabilities</span>
-              <span className="font-semibold text-slate-600">{(store.vendors || []).length} vendors</span>
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="border-l-4 border-l-slate-800 shadow-xs">
+            <CardContent className="p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Committed Outflow</p>
+              <h3 className="text-2xl font-bold text-slate-900 mt-1">{formatINR(summary.totalCommittedAmount)}</h3>
+              <p className="text-xs text-slate-500 mt-1 flex items-center justify-between">
+                <span>Settled + Approved Liabilities</span>
+                <span className="font-semibold text-slate-600">{vendors.length} vendors</span>
+              </p>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* Filters and Search Bar */}
@@ -444,73 +679,116 @@ export default function ExpensesPage() {
             </div>
           </div>
         ) : (
-        <>
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by code, description, vendor, or UTR..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-            />
-          </div>
+          <>
+            <div className="flex flex-col lg:flex-row gap-3 items-start lg:items-center justify-between">
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <div className="relative w-full sm:w-72">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search code, description, vendor, UTR..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                  />
+                </div>
 
-          {/* Status Filter Pills */}
-          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-            <span className="text-xs text-slate-500 font-medium">Status:</span>
-            {['All', 'Pending Approval', 'Approved', 'Settled', 'Draft', 'Rejected'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
-                  statusFilter === st
-                    ? 'bg-[#0A6ED1] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'All' ? 'All Statuses' : st}
-              </button>
-            ))}
-          </div>
-        </div>
+                {institutes.length > 0 && (
+                  <select
+                    aria-label="Filter by institute"
+                    value={instituteFilter}
+                    onChange={(e) => setInstituteFilter(e.target.value)}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700"
+                  >
+                    <option value="All">All Institutes</option>
+                    {institutes.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-        {/* Category Filter Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-slate-500 font-medium">Category:</span>
-          {['All', ...categories].map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setCategoryFilter(cat)}
-              className={`px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
-                categoryFilter === cat
-                  ? 'bg-slate-800 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-          </div>
-          {(search || categoryFilter !== 'All' || statusFilter !== 'All') && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearch('');
-                setCategoryFilter('All');
-                setStatusFilter('All');
-              }}
-              className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-            >
-              Reset
-            </Button>
-          )}
-        </div>
-        </>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    aria-label="Filter from date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700"
+                  />
+                  <span className="text-[11px] text-slate-400">to</span>
+                  <input
+                    type="date"
+                    aria-label="Filter to date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700"
+                  />
+                </div>
+              </div>
+
+              {/* Status Filter Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+                <span className="text-xs text-slate-500 font-medium">Status:</span>
+                {['All', 'Pending Approval', 'Approved', 'Settled', 'Draft', 'Rejected'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
+                      statusFilter === st
+                        ? 'bg-[#0A6ED1] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {st === 'All' ? 'All Statuses' : st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-slate-500 font-medium">Category:</span>
+                {['All', ...categories].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      categoryFilter === cat
+                        ? 'bg-slate-800 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setDebouncedSearch('');
+                    setCategoryFilter('All');
+                    setStatusFilter('All');
+                    setInstituteFilter('All');
+                    setDateFrom('');
+                    setDateTo('');
+                    resetPage();
+                  }}
+                  className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
+          </>
         )}
       </Card>
 
@@ -552,11 +830,15 @@ export default function ExpensesPage() {
                     <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
                       <Wallet className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-400" />
                       <p className="font-semibold text-slate-600">No expenses found</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Use "Record Expense" to log operational expenditures.</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {hasActiveFilters
+                          ? 'No expenses match your active filters. Try clearing filters.'
+                          : 'Use "Record Expense" to log operational expenditures.'}
+                      </p>
                     </td>
                   </tr>
                 ) : (
-                  pagedExpenses.items.map((exp) => (
+                  expenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-3 font-semibold text-blue-600">{exp.expense_code}</td>
                       <td className="px-4 py-3 text-slate-500">{formatDate(exp.expense_date)}</td>
@@ -592,7 +874,7 @@ export default function ExpensesPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => handleSubmitDraft(exp.id)}
+                              onClick={() => void handleSubmitDraft(exp.id)}
                               className="text-xs px-2.5 py-1 h-7 text-blue-700 border-blue-300 hover:bg-blue-50"
                             >
                               Submit
@@ -604,7 +886,7 @@ export default function ExpensesPage() {
                                 <Button
                                   variant="sap"
                                   size="sm"
-                                  onClick={() => handleApprove(exp.id)}
+                                  onClick={() => void handleApprove(exp.id)}
                                   className="text-xs px-2.5 py-1 h-7"
                                 >
                                   Approve
@@ -612,7 +894,7 @@ export default function ExpensesPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => handleReject(exp.id)}
+                                  onClick={() => void handleReject(exp.id)}
                                   className="text-xs px-2 py-1 h-7 text-rose-600 border-rose-200 hover:bg-rose-50"
                                 >
                                   Reject
@@ -634,7 +916,9 @@ export default function ExpensesPage() {
                                   setValidateMode(exp.payment_mode || 'Bank Transfer');
                                   setValidateRef(exp.reference || '');
                                   setValidateDate(new Date().toISOString().slice(0, 10));
-                                  setValidateBankAccount(exp.bank_account || 'HDFC Bank - Next-Gen ERP Solutions (A/C: 50200088921)');
+                                  setValidateBankAccount(
+                                    exp.bank_account || bankAccounts[0]?.label || FALLBACK_BANK_ACCOUNTS[0].label
+                                  );
                                   setValidateError('');
                                 }}
                                 className="text-xs px-2.5 py-1 h-7 text-emerald-700 border-emerald-400 bg-emerald-50/50 hover:bg-emerald-100 font-bold flex items-center space-x-1"
@@ -675,9 +959,9 @@ export default function ExpensesPage() {
             </table>
           </div>
           <Pagination
-            page={pagedExpenses.page}
-            pageSize={pagedExpenses.pageSize}
-            totalItems={pagedExpenses.totalItems}
+            page={page}
+            pageSize={pageSize}
+            totalItems={totalCount}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
             itemLabel="expenses"
@@ -685,7 +969,7 @@ export default function ExpensesPage() {
         </CardContent>
       </Card>
 
-      {/* Record Expense Modal - Zero Approval Bypass */}
+      {/* Record Expense Modal */}
       <Modal
         isOpen={isAddModal}
         onClose={() => setIsAddModal(false)}
@@ -696,13 +980,25 @@ export default function ExpensesPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setIsAddModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="create-expense-form" variant="sap" size="sm">
-              Submit Expense Requisition
+            <Button
+              type="submit"
+              form="create-expense-form"
+              variant="sap"
+              size="sm"
+              disabled={isSubmittingCreate}
+            >
+              {isSubmittingCreate ? 'Submitting...' : 'Submit Expense Requisition'}
             </Button>
           </div>
         }
       >
-        <form id="create-expense-form" onSubmit={handleCreateExpense} className="space-y-4 text-xs">
+        <form id="create-expense-form" onSubmit={(e) => void handleCreateExpense(e)} className="space-y-4 text-xs">
+          {createError && (
+            <div className="p-2.5 rounded border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium">
+              {createError}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
@@ -714,7 +1010,7 @@ export default function ExpensesPage() {
                   if (e.target.value === '__ADD_NEW_CATEGORY__') {
                     setIsAddCategoryModal(true);
                   } else {
-                    setCategory(e.target.value as any);
+                    setCategory(e.target.value as ExpenseCategory);
                   }
                 }}
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
@@ -740,7 +1036,7 @@ export default function ExpensesPage() {
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
                 <option value="">Direct / No Vendor Tag</option>
-                {(store.vendors || []).map((v) => (
+                {vendors.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.vendor_name}
                   </option>
@@ -748,6 +1044,26 @@ export default function ExpensesPage() {
               </select>
             </div>
           </div>
+
+          {institutes.length > 0 && (
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Institute
+              </label>
+              <select
+                value={instituteId}
+                onChange={(e) => setInstituteId(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+              >
+                <option value="">Central / Shared Operations</option>
+                {institutes.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <Input
             label="Description *"
@@ -772,12 +1088,12 @@ export default function ExpensesPage() {
               </label>
               <select
                 value={paymentMode}
-                onChange={(e) => setPaymentMode(e.target.value as any)}
+                onChange={(e) => setPaymentMode(e.target.value as PaymentMethod)}
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
                 <option value="Bank Transfer">Bank Transfer (NEFT/RTGS)</option>
                 <option value="UPI">UPI</option>
-                <option value="Card">Corporate Credit Card</option>
+                <option value="Credit Card">Corporate Credit Card</option>
                 <option value="Cheque">Cheque</option>
                 <option value="Cash">Cash</option>
               </select>
@@ -806,21 +1122,20 @@ export default function ExpensesPage() {
             </label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as any)}
+              onChange={(e) => setStatus(e.target.value === 'Draft' ? 'Draft' : 'Pending Approval')}
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-medium"
             >
               <option value="Pending Approval">Pending Approval (Standard Requisition)</option>
               <option value="Draft">Draft (Save Work-in-Progress)</option>
             </select>
             <p className="text-[11px] text-slate-500 mt-1">
-              Strict SOP Governance: Expenditures require authorization before disbursement. Direct settlement as "Paid" is not permitted at creation.
+              Strict SOP Governance: Expenditures require authorization before disbursement. Direct settlement as &quot;Paid&quot; is not permitted at creation.
             </p>
           </div>
-
         </form>
       </Modal>
 
-      {/* Add New Category Modal - Opens seamlessly without resetting parent expense form */}
+      {/* Add New Category Modal */}
       {isAddCategoryModal && (
         <Modal
           isOpen={isAddCategoryModal}
@@ -840,23 +1155,29 @@ export default function ExpensesPage() {
                 setCategoryError('Category Name is mandatory and cannot be empty.');
                 return;
               }
-              const exists = categories.some(
-                (c) => c.trim().toLowerCase() === trimmed.toLowerCase()
-              );
+              const exists = categories.some((c) => c.trim().toLowerCase() === trimmed.toLowerCase());
               if (exists) {
                 setCategoryError(`Category "${trimmed}" already exists.`);
                 return;
               }
               try {
-                const created = await createExpenseCategory(trimmed, user?.id);
-                const updatedCats = store.getExpenseCategories();
-                setCategories(updatedCats);
-                setCategory(created as any);
+                const res = await fetch('/api/expenses', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'create_category', name: trimmed }),
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  throw new Error(payload?.error || 'Failed to create category.');
+                }
+                const created = payload.name || trimmed;
+                setCategories((prev) => Array.from(new Set([...prev, created])));
+                setCategory(created as ExpenseCategory);
                 setIsAddCategoryModal(false);
                 setNewCategoryName('');
                 setCategoryError('');
-              } catch (err: any) {
-                setCategoryError(err.message || 'Failed to create category.');
+              } catch (err: unknown) {
+                setCategoryError(getErrorMessage(err, 'Failed to create category.'));
               }
             }}
             className="space-y-4 text-xs"
@@ -875,9 +1196,7 @@ export default function ExpensesPage() {
                 required
                 autoFocus
               />
-              {categoryError && (
-                <p className="text-[11px] text-rose-600 font-medium mt-1">{categoryError}</p>
-              )}
+              {categoryError && <p className="text-[11px] text-rose-600 font-medium mt-1">{categoryError}</p>}
             </div>
 
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
@@ -934,12 +1253,12 @@ export default function ExpensesPage() {
                 </label>
                 <select
                   value={validateMode}
-                  onChange={(e) => setValidateMode(e.target.value as any)}
+                  onChange={(e) => setValidateMode(e.target.value as PaymentMethod)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                 >
                   <option value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</option>
                   <option value="UPI">Corporate UPI</option>
-                  <option value="Card">Corporate Credit Card</option>
+                  <option value="Credit Card">Corporate Credit Card</option>
                   <option value="Cheque">Cheque</option>
                   <option value="Cash">Petty Cash</option>
                 </select>
@@ -967,15 +1286,11 @@ export default function ExpensesPage() {
                 onChange={(e) => setValidateBankAccount(e.target.value)}
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
-                <option value="HDFC Bank - Next-Gen ERP Solutions (A/C: 50200088921)">
-                  HDFC Bank - Current A/C: 50200088921 (Primary Operations)
-                </option>
-                <option value="ICICI Bank - Next-Gen Institute (A/C: 00120501928)">
-                  ICICI Bank - Current A/C: 00120501928 (Vendor Settlements)
-                </option>
-                <option value="State Bank of India - Operations (A/C: 33182749102)">
-                  State Bank of India - A/C: 33182749102 (Statutory / Utilities)
-                </option>
+                {bankAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.label}>
+                    {acc.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -990,9 +1305,7 @@ export default function ExpensesPage() {
                 }}
                 required
               />
-              {validateError && (
-                <p className="text-[11px] text-rose-600 font-medium mt-1">{validateError}</p>
-              )}
+              {validateError && <p className="text-[11px] text-rose-600 font-medium mt-1">{validateError}</p>}
             </div>
 
             <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
@@ -1002,33 +1315,51 @@ export default function ExpensesPage() {
               <Button
                 variant="sap"
                 size="sm"
+                disabled={isSettling}
                 onClick={async () => {
+                  if (isSettling) return;
                   if (!validateRef.trim()) {
                     setValidateError('Mandatory Requirement: Please provide a bank UTR or payment reference number.');
                     return;
                   }
                   if (!user) {
-                    alert('Please log in.');
+                    setValidateError('Please log in.');
                     return;
                   }
+                  const selectedBank = bankAccounts.find((b) => b.label === validateBankAccount);
+                  setIsSettling(true);
                   try {
-                    await validateAndSettleExpense(validateExpense.id, user.id, {
-                      payment_mode: validateMode,
-                      reference: validateRef.trim(),
-                      expense_date: validateDate,
-                      bank_account: validateBankAccount,
+                    const res = await fetch('/api/expenses', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        action: 'settle',
+                        expenseId: validateExpense.id,
+                        payment_mode: validateMode,
+                        reference: validateRef.trim(),
+                        expense_date: validateDate,
+                        bank_account: validateBankAccount,
+                        bank_account_profile_id: selectedBank?.id || null,
+                        idempotency_key: `settle_${validateExpense.id}_${validateRef.trim()}`,
+                      }),
                     });
+                    const payload = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      throw new Error(payload?.error || 'Failed to validate expense.');
+                    }
                     setValidateExpense(null);
                     setValidateRef('');
-                    refreshList();
-                  } catch (err: any) {
-                    setValidateError(err.message || 'Failed to validate expense.');
+                    await fetchExpenses({ isBackgroundRefresh: true });
+                  } catch (err: unknown) {
+                    setValidateError(getErrorMessage(err, 'Failed to validate expense.'));
+                  } finally {
+                    setIsSettling(false);
                   }
                 }}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center space-x-1"
               >
                 <ShieldCheck className="h-3.5 w-3.5 mr-1" />
-                <span>Validate & Settle</span>
+                <span>{isSettling ? 'Settling...' : 'Validate & Settle'}</span>
               </Button>
             </div>
           </div>

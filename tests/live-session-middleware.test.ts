@@ -8,7 +8,7 @@ vi.mock('@supabase/ssr', () => ({
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.profile }) }) }),
   }),
 }));
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');

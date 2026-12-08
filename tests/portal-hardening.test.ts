@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy as middleware } from '@/proxy';
 import { store } from '@/lib/services/data-store';
 import { isLessonUnlocked, updateVideoProgress, getStudentCourseProgress } from '@/lib/services/academics-service';
 import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
