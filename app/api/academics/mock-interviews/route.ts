@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { canAccessCourse, filterByCourseScope } from '@/lib/auth/rbac';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import {
@@ -58,6 +59,25 @@ export async function GET(req: NextRequest) {
       effectiveStudentId = studentRecord.id;
     }
 
+    if (courseId && actor.role === 'trainer' && !canAccessCourse(actor, courseId)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Requested course is outside your assigned course scope.' },
+        { status: 403 }
+      );
+    }
+    if (
+      courseId &&
+      actor.role === 'consultant' &&
+      Array.isArray(actor.assigned_course_ids) &&
+      actor.assigned_course_ids.length > 0 &&
+      !actor.assigned_course_ids.includes(courseId)
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Requested course is outside your assigned course scope.' },
+        { status: 403 }
+      );
+    }
+
     let interviews = await listModuleMockInterviews({
       student_id: effectiveStudentId,
       course_id: courseId,
@@ -66,6 +86,10 @@ export async function GET(req: NextRequest) {
       status,
       tenant_id: tenantId(actor),
     });
+
+    if (actor.role === 'trainer' || actor.role === 'consultant') {
+      interviews = filterByCourseScope(actor, interviews, (item) => item.course_id);
+    }
 
     if (actor.role === 'student') {
       interviews = stripInternalNotesForStudent(interviews);

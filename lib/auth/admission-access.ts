@@ -1,5 +1,6 @@
 import type { Admission, Course, Student, UserProfile } from '@/types';
 import { tenantId } from './tenant';
+import { canAccessCourse, canActorAccessInstitute } from '@/lib/auth/rbac';
 import { resolveCanonicalCounsellorId, validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { localTeamMembers } from '@/lib/services/lead-security';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -139,7 +140,7 @@ export async function resolveAdmissionScope(
  */
 export function canAccessAdmission(
   scope: AdmissionScope,
-  admission: Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id'> | null | undefined
+  admission: (Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id'> & Partial<Pick<Admission, 'course_id' | 'institute_id'>>) | null | undefined
 ): boolean {
   if (!admission) return false;
 
@@ -149,6 +150,21 @@ export function canAccessAdmission(
     if (admTenant !== scope.tenant) {
       return false;
     }
+    if (!canActorAccessInstitute(scope.actor, (admission as any).institute_id)) {
+      return false;
+    }
+  }
+
+  if (scope.actor.role === 'trainer') {
+    return Boolean((admission as any).course_id && canAccessCourse(scope.actor, (admission as any).course_id));
+  }
+
+  if (
+    scope.actor.role === 'consultant' &&
+    Array.isArray(scope.actor.assigned_course_ids) &&
+    scope.actor.assigned_course_ids.length > 0
+  ) {
+    return Boolean((admission as any).course_id && scope.actor.assigned_course_ids.includes((admission as any).course_id));
   }
 
   // Onboarding staff access check
@@ -183,7 +199,7 @@ export function canAccessAdmission(
  */
 export function assertAdmissionAccess(
   scope: AdmissionScope,
-  admission: Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id'> | null | undefined
+  admission: (Pick<Admission, 'id' | 'counsellor_id' | 'student_id' | 'tenant_id'> & Partial<Pick<Admission, 'course_id' | 'institute_id'>>) | null | undefined
 ): void {
   if (!admission) {
     throw new Error('Not Found: Admission record not found.');
@@ -381,6 +397,19 @@ export function canAccessStudent(
       );
     }
     return true;
+  }
+
+  if (actor.role !== 'super_admin' && !canActorAccessInstitute(actor, student.institute_id || linkedAdmission?.institute_id)) {
+    return false;
+  }
+
+  const effectiveCourseId = linkedAdmission?.course_id || student.course_id;
+  if (actor.role === 'trainer') {
+    return Boolean(effectiveCourseId && canAccessCourse(actor, effectiveCourseId));
+  }
+
+  if (actor.role === 'consultant' && Array.isArray(actor.assigned_course_ids) && actor.assigned_course_ids.length > 0) {
+    return Boolean(effectiveCourseId && actor.assigned_course_ids.includes(effectiveCourseId));
   }
 
   return STUDENT_DIRECTORY_ROLES.includes(actor.role as any);

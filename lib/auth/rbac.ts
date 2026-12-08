@@ -267,10 +267,30 @@ export function hasPermission(user: UserProfile | UserRole | null | undefined, p
   return rolePermissions.includes(permission);
 }
 
+export const COURSE_RESTRICTED_ROLES = ['trainer', 'consultant'] as const;
+
+export function isCourseRestrictedRole(role?: string | null): boolean {
+  return role === 'trainer' || role === 'consultant';
+}
+
+export function normalizeCourseScopeIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 /**
  * Checks if user has permission to access a specific course.
  * Super Admins and Admins can access all courses.
- * Trainers can ONLY access explicitly assigned courses.
+ * Trainers and scoped Consultants can ONLY access explicitly assigned courses.
  * If trainer has no assigned courses, returns FALSE (zero access, never fallback).
  */
 export function canAccessCourse(user: UserProfile | null | undefined, courseId: string): boolean {
@@ -282,7 +302,7 @@ export function canAccessCourse(user: UserProfile | null | undefined, courseId: 
     return true;
   }
 
-  if (user.role === 'trainer') {
+  if (user.role === 'trainer' || user.role === 'consultant') {
     if (!user.assigned_course_ids || user.assigned_course_ids.length === 0) {
       return false; // Zero restricted courses when no assignment
     }
@@ -295,6 +315,41 @@ export function canAccessCourse(user: UserProfile | null | undefined, courseId: 
   }
 
   return false;
+}
+
+export function canActorAccessInstitute(
+  user: UserProfile | null | undefined,
+  recordInstituteId?: string | null
+): boolean {
+  if (!user || !isUserActive(user)) return false;
+  if (user.role === 'super_admin' || user.tenant_wide_access) return true;
+  if (!recordInstituteId) return true;
+  const allowed = Array.isArray(user.allowed_institutes) ? user.allowed_institutes : [];
+  if (!user.institute_id && allowed.length === 0) return true;
+  return user.institute_id === recordInstituteId || allowed.includes(recordInstituteId);
+}
+
+export function filterByCourseScope<T>(
+  user: UserProfile | null | undefined,
+  items: T[],
+  getCourseId: (item: T) => string | undefined | null,
+  getInstituteId?: (item: T) => string | undefined | null
+): T[] {
+  if (!user || !isUserActive(user)) return [];
+  return (items || []).filter((item) => {
+    if (getInstituteId && !canActorAccessInstitute(user, getInstituteId(item))) {
+      return false;
+    }
+    if (user.role === 'trainer') {
+      const cid = getCourseId(item);
+      return Boolean(cid && canAccessCourse(user, cid));
+    }
+    if (user.role === 'consultant' && Array.isArray(user.assigned_course_ids) && user.assigned_course_ids.length > 0) {
+      const cid = getCourseId(item);
+      return Boolean(cid && user.assigned_course_ids.includes(cid));
+    }
+    return true;
+  });
 }
 
 /**

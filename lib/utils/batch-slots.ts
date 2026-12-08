@@ -1,4 +1,7 @@
-import type { Batch } from '@/types';
+import type { Batch, Course } from '@/types';
+import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
+
+export const PERSONAL_TRAINING_DEFAULT_SENTINEL = '__PERSONAL_TRAINING_DEFAULT__';
 
 export interface BatchTimingOption {
   value: string;
@@ -8,6 +11,15 @@ export interface BatchTimingOption {
   isPersonalTraining?: boolean;
 }
 
+export const NORMAL_BATCH_TIMING_OPTIONS: readonly BatchTimingOption[] = [
+  { value: '9 AM', label: '9 AM (09:00 – 10:00)', startTime: '09:00', endTime: '10:00' },
+  { value: '10 AM', label: '10 AM (10:00 – 11:00)', startTime: '10:00', endTime: '11:00' },
+  { value: '11 AM', label: '11 AM (11:00 – 12:00)', startTime: '11:00', endTime: '12:00' },
+  { value: '12 PM', label: '12 PM (12:00 – 13:00)', startTime: '12:00', endTime: '13:00' },
+  { value: '3 PM', label: '3 PM (15:00 – 16:00)', startTime: '15:00', endTime: '16:00' },
+  { value: '4 PM', label: '4 PM (16:00 – 17:00)', startTime: '16:00', endTime: '17:00' },
+] as const;
+
 export const ASSIGNED_BATCH_TIMING_OPTIONS: readonly BatchTimingOption[] = [
   {
     value: 'Personal Training — Default',
@@ -16,13 +28,36 @@ export const ASSIGNED_BATCH_TIMING_OPTIONS: readonly BatchTimingOption[] = [
     endTime: '22:00',
     isPersonalTraining: true,
   },
-  { value: '9 AM', label: '9 AM (09:00 – 10:00)', startTime: '09:00', endTime: '10:00' },
-  { value: '10 AM', label: '10 AM (10:00 – 11:00)', startTime: '10:00', endTime: '11:00' },
-  { value: '11 AM', label: '11 AM (11:00 – 12:00)', startTime: '11:00', endTime: '12:00' },
-  { value: '12 PM', label: '12 PM (12:00 – 13:00)', startTime: '12:00', endTime: '13:00' },
-  { value: '3 PM', label: '3 PM (15:00 – 16:00)', startTime: '15:00', endTime: '16:00' },
-  { value: '4 PM', label: '4 PM (16:00 – 17:00)', startTime: '16:00', endTime: '17:00' },
+  ...NORMAL_BATCH_TIMING_OPTIONS,
 ] as const;
+
+export function isPersonalTrainingCourse(course?: Partial<Course> | null): boolean {
+  if (!course) return false;
+  if ((course as any).training_category === 'Personal Training') return true;
+  return detectTrainingCategory(course.course_name) === 'Personal Training';
+}
+
+export function isPersonalTrainingBatch(batch?: Partial<Batch> | null): boolean {
+  if (!batch) return false;
+  if ((batch as any).training_category === 'Personal Training') return true;
+  const haystack = `${batch.batch_name || ''} ${batch.batch_code || ''}`.toUpperCase();
+  return haystack.includes('PERSONAL TRAINING') || haystack.includes('PT DEFAULT') || haystack.includes('PT-DEFAULT');
+}
+
+export function resolvePersonalTrainingBatchForCourse(
+  batches: Batch[],
+  courseId?: string | null,
+  instituteId?: string | null
+): Batch | undefined {
+  if (!courseId) return undefined;
+  const candidates = (batches || []).filter(
+    (b) =>
+      b.course_id === courseId &&
+      isPersonalTrainingBatch(b) &&
+      (!instituteId || !(b as any).institute_id || (b as any).institute_id === instituteId)
+  );
+  return candidates.find((b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 100)) || candidates[0];
+}
 
 export const PERSONAL_TRAINING_AVAILABILITY_NOTE =
   'Personal Training availability: 6:00 AM to 10:00 PM (subject to confirmation).';

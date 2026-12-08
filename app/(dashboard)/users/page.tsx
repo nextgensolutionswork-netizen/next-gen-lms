@@ -31,8 +31,11 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { Modal } from '@/components/ui/modal';
+import { CourseMultiSelect } from '@/components/ui/course-multi-select';
 import { store } from '@/lib/services/data-store';
-import { UserProfile, UserRole } from '@/types';
+import { getCourses } from '@/lib/services/academics-service';
+import { isCourseRestrictedRole } from '@/lib/auth/rbac';
+import { UserProfile, UserRole, Course } from '@/types';
 import { generatePasswordResetLink } from '@/lib/services/auth-service';
 import { dispatchMultiChannelNotification } from '@/lib/services/notification-service';
 import { formatDate } from '@/lib/utils/formatters';
@@ -67,7 +70,9 @@ export default function UsersPage() {
   const [role, setRole] = React.useState<UserRole>('trainer');
   const [initialPassword, setInitialPassword] = React.useState('');
   const [createSuccessMsg, setCreateSuccessMsg] = React.useState<string | null>(null);
-  const [assignedCourseId, setAssignedCourseId] = React.useState(store.courses?.[0]?.id || '');
+  const [courses, setCourses] = React.useState<Course[]>(store.courses || []);
+  const [assignedCourseIds, setAssignedCourseIds] = React.useState<string[]>([]);
+  const [courseScopeError, setCourseScopeError] = React.useState<string | null>(null);
 
   // Edit User Form state
   const [isEditModal, setIsEditModal] = React.useState(false);
@@ -79,7 +84,8 @@ export default function UsersPage() {
   const [editPhoneCountryCode, setEditPhoneCountryCode] = React.useState('+91');
   const [editPhoneError, setEditPhoneError] = React.useState('');
   const [editRole, setEditRole] = React.useState<UserRole>('trainer');
-  const [editCourseId, setEditCourseId] = React.useState('');
+  const [editCourseIds, setEditCourseIds] = React.useState<string[]>([]);
+  const [editCourseScopeError, setEditCourseScopeError] = React.useState<string | null>(null);
 
   // Password Reset & Link Dispatch state
   const [isResetModal, setIsResetModal] = React.useState(false);
@@ -110,7 +116,16 @@ export default function UsersPage() {
 
   React.useEffect(() => {
     void (async () => {
-      await refreshList();
+      await Promise.all([
+        refreshList(),
+        getCourses()
+          .then((list) => {
+            if (Array.isArray(list) && list.length > 0) {
+              setCourses(list);
+            }
+          })
+          .catch(() => undefined),
+      ]);
     })();
   }, []);
 
@@ -177,6 +192,12 @@ export default function UsersPage() {
       return;
     }
 
+    if (isCourseRestrictedRole(role) && assignedCourseIds.length === 0) {
+      setCourseScopeError('Please assign at least one course scope for this role.');
+      return;
+    }
+    setCourseScopeError(null);
+
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
@@ -186,7 +207,7 @@ export default function UsersPage() {
           email,
           phone: normalizedPhone || '',
           role,
-          assigned_course_ids: role === 'trainer' ? [assignedCourseId] : [],
+          assigned_course_ids: isCourseRestrictedRole(role) ? assignedCourseIds : [],
           ...(trimmedPwd ? { password: trimmedPwd } : {}),
         }),
       });
@@ -210,6 +231,8 @@ export default function UsersPage() {
       setPhoneCountryCode('+91');
       setPhoneError('');
       setInitialPassword('');
+      setAssignedCourseIds([]);
+      setCourseScopeError(null);
       refreshList();
     } catch (err: any) {
       setActionError(err.message || 'Failed to create user.');
@@ -230,7 +253,8 @@ export default function UsersPage() {
     setEditPhone(parsed.nationalNumber);
     setEditPhoneError('');
     setEditRole(u.role);
-    setEditCourseId(u.assigned_course_ids?.[0] || store.courses?.[0]?.id || '');
+    setEditCourseIds(Array.isArray(u.assigned_course_ids) ? u.assigned_course_ids : []);
+    setEditCourseScopeError(null);
     setIsEditModal(true);
   };
 
@@ -278,6 +302,12 @@ export default function UsersPage() {
     }
     setEditPhoneError('');
 
+    if (isCourseRestrictedRole(editRole) && editCourseIds.length === 0) {
+      setEditCourseScopeError('Please assign at least one course scope for this role.');
+      return;
+    }
+    setEditCourseScopeError(null);
+
     try {
       const res = await fetch('/api/users', {
         method: 'PATCH',
@@ -288,7 +318,7 @@ export default function UsersPage() {
           email: editEmail,
           phone: normalizedPhone || '',
           role: editRole,
-          assigned_course_ids: editRole === 'trainer' ? [editCourseId] : [],
+          assigned_course_ids: isCourseRestrictedRole(editRole) ? editCourseIds : [],
         }),
       });
       const data = await res.json();
@@ -863,21 +893,18 @@ export default function UsersPage() {
             )}
           </div>
 
-          {editRole === 'trainer' && (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Assign Primary Course Scope *
-              </label>
-              <select
-                value={editCourseId}
-                onChange={(e) => setEditCourseId(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
-              >
-                {(store.courses || []).map((c) => (
-                  <option key={c.id} value={c.id}>{c.course_name}</option>
-                ))}
-              </select>
-            </div>
+          {isCourseRestrictedRole(editRole) && (
+            <CourseMultiSelect
+              label="Assign Course Scope(s) *"
+              courses={courses}
+              selectedIds={editCourseIds}
+              onChange={(nextIds) => {
+                setEditCourseIds(nextIds);
+                if (nextIds.length > 0) setEditCourseScopeError(null);
+              }}
+              error={editCourseScopeError}
+              helperText="Default-deny enforcement: Course-restricted roles can strictly access only their assigned courses."
+            />
           )}
 
           <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
@@ -1130,24 +1157,18 @@ export default function UsersPage() {
             </p>
           </div>
 
-          {role === 'trainer' && (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Assign Primary Course Scope *
-              </label>
-              <select
-                value={assignedCourseId}
-                onChange={(e) => setAssignedCourseId(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
-              >
-                {(store.courses || []).map((c) => (
-                  <option key={c.id} value={c.id}>{c.course_name}</option>
-                ))}
-              </select>
-              <p className="text-[10px] text-slate-400 mt-1">
-                Default-deny enforcement: Trainers can strictly only view batches and student attendance for assigned courses.
-              </p>
-            </div>
+          {isCourseRestrictedRole(role) && (
+            <CourseMultiSelect
+              label="Assign Course Scope(s) *"
+              courses={courses}
+              selectedIds={assignedCourseIds}
+              onChange={(nextIds) => {
+                setAssignedCourseIds(nextIds);
+                if (nextIds.length > 0) setCourseScopeError(null);
+              }}
+              error={courseScopeError}
+              helperText="Default-deny enforcement: Course-restricted roles can strictly access only their assigned courses."
+            />
           )}
 
         </form>

@@ -147,6 +147,7 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
         email: uniqueEmail,
         full_name: 'Legit Provisioned Staff',
         role: 'trainer',
+        assigned_course_ids: ['crs-fico-01'],
       });
       const res = await createUserRoute(req);
       expect(res.status).toBe(200);

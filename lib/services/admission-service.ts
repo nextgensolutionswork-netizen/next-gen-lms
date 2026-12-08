@@ -31,6 +31,12 @@ import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { matchesCourseId } from '@/lib/services/academics-service';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
 import {
+  PERSONAL_TRAINING_DEFAULT_SENTINEL,
+  isPersonalTrainingBatch,
+  isPersonalTrainingCourse,
+  resolvePersonalTrainingBatchForCourse,
+} from '@/lib/utils/batch-slots';
+import {
   getEligibleAdmissionsCounsellors,
   resolveCanonicalCounsellorId,
   validateCounsellorAssignment,
@@ -515,13 +521,74 @@ export async function createAdmissionWorkflow(
     validatePaymentEntry(input);
   }
 
-  const normalizedBatchId = input.batch_id ? input.batch_id.replace(/^(btc|bch)-/, 'batch-') : undefined;
-  const batch = input.batch_id
-    ? store.batches.find((b) => b.id === input.batch_id || b.id === normalizedBatchId || b.batch_code === input.batch_id)
-    : undefined;
-  if (input.batch_id && !batch) {
-    throw new Error(`Invalid Batch: Selected batch "${input.batch_id}" does not exist.`);
+  const isPtCourse = isPersonalTrainingCourse(course);
+  const rawBatchInput = input.batch_id;
+  const isPtSentinel = rawBatchInput === PERSONAL_TRAINING_DEFAULT_SENTINEL;
+  const normalizedBatchId =
+    rawBatchInput && !isPtSentinel ? rawBatchInput.replace(/^(btc|bch)-/, 'batch-') : undefined;
+
+  let batch =
+    rawBatchInput && !isPtSentinel
+      ? store.batches.find(
+          (b) => b.id === rawBatchInput || b.id === normalizedBatchId || b.batch_code === rawBatchInput
+        )
+      : undefined;
+
+  if (rawBatchInput && !isPtSentinel && !batch) {
+    throw new Error(`Invalid Batch: Selected batch "${rawBatchInput}" does not exist.`);
   }
+
+  if (isPtCourse) {
+    if (batch && batch.course_id && batch.course_id !== input.course_id) {
+      throw new Error(
+        `Course-Batch Mismatch: Selected batch "${batch.batch_name}" belongs to course "${batch.course_id}", not "${input.course_id}".`
+      );
+    }
+    if (batch && !isPersonalTrainingBatch(batch)) {
+      throw new Error(
+        `Course-Batch Mismatch: Personal Training course "${course?.course_name}" cannot be assigned to regular batch "${batch.batch_name}".`
+      );
+    }
+    if (!batch && course) {
+      batch = resolvePersonalTrainingBatchForCourse(store.batches, course.id, input.institute_id || null);
+      if (!batch) {
+        const ptBatchCode = `PT-${(course.course_code || course.id).replace(/[^A-Za-z0-9-]/g, '').toUpperCase()}`;
+        const existingByCode = store.batches.find((b) => b.batch_code === ptBatchCode);
+        if (existingByCode) {
+          batch = existingByCode;
+        } else {
+          const defaultTrainer = store.users.find((u) => u.role === 'trainer' && u.is_active) || performingUser;
+          const nowIso = new Date().toISOString();
+          batch = {
+            id: crypto.randomUUID(),
+            batch_code: ptBatchCode,
+            batch_name: 'Personal Training',
+            course_id: course.id,
+            course_name: course.course_name,
+            trainer_id: defaultTrainer.id,
+            trainer_name: defaultTrainer.full_name,
+            training_mode: 'Online',
+            start_date: nowIso.slice(0, 10),
+            end_date: new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+            start_time: '06:00',
+            end_time: '22:00',
+            days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+            maximum_capacity: 100,
+            current_enrolled: 0,
+            status: 'Active',
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          store.batches.push(batch);
+        }
+      }
+    }
+  } else if (batch && isPersonalTrainingBatch(batch)) {
+    throw new Error(
+      `Course-Batch Mismatch: Normal Training course "${course?.course_name}" cannot be assigned to Personal Training batch "${batch.batch_name}".`
+    );
+  }
+
   if (batch) {
     if (input.course_id && batch.course_id && batch.course_id !== input.course_id) {
       throw new Error(`Course-Batch Mismatch: Selected batch "${batch.batch_name}" belongs to course "${batch.course_id}", not "${input.course_id}".`);
@@ -615,7 +682,7 @@ export async function createAdmissionWorkflow(
     course_name: course?.course_name,
     training_mode: normalizedTrainingMode,
     training_category: resolvedTrainingCategory,
-    batch_id: input.batch_id,
+    batch_id: batch?.id || (isPtSentinel ? undefined : input.batch_id),
     batch_name: batch?.batch_name,
     trainer_id: trainer?.id,
     trainer_name: trainer?.full_name,
@@ -681,7 +748,7 @@ export async function createAdmissionWorkflow(
     gstin: input.gstin,
     course_id: input.course_id,
     course_name: course?.course_name,
-    batch_id: input.batch_id,
+    batch_id: batch?.id || (isPtSentinel ? undefined : input.batch_id),
     batch_name: batch?.batch_name,
     institute_id: resolvedInstituteId,
     institute_name: resolvedInstituteName,
@@ -764,7 +831,7 @@ export async function createAdmissionWorkflow(
     reference_id: input.course_id,
     course_id: input.course_id,
     course_name: course?.course_name,
-    batch_id: input.batch_id,
+    batch_id: batch?.id || (isPtSentinel ? undefined : input.batch_id),
     batch_name: store.batches.find((b) => b.id === input.batch_id)?.batch_name,
     institute_id: resolvedInstituteId,
     institute_name: resolvedInstituteName,

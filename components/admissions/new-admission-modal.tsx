@@ -52,12 +52,16 @@ import {
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import {
-  ASSIGNED_BATCH_TIMING_OPTIONS,
+  NORMAL_BATCH_TIMING_OPTIONS,
   PERSONAL_TRAINING_AVAILABILITY_NOTE,
+  PERSONAL_TRAINING_DEFAULT_SENTINEL,
   filterBatchesByCourseAndInstitute,
+  isPersonalTrainingBatch,
+  isPersonalTrainingCourse,
   mapLeadStatusToEmployment,
   parseLeadExperienceYears,
   resolveBatchTimingPreset,
+  resolvePersonalTrainingBatchForCourse,
 } from '@/lib/utils/batch-slots';
 import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 import {
@@ -187,10 +191,11 @@ function NewAdmissionModalInner({
   );
 
   const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
-  const defaultBatches = (store.batches || []).filter((b) => b.course_id === defaultCourseId);
-  const defaultBatch = defaultBatches.find(
-    (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
-  );
+  const defaultCourseObj = store.courses.find((c) => c.id === defaultCourseId);
+  const defaultIsPt = isPersonalTrainingCourse(defaultCourseObj);
+  const defaultPtBatch = defaultIsPt
+    ? resolvePersonalTrainingBatchForCourse(store.batches || [], defaultCourseId, initialLead?.institute_id || user?.institute_id)
+    : undefined;
 
   const [courses, setCourses] = React.useState<Course[]>(store.courses);
   const publishedCourses = React.useMemo(() => {
@@ -227,12 +232,14 @@ function NewAdmissionModalInner({
       ? 'Classroom'
       : initialLead?.training_preference || 'Hybrid'
   );
-  const [batchId, setBatchId] = React.useState(defaultBatch?.id || '');
+  const [batchId, setBatchId] = React.useState(
+    () => (defaultIsPt ? defaultPtBatch?.id || PERSONAL_TRAINING_DEFAULT_SENTINEL : '')
+  );
   const [batchError, setBatchError] = React.useState('');
 
   // Inline Create Batch Modal State
   const [isAddBatchModalOpen, setIsAddBatchModalOpen] = React.useState(false);
-  const [newBatchTimingPreset, setNewBatchTimingPreset] = React.useState('10:00 AM');
+  const [newBatchTimingPreset, setNewBatchTimingPreset] = React.useState('10 AM');
   const [newBatchCustomTime, setNewBatchCustomTime] = React.useState('10:00');
   const [newBatchMonth, setNewBatchMonth] = React.useState(() => {
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -386,6 +393,22 @@ function NewAdmissionModalInner({
   const selectedCourse = React.useMemo(() => {
     return (courses || store.courses || []).find((c) => c.id === courseId);
   }, [courses, courseId]);
+  const isPtCourse = isPersonalTrainingCourse(selectedCourse);
+  const normalCourseBatches = React.useMemo(
+    () => courseBatches.filter((b) => !isPersonalTrainingBatch(b)),
+    [courseBatches]
+  );
+  const resolvedPtBatch = React.useMemo(
+    () =>
+      isPtCourse
+        ? resolvePersonalTrainingBatchForCourse(
+            store.batches || [],
+            courseId,
+            initialLead?.institute_id || user?.institute_id
+          )
+        : undefined,
+    [isPtCourse, courseId, initialLead?.institute_id, user?.institute_id]
+  );
 
   const feeInfo = React.useMemo(() => {
     return getStandardFeeForCourseAndTraining({
@@ -546,7 +569,7 @@ function NewAdmissionModalInner({
     }
     setIsSubmitting(true);
 
-    if (!batchId && courseBatches.length > 0) {
+    if (!isPtCourse && !batchId && normalCourseBatches.length > 0) {
       setBatchError(
         'Please select a batch with available seats. All full batches are disabled.'
       );
@@ -982,19 +1005,21 @@ function NewAdmissionModalInner({
                     setCourseId(newCourseId);
                     const selected = publishedCourses.find((c) => c.id === newCourseId);
                     if (selected) {
-                      if (selected.course_name.toUpperCase().includes('PERSONAL TRAINING')) {
+                      if (isPersonalTrainingCourse(selected)) {
                         setTrainingCategory('Personal Training');
-                      } else if (selected.course_name.toUpperCase().includes('NORMAL TRAINING')) {
+                        const ptBatch = resolvePersonalTrainingBatchForCourse(
+                          store.batches || [],
+                          newCourseId,
+                          initialLead?.institute_id || user?.institute_id
+                        );
+                        setBatchId(ptBatch?.id || PERSONAL_TRAINING_DEFAULT_SENTINEL);
+                      } else {
                         setTrainingCategory('Normal Training');
+                        setBatchId('');
                       }
+                    } else {
+                      setBatchId('');
                     }
-                    const matchingBatches = (store.batches || []).filter(
-                      (b) => b.course_id === newCourseId
-                    );
-                    const availableBatch = matchingBatches.find(
-                      (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
-                    );
-                    setBatchId(availableBatch?.id || '');
                     setBatchError('');
                   }}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
@@ -1025,32 +1050,41 @@ function NewAdmissionModalInner({
 
               <div className="md:col-span-3">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Assign Batch *
+                  Assign Batch * {isPtCourse && <span className="text-[10px] normal-case text-blue-700">(Auto-assigned &amp; locked)</span>}
                 </label>
-                <select
-                  value={batchId}
-                  onChange={(e) => {
-                    if (e.target.value === '__ADD_NEW_BATCH__') {
-                      setIsAddBatchModalOpen(true);
-                    } else {
-                      setBatchId(e.target.value);
-                      setBatchError('');
-                    }
-                  }}
-                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
-                  required={courseBatches.length > 0}
-                >
-                  {courseBatches.length > 0 && (
+                {isPtCourse ? (
+                  <>
+                    <select
+                      value={resolvedPtBatch?.id || PERSONAL_TRAINING_DEFAULT_SENTINEL}
+                      disabled
+                      className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-700 font-semibold cursor-not-allowed"
+                    >
+                      <option value={resolvedPtBatch?.id || PERSONAL_TRAINING_DEFAULT_SENTINEL}>
+                        Personal Training
+                      </option>
+                    </select>
+                    <p className="text-[10px] text-blue-700 mt-1">{PERSONAL_TRAINING_AVAILABILITY_NOTE}</p>
+                  </>
+                ) : (
+                  <select
+                    value={batchId}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_BATCH__') {
+                        setIsAddBatchModalOpen(true);
+                      } else {
+                        setBatchId(e.target.value);
+                        setBatchError('');
+                      }
+                    }}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                    required={normalCourseBatches.length > 0}
+                  >
                     <option value="" disabled>
-                      Select a batch with available seats
+                      {normalCourseBatches.length > 0
+                        ? 'Select a batch timing (9 AM – 4 PM)'
+                        : 'No active batches for this course'}
                     </option>
-                  )}
-                  {courseBatches.length === 0 ? (
-                    <option value="" disabled>
-                      No active batches for this course
-                    </option>
-                  ) : (
-                    courseBatches.map((b) => {
+                    {normalCourseBatches.map((b) => {
                       const cap = b.maximum_capacity ?? 25;
                       const enrolled = b.current_enrolled || 0;
                       const isFull = enrolled >= cap;
@@ -1062,14 +1096,15 @@ function NewAdmissionModalInner({
                           {formatBatchOptionLabel(b, selectedCourseName)}
                         </option>
                       );
-                    })
-                  )}
-                  <option value="__ADD_NEW_BATCH__" className="text-blue-600 font-bold">
-                    + Add New Batch
-                  </option>
-                </select>
-                {courseBatches.length > 0 &&
-                  !courseBatches.some(
+                    })}
+                    <option value="__ADD_NEW_BATCH__" className="text-blue-600 font-bold">
+                      + Add New Batch
+                    </option>
+                  </select>
+                )}
+                {!isPtCourse &&
+                  normalCourseBatches.length > 0 &&
+                  !normalCourseBatches.some(
                     (b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 25)
                   ) && (
                     <p role="alert" className="mt-2 text-xs text-rose-700">
@@ -1608,16 +1643,13 @@ function NewAdmissionModalInner({
                   onChange={(e) => setNewBatchTimingPreset(e.target.value)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
                 >
-                  {ASSIGNED_BATCH_TIMING_OPTIONS.map((opt) => (
+                  {NORMAL_BATCH_TIMING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
-                  <option value="Custom">Custom Timing (6 AM – 10 PM)...</option>
+                  <option value="Custom">Custom Timing...</option>
                 </select>
-                {newBatchTimingPreset === 'Personal Training — Default' && (
-                  <p className="text-[10px] text-blue-700 mt-1">{PERSONAL_TRAINING_AVAILABILITY_NOTE}</p>
-                )}
               </div>
 
               <div>

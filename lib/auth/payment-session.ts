@@ -28,6 +28,11 @@ function setCachedProfile(profile: UserProfile): void {
   if (profile.email) profileCache.set(`email:${profile.email.toLowerCase()}`, { profile, expiresAt });
 }
 
+export function invalidateProfileCache(userId?: string | null, email?: string | null): void {
+  if (userId) profileCache.delete(`id:${userId}`);
+  if (email) profileCache.delete(`email:${email.toLowerCase()}`);
+}
+
 /** Financial endpoints never accept a user ID, role, or tenant from request data. */
 export async function authenticatePaymentRequest(request: NextRequest): Promise<UserProfile> {
   if (request.method !== 'GET') {

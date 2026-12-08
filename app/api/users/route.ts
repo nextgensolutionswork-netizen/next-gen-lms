@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/services/audit-service';
@@ -56,6 +58,17 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const { email, full_name, role, phone, assigned_course_ids, password } = body;
+    const effectiveRole = (role as UserRole) || 'trainer';
+    const normalizedCourseIds = isCourseRestrictedRole(effectiveRole)
+      ? normalizeCourseScopeIds(assigned_course_ids)
+      : [];
+
+    if (isCourseRestrictedRole(effectiveRole) && normalizedCourseIds.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'At least one course scope must be assigned for this role.' },
+        { status: 400 }
+      );
+    }
 
     // Privilege Escalation Defense: Only Super Administrators can create Super Admin accounts
     if (role === 'super_admin' && auth.user.role !== 'super_admin') {
@@ -128,7 +141,7 @@ export async function POST(req: NextRequest) {
           full_name: full_name.trim(),
           role: role || 'trainer',
           phone: normalizedPhone || '',
-          assigned_course_ids: assigned_course_ids || [],
+          assigned_course_ids: normalizedCourseIds,
         };
 
         let createdUser: { id: string } | null = null;
@@ -186,7 +199,7 @@ export async function POST(req: NextRequest) {
             role: role || 'trainer',
             phone: normalizedPhone || null,
             tenant_id: auth.user.tenant_id || 'default',
-            assigned_course_ids: assigned_course_ids || [],
+            assigned_course_ids: normalizedCourseIds,
             is_active: true,
             updated_at: new Date().toISOString(),
           });
@@ -214,7 +227,7 @@ export async function POST(req: NextRequest) {
       role: (role as UserRole) || 'trainer',
       phone: normalizedPhone || undefined,
       is_active: true,
-      assigned_course_ids: assigned_course_ids || [],
+      assigned_course_ids: normalizedCourseIds,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -264,7 +277,19 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const idx = (store.users || []).findIndex((u) => u.id === id);
+    let idx = (store.users || []).findIndex((u) => u.id === id);
+    if (idx === -1 && isLiveSupabaseEnabled()) {
+      const { data: dbProfile } = await createAdminClient()
+        .from('profiles')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (dbProfile) {
+        if (!store.users) store.users = [];
+        store.users.push(dbProfile as UserProfile);
+        idx = store.users.length - 1;
+      }
+    }
     if (idx === -1) {
       return NextResponse.json(
         { success: false, error: 'User record not found.' },
@@ -329,18 +354,35 @@ export async function PATCH(req: NextRequest) {
     }
 
     const oldUser = { ...store.users[idx] };
+    const nextRole = role !== undefined ? (role as UserRole) : store.users[idx].role;
+    const nextCourseIds =
+      assigned_course_ids !== undefined
+        ? isCourseRestrictedRole(nextRole)
+          ? normalizeCourseScopeIds(assigned_course_ids)
+          : []
+        : isCourseRestrictedRole(nextRole)
+        ? normalizeCourseScopeIds(store.users[idx].assigned_course_ids)
+        : [];
+
+    if (isCourseRestrictedRole(nextRole) && assigned_course_ids !== undefined && nextCourseIds.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'At least one course scope must be assigned for this role.' },
+        { status: 400 }
+      );
+    }
+
     const updatedUser: UserProfile = {
       ...store.users[idx],
       full_name: full_name !== undefined ? full_name : store.users[idx].full_name,
       email: normalizedEmail,
       phone: phone !== undefined ? normalizedPhone : store.users[idx].phone,
-      role: role !== undefined ? (role as UserRole) : store.users[idx].role,
+      role: nextRole,
       is_active: is_active !== undefined ? is_active : store.users[idx].is_active,
-      assigned_course_ids: assigned_course_ids !== undefined ? assigned_course_ids : store.users[idx].assigned_course_ids,
+      assigned_course_ids: nextCourseIds,
       updated_at: new Date().toISOString(),
     };
 
-    // 1. Supabase Auth update if live
+    // 1. Supabase Auth + profiles + user_course_scopes update if live
     if (isLiveSupabaseEnabled()) {
       try {
         const adminClient = createAdminClient();
@@ -360,15 +402,55 @@ export async function PATCH(req: NextRequest) {
           role: updatedUser.role,
           phone: updatedUser.phone,
           is_active: updatedUser.is_active,
+          assigned_course_ids: updatedUser.assigned_course_ids,
           updated_at: updatedUser.updated_at,
         }).eq('id', id);
+
+        if (assigned_course_ids !== undefined) {
+          try {
+            await adminClient.from('user_course_scopes').delete().eq('user_id', id);
+            if (nextCourseIds.length > 0) {
+              await adminClient.from('user_course_scopes').insert(
+                nextCourseIds.map((courseId) => ({
+                  user_id: id,
+                  course_id: courseId,
+                  tenant_id: updatedUser.tenant_id || auth.user.tenant_id || 'default',
+                  assigned_by: auth.user.id,
+                }))
+              );
+            }
+          } catch {
+            // Normalized join table may not be migrated yet; profiles.assigned_course_ids remains authoritative.
+          }
+        }
       } catch (err: any) {
         console.warn('[Users API] Supabase updateUser warning:', err?.message);
       }
     }
 
+    invalidateProfileCache(id, updatedUser.email);
+    invalidateProfileCache(id, oldUser.email);
+
     store.users[idx] = updatedUser;
     store.persistSync();
+
+    const prevCourses = normalizeCourseScopeIds(oldUser.assigned_course_ids);
+    const courseScopeChanged =
+      prevCourses.length !== nextCourseIds.length ||
+      prevCourses.some((cid, i) => cid !== nextCourseIds[i]);
+    if (courseScopeChanged) {
+      await recordAuditLog({
+        user_id: auth.user.id,
+        user_name: auth.user.full_name || 'Administrator',
+        user_role: auth.user.role,
+        tenant_id: auth.user.tenant_id || 'default',
+        action: 'USER_COURSE_SCOPE_UPDATED',
+        module: 'USERS',
+        record_id: id,
+        old_value: { assigned_course_ids: prevCourses },
+        new_value: { assigned_course_ids: nextCourseIds },
+      });
+    }
 
     const action = is_active !== undefined && is_active !== oldUser.is_active
       ? (is_active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED')
