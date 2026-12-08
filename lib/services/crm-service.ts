@@ -421,17 +421,6 @@ export async function createLead(
     if (data.experience !== undefined && data.experience.trim() === '') {
       throw new Error('Experience is required and cannot be empty.');
     }
-    if (data.joining_date !== undefined) {
-      if (data.joining_date && data.joining_date.trim()) {
-        const parsedJoining = new Date(data.joining_date.trim());
-        if (isNaN(parsedJoining.getTime())) {
-          throw new Error('Invalid date format for date of joining.');
-        }
-        data = { ...data, joining_date: data.joining_date.trim() };
-      } else {
-        data = { ...data, joining_date: undefined };
-      }
-    }
     if (actor.role === 'counsellor') {
       if (data.counsellor_id && data.counsellor_id !== actor.id) {
         throw new Error('Forbidden: Counsellors cannot assign leads to another salesperson.');
@@ -664,7 +653,6 @@ export async function createLead(
           demo_date: newLead.demo_date,
           follow_up_date: newLead.follow_up_date,
           dob: newLead.dob || null,
-          ...(newLead.joining_date ? { joining_date: newLead.joining_date } : {}),
           address: newLead.address || null,
           education: newLead.education || null,
           notes: newLead.notes,
@@ -1006,17 +994,6 @@ export async function updateLeadDetails(
       lead.dob = undefined;
     }
   }
-  if (updates.joining_date !== undefined) {
-    if (updates.joining_date && updates.joining_date.trim()) {
-      const jd = new Date(updates.joining_date);
-      if (isNaN(jd.getTime())) {
-        throw new Error('Invalid date format for date of joining.');
-      }
-      lead.joining_date = updates.joining_date.trim();
-    } else {
-      lead.joining_date = undefined;
-    }
-  }
   if (updates.address !== undefined) lead.address = updates.address.trim() || undefined;
   if (updates.experience_years !== undefined) lead.experience_years = updates.experience_years;
   if (updates.education !== undefined) lead.education = updates.education.trim() || undefined;
@@ -1077,7 +1054,6 @@ export async function updateLeadDetails(
       if (updates.follow_up_date !== undefined) payload.follow_up_date = lead.follow_up_date || null;
       if (updates.demo_date !== undefined) payload.demo_date = lead.demo_date || null;
       if (updates.dob !== undefined) payload.dob = lead.dob || null;
-      if (updates.joining_date !== undefined) payload.joining_date = lead.joining_date || null;
       if (updates.address !== undefined) payload.address = lead.address || null;
       if (updates.education !== undefined) payload.education = lead.education || null;
 
@@ -1305,7 +1281,6 @@ export function convertLeadToAdmission(leadId: string, actor?: UserProfile): {
     address: lead.address || '',
     education: lead.education || lead.current_status || '',
     experience_years: parseLeadExperienceYears(lead.experience, lead.experience_years),
-    ...(lead.joining_date ? { admission_date: lead.joining_date } : {}),
     course_id: lead.interested_course_id || (store.courses?.[0]?.id ?? ''),
     counsellor_id: lead.counsellor_id,
     lead_id: lead.id,

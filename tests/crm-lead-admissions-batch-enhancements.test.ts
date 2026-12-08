@@ -14,6 +14,7 @@ import {
   parseLeadExperienceYears,
   resolveBatchTimingPreset,
 } from '@/lib/utils/batch-slots';
+import { formatDateDdMmYyyy } from '@/lib/utils/formatters';
 import {
   AUTH_COOKIE_NAME,
   AUTH_SIG_COOKIE_NAME,
@@ -137,7 +138,7 @@ describe('CRM Lead, Admissions & Batch Assignment Enhancements', () => {
     expect(reassignAudit?.new_value?.counsellor_id).toBe(counsellor2.id);
   });
 
-  it('maps Date of Joining, Address, DOB, and Experience from Lead to Admission without inventing historical dates', async () => {
+  it('maps Date of Birth, Address, and Experience from Lead to Admission, formats DOB as DD-MM-YYYY, and never invents default DOB', async () => {
     const res = await leadsPost(
       await makeAuthedLeadsPost(counsellor1, {
         full_name: 'Mapping Verification Lead',
@@ -146,7 +147,6 @@ describe('CRM Lead, Admissions & Batch Assignment Enhancements', () => {
         current_status: 'Working Professional',
         experience: '2–5 Years',
         dob: '1996-03-14',
-        joining_date: '2026-12-15',
         address: 'Hitec City, Hyderabad',
         education: 'B.Tech ECE',
         stage: 'Interested',
@@ -157,13 +157,29 @@ describe('CRM Lead, Admissions & Batch Assignment Enhancements', () => {
     expect(res.status).toBe(200);
 
     const { admissionPrefill } = convertLeadToAdmission(lead.id, counsellor1);
-    expect(admissionPrefill.admission_date).toBe('2026-12-15');
-    expect(admissionPrefill.address).toBe('Hitec City, Hyderabad');
     expect(admissionPrefill.dob).toBe('1996-03-14');
+    expect(admissionPrefill.address).toBe('Hitec City, Hyderabad');
     expect(admissionPrefill.experience_years).toBe(3);
     expect(admissionPrefill.counsellor_id).toBe(counsellor1.id);
+    expect(formatDateDdMmYyyy(admissionPrefill.dob)).toBe('14-03-1996');
 
-    // When joining_date is absent on historical lead, it is NOT invented
+    // When DOB is unavailable on lead, no artificial default date is invented
+    const resNoDob = await leadsPost(
+      await makeAuthedLeadsPost(counsellor1, {
+        full_name: 'No Dob Lead',
+        phone: '9876511104',
+        email: 'nodob@example.com',
+        current_status: 'Fresher',
+        experience: 'Fresher',
+        stage: 'Interested',
+        allowDuplicate: true,
+      })
+    );
+    const { lead: leadNoDob } = await resNoDob.json();
+    const { admissionPrefill: prefillNoDob } = convertLeadToAdmission(leadNoDob.id, counsellor1);
+    expect(prefillNoDob.dob).toBe('');
+    expect(formatDateDdMmYyyy(prefillNoDob.dob)).toBe('—');
+
     expect(parseLeadExperienceYears('Fresher', undefined)).toBe(0);
     expect(parseLeadExperienceYears('5+ Years', undefined)).toBe(5);
     expect(mapLeadStatusToEmployment('Fresher', 0)).toBe('Student');

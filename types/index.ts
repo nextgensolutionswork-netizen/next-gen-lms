@@ -153,7 +153,6 @@ export interface Lead {
   experience_years?: number;
   experience?: 'Fresher' | '0–2 Years' | '2–5 Years' | '5+ Years' | string;
   dob?: string;
-  joining_date?: string;
   address?: string;
   training_preference?: LeadTrainingPreference;
   lead_source?: LeadSource;
@@ -257,6 +256,7 @@ export interface Student {
   alternate_phone?: string;
   profile_photo?: string;
   photo_url?: string;
+  dob?: string;
   address?: string;
   city?: string;
   state?: string;

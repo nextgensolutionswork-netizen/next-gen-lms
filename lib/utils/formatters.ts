@@ -26,6 +26,25 @@ export function formatDate(dateString?: string | null): string {
   }
 }
 
+export function formatDateDdMmYyyy(dateString?: string | null): string {
+  if (!dateString || !String(dateString).trim()) return '—';
+  const trimmed = String(dateString).trim();
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (ymdMatch) {
+    return `${ymdMatch[3]}-${ymdMatch[2]}-${ymdMatch[1]}`;
+  }
+  const ddmmyyyyMatch = /^(\d{2})-(\d{2})-(\d{4})$/.exec(trimmed);
+  if (ddmmyyyyMatch) {
+    return trimmed;
+  }
+  const d = new Date(trimmed);
+  if (isNaN(d.getTime())) return trimmed;
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = d.getUTCFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
+
 export function formatDateTime(dateString?: string | null): string {
   if (!dateString) return '—';
   try {

@@ -49,7 +49,7 @@ import { Modal } from '@/components/ui/modal';
 import { FileUpload } from '@/components/ui/file-upload';
 import { store } from '@/lib/services/data-store';
 import { getStudentProfileFullDetails } from '@/lib/services/student-service';
-import { formatINR, formatDate, formatDateTime } from '@/lib/utils/formatters';
+import { formatINR, formatDate, formatDateDdMmYyyy, formatDateTime } from '@/lib/utils/formatters';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { validateAlternatePhoneNumber, validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
@@ -1674,6 +1674,12 @@ export default function StudentDetailsPage() {
                       <Badge variant={onboardingCase.academic_handover_confirmed ? 'success' : 'warning'} className="text-[10px]">
                         {onboardingCase.academic_handover_confirmed ? 'Handed Over' : 'Pending Handover'}
                       </Badge>
+                    </div>
+                    <div className="flex justify-between py-1.5 border-b border-slate-100">
+                      <span className="text-slate-500">Date of Birth:</span>
+                      <span className="font-semibold text-slate-800">
+                        {formatDateDdMmYyyy(admission?.dob || student.dob)}
+                      </span>
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-100">
                       <span className="text-slate-500">Assigned Batch:</span>

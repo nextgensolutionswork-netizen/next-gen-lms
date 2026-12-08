@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatDate } from '@/lib/utils/formatters';
+import { formatDate, formatDateDdMmYyyy } from '@/lib/utils/formatters';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
 import {
   fetchAuthoritativeConsultants,
@@ -311,6 +311,14 @@ export function StudentDashboardHub({
                 </span>
                 <span className="font-semibold text-slate-900 mt-0.5 block">
                   {student.joining_date ? formatDate(student.joining_date) : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Date of Birth
+                </span>
+                <span className="font-semibold text-slate-900 mt-0.5 block">
+                  {formatDateDdMmYyyy(profile.dob || student.dob)}
                 </span>
               </div>
               <div>

@@ -11,7 +11,6 @@ export const leadFields = z.object({
   education: z.string().max(500).optional(), experience_years: z.number().min(0).max(100).optional(),
   experience: z.string().max(100).optional(),
   dob: z.string().max(50).optional(),
-  joining_date: z.string().max(50).optional(),
   address: z.string().max(1000).optional(),
   training_preference: z.enum(['Online', 'Offline', 'Classroom', 'Hybrid']).optional(),
   lead_source: z.string().trim().min(1).max(200).transform((v) => v as LeadSource).optional(),

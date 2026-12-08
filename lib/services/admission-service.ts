@@ -673,6 +673,7 @@ export async function createAdmissionWorkflow(
     alternate_phone: normalizedAltPhone,
     profile_photo: input.photo_url,
     photo_url: input.photo_url,
+    dob: input.dob || undefined,
     address: `${input.address}, ${input.city}, ${stateVal}`,
     city: input.city,
     state: stateVal,

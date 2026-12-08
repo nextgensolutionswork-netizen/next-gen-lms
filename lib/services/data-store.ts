@@ -660,6 +660,7 @@ class InstituteDataStore {
           trainer_id: adm.trainer_id,
           trainer_name: adm.trainer_name,
           joining_date: adm.admission_date,
+          dob: adm.dob || undefined,
           status: 'Active',
           total_fee: feeAccount?.net_payable ?? adm.net_payable,
           paid_amount: feeAccount?.paid_amount ?? 0,

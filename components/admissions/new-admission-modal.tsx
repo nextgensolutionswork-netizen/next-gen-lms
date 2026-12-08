@@ -164,7 +164,7 @@ function NewAdmissionModalInner({
   const [photoPreview, setPhotoPreview] = React.useState('');
   const [photoError, setPhotoError] = React.useState('');
   const [isPhotoUploading, setIsPhotoUploading] = React.useState(false);
-  const [dob, setDob] = React.useState(() => initialLead?.dob || '1998-06-15');
+  const [dob, setDob] = React.useState(() => initialLead?.dob || '');
   const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other'>('Male');
   const [address, setAddress] = React.useState(() => initialLead?.address || '');
   const [city, setCity] = React.useState('Hyderabad');
@@ -184,9 +184,6 @@ function NewAdmissionModalInner({
           parseLeadExperienceYears(initialLead.experience, initialLead.experience_years)
         )
       : 'Employed'
-  );
-  const [admissionDate, setAdmissionDate] = React.useState(
-    () => initialLead?.joining_date || new Date().toISOString().slice(0, 10)
   );
 
   const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
@@ -635,7 +632,7 @@ function NewAdmissionModalInner({
         training_mode: trainingMode,
         training_category: trainingCategory,
         batch_id: batchId,
-        admission_date: admissionDate || new Date().toISOString().slice(0, 10),
+        admission_date: new Date().toISOString().slice(0, 10),
         fee_due_date: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
         course_fee: courseFee,
         discount: discountAmount,
@@ -1008,16 +1005,6 @@ function NewAdmissionModalInner({
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="md:col-span-2">
-                <Input
-                  label="Date of Joining *"
-                  type="date"
-                  value={admissionDate}
-                  onChange={(e) => setAdmissionDate(e.target.value)}
-                  required
-                />
               </div>
 
               <div className="md:col-span-2">
