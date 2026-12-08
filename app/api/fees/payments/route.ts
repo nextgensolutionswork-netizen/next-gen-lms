@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
     const targetTenant = actor.tenant_id || 'default';
 
     if (
-      (body.action === 'record' || body.action === 'update' || body.action === 'resubmit') &&
+      'input' in body &&
       normalizePaymentCategory(body.input.payment_category || body.input.fee_category) === 'SERVER_FEE'
     ) {
       if (body.input.server_type !== 'SAP_ECC' && body.input.server_type !== 'SAP_S4HANA') {

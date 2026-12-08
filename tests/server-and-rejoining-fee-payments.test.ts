@@ -997,6 +997,10 @@ describe('Server Fee & Rejoining Fee Payment Workflow', () => {
     expect(getServerValidityLabel(12)).toBe('12 Months (1 Year)');
     expect(SAP_SERVER_PRICING.SAP_ECC.validityOptions).toEqual([1, 3, 6, 12]);
     expect(SAP_SERVER_PRICING.SAP_S4HANA.validityOptions).toEqual([1, 3, 6, 12]);
+    expect(() => calculateServerFeeAmount('SAP_ECC', 2)).toThrow(/Allowed options: 1, 3, 6, 12/i);
+    expect(() => calculateServerFeeAmount('SAP_ECC', 9)).toThrow(/Allowed options: 1, 3, 6, 12/i);
+    expect(() => calculateServerFeeAmount('SAP_S4HANA', 2)).toThrow(/Allowed options: 1, 3, 6, 12/i);
+    expect(() => calculateServerFeeAmount('SAP_S4HANA', 9)).toThrow(/Allowed options: 1, 3, 6, 12/i);
 
     // Month-end calendar date clamping checks
     expect(addCalendarMonthsYmd('2026-01-31', 1)).toBe('2026-02-28');
