@@ -16,6 +16,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
+import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { formatDate, formatDateDdMmYyyy } from '@/lib/utils/formatters';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
 import {
@@ -131,6 +134,58 @@ export function StudentDashboardHub({
   const handleSaveStudentSections = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+
+    // Client-side pre-submit validation (prevents unnecessary API hits)
+    const parsedMob = parseStoredPhone(profile.mobile_number || '');
+    const mobCheck = validatePhoneNumber(
+      parsedMob.dialCode || '+91',
+      parsedMob.nationalNumber || profile.mobile_number || '',
+      'Mobile Number',
+      true
+    );
+    if (!mobCheck.isValid) {
+      setSaveMessage({ type: 'error', text: mobCheck.error || 'Please enter a valid mobile number.' });
+      return;
+    }
+
+    let normalizedAlt = '';
+    if ((profile.alternate_mobile_number || '').trim()) {
+      const parsedAlt = parseStoredPhone(profile.alternate_mobile_number || '');
+      const altCheck = validatePhoneNumber(
+        parsedAlt.dialCode || '+91',
+        parsedAlt.nationalNumber || profile.alternate_mobile_number || '',
+        'Alternate Mobile Number',
+        false
+      );
+      if (!altCheck.isValid) {
+        setSaveMessage({ type: 'error', text: altCheck.error || 'Please enter a valid alternate mobile number.' });
+        return;
+      }
+      normalizedAlt = altCheck.normalized || '';
+    }
+
+    let normalizedWa = mobCheck.normalized || profile.mobile_number || '';
+    if (!profile.whatsapp_same_as_mobile) {
+      const parsedWa = parseStoredPhone(profile.whatsapp_number || '');
+      const waCheck = validatePhoneNumber(
+        parsedWa.dialCode || '+91',
+        parsedWa.nationalNumber || profile.whatsapp_number || '',
+        'WhatsApp Number',
+        true
+      );
+      if (!waCheck.isValid) {
+        setSaveMessage({ type: 'error', text: waCheck.error || 'Please enter a valid WhatsApp number.' });
+        return;
+      }
+      normalizedWa = waCheck.normalized || profile.whatsapp_number || '';
+    }
+
+    const emailCheck = validateEmailAddress(profile.email || '', 'Email ID', true);
+    if (!emailCheck.isValid) {
+      setSaveMessage({ type: 'error', text: emailCheck.error || 'Please enter a valid email address.' });
+      return;
+    }
+
     try {
       setSaving(true);
       setSaveMessage(null);
@@ -143,13 +198,11 @@ export function StudentDashboardHub({
             aadhar_full_name: profile.aadhar_full_name,
             dob: profile.dob,
             gender: profile.gender,
-            mobile_number: profile.mobile_number,
-            alternate_mobile_number: profile.alternate_mobile_number,
+            mobile_number: mobCheck.normalized || profile.mobile_number,
+            alternate_mobile_number: normalizedAlt,
             whatsapp_same_as_mobile: profile.whatsapp_same_as_mobile,
-            whatsapp_number: profile.whatsapp_same_as_mobile
-              ? profile.mobile_number
-              : profile.whatsapp_number,
-            email: profile.email,
+            whatsapp_number: normalizedWa,
+            email: emailCheck.normalized || profile.email,
             current_city: profile.current_city,
             state: profile.state,
             native_place: profile.native_place,
@@ -620,17 +673,17 @@ export function StudentDashboardHub({
                   </select>
                 </div>
 
-                <Input
+                <PhoneInput
                   label="Mobile Number *"
                   value={profile.mobile_number || ''}
-                  onChange={(e) => setProfile({ ...profile, mobile_number: e.target.value })}
+                  onChange={(val) => setProfile({ ...profile, mobile_number: val })}
                   required
                 />
-                <Input
+                <PhoneInput
                   label="Alternate Mobile Number"
                   value={profile.alternate_mobile_number || ''}
-                  onChange={(e) =>
-                    setProfile({ ...profile, alternate_mobile_number: e.target.value })
+                  onChange={(val) =>
+                    setProfile({ ...profile, alternate_mobile_number: val })
                   }
                 />
                 <div>
@@ -655,14 +708,14 @@ export function StudentDashboardHub({
                       <span>Same as Mobile</span>
                     </label>
                   </div>
-                  <Input
+                  <PhoneInput
                     value={
                       profile.whatsapp_same_as_mobile
                         ? profile.mobile_number || ''
                         : profile.whatsapp_number || ''
                     }
                     disabled={profile.whatsapp_same_as_mobile}
-                    onChange={(e) => setProfile({ ...profile, whatsapp_number: e.target.value })}
+                    onChange={(val) => setProfile({ ...profile, whatsapp_number: val })}
                     required
                   />
                 </div>

@@ -21,7 +21,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -190,13 +190,20 @@ export default function StudentPaymentDueDatesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Student Payment Due Dates
             </h1>
             <Badge variant="outline" className="font-mono text-xs">
               Asia/Kolkata
             </Badge>
+            {isLoading ? (
+              <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+            ) : (
+              <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+                {pagination.totalItems} Accounts
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -222,6 +229,17 @@ export default function StudentPaymentDueDatesPage() {
       </div>
 
       {/* KPI Metric Summary Cards */}
+      {isLoading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="p-3.5 animate-pulse space-y-2">
+              <div className="h-3 w-20 bg-slate-200 rounded" />
+              <div className="h-6 w-16 bg-slate-200 rounded" />
+              <div className="h-2.5 w-24 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Card 1: Total Outstanding */}
         <Card className="border-l-4 border-l-blue-600 shadow-xs">
@@ -317,6 +335,7 @@ export default function StudentPaymentDueDatesPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Filter and Search Bar */}
       <Card className="shadow-xs">

@@ -25,7 +25,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { BulkImportModal } from '@/components/bulk-import-modal';
@@ -60,6 +60,8 @@ export default function StudentsListPage() {
     !authLoading && user?.id && canAccessStudents ? user.id : null, loadStudents
   );
   const allStudents = React.useMemo(() => data || [], [data]);
+  const isInitialLoading = loadStatus === 'loading' && !data;
+  const isRefreshing = loadStatus === 'loading' && Boolean(data);
   const [search, setSearch] = React.useState('');
   const [courseFilter, setCourseFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
@@ -214,8 +216,25 @@ export default function StudentsListPage() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Student Directory</h1>
+          {isInitialLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {filteredStudents.length} Students
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <RotateCcw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
           {canImport && (
@@ -245,11 +264,12 @@ export default function StudentsListPage() {
             variant="outline"
             size="sm"
             onClick={refreshList}
+            disabled={loadStatus === 'loading'}
             className="text-xs flex items-center space-x-1 text-slate-700 hover:text-slate-900"
             title="Refresh student directory from authoritative records"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Refresh</span>
+            <RotateCcw className={`h-3.5 w-3.5 ${loadStatus === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
           <Link href="/admissions">
             <Button variant="sap" size="sm" className="text-xs">
@@ -259,8 +279,55 @@ export default function StudentsListPage() {
         </div>
       </div>
 
+      {/* KPI Summary Strip */}
+      {isInitialLoading ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="p-3.5 animate-pulse space-y-2">
+              <div className="h-3 w-24 bg-slate-200 rounded" />
+              <div className="h-6 w-12 bg-slate-200 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Card className="p-3.5 border-l-4 border-l-[#0A6ED1] shadow-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Students</p>
+            <p className="text-xl font-bold text-slate-900 mt-0.5">{allStudents.length}</p>
+          </Card>
+          <Card className="p-3.5 border-l-4 border-l-emerald-500 shadow-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Learners</p>
+            <p className="text-xl font-bold text-emerald-700 mt-0.5">
+              {allStudents.filter((s) => s.status === 'Active').length}
+            </p>
+          </Card>
+          <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
+            <p className="text-xl font-bold text-blue-700 mt-0.5">
+              {allStudents.filter((s) => s.status === 'Completed').length}
+            </p>
+          </Card>
+          <Card className="p-3.5 border-l-4 border-l-amber-500 shadow-xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fee Due Accounts</p>
+            <p className="text-xl font-bold text-amber-700 mt-0.5">
+              {allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
+            </p>
+          </Card>
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <Card className="p-3">
+        {isInitialLoading ? (
+          <div className="flex flex-col sm:flex-row gap-3 items-center justify-between animate-pulse">
+            <div className="h-8 w-full sm:w-80 bg-slate-200 rounded-lg" />
+            <div className="flex gap-2">
+              <div className="h-8 w-32 bg-slate-200 rounded-lg" />
+              <div className="h-8 w-32 bg-slate-200 rounded-lg" />
+              <div className="h-8 w-28 bg-slate-200 rounded-lg" />
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -345,6 +412,7 @@ export default function StudentsListPage() {
             )}
           </div>
         </div>
+        )}
       </Card>
 
       {/* Students Table */}

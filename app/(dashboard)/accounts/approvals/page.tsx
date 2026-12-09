@@ -1506,12 +1506,25 @@ export default function FeeApprovalsPage() {
       )}
 
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
-      {isLoading && (
-        <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 font-medium">
-          Loading authoritative fee proposals and payment approvals...
+      {isLoading ? (
+        <div className="space-y-4 animate-pulse">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Card key={i} className="p-4 space-y-2">
+                <div className="h-3 w-28 bg-slate-200 rounded" />
+                <div className="h-7 w-16 bg-slate-200 rounded" />
+                <div className="h-3 w-32 bg-slate-100 rounded" />
+              </Card>
+            ))}
+          </div>
+          <Card className="p-4 space-y-3">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-10 bg-slate-100 rounded" />
+            ))}
+          </Card>
         </div>
-      )}
-      {activeDesk === 'fee_proposals' && (
+      ) : null}
+      {activeDesk === 'fee_proposals' && !isLoading && (
         <div className="space-y-6">
           {/* Summary KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -2356,8 +2369,8 @@ export default function FeeApprovalsPage() {
 
                         // 2. Authoritative Phone Number resolution
                         const registeredPhone =
-                          matchingStudent?.phone ||
                           matchingAdmission?.phone ||
+                          matchingStudent?.phone ||
                           p.student_phone ||
                           (p as any).phone ||
                           '';

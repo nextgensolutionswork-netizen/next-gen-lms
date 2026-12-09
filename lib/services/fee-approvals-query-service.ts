@@ -186,6 +186,7 @@ export function filterAndPaginateApprovalPayments(
     );
     const matchingAdmission = admissions.find(
       (a) =>
+        (base.enrollment_id && a.id === base.enrollment_id) ||
         (base.admission_number && a.admission_number === base.admission_number) ||
         (base.student_id && (a.student_id === base.student_id || a.id === base.student_id)) ||
         a.id === base.fee_id
@@ -209,7 +210,7 @@ export function filterAndPaginateApprovalPayments(
       base.student_unique_id || matchingStudent?.student_unique_id || effectiveAdm?.student_unique_id;
     const studentCode = base.student_code || matchingStudent?.student_code;
     const studentPhone =
-      base.student_phone || matchingStudent?.phone || effectiveAdm?.phone || '';
+      effectiveAdm?.phone || matchingStudent?.phone || base.student_phone || '';
 
     const rawCounsellorId = effectiveAdm?.counsellor_id || base.counsellor_id;
     const counsellorStaff = users.find(

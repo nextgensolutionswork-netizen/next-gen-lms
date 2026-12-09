@@ -19,7 +19,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Modal } from '@/components/ui/modal';
@@ -71,6 +71,7 @@ export default function StudentFeesPage() {
     return store.feeAccounts || [];
   });
   const [isLoading, setIsLoading] = React.useState(true);
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -167,6 +168,15 @@ export default function StudentFeesPage() {
     return () => { active = false; };
   }, [refreshList]);
 
+  const handleManualRefresh = React.useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await paymentWorkflowClient.refresh();
+    } catch {}
+    refreshList();
+    setIsRefreshing(false);
+  }, [refreshList]);
+
   if (!canAccessFees) {
     return (
       <div className="max-w-md mx-auto my-16 text-center space-y-4">
@@ -209,10 +219,36 @@ export default function StudentFeesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Student Fee Accounts Ledger</h1>
+          {isLoading ? (
+            <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
+          ) : (
+            <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
+              {feeAccounts.length} Accounts
+            </Badge>
+          )}
+          {isRefreshing && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5"
+            >
+              <span>Refreshing...</span>
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleManualRefresh()}
+            disabled={isLoading || isRefreshing}
+            className="text-xs"
+          >
+            {isRefreshing ? 'Refreshing' : 'Refresh'}
+          </Button>
           <Button variant="outline" size="sm" onClick={handleExport} className="text-xs flex items-center space-x-1">
             <Download className="h-3.5 w-3.5" />
             <span>Export CSV</span>
@@ -236,6 +272,17 @@ export default function StudentFeesPage() {
       </div>
 
       {/* Summary KPI Cards */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="p-3.5 animate-pulse space-y-2">
+              <div className="h-3 w-28 bg-slate-200 rounded" />
+              <div className="h-7 w-24 bg-slate-200 rounded" />
+              <div className="h-3 w-36 bg-slate-100 rounded" />
+            </Card>
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <Card className="border-l-4 border-l-emerald-500 shadow-xs">
           <CardContent className="p-3.5">
@@ -261,6 +308,7 @@ export default function StudentFeesPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {discontinueSuccess && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs font-semibold flex items-center justify-between">
@@ -304,6 +352,21 @@ export default function StudentFeesPage() {
                 {st}
               </button>
             ))}
+            {(search || statusFilter !== 'All' || instituteFilter !== 'All') && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('All');
+                  setInstituteFilter('All');
+                }}
+                className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+              >
+                Reset
+              </Button>
+            )}
           </div>
         </div>
       </Card>
