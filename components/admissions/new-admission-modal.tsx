@@ -205,6 +205,21 @@ function NewAdmissionModalInner({
   const [courseId, setCourseId] = React.useState(defaultCourseId);
 
   React.useEffect(() => {
+    if (!initialLead) return;
+    const parsedP = parseStoredPhone(initialLead.phone || '', initialLead.country_code || '+91');
+    setName(initialLead.full_name || '');
+    setPhone(parsedP.nationalNumber || initialLead.phone || '');
+    setPhoneCountryCode(initialLead.country_code || parsedP.dialCode || '+91');
+    setEmail(initialLead.email || '');
+    setDob(initialLead.dob || '');
+    setAddress(initialLead.address || '');
+    if (initialLead.interested_course_id) setCourseId(initialLead.interested_course_id);
+    if (initialLead.counsellor_id) setCounsellorId(initialLead.counsellor_id);
+    if (initialLead.counsellor_name) setCounsellorName(initialLead.counsellor_name);
+    setConvertedLeadId(initialLead.id);
+  }, [initialLead]);
+
+  React.useEffect(() => {
     let isMounted = true;
     async function syncAuthoritativeCourses() {
       try {

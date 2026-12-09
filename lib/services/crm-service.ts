@@ -1086,6 +1086,67 @@ export async function updateLeadDetails(
       }
   }
 
+  // Propagate contact updates (phone, email, full_name) across linked admissions and students
+  if (
+    updates.phone !== undefined ||
+    updates.email !== undefined ||
+    updates.full_name !== undefined
+  ) {
+    const syncNow = new Date().toISOString();
+    const linkedAdmIds = new Set<string>();
+    for (const adm of store.admissions || []) {
+      if (adm.lead_id === leadId && (adm.tenant_id || 'default') === (scope.actor.tenant_id || 'default')) {
+        if (updates.phone !== undefined) adm.phone = lead.phone;
+        if (updates.email !== undefined) adm.email = lead.email;
+        if (updates.full_name !== undefined) adm.student_name = lead.full_name;
+        adm.updated_at = syncNow;
+        linkedAdmIds.add(adm.id);
+      }
+    }
+    for (const stu of store.students || []) {
+      if (stu.admission_id && linkedAdmIds.has(stu.admission_id)) {
+        if (updates.phone !== undefined) stu.phone = lead.phone;
+        if (updates.email !== undefined) stu.email = lead.email;
+        if (updates.full_name !== undefined) stu.full_name = lead.full_name;
+        stu.updated_at = syncNow;
+      }
+    }
+    if (isLiveSupabaseEnabled()) {
+      try {
+        const adminDb = createAdminClient();
+        const admPatch: Record<string, any> = { updated_at: syncNow };
+        const stuPatch: Record<string, any> = { updated_at: syncNow };
+        if (updates.phone !== undefined) {
+          admPatch.phone = lead.phone;
+          stuPatch.phone = lead.phone;
+        }
+        if (updates.email !== undefined) {
+          admPatch.email = lead.email;
+          stuPatch.email = lead.email;
+        }
+        if (updates.full_name !== undefined) {
+          admPatch.student_name = lead.full_name;
+          stuPatch.full_name = lead.full_name;
+        }
+        const { data: admRows } = await adminDb
+          .from('admissions')
+          .update(admPatch)
+          .eq('lead_id', leadId)
+          .eq('tenant_id', scope.actor.tenant_id || 'default')
+          .select('id');
+        const admIdsToSync = (admRows || []).map((r: any) => r.id).filter(Boolean);
+        if (admIdsToSync.length > 0) {
+          await adminDb
+            .from('students')
+            .update(stuPatch)
+            .in('admission_id', admIdsToSync);
+        }
+      } catch (err: any) {
+        console.warn('[CRM updateLeadDetails] Contact propagation warning:', err?.message);
+      }
+    }
+  }
+
   // Propagate counsellor reassignment across linked admissions, students, and fee accounts
   if (updates.counsellor_id !== undefined && oldValues.counsellor_id !== lead.counsellor_id) {
     const newCounsellorId = lead.counsellor_id || null;
