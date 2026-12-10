@@ -539,14 +539,16 @@ export default function StudentDetailsPage() {
     const remainingAfterPayment = isAddonCategoryCheck
       ? 0
       : Math.max(0, Number((authoritativeFinancials.outstandingDue - effectivePayAmount).toFixed(2)));
-    if (!isAddonCategoryCheck && remainingAfterPayment > 0 && payNextDueDate.trim()) {
-      const nextDueErr = validateNextDueDate({
-        nextDueDate: payNextDueDate.trim(),
-        paymentDate: payDate,
-        remainingOutstanding: remainingAfterPayment,
-      });
-      if (nextDueErr) {
-        setPayError(nextDueErr);
+    let normalizedNextDueDate: string | null = null;
+    if (!isAddonCategoryCheck && remainingAfterPayment > 0) {
+      try {
+        normalizedNextDueDate = validateNextDueDate({
+          nextDueDate: payNextDueDate.trim(),
+          paymentDate: payDate,
+          remainingOutstanding: remainingAfterPayment,
+        });
+      } catch (err: any) {
+        setPayError(err?.message || 'Please enter a valid Next Payment Due Date.');
         return;
       }
     }
@@ -629,8 +631,8 @@ export default function StudentDetailsPage() {
           payment_mode: payMode,
           payment_date: payDate,
           next_due_date:
-            !isAddonCategory && remainingAfterPayment > 0 && payNextDueDate.trim()
-              ? payNextDueDate.trim()
+            !isAddonCategory && normalizedNextDueDate
+              ? normalizedNextDueDate
               : null,
           transaction_reference: payTxnRef.trim() || undefined,
           payment_proof_url: proofToUse,
