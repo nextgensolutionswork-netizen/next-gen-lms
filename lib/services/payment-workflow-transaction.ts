@@ -231,7 +231,9 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         const shouldHydrateNormalized = isLiveSupabaseEnabled() || isProductionEnvironment();
         const [state, roster, admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
           db.from('fee_workflow_state').select('revision, snapshot').eq('tenant_id', tenant).maybeSingle(),
-          db.from('profiles').select('*').eq('tenant_id', tenant),
+          tenant === 'default'
+            ? db.from('profiles').select('*').or('tenant_id.eq.default,tenant_id.is.null')
+            : db.from('profiles').select('*').eq('tenant_id', tenant),
           shouldHydrateNormalized
             ? db.from('admissions').select('*').eq('tenant_id', tenant)
             : Promise.resolve({ data: null, error: null }),
@@ -255,6 +257,38 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         }
         if (roster.error) {
           throw new Error('Payment database unavailable: Could not verify the current staff roster.');
+        }
+        if (Array.isArray(roster.data)) {
+          const existingUsersById = new Map((store.users || []).map((u) => [u.id, u]));
+          for (const row of roster.data as any[]) {
+            if (!row?.id) continue;
+            const existing = existingUsersById.get(row.id);
+            if (existing) {
+              Object.assign(existing, {
+                email: row.email ?? existing.email,
+                full_name: row.full_name ?? existing.full_name,
+                role: row.role ?? existing.role,
+                phone: row.phone ?? existing.phone,
+                is_active: typeof row.is_active === 'boolean' ? row.is_active : existing.is_active,
+                tenant_id: row.tenant_id || existing.tenant_id || tenant,
+                assigned_course_ids: row.assigned_course_ids ?? existing.assigned_course_ids,
+              });
+            } else {
+              const hydratedUser = {
+                id: row.id,
+                email: row.email || '',
+                full_name: row.full_name || 'Staff Member',
+                role: row.role || 'counsellor',
+                phone: row.phone || undefined,
+                is_active: typeof row.is_active === 'boolean' ? row.is_active : true,
+                tenant_id: row.tenant_id || tenant,
+                assigned_course_ids: row.assigned_course_ids || [],
+                created_at: row.created_at || new Date().toISOString(),
+              } as UserProfile;
+              store.users.push(hydratedUser);
+              existingUsersById.set(row.id, hydratedUser);
+            }
+          }
         }
         if (data) {
           revision = data.revision;

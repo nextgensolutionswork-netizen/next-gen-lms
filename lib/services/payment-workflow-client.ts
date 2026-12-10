@@ -142,10 +142,28 @@ export const paymentWorkflowClient = {
     return (await request({ action: 'void_receipt', receiptId, reason, amount })).result;
   },
   async createAdmission(input: CreateAdmissionInput) {
-    const signature = JSON.stringify({ email: input.email, course_id: input.course_id, date: input.admission_date, phone: input.phone });
+    const signature = JSON.stringify({
+      email: input.email,
+      course_id: input.course_id,
+      date: input.admission_date,
+      phone: input.phone,
+      counsellor_id: input.counsellor_id,
+      batch_id: input.batch_id,
+      discount: input.discount,
+      initial_payment_amount: input.initial_payment_amount,
+      payment_mode: input.payment_mode,
+      transaction_reference: input.transaction_reference,
+    });
     const key = input.idempotency_key || keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `adm-key-${Date.now()}`);
     keys.set(signature, key);
-    const data = await request({ ...input, lean: true, idempotency_key: key }, '/api/admissions');
+    let data: any;
+    try {
+      data = await request({ ...input, lean: true, idempotency_key: key }, '/api/admissions');
+    } catch (err) {
+      keys.delete(signature);
+      throw err;
+    }
+    keys.delete(signature);
     const res = data.result;
     if (res) {
       if (res.admission) store.admissions = upsertById(store.admissions, res.admission);

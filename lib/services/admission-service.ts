@@ -599,6 +599,50 @@ export async function createAdmissionWorkflow(
     }
     batch.current_enrolled = (batch.current_enrolled || 0) + 1;
     batch.updated_at = new Date().toISOString();
+
+    if (isLiveSupabaseEnabled() && batch.id && batch.course_id) {
+      try {
+        const supabase = createAdminClient();
+        const { data: existingBatchRow } = await supabase
+          .from('batches')
+          .select('id')
+          .eq('id', batch.id)
+          .maybeSingle();
+
+        if (!existingBatchRow) {
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          const trainerId =
+            batch.trainer_id && uuidRegex.test(batch.trainer_id)
+              ? batch.trainer_id
+              : performingUser.id;
+          const { error: upsertBatchError } = await supabase.from('batches').upsert(
+            {
+              id: batch.id,
+              batch_code: batch.batch_code || `BATCH-${batch.id.slice(0, 8)}`,
+              batch_name: batch.batch_name || `${course.course_name} Batch`,
+              course_id: batch.course_id,
+              trainer_id: trainerId,
+              training_mode: batch.training_mode || 'Online',
+              start_date: batch.start_date || input.admission_date,
+              end_date: batch.end_date || input.admission_date,
+              start_time: batch.start_time || '09:00:00',
+              end_time: batch.end_time || '11:00:00',
+              days: Array.isArray(batch.days) ? batch.days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+              maximum_capacity: batch.maximum_capacity ?? 25,
+              status: batch.status || 'Active',
+              created_at: batch.created_at || new Date().toISOString(),
+              updated_at: batch.updated_at,
+            },
+            { onConflict: 'id' }
+          );
+          if (upsertBatchError) {
+            console.warn('[admission-service] Failed to sync batch to Supabase:', upsertBatchError.message);
+          }
+        }
+      } catch (batchSyncErr) {
+        console.warn('[admission-service] Batch sync error:', batchSyncErr);
+      }
+    }
   }
   const trainer = store.users.find((u) => u.id === (input.trainer_id || batch?.trainer_id));
   const fallbackCounsellor = store.users.find((u) => u.role === 'counsellor' && u.is_active && tenantId(u) === admissionTenant);

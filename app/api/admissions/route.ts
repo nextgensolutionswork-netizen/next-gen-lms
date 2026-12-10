@@ -25,6 +25,39 @@ import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { UserProfile } from '@/types';
+
+async function ensureCounsellorProfileLoaded(counsellorId: string | undefined, fallbackTenant: string) {
+  if (!counsellorId || !isLiveSupabaseEnabled()) return;
+  const trimmed = counsellorId.trim();
+  if (!trimmed) return;
+  if ((store.users || []).some((u) => u.id === trimmed)) return;
+
+  try {
+    const adminDb = createAdminClient();
+    const { data: profile } = await adminDb
+      .from('profiles')
+      .select('*')
+      .eq('id', trimmed)
+      .maybeSingle();
+
+    if (profile && profile.id) {
+      store.users.push({
+        id: profile.id,
+        email: profile.email || '',
+        full_name: profile.full_name || 'Staff Member',
+        role: profile.role || 'counsellor',
+        phone: profile.phone || undefined,
+        is_active: typeof profile.is_active === 'boolean' ? profile.is_active : true,
+        tenant_id: profile.tenant_id || fallbackTenant,
+        assigned_course_ids: profile.assigned_course_ids || [],
+        created_at: profile.created_at || new Date().toISOString(),
+      } as UserProfile);
+    }
+  } catch (err) {
+    console.warn('[Admissions API] Failed to load counsellor profile from Supabase:', err);
+  }
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -153,14 +186,16 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  let actor: Awaited<ReturnType<typeof authenticatePaymentRequest>> | undefined;
+  let input: CreateAdmissionInput | undefined;
+  let targetTenant = 'default';
+  let acquiredIdempotency = false;
   try {
-    const actor = await authenticatePaymentRequest(request);
+    actor = await authenticatePaymentRequest(request);
     if (!ADMISSION_WRITE_ROLES.includes(actor.role as any)) {
       throw new Error('Forbidden: Admission registration requires counsellor access.');
     }
 
-    let input: CreateAdmissionInput | undefined;
-    let targetTenant = 'default';
     let authorizedLeadRecord: Awaited<ReturnType<typeof authorizedLead>> | undefined;
     try {
       input = schema.parse(normalizePaymentFields(await request.json())) as unknown as CreateAdmissionInput;
@@ -203,10 +238,12 @@ export async function POST(request: NextRequest) {
         if (existing.isExisting && existing.result) {
           return NextResponse.json(existing.result);
         }
+        acquiredIdempotency = true;
       }
     } catch (valErr) {
-      if (input?.idempotency_key) {
-        idempotencyService.fail(input.idempotency_key, actor.id, targetTenant, 'admission_create');
+      if (acquiredIdempotency && input?.idempotency_key && actor) {
+        await idempotencyService.failAsync(input.idempotency_key, actor.id, targetTenant, 'admission_create');
+        acquiredIdempotency = false;
       }
       throw valErr;
     }
@@ -218,26 +255,29 @@ export async function POST(request: NextRequest) {
     // Enforce strict registration ownership: carry forward CRM lead's counsellor_id when omitted
     const effectiveRequestedCounsellorId =
       input.counsellor_id?.trim() || authorizedLeadRecord?.counsellor_id || undefined;
+    await ensureCounsellorProfileLoaded(effectiveRequestedCounsellorId, targetTenant);
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
 
-    const isLean = Boolean((input as any).lean);
-    const data = await paymentTransaction(actor, async () => {
+    const currentActor = actor;
+    const currentInput = input;
+    const isLean = Boolean((currentInput as any).lean);
+    const data = await paymentTransaction(currentActor, async () => {
       const result = await createAdmissionWorkflow(
         {
-          ...input,
+          ...currentInput,
           counsellor_id: assignedCounsellorId,
           counsellor_name: assignedCounsellorName,
-          institute_id: input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined,
-          institute_name: input.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
+          institute_id: currentInput.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined,
+          institute_name: currentInput.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
         },
-        actor.id,
+        currentActor.id,
         true
       );
       if (isLean) {
         return { result };
       }
-      return { result, snapshot: visibleWorkflowSnapshot(actor, teamMembers) };
+      return { result, snapshot: visibleWorkflowSnapshot(currentActor, teamMembers) };
     });
 
     const responsePayload = { success: true, ...data };
@@ -258,6 +298,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(responsePayload);
   } catch (error) {
+    if (acquiredIdempotency && input?.idempotency_key && actor) {
+      await idempotencyService.failAsync(input.idempotency_key, actor.id, targetTenant, 'admission_create');
+    }
     const message = error instanceof Error ? error.message : 'Admission failed.';
     return NextResponse.json(
       { success: false, error: message },
