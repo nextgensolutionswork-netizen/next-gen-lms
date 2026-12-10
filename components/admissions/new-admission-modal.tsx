@@ -1429,16 +1429,6 @@ function NewAdmissionModalInner({
                         }}
                         required={collectInitialPayment}
                       />
-                      <Input
-                        label="Our UPI Details"
-                        type="text"
-                        placeholder="e.g. 9550499661-2@ybl"
-                        value={ourUpiDetails}
-                        onChange={(e) => {
-                          setOurUpiDetails(e.target.value);
-                          setBankPreset('custom');
-                        }}
-                      />
                     </div>
 
                     <FileUpload
