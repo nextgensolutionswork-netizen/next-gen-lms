@@ -1508,6 +1508,7 @@ export default function FeeApprovalsPage() {
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
       {isLoading ? (
         <div className="space-y-4 animate-pulse">
+          <span className="sr-only">Loading authoritative fee proposals and payment approvals...</span>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <Card key={i} className="p-4 space-y-2">

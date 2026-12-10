@@ -2,9 +2,12 @@
 import Image from 'next/image';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
+  actualPaymentDate,
   findPotentialDuplicatePayments,
   isValidPaymentReference,
+  NEXT_DUE_DATE_ORDER_ERROR,
   PAYMENT_REFERENCE_ERROR,
+  validateNextDueDate,
 } from '@/lib/services/payment-entry-rules';
 
 import * as React from 'react';
@@ -145,6 +148,7 @@ export default function StudentDetailsPage() {
   const [payAmount, setPayAmount] = React.useState<number>(0);
   const [payMode, setPayMode] = React.useState<PaymentMethod>('UPI');
   const [payDate, setPayDate] = React.useState(new Date().toISOString().slice(0, 10));
+  const [payNextDueDate, setPayNextDueDate] = React.useState('');
   const [payTxnRef, setPayTxnRef] = React.useState('');
   const [payBankUpiRef, setPayBankUpiRef] = React.useState('');
   const [payNotes, setPayNotes] = React.useState('');
@@ -217,6 +221,7 @@ export default function StudentDetailsPage() {
       const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
       setPayAmount(due > 0 ? due : 5000);
       setPayDate(new Date().toISOString().slice(0, 10));
+      setPayNextDueDate('');
       setPayTxnRef('');
       setPayBankUpiRef('');
       setPayProofUrl('');
@@ -490,6 +495,7 @@ export default function StudentDetailsPage() {
     const due = defaultAmt ?? authoritativeFinancials.outstandingDue;
     setPayAmount(due > 0 ? due : 5000);
     setPayDate(new Date().toISOString().slice(0, 10));
+    setPayNextDueDate('');
     setPayTxnRef('');
     setPayBankUpiRef('');
     setPayProofUrl('');
@@ -523,6 +529,26 @@ export default function StudentDetailsPage() {
     if (effectivePayAmount <= 0) {
       setPayError('Please enter a valid payment amount greater than zero.');
       return;
+    }
+    const todayYmd = actualPaymentDate();
+    if (!payDate || payDate > todayYmd) {
+      setPayError('Payment Date cannot be in the future.');
+      return;
+    }
+    const isAddonCategoryCheck = isServerFee || isRejoiningFee;
+    const remainingAfterPayment = isAddonCategoryCheck
+      ? 0
+      : Math.max(0, Number((authoritativeFinancials.outstandingDue - effectivePayAmount).toFixed(2)));
+    if (!isAddonCategoryCheck && remainingAfterPayment > 0 && payNextDueDate.trim()) {
+      const nextDueErr = validateNextDueDate({
+        nextDueDate: payNextDueDate.trim(),
+        paymentDate: payDate,
+        remainingOutstanding: remainingAfterPayment,
+      });
+      if (nextDueErr) {
+        setPayError(nextDueErr);
+        return;
+      }
     }
     if (payProofUploading) {
       setPayError('Please wait for the payment proof file to finish uploading.');
@@ -602,8 +628,11 @@ export default function StudentDetailsPage() {
           amount_paid: effectivePayAmount,
           payment_mode: payMode,
           payment_date: payDate,
+          next_due_date:
+            !isAddonCategory && remainingAfterPayment > 0 && payNextDueDate.trim()
+              ? payNextDueDate.trim()
+              : null,
           transaction_reference: payTxnRef.trim() || undefined,
-          bank_upi_reference: payBankUpiRef.trim() || undefined,
           payment_proof_url: proofToUse,
           notes: payNotes.trim() || undefined,
           our_bank_profile_id:
@@ -2920,15 +2949,36 @@ export default function StudentDetailsPage() {
             </div>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Payment Date</label>
+              <label className="font-semibold text-slate-700 block mb-1">Payment Date *</label>
               <Input
                 type="date"
+                max={actualPaymentDate()}
                 value={payDate}
                 onChange={(e) => setPayDate(e.target.value)}
                 className="text-xs"
                 required
               />
             </div>
+
+            {payFeeId !== 'SERVER_FEE' &&
+              payFeeId !== 'REJOINING_FEE' &&
+              Math.max(0, authoritativeFinancials.outstandingDue - (Number(payAmount) || 0)) > 0 && (
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Next Due Date{' '}
+                    <span className="text-[11px] font-normal text-amber-700">
+                      (Remaining: {formatINR(Math.max(0, authoritativeFinancials.outstandingDue - (Number(payAmount) || 0)))})
+                    </span>
+                  </label>
+                  <Input
+                    type="date"
+                    min={payDate || new Date().toISOString().slice(0, 10)}
+                    value={payNextDueDate}
+                    onChange={(e) => setPayNextDueDate(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+              )}
 
             {payMode !== 'Cash' && (
               <div>
@@ -2946,17 +2996,6 @@ export default function StudentDetailsPage() {
                 />
               </div>
             )}
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Bank / UPI App Reference</label>
-              <Input
-                type="text"
-                value={payBankUpiRef}
-                onChange={(e) => setPayBankUpiRef(e.target.value)}
-                placeholder="e.g. HDFC Bank UPI"
-                className="text-xs"
-              />
-            </div>
           </div>
 
           {payMode !== 'Cash' && (
