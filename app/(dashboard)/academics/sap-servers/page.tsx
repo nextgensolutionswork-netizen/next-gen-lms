@@ -81,6 +81,9 @@ export default function SapServersPage() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Pending Allocation' | 'Active' | 'Expired' | 'Revoked'>('All');
+  const [serverTypeFilter, setServerTypeFilter] = React.useState<'All' | 'SAP_ECC' | 'SAP_S4HANA'>('All');
+  const [expiryWindowFilter, setExpiryWindowFilter] = React.useState<'all' | 'today' | '3d' | '7d' | '30d'>('all');
+  const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
   const [now, setNow] = React.useState<Date>(() => new Date());
 
   // Dynamic status refresh on interval (30s) and window focus / visibility change
@@ -709,9 +712,107 @@ export default function SapServersPage() {
     return getSapAllocationStatusCounts(scopedAllocations, { referenceDate: now });
   }, [scopedAllocations, now]);
 
+  const sapDashboardMetrics = React.useMemo(() => {
+    const todayStr = getTodayInInstituteTimezone(now);
+    const monthPrefix = todayStr.slice(0, 7);
+    const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+    const uniqueStudents = new Set(scopedAllocations.map((a) => a.student_id));
+
+    let totalRenewals = 0;
+    let renewalsThisMonth = 0;
+    let expiringToday = 0;
+    let expiring3d = 0;
+    let expiring7d = 0;
+    let upcomingRenewals = 0;
+
+    const ecc = { total: 0, active: 0, pending: 0, expired: 0 };
+    const s4 = { total: 0, active: 0, pending: 0, expired: 0 };
+
+    let missingUsernames = 0;
+    let missingValidityDates = 0;
+    const seenStudentServerType = new Set<string>();
+    let duplicateAllocations = 0;
+
+    for (const a of scopedAllocations) {
+      const eff = getEffectiveSapAllocationStatus(a, { referenceDate: now });
+      const stype = a.server_type === 'SAP_S4HANA' ? 'SAP_S4HANA' : 'SAP_ECC';
+      const bucket = stype === 'SAP_S4HANA' ? s4 : ecc;
+      bucket.total += 1;
+      if (eff === 'Pending Allocation') bucket.pending += 1;
+      else if (eff === 'Expired') bucket.expired += 1;
+      else if (isEffectiveActiveSapStatus(eff)) bucket.active += 1;
+
+      const hist = Array.isArray((a as any).renewal_history) ? ((a as any).renewal_history as any[]) : [];
+      const renewalCount = hist.length > 0 ? hist.length : Math.max(0, ((a.applied_payment_ids || []).length) - (a.is_complimentary ? 0 : 1));
+      totalRenewals += renewalCount;
+      renewalsThisMonth += hist.filter((h) => String(h.renewal_date || h.renewed_at || '').startsWith(monthPrefix)).length;
+
+      if (isEffectiveActiveSapStatus(eff) && a.valid_to) {
+        const expMs = Date.parse(`${String(a.valid_to).slice(0, 10)}T00:00:00Z`);
+        if (!Number.isNaN(expMs)) {
+          const days = Math.round((expMs - todayMs) / 86400000);
+          if (days === 0) expiringToday += 1;
+          if (days >= 0 && days <= 3) expiring3d += 1;
+          if (days >= 0 && days <= 7) expiring7d += 1;
+          if (days >= 0 && days <= 30) upcomingRenewals += 1;
+        }
+      }
+
+      if (a.status !== 'Pending Allocation' && (!a.sap_user_id || a.sap_user_id === 'PENDING')) missingUsernames += 1;
+      if (a.status !== 'Pending Allocation' && (!a.valid_from || !a.valid_to)) missingValidityDates += 1;
+      const dedupeKey = `${a.student_id}::${stype}`;
+      if (seenStudentServerType.has(dedupeKey)) duplicateAllocations += 1;
+      else seenStudentServerType.add(dedupeKey);
+    }
+
+    const studentsWithoutAllocations = eligibleStudents.filter((s) => !uniqueStudents.has(s.id)).length;
+    const institutes = Array.from(
+      new Set(scopedAllocations.map((a) => a.institute_name).filter((v): v is string => Boolean(v)))
+    );
+
+    return {
+      uniqueStudentsCount: uniqueStudents.size,
+      totalRenewals,
+      renewalsThisMonth,
+      expiringToday,
+      expiring3d,
+      expiring7d,
+      upcomingRenewals,
+      ecc,
+      s4,
+      institutes,
+      reconciliation: {
+        studentsWithoutAllocations,
+        pendingAllocations: statusCounts.pendingAllocation,
+        missingUsernames,
+        missingValidityDates,
+        expiredAllocations: statusCounts.expired,
+        duplicateAllocations,
+      },
+    };
+  }, [scopedAllocations, eligibleStudents, statusCounts, now]);
+
   const filteredAllocations = React.useMemo(() => {
+    const todayStr = getTodayInInstituteTimezone(now);
+    const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
     return scopedAllocations.filter((alloc) => {
       if (!isAllocationMatchingFilter(alloc, statusFilter, { referenceDate: now })) return false;
+      if (serverTypeFilter !== 'All') {
+        const stype = alloc.server_type === 'SAP_S4HANA' ? 'SAP_S4HANA' : 'SAP_ECC';
+        if (stype !== serverTypeFilter) return false;
+      }
+      if (instituteFilter !== 'All' && alloc.institute_name !== instituteFilter) return false;
+      if (expiryWindowFilter !== 'all') {
+        const eff = getEffectiveSapAllocationStatus(alloc, { referenceDate: now });
+        if (!isEffectiveActiveSapStatus(eff) || !alloc.valid_to) return false;
+        const expMs = Date.parse(`${String(alloc.valid_to).slice(0, 10)}T00:00:00Z`);
+        if (Number.isNaN(expMs)) return false;
+        const days = Math.round((expMs - todayMs) / 86400000);
+        if (expiryWindowFilter === 'today' && days !== 0) return false;
+        if (expiryWindowFilter === '3d' && (days < 0 || days > 3)) return false;
+        if (expiryWindowFilter === '7d' && (days < 0 || days > 7)) return false;
+        if (expiryWindowFilter === '30d' && (days < 0 || days > 30)) return false;
+      }
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
@@ -724,7 +825,68 @@ export default function SapServersPage() {
       }
       return true;
     });
-  }, [scopedAllocations, statusFilter, search, now]);
+  }, [scopedAllocations, statusFilter, serverTypeFilter, expiryWindowFilter, instituteFilter, search, now]);
+
+  const exportSapAllocations = (format: 'csv' | 'excel') => {
+    const headers = [
+      'Student Name',
+      'Admission #',
+      'Institute',
+      'Course',
+      'Server Type',
+      'SAP System',
+      'Client',
+      'SAP Username',
+      'Package',
+      'Activation Date',
+      'Expiry Date',
+      'Status',
+    ];
+    const rows = filteredAllocations.map((a) => [
+      a.student_name,
+      a.admission_number,
+      a.institute_name || 'Main',
+      a.course_name || '',
+      a.server_type || 'SAP_ECC',
+      `${a.system_name} (${a.sid})`,
+      a.client_number || '',
+      a.status === 'Pending Allocation' ? 'PENDING' : a.sap_user_id,
+      a.is_complimentary ? `Complimentary (${a.entitlement_months || 0}m)` : `Paid (${a.entitlement_months || 0}m)`,
+      a.valid_from || '',
+      a.valid_to || '',
+      getEffectiveSapAllocationStatus(a, { referenceDate: now }),
+    ]);
+    if (format === 'csv') {
+      const csv = [headers, ...rows]
+        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `sap-server-allocations-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const headerXml = `<Row>${headers.map((h) => `<Cell><Data ss:Type="String">${esc(h)}</Data></Cell>`).join('')}</Row>`;
+    const rowsXml = rows
+      .map((r) => `<Row>${r.map((c) => `<Cell><Data ss:Type="String">${esc(c)}</Data></Cell>`).join('')}</Row>`)
+      .join('');
+    const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="SAP Allocations"><Table>${headerXml}${rowsXml}</Table></Worksheet></Workbook>`;
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sap-server-allocations-${new Date().toISOString().slice(0, 10)}.xls`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstSapFilterRun = React.useRef(true);
@@ -734,7 +896,7 @@ export default function SapServersPage() {
       return;
     }
     resetPage();
-  }, [statusFilter, search, resetPage]);
+  }, [statusFilter, serverTypeFilter, expiryWindowFilter, instituteFilter, search, resetPage]);
   const pagedAllocations = React.useMemo(
     () => paginateItems(filteredAllocations, page, pageSize),
     [filteredAllocations, page, pageSize]
@@ -1011,18 +1173,211 @@ export default function SapServersPage() {
     </>
   )}
 
+      {/* SAP Server Management Dashboard KPIs, ECC/S4HANA Summary, Expiry Monitoring & Reconciliation */}
+      {!isStudent && !isLoading && !loadError && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            {[
+              {
+                label: 'Total Allocations',
+                val: statusCounts.all,
+                sub: `${sapDashboardMetrics.uniqueStudentsCount} unique students`,
+                accent: 'text-slate-900',
+                onClick: () => {
+                  setStatusFilter('All');
+                  setExpiryWindowFilter('all');
+                  setServerTypeFilter('All');
+                },
+              },
+              {
+                label: 'Active Servers',
+                val: statusCounts.active,
+                sub: 'Live access',
+                accent: 'text-emerald-700',
+                onClick: () => {
+                  setStatusFilter('Active');
+                  setExpiryWindowFilter('all');
+                },
+              },
+              {
+                label: 'Pending Activation',
+                val: statusCounts.pendingAllocation,
+                sub: 'Awaiting provisioning',
+                accent: 'text-amber-700',
+                onClick: () => {
+                  setStatusFilter('Pending Allocation');
+                  setExpiryWindowFilter('all');
+                },
+              },
+              {
+                label: 'Total Server Renewals',
+                val: sapDashboardMetrics.totalRenewals,
+                sub: 'Historical renewals',
+                accent: 'text-[#0A6ED1]',
+                onClick: () => {
+                  setStatusFilter('All');
+                  setExpiryWindowFilter('all');
+                },
+              },
+              {
+                label: 'Renewals This Month',
+                val: sapDashboardMetrics.renewalsThisMonth,
+                sub: 'Current month',
+                accent: 'text-indigo-700',
+                onClick: () => {
+                  setStatusFilter('Active');
+                  setExpiryWindowFilter('all');
+                },
+              },
+              {
+                label: 'Upcoming Renewals',
+                val: sapDashboardMetrics.upcomingRenewals,
+                sub: 'Expiring within 30d',
+                accent: 'text-orange-700',
+                onClick: () => {
+                  setStatusFilter('Active');
+                  setExpiryWindowFilter('30d');
+                },
+              },
+              {
+                label: 'Expired Servers',
+                val: statusCounts.expired,
+                sub: 'Renewal required',
+                accent: 'text-rose-700',
+                onClick: () => {
+                  setStatusFilter('Expired');
+                  setExpiryWindowFilter('all');
+                },
+              },
+            ].map((card) => (
+              <button key={card.label} type="button" onClick={card.onClick} className="text-left group">
+                <Card className="hover:border-[#0A6ED1] transition-colors cursor-pointer h-full">
+                  <CardContent className="p-3">
+                    <p className="text-[11px] font-semibold text-slate-500 group-hover:text-[#0A6ED1]">{card.label}</p>
+                    <p className={`text-xl font-bold mt-1 ${card.accent}`}>{card.val}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">{card.sub}</p>
+                  </CardContent>
+                </Card>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            <Card>
+              <CardContent className="p-3.5 space-y-2">
+                <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider">ECC &amp; S/4HANA Status Summary</p>
+                <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                  <button type="button" onClick={() => setServerTypeFilter('SAP_ECC')} className="font-semibold text-slate-800 hover:text-[#0A6ED1]">
+                    SAP ECC ({sapDashboardMetrics.ecc.total})
+                  </button>
+                  <span className="text-slate-600">
+                    Active {sapDashboardMetrics.ecc.active} · Pending {sapDashboardMetrics.ecc.pending} · Expired {sapDashboardMetrics.ecc.expired}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1">
+                  <button type="button" onClick={() => setServerTypeFilter('SAP_S4HANA')} className="font-semibold text-slate-800 hover:text-[#0A6ED1]">
+                    SAP S/4HANA ({sapDashboardMetrics.s4.total})
+                  </button>
+                  <span className="text-slate-600">
+                    Active {sapDashboardMetrics.s4.active} · Pending {sapDashboardMetrics.s4.pending} · Expired {sapDashboardMetrics.s4.expired}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-3.5 space-y-2">
+                <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider">Expiry Monitoring Window</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'today' as const, label: 'Expiring Today', val: sapDashboardMetrics.expiringToday },
+                    { key: '3d' as const, label: 'Within 3 Days', val: sapDashboardMetrics.expiring3d },
+                    { key: '7d' as const, label: 'Within 7 Days', val: sapDashboardMetrics.expiring7d },
+                  ].map((w) => (
+                    <button
+                      key={w.key}
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('Active');
+                        setExpiryWindowFilter(w.key);
+                      }}
+                      className={`p-2 rounded border text-left transition-colors ${
+                        expiryWindowFilter === w.key
+                          ? 'border-[#0A6ED1] bg-blue-50'
+                          : 'border-slate-200 hover:border-[#0A6ED1]'
+                      }`}
+                    >
+                      <div className="text-[10px] text-slate-500">{w.label}</div>
+                      <div className="text-base font-bold text-slate-900">{w.val}</div>
+                    </button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-3.5 space-y-1.5">
+                <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider">Historical Data Reconciliation (Read-Only)</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                  <div>Without Allocation: <strong>{sapDashboardMetrics.reconciliation.studentsWithoutAllocations}</strong></div>
+                  <div>Pending Allocation: <strong>{sapDashboardMetrics.reconciliation.pendingAllocations}</strong></div>
+                  <div>Missing Username: <strong>{sapDashboardMetrics.reconciliation.missingUsernames}</strong></div>
+                  <div>Missing Validity: <strong>{sapDashboardMetrics.reconciliation.missingValidityDates}</strong></div>
+                  <div>Expired: <strong>{sapDashboardMetrics.reconciliation.expiredAllocations}</strong></div>
+                  <div>Duplicate Type: <strong>{sapDashboardMetrics.reconciliation.duplicateAllocations}</strong></div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
       {/* Filters and Search Bar */}
       <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by student, admission #, user ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
-            />
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+            <div className="relative w-full sm:w-80">
+              <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by student, admission #, user ID..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+              />
+            </div>
+
+            {!isStudent && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Filter by server type"
+                  value={serverTypeFilter}
+                  onChange={(e) => setServerTypeFilter(e.target.value as any)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                >
+                  <option value="All">All Server Types</option>
+                  <option value="SAP_ECC">SAP ECC</option>
+                  <option value="SAP_S4HANA">SAP S/4HANA</option>
+                </select>
+                <select
+                  aria-label="Filter by institute"
+                  value={instituteFilter}
+                  onChange={(e) => setInstituteFilter(e.target.value)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                >
+                  <option value="All">All Institutes</option>
+                  {sapDashboardMetrics.institutes.map((inst) => (
+                    <option key={inst} value={inst}>{inst}</option>
+                  ))}
+                </select>
+                <Button type="button" variant="outline" size="sm" onClick={() => exportSapAllocations('csv')} className="h-8 text-xs">
+                  <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
+                </Button>
+                <Button type="button" variant="sap" size="sm" onClick={() => exportSapAllocations('excel')} className="h-8 text-xs">
+                  <Download className="h-3.5 w-3.5 mr-1" /> Export Excel
+                </Button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center space-x-1.5 w-full sm:w-auto overflow-x-auto">
