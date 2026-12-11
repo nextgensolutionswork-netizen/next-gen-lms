@@ -101,15 +101,28 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 3. `20261211000000_enterprise_onboarding_activities_and_notifications.sql`: Added `ADD COLUMN IF NOT EXISTS assigned_staff_id`, `assigned_staff_name`, `batch_id`, `batch_name`, `due_date` to `onboarding_cases` for cross-environment compatibility.
 - **Staging Post-Migration Verification**: Existing records preserved (`leads: 7`, `admissions: 6`, `students: 7`, `users: 21`, `onboarding_cases: 4`), `12` active SAP systems (`3` legacy systems deactivated without deletion), `8` expense categories, `all_new_tables_rls_enabled = true`, `3` unique constraints verified, `transition_payment_workflow_atomic` and `approve_expense_atomic` RPCs present, and SQL scheduler lock concurrency test (`SCHEDULER_LOCK_CONCURRENCY_OK`) passed.
 - **PGlite Test Re-Verification**: Updated `tests/enterprise-onboarding-audit-comprehensive.test.ts` to provide `crm_private.get_current_user_role()` and re-ran `npx vitest run tests/enterprise-onboarding-audit-comprehensive.test.ts --minWorkers=1 --maxWorkers=1 --reporter=verbose` (`1/1` file, `6/6` tests passed).
+- **Staging Migration History Sync**: `mzkrvvnmmjcjygwllabn` `supabase_migrations.schema_migrations` records all 5 applied migrations (`20261211092907`..`20261211093135`), matching final SQL contents.
+- **Full Regression on Commit `0094dd5` (Phase B Finalization Task 4)**:
+  - `npx tsc --noEmit`: **Passed** (`0` errors).
+  - `npm run lint -- --max-warnings=0`: **Passed** (`0` errors, `0` warnings).
+  - `npx vitest run --minWorkers=1 --maxWorkers=2 --poolOptions.forks.minForks=1 --poolOptions.forks.maxForks=2`: **186/186 test files passed, 2,507/2,507 tests passed, 0 failed, 0 skipped** (`477.89s`).
+  - `npm run build` (`next build --webpack`): **Passed** (`53/53` static pages generated).
+  - `git diff --check`: **Passed** (`0` issues).
 
-### 6.5 Authenticated Browser UAT (Tasks 7–10)
-- **Status**: **BLOCKED** — Preview/Staging deployment of `release/enterprise-onboarding-20261211` (with `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` on Vercel `preview` pointing to `mzkrvvnmmjcjygwllabn` plus synthetic 8-role test credentials) requires explicit authorization to deploy a preview build.
+### 6.5 Historical Student Readiness (`tgohtdzwehhjfahtgovq`, Task 11, Read-Only)
+- **Join-Verified Student Coverage**: `145` students, `145` onboarding cases, `145` students with a matching `onboarding_cases.student_id`, `0` students without cases, `0` duplicate `student_id` cases, `0` orphaned cases.
+- **Assignment & Activity Readiness**: `5/145` students currently have `batch_id` populated; `0/145` cases have `trainer_id` populated; `0` rows in `onboarding_activities` (table pending creation by `20261211000000_enterprise_onboarding_activities_and_notifications.sql`).
+- **SAP Allocation Readiness**: `290` `sap_server_allocations` (`0` orphaned), all `290` currently in `status = 'Pending Allocation'` (`0` Active, `0` Expired).
+- **Historical Backfill Plan (Separately Approved Post-Deploy)**: After `20261211000000` is applied, run idempotent `/api/onboarding/backfill` (or SQL backfill) to seed the 7 `onboarding_activities` per case without marking historical activities completed unless authoritative evidence exists.
+
+### 6.6 Authenticated Browser UAT & Scheduler App Verification (Tasks 5–10)
+- **Status**: **BLOCKED** — Requires explicit approval to deploy `release/enterprise-onboarding-20261211` to Vercel Preview (`preview` env also needs `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` configured for `mzkrvvnmmjcjygwllabn`), plus synthetic 8-role test accounts.
 
 ## 7. Deployment, Rollback & Recovery Plan
-1. **Integrated Release Candidate**: `release/enterprise-onboarding-20261211` (`11550cf` + Phase B migration compatibility fixes).
-2. **Backup & Restore Gate (`BLOCKED`)**: Execute `pg_dump --format=custom` against `tgohtdzwehhjfahtgovq`, record SHA-256 checksum, and rehearse restore on an isolated PostgreSQL 17 instance.
-3. **Staging Preview UAT (`BLOCKED`)**: Configure `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` for Vercel `preview`, deploy `release/enterprise-onboarding-20261211` preview, and run 8-role browser UAT with screenshots.
-4. **Ordered Production Migrations (Requires Explicit Approval)**:
+1. **Integrated Release Candidate**: `release/enterprise-onboarding-20261211` (`0094dd5` — verified `186/186` files, `2,507/2,507` tests, `53/53` static pages).
+2. **Backup & Restore Gate (`BLOCKED` — Requires Explicit User Approval + Docker Daemon / `DATABASE_URL`)**: Start Docker Desktop, execute PostgreSQL 17 `pg_dump --format=custom` against `tgohtdzwehhjfahtgovq` into a secure directory outside the repo, record SHA-256 checksum, and rehearse `pg_restore` into a disposable isolated PostgreSQL 17 container.
+3. **Staging Preview UAT (`BLOCKED` — Requires Explicit User Approval)**: Configure `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` on Vercel `preview` (for `mzkrvvnmmjcjygwllabn`), deploy `release/enterprise-onboarding-20261211` preview, and run 8-role browser UAT + app-level scheduler concurrency tests.
+4. **Ordered Production Migrations (Requires Separate Explicit Approval)**:
    1. `20261207_expenses_enterprise_remediation.sql`
    2. `20261208_payment_rejection_resubmission.sql`
    3. `20261208180000_sap_server_master_revised_config.sql`
@@ -120,7 +133,7 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 
 ## 8. Remaining Blockers & Final Recommendation
 - **Remaining Blockers**:
-  1. Production `pg_dump` backup, SHA-256 checksum, and isolated PostgreSQL 17 restore verification (`BLOCKED` — Free tier has no PITR/automated backups, and local `pg_dump`/`DATABASE_URL` are unavailable).
-  2. Vercel `preview` deployment + 8-role authenticated browser UAT with screenshots (`BLOCKED` — requires `SUPABASE_SERVICE_ROLE_KEY` on `preview`, `CRON_SECRET`, and approval to deploy preview).
-  3. Explicit stakeholder approval for production migrations, `main` push, and Vercel production deployment.
+  1. **Task 2 (Manual Production Backup & Isolated Restore)**: `BLOCKED` — Requires explicit user approval, Docker Desktop running (`dockerDesktopLinuxEngine` is currently stopped), and authorized session-mode `DATABASE_URL` / DB password for `db.tgohtdzwehhjfahtgovq.supabase.co`.
+  2. **Tasks 3 & 5–10 (Staging Preview Deployment & 8-Role Browser UAT)**: `BLOCKED` — Requires `SUPABASE_SERVICE_ROLE_KEY` (preview) & `CRON_SECRET` on Vercel `preview` (pointing to `mzkrvvnmmjcjygwllabn`) and explicit user approval to deploy a staging-only Vercel preview.
+  3. **Production Release**: Requires separate explicit stakeholder approval for production migrations, `main` push, and Vercel production deployment.
 - **Final Recommendation**: **NO-GO FOR PRODUCTION DEPLOYMENT UNTIL BLOCKERS 1–3 ARE COMPLETED**.
