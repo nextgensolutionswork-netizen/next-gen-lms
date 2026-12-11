@@ -269,6 +269,7 @@ export default function FeeApprovalsPage() {
   const [recordPaymentModalOpen, setRecordPaymentModalOpen] = React.useState(false);
   const [recFeeId, setRecFeeId] = React.useState<string>('');
   const [recAmount, setRecAmount] = React.useState<number>(15000);
+  const [recCharges, setRecCharges] = React.useState<number | ''>('');
   const [recMode, setRecMode] = React.useState<PaymentMethod>('UPI');
   const [recDate, setRecDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
   const [recTxnRef, setRecTxnRef] = React.useState<string>('');
@@ -1034,6 +1035,7 @@ export default function FeeApprovalsPage() {
         {
           fee_id: recFeeId,
           amount_paid: recAmount,
+          charges: typeof recCharges === 'number' && recCharges > 0 ? recCharges : undefined,
           payment_mode: recMode,
           payment_date: recDate,
           transaction_reference: recTxnRef,
@@ -4146,7 +4148,13 @@ export default function FeeApprovalsPage() {
               <label className="block text-slate-700 font-medium mb-1">Payment Mode</label>
               <select
                 value={recMode}
-                onChange={(e) => setRecMode(e.target.value as PaymentMethod)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as PaymentMethod;
+                  setRecMode(nextMode);
+                  if (nextMode === 'Credit Card' && recAmount > 0 && recCharges === '') {
+                    setRecCharges(Number((recAmount * 0.02).toFixed(2)));
+                  }
+                }}
                 className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
               >
                 <option value="UPI">UPI / QR Code</option>
@@ -4157,6 +4165,27 @@ export default function FeeApprovalsPage() {
                 <option value="Cash">Cash Receipt</option>
                 <option value="Cheque">Cheque Deposit</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-medium mb-1">Charges (₹) (Optional)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={recCharges}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRecCharges(val === '' ? '' : Math.max(0, Number(val)));
+                }}
+                placeholder="0"
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {recMode === 'Credit Card'
+                  ? '2% credit card transaction fee'
+                  : 'Optional transaction / processing fee'}
+              </p>
             </div>
 
             <div>

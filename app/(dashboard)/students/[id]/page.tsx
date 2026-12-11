@@ -148,6 +148,7 @@ export default function StudentDetailsPage() {
   const [payServerMonths, setPayServerMonths] = React.useState<number>(3);
   const [payServerStartDate, setPayServerStartDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
   const [payAmount, setPayAmount] = React.useState<number>(0);
+  const [payCharges, setPayCharges] = React.useState<number | ''>('');
   const [payMode, setPayMode] = React.useState<PaymentMethod>('UPI');
   const [payDate, setPayDate] = React.useState(new Date().toISOString().slice(0, 10));
   const [payNextDueDate, setPayNextDueDate] = React.useState('');
@@ -651,6 +652,7 @@ export default function StudentDetailsPage() {
           student_id: student.id,
           enrollment_id: enrollmentId,
           amount_paid: effectivePayAmount,
+          charges: typeof payCharges === 'number' && payCharges > 0 ? payCharges : undefined,
           payment_mode: payMode,
           payment_date: payDate,
           next_due_date:
@@ -2961,16 +2963,45 @@ export default function StudentDetailsPage() {
               <label className="font-semibold text-slate-700 block mb-1">Payment Mode</label>
               <select
                 value={payMode}
-                onChange={(e) => setPayMode(e.target.value as PaymentMethod)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as PaymentMethod;
+                  setPayMode(nextMode);
+                  if (nextMode === 'Credit Card' && payAmount > 0 && payCharges === '') {
+                    setPayCharges(Number((payAmount * 0.02).toFixed(2)));
+                  }
+                }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
               >
                 <option value="UPI">UPI (Google Pay / PhonePe / Paytm)</option>
                 <option value="Net Banking">Net Banking / NEFT / RTGS / IMPS</option>
+                <option value="Credit Card">Credit Card</option>
+                <option value="Debit Card">Debit Card</option>
                 <option value="Card">Debit / Credit Card</option>
                 <option value="Cash">Cash at Counter</option>
                 <option value="Bank Transfer">Direct Bank Transfer</option>
                 <option value="Cheque">Cheque / Demand Draft</option>
               </select>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Charges (₹) (Optional)</label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={payCharges}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPayCharges(val === '' ? '' : Math.max(0, Number(val)));
+                }}
+                placeholder="0"
+                className="text-xs"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {payMode === 'Credit Card' || payMode === 'Card'
+                  ? '2% credit card transaction fee'
+                  : 'Optional transaction / processing fee'}
+              </p>
             </div>
 
             <div>

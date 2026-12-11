@@ -935,6 +935,7 @@ export class FeeWorkflowService {
       idempotency_key?: string;
       fee_id: string;
       amount_paid: number;
+      charges?: number;
       payment_mode: PaymentMethod;
       payment_date?: string;
       next_due_date?: string | null;
@@ -1132,7 +1133,15 @@ export class FeeWorkflowService {
       transaction_reference: input.transaction_reference,
       bank_upi_reference: input.bank_upi_reference,
       payment_proof_url: input.payment_proof_url,
-      notes: input.notes,
+      notes: (() => {
+        const chargesVal = Number(input.charges || 0);
+        const baseNotes = input.notes?.trim() || '';
+        if (chargesVal > 0 && !baseNotes.includes('Transaction Charges:')) {
+          return [baseNotes, `Transaction Charges: ₹${chargesVal.toLocaleString('en-IN')}`].filter(Boolean).join(' | ');
+        }
+        return input.notes;
+      })(),
+      ...(Number(input.charges || 0) > 0 ? { charges: Number(input.charges) } : {}),
       our_bank_profile_id: input.our_bank_profile_id,
       our_bank_name: input.our_bank_name,
       our_bank_account_name: input.our_bank_account_name,

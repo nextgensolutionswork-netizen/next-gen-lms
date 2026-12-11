@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS idx_payments_tenant_verification_date
   ON public.payments (tenant_id, verification_status, payment_date DESC);
 
 CREATE INDEX IF NOT EXISTS idx_payments_tenant_amount
-  ON public.payments (tenant_id, amount_paid);
+  ON public.payments (tenant_id, amount);
 
 CREATE OR REPLACE FUNCTION public.query_fee_approval_payments(
   p_tenant text,
@@ -64,12 +64,12 @@ BEGIN
       COALESCE(adm.counsellor_name, prof.full_name, 'Unassigned') AS counsellor_name,
       COALESCE(adm.institute_id, s.institute_id, '') AS institute_id,
       COALESCE(adm.institute_name, s.institute_name, '') AS institute_name,
-      p.amount_paid,
+      p.amount AS amount_paid,
       p.payment_date::text AS payment_date,
       p.payment_mode,
       p.transaction_reference,
       p.receipt_number,
-      p.notes,
+      p.remarks AS notes,
       p.collected_by::text AS recorded_by,
       COALESCE(rec_prof.full_name, 'Staff') AS recorded_by_name,
       p.verification_status,
