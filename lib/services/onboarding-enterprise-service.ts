@@ -723,6 +723,14 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
       (actor.role === 'super_admin' || (a.tenant_id || 'default') === tenant) &&
       canActorAccessInstitute(actor, a.institute_id)
   ).length;
+  const activeServers = (store.sapAllocations || []).filter(
+    (a) =>
+      a.status !== 'Pending Allocation' &&
+      isEffectiveActiveSapStatus(a.status) &&
+      (!a.valid_to || String(a.valid_to).slice(0, 10) >= today) &&
+      (actor.role === 'super_admin' || (a.tenant_id || 'default') === tenant) &&
+      canActorAccessInstitute(actor, a.institute_id)
+  ).length;
   const upcomingServerRenewals = renewalRows.filter(
     (r) => r.remaining_days >= 0 && r.remaining_days <= 30 && r.renewal_status !== 'Expired'
   ).length;
@@ -735,14 +743,22 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
           visibleCases.reduce((sum, c) => sum + (c.completion_percentage || 0), 0) / total
         );
 
-  // Activity-wise pending counts
-  const activityPendingCounts = ENTERPRISE_ACTIVITY_DEFINITIONS.map((def) => ({
-    key: def.key,
-    title: def.title,
-    pending: visibleCases.filter((c) =>
+  // Activity-wise completed, pending, and applicable counts
+  const activityPendingCounts = ENTERPRISE_ACTIVITY_DEFINITIONS.map((def) => {
+    const completedCount = visibleCases.filter((c) =>
+      c.activities?.some((a) => a.activity_key === def.key && a.status === 'completed')
+    ).length;
+    const pendingCount = visibleCases.filter((c) =>
       c.activities?.some((a) => a.activity_key === def.key && a.status !== 'completed' && a.status !== 'not_applicable')
-    ).length,
-  }));
+    ).length;
+    return {
+      key: def.key,
+      title: def.title,
+      completed: completedCount,
+      pending: pendingCount,
+      applicable: completedCount + pendingCount,
+    };
+  });
 
   // Institute-wise performance
   const instituteMap = new Map<string, { name: string; total: number; completed: number; pending: number }>();
@@ -804,6 +820,7 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
       overdue,
       totalServerRenewals,
       serverRenewalsThisMonth,
+      activeServers,
       pendingServerActivations,
       upcomingServerRenewals,
       expiredServerAccess,

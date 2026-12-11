@@ -43,12 +43,19 @@ interface EnterpriseDashboardPayload {
     overdue: number;
     totalServerRenewals: number;
     serverRenewalsThisMonth: number;
+    activeServers?: number;
     pendingServerActivations: number;
     upcomingServerRenewals: number;
     expiredServerAccess: number;
   };
   completionPercentage: number;
-  activityPendingCounts: Array<{ key: string; title: string; pending: number }>;
+  activityPendingCounts: Array<{
+    key: string;
+    title: string;
+    pending: number;
+    completed?: number;
+    applicable?: number;
+  }>;
   institutePerformance: Array<{ name: string; total: number; completed: number; pending: number }>;
   coursePerformance: Array<{ name: string; total: number; completed: number; pending: number }>;
   employeePerformance: Array<{ staffId: string; staffName: string; pending: number; completed: number }>;
@@ -94,6 +101,7 @@ export function EnterpriseOnboardingWorkspace() {
   const [batchFilter, setBatchFilter] = React.useState('All');
   const [consultantFilter, setConsultantFilter] = React.useState('All');
   const [activityStatusFilter, setActivityStatusFilter] = React.useState('All');
+  const [activityKeyFilter, setActivityKeyFilter] = React.useState('All');
   const [overallStatusFilter, setOverallStatusFilter] = React.useState('All');
   const [serverStatusFilter, setServerStatusFilter] = React.useState('All');
 
@@ -167,6 +175,7 @@ export function EnterpriseOnboardingWorkspace() {
     setBatchFilter('All');
     setConsultantFilter('All');
     setActivityStatusFilter('All');
+    setActivityKeyFilter('All');
     setOverallStatusFilter('All');
     setServerStatusFilter('All');
     registerPagination.resetPage();
@@ -207,12 +216,28 @@ export function EnterpriseOnboardingWorkspace() {
           return false;
         }
       }
-      if (activityStatusFilter !== 'All') {
-        if (!c.activities?.some((a) => a.status === activityStatusFilter)) return false;
+      if (activityKeyFilter !== 'All') {
+        const targetAct = c.activities?.find((a) => a.activity_key === activityKeyFilter);
+        if (!targetAct) return false;
+        if (activityStatusFilter === 'incomplete') {
+          if (targetAct.status === 'completed' || targetAct.status === 'not_applicable') return false;
+        } else if (activityStatusFilter !== 'All' && targetAct.status !== activityStatusFilter) {
+          return false;
+        }
+      } else if (activityStatusFilter !== 'All') {
+        if (activityStatusFilter === 'incomplete') {
+          if (!c.activities?.some((a) => a.status !== 'completed' && a.status !== 'not_applicable')) return false;
+        } else if (!c.activities?.some((a) => a.status === activityStatusFilter)) {
+          return false;
+        }
       }
       if (serverStatusFilter !== 'All') {
         const sapAct = c.activities?.find((a) => a.activity_key === 'sap_server_access');
-        if (sapAct?.status !== serverStatusFilter) return false;
+        if (serverStatusFilter === 'incomplete') {
+          if (!sapAct || sapAct.status === 'completed' || sapAct.status === 'not_applicable') return false;
+        } else if (sapAct?.status !== serverStatusFilter) {
+          return false;
+        }
       }
       return true;
     });
@@ -229,6 +254,7 @@ export function EnterpriseOnboardingWorkspace() {
     staffFilter,
     batchFilter,
     consultantFilter,
+    activityKeyFilter,
     activityStatusFilter,
     overallStatusFilter,
     serverStatusFilter,
@@ -380,69 +406,216 @@ export function EnterpriseOnboardingWorkspace() {
         </div>
       )}
 
-      {/* 11 Clickable KPI Cards */}
+      {/* Compact 6 Primary KPI Cards + Activity Progress Bars + Server Access Overview */}
       {view === 'overview' && kpis && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
-              { label: 'Total Onboardings', val: kpis.total, onClick: () => { setOverallStatusFilter('All'); setView('register'); } },
-              { label: 'Completed Onboardings', val: kpis.completed, onClick: () => { setOverallStatusFilter('completed'); setView('register'); } },
-              { label: 'Pending Onboardings', val: kpis.pending, onClick: () => { setOverallStatusFilter('incomplete'); setView('register'); } },
-              { label: 'In Progress Onboardings', val: kpis.inProgress, onClick: () => { setOverallStatusFilter('in_progress'); setView('register'); } },
-              { label: 'This Month Pending', val: kpis.thisMonthPending, onClick: () => { setAdmissionMonthFilter(new Date().toISOString().slice(0, 7)); setOverallStatusFilter('incomplete'); setView('register'); } },
-              { label: 'Overdue Onboardings', val: kpis.overdue, onClick: () => { setOverallStatusFilter('overdue'); setView('register'); } },
-              { label: 'Total Server Renewals', val: kpis.totalServerRenewals, onClick: () => { setRenewalFilter('all'); setView('renewals'); } },
-              { label: 'Server Renewals This Month', val: kpis.serverRenewalsThisMonth, onClick: () => { setRenewalFilter('renewed_this_month'); setView('renewals'); } },
-              { label: 'Pending Server Activations', val: kpis.pendingServerActivations, href: '/academics/sap-servers?status=Pending%20Allocation' },
-              { label: 'Upcoming Server Renewals', val: kpis.upcomingServerRenewals, onClick: () => { setRenewalFilter('expiring_30d'); setView('renewals'); } },
-              { label: 'Expired Server Access', val: kpis.expiredServerAccess, onClick: () => { setRenewalFilter('expired'); setView('renewals'); } },
-            ].map((card) =>
-              card.href ? (
-                <Link key={card.label} href={card.href} className="block">
-                  <Card className="hover:border-[#0A6ED1] transition-colors cursor-pointer h-full">
-                    <CardContent className="p-3">
-                      <p className="text-[11px] font-semibold text-slate-500">{card.label}</p>
-                      <p className="text-xl font-bold text-slate-900 mt-1">{card.val}</p>
-                    </CardContent>
-                  </Card>
-                </Link>
-              ) : (
-                <button key={card.label} type="button" onClick={card.onClick} className="text-left">
-                  <Card className="hover:border-[#0A6ED1] transition-colors cursor-pointer h-full">
-                    <CardContent className="p-3">
-                      <p className="text-[11px] font-semibold text-slate-500">{card.label}</p>
-                      <p className="text-xl font-bold text-slate-900 mt-1">{card.val}</p>
-                    </CardContent>
-                  </Card>
-                </button>
-              )
-            )}
-            <Card>
-              <CardContent className="p-3">
-                <p className="text-[11px] font-semibold text-slate-500">Avg Completion %</p>
-                <p className="text-xl font-bold text-[#0A6ED1] mt-1">{data?.completionPercentage ?? 0}%</p>
-              </CardContent>
-            </Card>
+              {
+                label: 'Total Students',
+                val: kpis.total,
+                accent: 'text-slate-900',
+                onClick: () => {
+                  resetFilters();
+                  setView('register');
+                },
+              },
+              {
+                label: 'Completed Onboarding',
+                val: kpis.completed,
+                accent: 'text-emerald-700',
+                onClick: () => {
+                  resetFilters();
+                  setOverallStatusFilter('completed');
+                  setView('register');
+                },
+              },
+              {
+                label: 'Pending Onboarding',
+                val: kpis.pending,
+                accent: 'text-amber-700',
+                onClick: () => {
+                  resetFilters();
+                  setOverallStatusFilter('incomplete');
+                  setView('register');
+                },
+              },
+              {
+                label: 'This Month Pending Onboarding',
+                val: kpis.thisMonthPending,
+                accent: 'text-orange-700',
+                onClick: () => {
+                  resetFilters();
+                  setAdmissionMonthFilter(new Date().toISOString().slice(0, 7));
+                  setOverallStatusFilter('incomplete');
+                  setView('register');
+                },
+              },
+              {
+                label: 'Total Server Renewals',
+                val: kpis.totalServerRenewals,
+                accent: 'text-[#0A6ED1]',
+                onClick: () => {
+                  setRenewalFilter('all');
+                  setView('renewals');
+                },
+              },
+              {
+                label: 'Pending Server Access',
+                val: kpis.pendingServerActivations,
+                accent: 'text-rose-700',
+                onClick: () => {
+                  resetFilters();
+                  setActivityKeyFilter('sap_server_access');
+                  setActivityStatusFilter('incomplete');
+                  setView('register');
+                },
+              },
+            ].map((card) => (
+              <button key={card.label} type="button" onClick={card.onClick} className="text-left group">
+                <Card className="hover:border-[#0A6ED1] transition-colors cursor-pointer h-full">
+                  <CardContent className="p-3">
+                    <p className="text-[11px] font-semibold text-slate-500 group-hover:text-[#0A6ED1] transition-colors">
+                      {card.label}
+                    </p>
+                    <p className={`text-xl font-bold mt-1 ${card.accent}`}>{card.val}</p>
+                  </CardContent>
+                </Card>
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Activity-wise Pending Counts */}
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Activity className="h-3.5 w-3.5 text-[#0A6ED1]" /> Activity-Wise Pending Counts
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs space-y-1.5">
-                {data?.activityPendingCounts.map((a) => (
-                  <div key={a.key} className="flex items-center justify-between py-1 border-b border-slate-100 last:border-0">
-                    <span className="text-slate-700">{a.title}</span>
-                    <Badge variant="outline">{a.pending}</Badge>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+          {/* Seven Mandatory Onboarding Activities — Horizontal Progress Bars */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5 text-[#0A6ED1]" /> Seven Mandatory Onboarding Activities
+              </CardTitle>
+              <span className="text-xs font-semibold text-[#0A6ED1]">
+                Overall Avg: {data?.completionPercentage ?? 0}%
+              </span>
+            </CardHeader>
+            <CardContent className="space-y-2.5 text-xs">
+              {(data?.activityPendingCounts || []).length === 0 ? (
+                <p className="text-slate-500 py-2">No onboarding activities recorded yet.</p>
+              ) : (
+                data?.activityPendingCounts.map((a) => {
+                  const completed = a.completed ?? 0;
+                  const applicable = a.applicable ?? completed + a.pending;
+                  const pct = applicable === 0 ? 0 : Math.round((completed / applicable) * 100);
+                  const openPendingForActivity = () => {
+                    resetFilters();
+                    setActivityKeyFilter(a.key);
+                    setActivityStatusFilter('incomplete');
+                    setView('register');
+                  };
+                  return (
+                    <div
+                      key={a.key}
+                      onClick={openPendingForActivity}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openPendingForActivity();
+                        }
+                      }}
+                      className="p-2 rounded-lg border border-slate-100 hover:border-[#0A6ED1]/50 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <span className="font-semibold text-slate-800">{a.title}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-emerald-700 font-medium">Completed: {completed}</span>
+                          <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50">
+                            Pending: {a.pending}
+                          </Badge>
+                          <span className="text-[11px] font-semibold text-slate-500 w-9 text-right">{pct}%</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#0A6ED1] rounded-full transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
 
+          {/* Separate Server Access Overview */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                <Server className="h-3.5 w-3.5 text-[#0A6ED1]" /> Server Access Overview
+              </CardTitle>
+              <Link
+                href="/academics/sap-servers"
+                className="text-xs font-semibold text-[#0A6ED1] hover:underline flex items-center gap-1"
+              >
+                Open SAP Lab Servers <ExternalLink className="h-3 w-3" />
+              </Link>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  {
+                    label: 'Active Servers',
+                    val: kpis.activeServers ?? 0,
+                    accent: 'text-emerald-700',
+                    onClick: () => {
+                      setRenewalFilter('all');
+                      setView('renewals');
+                    },
+                  },
+                  {
+                    label: 'Pending Activation',
+                    val: kpis.pendingServerActivations,
+                    accent: 'text-amber-700',
+                    onClick: () => {
+                      resetFilters();
+                      setActivityKeyFilter('sap_server_access');
+                      setActivityStatusFilter('incomplete');
+                      setView('register');
+                    },
+                  },
+                  {
+                    label: 'Upcoming Renewals',
+                    val: kpis.upcomingServerRenewals,
+                    accent: 'text-[#0A6ED1]',
+                    onClick: () => {
+                      setRenewalFilter('expiring_30d');
+                      setView('renewals');
+                    },
+                  },
+                  {
+                    label: 'Expired Servers',
+                    val: kpis.expiredServerAccess,
+                    accent: 'text-rose-700',
+                    onClick: () => {
+                      setRenewalFilter('expired');
+                      setView('renewals');
+                    },
+                  },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onClick}
+                    className="text-left p-3 rounded-lg border border-slate-200 hover:border-[#0A6ED1] transition-colors bg-slate-50/50"
+                  >
+                    <p className="text-[11px] font-semibold text-slate-500">{item.label}</p>
+                    <p className={`text-lg font-bold mt-1 ${item.accent}`}>{item.val}</p>
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Institute & Course Performance */}
             <Card>
               <CardHeader className="pb-2">
@@ -515,39 +688,76 @@ export function EnterpriseOnboardingWorkspace() {
           </CardHeader>
           <CardContent className="space-y-3">
             {/* Dynamic Filter Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
               <Input
                 placeholder="Search student, LMS ID, mobile..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="h-8 text-xs col-span-2"
               />
-              <select value={instituteFilter} onChange={(e) => setInstituteFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+              <select aria-label="Filter by institute" value={instituteFilter} onChange={(e) => setInstituteFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
                 <option value="All">All Institutes</option>
                 {data?.filtersMeta?.institutes.map((i) => (
                   <option key={i.id} value={i.id}>{i.name}</option>
                 ))}
               </select>
-              <select value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+              <select aria-label="Filter by course" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
                 <option value="All">All Courses</option>
                 {data?.filtersMeta?.courses.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
-              <select value={trainingTypeFilter} onChange={(e) => setTrainingTypeFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+              <select aria-label="Filter by training type" value={trainingTypeFilter} onChange={(e) => setTrainingTypeFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
                 <option value="All">All Training Types</option>
                 <option value="Personal Training">Personal Training</option>
                 <option value="Normal Training">Normal Training</option>
               </select>
-              <select value={overallStatusFilter} onChange={(e) => setOverallStatusFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+              <select aria-label="Filter by batch" value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                <option value="All">All Batches</option>
+                {data?.filtersMeta?.batches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+              <input
+                type="month"
+                aria-label="Filter by admission month"
+                value={admissionMonthFilter}
+                onChange={(e) => setAdmissionMonthFilter(e.target.value)}
+                className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+              />
+              <select aria-label="Filter by assigned employee" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                <option value="All">All Employees</option>
+                {data?.filtersMeta?.onboardingStaff.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <select aria-label="Filter by status" value={overallStatusFilter} onChange={(e) => setOverallStatusFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
                 <option value="All">All Statuses</option>
                 <option value="pending">Pending</option>
                 <option value="in_progress">In Progress</option>
                 <option value="blocked">Blocked</option>
                 <option value="completed">Completed</option>
                 <option value="incomplete">All Incomplete</option>
+                <option value="overdue">Overdue</option>
               </select>
             </div>
+            {activityKeyFilter !== 'All' && (
+              <div className="flex items-center gap-2 text-xs bg-blue-50 border border-blue-200 text-blue-800 px-3 py-1.5 rounded-lg">
+                <span>
+                  Filtered by pending activity: <strong>{data?.activityPendingCounts.find((a) => a.key === activityKeyFilter)?.title || activityKeyFilter}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivityKeyFilter('All');
+                    setActivityStatusFilter('All');
+                  }}
+                  className="underline font-semibold ml-auto"
+                >
+                  Clear activity filter
+                </button>
+              </div>
+            )}
 
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full text-left border-collapse text-xs">
