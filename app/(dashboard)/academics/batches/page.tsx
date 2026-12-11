@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Batch, BatchTransferAudit, Student, Course, UserProfile } from '@/types';
@@ -1003,27 +1004,27 @@ export default function BatchesPage() {
           )}
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Select Student *
-            </label>
             {transferableStudents.length === 0 ? (
-              <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded border border-amber-200">
-                {isTrainer
-                  ? 'No students enrolled in your assigned cohorts are eligible for transfer.'
-                  : 'No enrolled students available to transfer.'}
-              </p>
+              <>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Select Student *
+                </label>
+                <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded border border-amber-200">
+                  {isTrainer
+                    ? 'No students enrolled in your assigned cohorts are eligible for transfer.'
+                    : 'No enrolled students available to transfer.'}
+                </p>
+              </>
             ) : (
-              <select
-                value={studentId}
-                onChange={(e) => setStudentId(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
-              >
-                {transferableStudents.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.full_name} ({s.student_code} - Current Batch: {s.batch_name || 'Batch not assigned'})
-                  </option>
-                ))}
-              </select>
+              <StudentSearchSelect
+                label="Select Student *"
+                students={transferableStudents}
+                selectedId={studentId}
+                onChange={(id) => setStudentId(id)}
+                enableServerSearch={false}
+                formatMeta={(s) => `Current Batch: ${s.batch_name || 'Batch not assigned'}`}
+                required
+              />
             )}
           </div>
 

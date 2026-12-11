@@ -186,13 +186,14 @@ describe('CRM Lead, Admissions & Batch Assignment Enhancements', () => {
     expect(mapLeadStatusToEmployment('Career Gap', 2)).toBe('Career Gap');
   });
 
-  it('provides all 7 Assigned Batch timing options, filters by course/institute, prevents duplicates, and audits batch changes', async () => {
+  it('provides all Assigned Batch timing options including 2 PM, filters by course/institute, prevents duplicates, and audits batch changes', async () => {
     expect(ASSIGNED_BATCH_TIMING_OPTIONS.map((o) => o.value)).toEqual([
       'Personal Training — Default',
       '9 AM',
       '10 AM',
       '11 AM',
       '12 PM',
+      '2 PM',
       '3 PM',
       '4 PM',
     ]);

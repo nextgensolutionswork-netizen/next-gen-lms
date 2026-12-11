@@ -12,6 +12,7 @@ import {
 } from '@/lib/services/payment-entry-rules';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
@@ -2995,30 +2996,25 @@ export default function FeeApprovalsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* Student Select */}
             <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Select Student <span className="text-rose-500">*</span>
-              </label>
               {isResubmitting && selectedFee ? (
-                <div className="p-2 border border-slate-200 bg-slate-100 rounded-lg text-slate-800 font-medium">
-                  {selectedFee.student_name} ({selectedFee.student_code} - {courseLabel(selectedFee)})
-                  <span className="text-[10px] text-slate-500 block">Student locked during correction resubmission</span>
-                </div>
+                <>
+                  <label className="block text-slate-700 font-medium mb-1">
+                    Select Student <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="p-2 border border-slate-200 bg-slate-100 rounded-lg text-slate-800 font-medium">
+                    {selectedFee.student_name} ({selectedFee.student_code} - {courseLabel(selectedFee)})
+                    <span className="text-[10px] text-slate-500 block">Student locked during correction resubmission</span>
+                  </div>
+                </>
               ) : (
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-[#0A6ED1] focus:outline-none"
-                >
-                  {store.students.length === 0 ? (
-                    <option value="">No enrolled students available</option>
-                  ) : (
-                    store.students.map((stu) => (
-                      <option key={stu.id} value={stu.id}>
-                        {stu.full_name} ({stu.student_code} - {stu.course_name})
-                      </option>
-                    ))
-                  )}
-                </select>
+                <StudentSearchSelect
+                  label="Select Student *"
+                  students={store.students}
+                  selectedId={selectedStudentId}
+                  onChange={(id) => setSelectedStudentId(id)}
+                  placeholder={store.students.length === 0 ? 'No enrolled students available' : '-- Select Enrolled Student --'}
+                  required
+                />
               )}
             </div>
 

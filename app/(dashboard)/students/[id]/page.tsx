@@ -197,61 +197,6 @@ export default function StudentDetailsPage() {
     };
   }, [data?.student?.id]);
 
-  const autoOpenedPaymentRef = React.useRef(false);
-  React.useEffect(() => {
-    if (autoOpenedPaymentRef.current) return;
-    if (!data?.student || typeof window === 'undefined') return;
-    const isAllowedToPay =
-      role === 'accountant' ||
-      role === 'admin' ||
-      role === 'super_admin' ||
-      role === 'counsellor';
-    if (!isAllowedToPay) return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('recordPayment') === '1') {
-      autoOpenedPaymentRef.current = true;
-      setPayError(null);
-      setPaySuccessMsg(null);
-      const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
-      setPayFeeId(targetFeeId);
-      const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
-      setPayAmount(due > 0 ? due : 5000);
-      setPayDate(new Date().toISOString().slice(0, 10));
-      setPayTxnRef('');
-      setPayBankUpiRef('');
-      setPayProofUrl('');
-      setPayNotes('');
-      setPayBankProfileId('');
-      setPayBankName('');
-      setPayBankAccountName('');
-      setPayBankAccountId('');
-      setPayBankUpiDetails('');
-      setIsPaymentModalOpen(true);
-    } else if (params.get('editDiscount') === '1' && role === 'super_admin') {
-      autoOpenedPaymentRef.current = true;
-      const currentDiscount = Number(
-        data.admission?.discount ?? data.feeAccount?.discount ?? data.studentFees?.[0]?.discount_amount ?? 0
-      );
-      setEditDiscountAmount(currentDiscount);
-      setEditDiscountReason(data.studentFees?.[0]?.discount_reason || '');
-      setEditDiscountError(null);
-      setIsDiscountModalOpen(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data?.student?.id, role]);
-
-  // Edit Personal Details Modal state (Alternate Mobile Number & Photo)
-  const [isEditProfileModalOpen, setIsEditProfileModalOpen] = React.useState(false);
-  const [editAltPhone, setEditAltPhone] = React.useState('');
-  const [editAltPhoneCountryCode, setEditAltPhoneCountryCode] = React.useState('+91');
-  const [editAltPhoneError, setEditAltPhoneError] = React.useState('');
-  const [editPhotoUrl, setEditPhotoUrl] = React.useState('');
-  const [editPhotoPreview, setEditPhotoPreview] = React.useState('');
-  const [editPhotoError, setEditPhotoError] = React.useState('');
-  const [isEditPhotoUploading, setIsEditPhotoUploading] = React.useState(false);
-  const [editProfileSaving, setEditProfileSaving] = React.useState(false);
-  const [editProfileSuccess, setEditProfileSuccess] = React.useState<string | null>(null);
-
   // BUG-CO-002: Invariant hook execution - calculate financials above all early returns
   // to avoid React hook mismatch crashes during loading/error/auth transitions.
   const authoritativeFinancialsMemo = React.useMemo(() => {
@@ -267,6 +212,70 @@ export default function StudentDetailsPage() {
       studentLedger: data.studentLedger || [],
     });
   }, [data]);
+
+  const autoOpenedPaymentRef = React.useRef(false);
+  React.useEffect(() => {
+    if (autoOpenedPaymentRef.current) return;
+    if (!data?.student || typeof window === 'undefined') return;
+    const isAllowedToPay =
+      role === 'accountant' ||
+      role === 'admin' ||
+      role === 'super_admin' ||
+      role === 'counsellor';
+    if (!isAllowedToPay) return;
+    const params = new URLSearchParams(window.location.search);
+    const shouldOpenPayment = params.get('recordPayment') === '1';
+    const shouldOpenDiscount = !shouldOpenPayment && params.get('editDiscount') === '1' && role === 'super_admin';
+    if (!shouldOpenPayment && !shouldOpenDiscount) return;
+
+    autoOpenedPaymentRef.current = true;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      if (shouldOpenPayment) {
+        setPayError(null);
+        setPaySuccessMsg(null);
+        const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
+        setPayFeeId(targetFeeId);
+        const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
+        setPayAmount(due > 0 ? due : 5000);
+        setPayDate(new Date().toISOString().slice(0, 10));
+        setPayTxnRef('');
+        setPayBankUpiRef('');
+        setPayProofUrl('');
+        setPayNotes('');
+        setPayBankProfileId('');
+        setPayBankName('');
+        setPayBankAccountName('');
+        setPayBankAccountId('');
+        setPayBankUpiDetails('');
+        setIsPaymentModalOpen(true);
+      } else if (shouldOpenDiscount) {
+        const currentDiscount = Number(
+          data.admission?.discount ?? data.feeAccount?.discount ?? data.studentFees?.[0]?.discount_amount ?? 0
+        );
+        setEditDiscountAmount(currentDiscount);
+        setEditDiscountReason(data.studentFees?.[0]?.discount_reason || '');
+        setEditDiscountError(null);
+        setIsDiscountModalOpen(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [data, role, authoritativeFinancialsMemo]);
+
+  // Edit Personal Details Modal state (Alternate Mobile Number & Photo)
+  const [isEditProfileModalOpen, setIsEditProfileModalOpen] = React.useState(false);
+  const [editAltPhone, setEditAltPhone] = React.useState('');
+  const [editAltPhoneCountryCode, setEditAltPhoneCountryCode] = React.useState('+91');
+  const [editAltPhoneError, setEditAltPhoneError] = React.useState('');
+  const [editPhotoUrl, setEditPhotoUrl] = React.useState('');
+  const [editPhotoPreview, setEditPhotoPreview] = React.useState('');
+  const [editPhotoError, setEditPhotoError] = React.useState('');
+  const [isEditPhotoUploading, setIsEditPhotoUploading] = React.useState(false);
+  const [editProfileSaving, setEditProfileSaving] = React.useState(false);
+  const [editProfileSuccess, setEditProfileSuccess] = React.useState<string | null>(null);
 
   if (!authLoading && !user) return <p role="alert">Please sign in to view this student profile.</p>;
   if (loadStatus === 'loading') return <p role="status" className="p-8 text-center">Loading student profile…</p>;

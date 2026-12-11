@@ -74,6 +74,7 @@ import {
 import { formatINR, formatDate } from '@/lib/utils/formatters';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EnterpriseOnboardingWorkspace } from '@/components/onboarding/enterprise-onboarding-workspace';
 import { usePagination } from '@/lib/hooks/use-pagination';
 
 export default function OnboardingPage() {
@@ -761,6 +762,8 @@ export default function OnboardingPage() {
           </button>
         </div>
       )}
+
+      <EnterpriseOnboardingWorkspace />
 
       {activeViewTab === 'cases' ? (
         <>

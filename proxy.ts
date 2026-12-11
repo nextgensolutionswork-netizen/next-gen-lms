@@ -160,12 +160,21 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // 5. Fallback to live Supabase Auth only when no valid signed cookie was found
-  //    (skip redundant middleware Supabase round-trips on /api/* routes except gated LMS endpoints)
-  const isLmsGatedApi = pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance');
-  if (!userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
+  // 5. Fallback to live Supabase Auth when no valid signed app cookie was found
+  //    (applies to both page routes and protected /api/* routes so Supabase SSR/Bearer sessions work consistently)
+  const isPublicApi =
+    pathname === '/api/auth/login' ||
+    pathname === '/api/database/health' ||
+    (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
+    pathname.startsWith('/api/storage/signed');
+  const isWebhookApi = pathname.startsWith('/api/webhooks/');
+  const bearerToken = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim() || undefined;
+
+  if (!userId && !userEmail && isActiveUser && isSupabaseLive && !(isPublicApi || isWebhookApi)) {
     try {
-      const { data: { user }, error } = await supabase.auth.getUser();
+      const { data: { user }, error } = bearerToken
+        ? await supabase.auth.getUser(bearerToken)
+        : await supabase.auth.getUser();
       if (!error && user) {
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
@@ -206,16 +215,7 @@ export async function proxy(request: NextRequest) {
 
   // 6. API Route Security & Explicit Classification (ARCH-BUG-01)
   if (pathname.startsWith('/api')) {
-    // A. Explicitly Approved Public API Routes
-    const isPublicApi =
-      pathname === '/api/auth/login' ||
-      pathname === '/api/database/health' ||
-      (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
-      pathname.startsWith('/api/storage/signed');
-
-    // B. Signed / Authenticated External Webhooks (delegated to handler HMAC & token checks)
-    const isWebhookApi = pathname.startsWith('/api/webhooks/');
-
+    // A. Explicitly Approved Public API Routes & B. Signed / Authenticated External Webhooks
     if (isPublicApi || isWebhookApi) {
       return response;
     }

@@ -147,22 +147,61 @@ export function Sidebar({
 
         {/* Student Onboarding Workspace (Onboarding Team, Admin, Super Admin) */}
         {isOnboarding && (
-          <Link
-            href="/onboarding"
-            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-              isActive('/onboarding')
-                ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <UserCheck className="h-4 w-4 text-teal-400" />
-            <div className="flex-1 flex items-center justify-between">
-              <span>Student Onboarding</span>
-              <span className="text-[10px] bg-teal-950 text-teal-300 px-1.5 py-0.5 rounded border border-teal-800 font-semibold">
-                Operations
-              </span>
-            </div>
-          </Link>
+          <div>
+            <button
+              onClick={() => toggleSection('onboarding')}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors ${
+                isActive('/onboarding')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <UserCheck className="h-4 w-4 text-teal-400" />
+                <span>Student Onboarding</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 transition-transform ${openSection === 'onboarding' ? 'rotate-180' : ''}`} />
+            </button>
+            {openSection === 'onboarding' && (
+              <div className="pl-9 pr-2 py-1 space-y-1">
+                <Link href="/onboarding?view=overview" className="block px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  Onboarding Overview
+                </Link>
+                <Link href="/onboarding?view=register&status=All" className="block px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  All Students
+                </Link>
+                <Link href="/onboarding?view=register&status=pending" className="block px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  Pending Onboardings
+                </Link>
+                <Link href="/onboarding?view=register&status=completed" className="block px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  Completed Onboardings
+                </Link>
+                <Link href="/onboarding?view=activities" className="block px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  Activity Tracker
+                </Link>
+                <div className="pt-1 mt-1 border-t border-slate-800/80">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Server Access
+                  </div>
+                  <Link href="/academics/sap-servers?status=Pending%20Allocation" className="block px-2.5 py-1 rounded-md text-xs text-slate-400 hover:text-white hover:bg-slate-800">
+                    Pending Activation
+                  </Link>
+                  <Link href="/academics/sap-servers?status=Active" className="block px-2.5 py-1 rounded-md text-xs text-slate-400 hover:text-white hover:bg-slate-800">
+                    Active Allocations
+                  </Link>
+                  <Link href="/onboarding?view=renewals" className="block px-2.5 py-1 rounded-md text-xs text-slate-400 hover:text-white hover:bg-slate-800">
+                    Server Renewals
+                  </Link>
+                  <Link href="/onboarding?view=renewals&filter=expiring_30d" className="block px-2.5 py-1 rounded-md text-xs text-slate-400 hover:text-white hover:bg-slate-800">
+                    Upcoming Expiries
+                  </Link>
+                  <Link href="/onboarding?view=renewals&filter=expired" className="block px-2.5 py-1 rounded-md text-xs text-slate-400 hover:text-white hover:bg-slate-800">
+                    Expired Servers
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {/* CRM Module (Sales, Admin, Super Admin) */}

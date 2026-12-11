@@ -1,6 +1,7 @@
 import { REVISED_SAP_SERVER_CATALOG } from '@/lib/utils/sap-server-catalog';
 import {
   UserProfile,
+  OnboardingNotificationRecord,
   Lead,
   Admission,
   Student,
@@ -137,6 +138,7 @@ class InstituteDataStore {
       this.studentPayments = [];
       this.studentFinancialLedgers = [];
       this.onboardingCases = [];
+      this.onboardingNotifications = [];
       this.doubts = [];
     }
   }
@@ -261,6 +263,9 @@ class InstituteDataStore {
         if (Array.isArray((snapshot as any).institutes) && (snapshot as any).institutes.length > 0) this.institutes = (snapshot as any).institutes;
         if (snapshot.onboardingCases?.length) this.onboardingCases = snapshot.onboardingCases;
         if (snapshot.onboardingAuditLogs?.length) this.onboardingAuditLogs = snapshot.onboardingAuditLogs;
+        if (Array.isArray((snapshot as any).onboardingNotifications)) {
+          this.onboardingNotifications = (snapshot as any).onboardingNotifications;
+        }
         if (Array.isArray((snapshot as any).moduleMockInterviews)) {
           this.moduleMockInterviews = (snapshot as any).moduleMockInterviews;
         }
@@ -3708,6 +3713,8 @@ class InstituteDataStore {
       updated_at: '2026-02-02T11:00:00Z',
     },
   ];
+
+  public onboardingNotifications: OnboardingNotificationRecord[] = [];
 
   public onboardingAuditLogs: OnboardingAuditEvent[] = [
     {

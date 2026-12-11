@@ -444,7 +444,9 @@ export async function createAdmissionWorkflow(
     if (!altValidation.isValid) {
       throw new Error(altValidation.error || 'Please enter a valid alternate mobile number.');
     }
-    normalizedAltPhone = altValidation.normalized || input.alternate_phone.trim();
+    normalizedAltPhone =
+      altValidation.e164 ||
+      (altValidation.normalized ? altValidation.normalized.replace(/\s+/g, '') : input.alternate_phone.trim());
   }
 
   // Validate Course

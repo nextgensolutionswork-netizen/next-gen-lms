@@ -1782,6 +1782,104 @@ export interface OnboardingAuditEvent {
   details: string;
 }
 
+export type EnterpriseOnboardingActivityKey =
+  | 'batch_assignment'
+  | 'welcome_notification'
+  | 'drive_lms_access'
+  | 'sap_server_access'
+  | 'class_consultant_assignment'
+  | 'whatsapp_community'
+  | 'whatsapp_batch_group';
+
+export type OnboardingActivityStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'completed'
+  | 'blocked'
+  | 'not_applicable';
+
+export type OnboardingNotificationDeliveryStatus =
+  | 'pending'
+  | 'queued'
+  | 'sent'
+  | 'delivered'
+  | 'failed';
+
+export interface OnboardingActivityRecord {
+  id: string;
+  case_id: string;
+  activity_key: EnterpriseOnboardingActivityKey;
+  title: string;
+  status: OnboardingActivityStatus;
+  assigned_staff_id?: string | null;
+  assigned_staff_name?: string | null;
+  created_at: string;
+  due_date?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  completed_by?: string | null;
+  completed_by_name?: string | null;
+  remarks?: string | null;
+  blocking_reason?: string | null;
+  evidence?: string | null;
+  metadata?: Record<string, unknown>;
+  last_updated_by?: string | null;
+  last_updated_at: string;
+}
+
+export interface OnboardingNotificationRecord {
+  id: string;
+  tenant_id?: string;
+  institute_id?: string | null;
+  case_id?: string | null;
+  student_id?: string | null;
+  notification_type: string;
+  channel: 'email' | 'whatsapp' | 'in_app';
+  recipient: string;
+  subject?: string;
+  status: OnboardingNotificationDeliveryStatus;
+  retry_count: number;
+  last_error?: string | null;
+  dedupe_key?: string;
+  sent_at?: string | null;
+  delivered_at?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SapRenewalRegisterRow {
+  allocation_id: string;
+  student_id: string;
+  student_name: string;
+  student_code: string;
+  course_name: string;
+  institute_id?: string | null;
+  institute_name: string;
+  server_type: string;
+  sap_system: string;
+  sap_user_id: string;
+  current_activation_date: string;
+  current_expiry_date: string;
+  remaining_days: number;
+  renewal_package: string;
+  renewal_amount: number;
+  payment_verification_status: 'Verified' | 'Pending Verification' | 'Not Requested';
+  renewal_date?: string | null;
+  previous_expiry_date?: string | null;
+  new_expiry_date?: string | null;
+  renewal_status:
+    | 'Active'
+    | 'Expiring Soon'
+    | 'Expired'
+    | 'Renewal Requested'
+    | 'Payment Pending'
+    | 'Renewal Pending Activation'
+    | 'Renewed';
+  renewed_by?: string | null;
+  renewal_count: number;
+}
+
 export interface OnboardingCase {
   tenant_id?: string;
   institute_id?: string | null;
@@ -1791,18 +1889,28 @@ export interface OnboardingCase {
   admission_id: string;
   admission_number: string;
   student_id: string;
+  lms_id?: string;
   student_name: string;
   student_email: string;
   student_phone: string;
   course_id: string;
   course_name: string;
+  training_type?: string;
+  admission_date?: string;
+  counsellor_id?: string;
+  counsellor_name?: string;
   batch_id?: string;
   batch_name?: string;
   trainer_id?: string;
   trainer_name?: string;
+  consultant_id?: string;
+  consultant_name?: string;
   assigned_staff_id?: string;
   assigned_staff_name?: string;
   assigned_at?: string;
+  sap_package?: string;
+  completion_percentage?: number;
+  activities?: OnboardingActivityRecord[];
   status: OnboardingStatus;
   blocked_reason?: string;
   checklist: Record<OnboardingChecklistKey, OnboardingChecklistItem>;

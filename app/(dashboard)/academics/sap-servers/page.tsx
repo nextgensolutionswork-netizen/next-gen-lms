@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -127,7 +128,7 @@ export default function SapServersPage() {
 
   const isStudent = role === 'student';
   const canManage = hasPermission('batches:write') || role === 'admin' || role === 'super_admin';
-  const canAllocateAndActivate = canManage || role === 'support';
+  const canAllocateAndActivate = canManage || role === 'support' || role === 'onboarding_team';
   const canResetPassword = canManage || role === 'support';
   const canRenewPaid = canManage || role === 'support' || role === 'accountant';
 
@@ -1364,27 +1365,15 @@ export default function SapServersPage() {
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Select Enrolled Student *
-            </label>
-            <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              disabled={eligibleStudents.length === 0}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              {eligibleStudents.length === 0 ? (
-                <option value="">-- No Enrolled Students --</option>
-              ) : (
-                eligibleStudents.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.full_name} ({s.student_code || s.admission_number} - {s.course_name || 'SAP Program'})
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
+          <StudentSearchSelect
+            label="Select Enrolled Student *"
+            students={eligibleStudents}
+            selectedId={selectedStudentId}
+            onChange={(id) => setSelectedStudentId(id)}
+            placeholder={eligibleStudents.length === 0 ? '-- No Enrolled Students --' : '-- Select Enrolled Student --'}
+            disabled={eligibleStudents.length === 0}
+            required
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

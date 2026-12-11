@@ -686,9 +686,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
+    if (!['super_admin', 'admin', 'support', 'onboarding_team'].includes(actor.role)) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only authorized SAP administrators or Academic Support can confirm SAP provisioning.' },
+        { success: false, error: 'Forbidden: Only authorized SAP administrators, Academic Support, or Onboarding Team can confirm SAP provisioning.' },
         { status: 403 }
       );
     }
@@ -778,6 +778,19 @@ export async function POST(request: NextRequest) {
       }
 
       const prevLocal = (store.sapAllocations || []).find((a) => a.id === allocationId);
+      if (prevLocal && !prevLocal.is_complimentary) {
+        const hasAppliedPayment = Array.isArray(prevLocal.applied_payment_ids) && prevLocal.applied_payment_ids.length > 0;
+        if (!hasAppliedPayment) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Forbidden: Paid SAP server activation requires a verified, accountant-approved Server Fee payment.',
+              correlationId,
+            },
+            { status: 403, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+      }
       const prevSnapshot = prevLocal
         ? {
             system_id: prevLocal.system_id,
@@ -929,6 +942,9 @@ export async function POST(request: NextRequest) {
           tenantId: updated.tenant_id || 'default',
           instituteId: updated.institute_id || null,
           newValue: {
+            allocation_id: updated.id,
+            student_id: updated.student_id,
+            admission_id: (updated as any).admission_id || updated.enrollment_id || null,
             system_id: updated.system_id,
             system_name: updated.system_name,
             server_type: updated.server_type || null,
@@ -936,11 +952,17 @@ export async function POST(request: NextRequest) {
             client_number: updated.client_number,
             sap_user_id: updated.sap_user_id,
             provisioning_reference: updated.provisioning_reference || null,
-            institute_id: updated.institute_id || null,
+            previous_status: prevSnapshot?.status || 'Pending Allocation',
+            new_status: updated.status,
             status: updated.status,
             provisioning_status: updated.provisioning_status,
+            activated_by: actor.id,
+            activated_by_role: actor.role,
+            activated_at: updated.activated_at || updated.updated_at,
             valid_from: updated.valid_from,
             valid_to: updated.valid_to,
+            tenant_id: updated.tenant_id || 'default',
+            institute_id: updated.institute_id || null,
             complimentary_consumed: updated.complimentary_consumed,
           },
         });

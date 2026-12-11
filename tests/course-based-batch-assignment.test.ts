@@ -73,7 +73,7 @@ describe('Course-Based Automatic Batch Assignment', () => {
     store.users = initialUsers;
   });
 
-  it('classifies Personal Training vs Normal Training courses and restricts Normal options to 6 timings', () => {
+  it('classifies Personal Training vs Normal Training courses and includes approved Normal timings with 2 PM', () => {
     expect(isPersonalTrainingCourse(ptMmCourse)).toBe(true);
     expect(isPersonalTrainingCourse(ptFicoCourse)).toBe(true);
     expect(isPersonalTrainingCourse({ course_name: 'SAP S/4HANA Finance (FICO)' })).toBe(false);
@@ -83,6 +83,7 @@ describe('Course-Based Automatic Batch Assignment', () => {
       '10 AM',
       '11 AM',
       '12 PM',
+      '2 PM',
       '3 PM',
       '4 PM',
     ]);

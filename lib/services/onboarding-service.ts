@@ -26,6 +26,7 @@ import {
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { emitSyncEvent } from './sync-events';
+import { hydrateEnterpriseOnboardingCase } from './onboarding-enterprise-service';
 
 export interface OnboardingFilters {
   search?: string;
@@ -327,17 +328,18 @@ function initializeOnboardingCase(
     updated_at: new Date().toISOString(),
   };
 
-  store.onboardingCases.unshift(newCase);
+  const hydratedCase = hydrateEnterpriseOnboardingCase(newCase);
+  store.onboardingCases.unshift(hydratedCase);
   store.persist();
 
   recordAuditEvent(
-    newCase.id,
+    hydratedCase.id,
     'CASE_INITIALIZED',
     actor,
-    `Onboarding case ${newCase.case_number} created from confirmed admission ${admission.admission_number}`
+    `Onboarding case ${hydratedCase.case_number} created from confirmed admission ${admission.admission_number}`
   );
 
-  return newCase;
+  return hydratedCase;
 }
 
 function resolveAndEnsureOnboardingCase(

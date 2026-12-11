@@ -78,15 +78,23 @@ export async function GET(request: NextRequest) {
         students = students.filter((s) => s.institute_id === instituteId);
       }
       if (search) {
-        students = students.filter(
-          (s) =>
+        students = students.filter((s) => {
+          const course = coursesById.get(s.course_id);
+          return (
             s.full_name?.toLowerCase().includes(search) ||
+            s.id?.toLowerCase().includes(search) ||
             s.student_code?.toLowerCase().includes(search) ||
             s.student_unique_id?.toLowerCase().includes(search) ||
             s.admission_number?.toLowerCase().includes(search) ||
+            s.admission_id?.toLowerCase().includes(search) ||
+            s.course_name?.toLowerCase().includes(search) ||
+            course?.course_name?.toLowerCase().includes(search) ||
+            course?.course_code?.toLowerCase().includes(search) ||
             s.email?.toLowerCase().includes(search) ||
-            (s.phone != null && String(s.phone).toLowerCase().includes(search))
-        );
+            (s.phone != null && String(s.phone).toLowerCase().includes(search)) ||
+            (s.alternate_phone != null && String(s.alternate_phone).toLowerCase().includes(search))
+          );
+        });
       }
 
       const totalItems = students.length;

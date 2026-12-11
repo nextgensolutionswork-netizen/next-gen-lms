@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FileUpload } from '@/components/ui/file-upload';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -1053,41 +1054,31 @@ export default function AssignmentsPage() {
               <Badge variant="outline">{currentStudent?.batch_name || 'Enrolled Batch'}</Badge>
             </div>
           ) : (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Select Student (Batch: {activeAssignment?.batch_name || 'All'}) *
-              </label>
-              <select
-                value={submitStudentId}
-                onChange={(e) => {
-                  const newId = e.target.value;
-                  setSubmitStudentId(newId);
-                  const existing = submissions.find(
-                    (s) => s.assignment_id === activeAssignment?.id && s.student_id === newId
-                  );
-                  if (existing) {
-                    setSubmissionText(existing.submission_text || '');
-                    setSubmissionFileUrl(existing.attachment_url || '');
-                  } else {
-                    setSubmissionText('');
-                    setSubmissionFileUrl('');
-                  }
-                }}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
-                required
-              >
-                <option value="">-- Select Enrolled Student --</option>
-                {(
-                  store.students.filter((s) => !activeAssignment?.batch_id || s.batch_id === activeAssignment.batch_id).length > 0
-                    ? store.students.filter((s) => !activeAssignment?.batch_id || s.batch_id === activeAssignment.batch_id)
-                    : store.students
-                ).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.full_name} ({s.student_code || s.id})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <StudentSearchSelect
+              label={`Select Student (Batch: ${activeAssignment?.batch_name || 'All'}) *`}
+              students={
+                store.students.filter((s) => !activeAssignment?.batch_id || s.batch_id === activeAssignment.batch_id).length > 0
+                  ? store.students.filter((s) => !activeAssignment?.batch_id || s.batch_id === activeAssignment.batch_id)
+                  : store.students
+              }
+              selectedId={submitStudentId}
+              serverFilters={activeAssignment?.batch_id ? { batch_id: activeAssignment.batch_id } : undefined}
+              onChange={(newId) => {
+                setSubmitStudentId(newId);
+                const existing = submissions.find(
+                  (s) => s.assignment_id === activeAssignment?.id && s.student_id === newId
+                );
+                if (existing) {
+                  setSubmissionText(existing.submission_text || '');
+                  setSubmissionFileUrl(existing.attachment_url || '');
+                } else {
+                  setSubmissionText('');
+                  setSubmissionFileUrl('');
+                }
+              }}
+              placeholder="-- Select Enrolled Student --"
+              required
+            />
           )}
 
           <div>

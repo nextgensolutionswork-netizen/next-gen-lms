@@ -109,7 +109,9 @@ export async function syncLinkedStudentContact(
       if (!altRes.isValid) {
         throw new StudentSyncError(400, altRes.error || 'Invalid alternate phone number.', 'INVALID_ALT_PHONE');
       }
-      normalizedAltPhone = altRes.normalized || updates.alternate_phone.trim();
+      normalizedAltPhone =
+        altRes.e164 ||
+        (altRes.normalized ? altRes.normalized.replace(/\s+/g, '') : updates.alternate_phone.trim());
     }
   }
 

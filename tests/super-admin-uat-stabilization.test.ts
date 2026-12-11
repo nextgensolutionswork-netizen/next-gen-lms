@@ -64,7 +64,11 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
     expect(dashSrc).toContain('abortControllerRef.current?.abort()');
 
     const appSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/accounts/approvals/page.tsx'), 'utf8');
-    expect(appSrc).toContain('Loading authoritative fee proposals and payment approvals...');
+    expect(appSrc).toContain('useState<boolean>(true)');
+    expect(appSrc).toContain('paymentWorkflowClient.refresh()');
+    expect(appSrc).toContain('animate-pulse');
+    expect(appSrc).toContain("isLoading ? 'Loading...'");
+    expect(appSrc).toContain("isLoading ? '—'");
 
     const feesSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/accounts/fees/page.tsx'), 'utf8');
     expect(feesSrc).toContain('flex-wrap items-center gap-2');

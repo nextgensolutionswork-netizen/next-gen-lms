@@ -16,6 +16,7 @@ export const NORMAL_BATCH_TIMING_OPTIONS: readonly BatchTimingOption[] = [
   { value: '10 AM', label: '10 AM (10:00 – 11:00)', startTime: '10:00', endTime: '11:00' },
   { value: '11 AM', label: '11 AM (11:00 – 12:00)', startTime: '11:00', endTime: '12:00' },
   { value: '12 PM', label: '12 PM (12:00 – 13:00)', startTime: '12:00', endTime: '13:00' },
+  { value: '2 PM', label: '2 PM (14:00 – 15:00)', startTime: '14:00', endTime: '15:00' },
   { value: '3 PM', label: '3 PM (15:00 – 16:00)', startTime: '15:00', endTime: '16:00' },
   { value: '4 PM', label: '4 PM (16:00 – 17:00)', startTime: '16:00', endTime: '17:00' },
 ] as const;
