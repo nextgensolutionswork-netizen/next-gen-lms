@@ -1147,3 +1147,335 @@ export async function runScheduledOnboardingReminders(
     isSchedulerRunning = false;
   }
 }
+
+export type HistoricalVerificationStatus =
+  | 'Not Verified'
+  | 'Verification In Progress'
+  | 'Verified'
+  | 'Missing Information'
+  | 'Action Required'
+  | 'Blocked'
+  | 'Not Applicable';
+
+export type HistoricalPriority = 'Critical' | 'High' | 'Normal' | 'Low';
+
+export interface HistoricalReconciliationRow {
+  student_id: string;
+  student_name: string;
+  lms_id: string;
+  admission_id: string;
+  admission_number: string;
+  admission_date: string;
+  mobile: string;
+  email: string;
+  institute_id: string;
+  institute_name: string;
+  course_id: string;
+  course_name: string;
+  training_type: string;
+  assigned_batch: string;
+  assigned_trainer: string;
+  assigned_consultant: string;
+  counsellor: string;
+  onboarding_owner: string;
+  onboarding_owner_id: string;
+  case_id: string;
+  case_status: string;
+  activities: Record<string, string>;
+  sap_ecc_status: string;
+  sap_s4_status: string;
+  verification_status: HistoricalVerificationStatus;
+  priority: HistoricalPriority;
+  pending_activities: number;
+  last_verified_date: string;
+  verified_by: string;
+  evidence: string;
+  remarks: string;
+}
+
+export interface ProposedCorrectionItem {
+  student_id: string;
+  student_name: string;
+  table_field: string;
+  existing_value: string;
+  proposed_value: string;
+  reason: string;
+  evidence: string;
+  approval_required: boolean;
+}
+
+export function getHistoricalStudentReconciliationRegister(actor: UserProfile) {
+  const tenant = tenantId(actor);
+  const casesByStudent = new Map<string, OnboardingCase>();
+  for (const raw of store.onboardingCases || []) {
+    if (!casesByStudent.has(raw.student_id)) {
+      casesByStudent.set(raw.student_id, hydrateEnterpriseOnboardingCase(raw));
+    }
+  }
+
+  const rows: HistoricalReconciliationRow[] = [];
+  const proposedCorrections: ProposedCorrectionItem[] = [];
+
+  for (const s of store.students || []) {
+    if (actor.role !== 'super_admin' && (s.tenant_id || 'default') !== tenant) continue;
+    if (!canActorAccessInstitute(actor, s.institute_id)) continue;
+
+    const c = casesByStudent.get(s.id);
+    if (c && !canAccessOnboardingCase(actor, c) && actor.role !== 'super_admin' && actor.role !== 'admin') {
+      continue;
+    }
+
+    const admission = store.admissions.find((a) => a.id === (c?.admission_id || s.admission_id));
+    const sapAllocs = getStudentSapAllocations(s.id);
+    const eccAlloc = sapAllocs.find((a) => a.server_type !== 'SAP_S4HANA');
+    const s4Alloc = sapAllocs.find((a) => a.server_type === 'SAP_S4HANA');
+
+    const actMap: Record<string, string> = {};
+    let pendingActivities = 0;
+    for (const def of ENTERPRISE_ACTIVITY_DEFINITIONS) {
+      const st = c?.activities?.find((a) => a.activity_key === def.key)?.status || 'pending';
+      actMap[def.key] = st;
+      if (st !== 'completed' && st !== 'not_applicable') pendingActivities += 1;
+    }
+
+    const meta = ((c as unknown as { historical_verification?: Record<string, unknown> } | undefined)?.historical_verification || {}) as Record<string, unknown>;
+    const defaultVerStatus: HistoricalVerificationStatus =
+      !c || !s.batch_id || !c.consultant_id ? 'Missing Information' : c.status === 'blocked' ? 'Blocked' : 'Not Verified';
+    const verificationStatus = (meta.verification_status as HistoricalVerificationStatus) || defaultVerStatus;
+
+    const defaultPriority: HistoricalPriority =
+      c?.status === 'blocked' || (sapAllocs.some((a) => a.status === 'Expired'))
+        ? 'Critical'
+        : !s.batch_id || !c?.consultant_id
+          ? 'High'
+          : pendingActivities > 0
+            ? 'Normal'
+            : 'Low';
+    const priority = (meta.priority as HistoricalPriority) || defaultPriority;
+
+    const course = store.courses.find((crs) => crs.id === s.course_id);
+    const ptCourse = isPersonalTrainingCourse(course || { course_name: s.course_name });
+    rows.push({
+      student_id: s.id,
+      student_name: s.full_name,
+      lms_id: s.student_unique_id || s.student_code || '',
+      admission_id: admission?.id || s.admission_id || '',
+      admission_number: s.admission_number || admission?.admission_number || '',
+      admission_date: c?.admission_date || admission?.admission_date || s.created_at || '',
+      mobile: s.phone || '',
+      email: s.email || '',
+      institute_id: s.institute_id || 'default',
+      institute_name: c?.institute_name || s.institute_name || 'Main Institute',
+      course_id: s.course_id || '',
+      course_name: s.course_name || '',
+      training_type: c?.training_type || (ptCourse ? 'Personal Training' : 'Normal Training'),
+      assigned_batch: c?.batch_name || s.batch_name || '',
+      assigned_trainer: c?.trainer_name || '',
+      assigned_consultant: c?.consultant_name || (s as unknown as { consultant_name?: string }).consultant_name || '',
+      counsellor: c?.counsellor_name || admission?.counsellor_name || '',
+      onboarding_owner: c?.assigned_staff_name || '',
+      onboarding_owner_id: c?.assigned_staff_id || '',
+      case_id: c?.id || '',
+      case_status: c?.status || 'missing_case',
+      activities: actMap,
+      sap_ecc_status: eccAlloc ? `${eccAlloc.status} (${eccAlloc.sap_user_id && eccAlloc.status !== 'Pending Allocation' ? eccAlloc.sap_user_id : 'PENDING'})` : 'Not Allocated',
+      sap_s4_status: s4Alloc ? `${s4Alloc.status} (${s4Alloc.sap_user_id && s4Alloc.status !== 'Pending Allocation' ? s4Alloc.sap_user_id : 'PENDING'})` : 'Not Allocated',
+      verification_status: verificationStatus,
+      priority,
+      pending_activities: pendingActivities,
+      last_verified_date: String(meta.verified_at || ''),
+      verified_by: String(meta.verified_by_name || ''),
+      evidence: String(meta.evidence || ''),
+      remarks: String(meta.remarks || ''),
+    });
+
+    if (!c) {
+      proposedCorrections.push({
+        student_id: s.id,
+        student_name: s.full_name,
+        table_field: 'onboarding_cases (missing case)',
+        existing_value: 'None',
+        proposed_value: 'Create idempotent onboarding_case',
+        reason: 'Enrolled student missing onboarding case',
+        evidence: `Admission ${s.admission_number}`,
+        approval_required: true,
+      });
+    }
+    if (!s.batch_id && ptCourse) {
+      const ptBatch = resolvePersonalTrainingBatchForCourse(store.batches || [], s.course_id, s.institute_id);
+      if (ptBatch) {
+        proposedCorrections.push({
+          student_id: s.id,
+          student_name: s.full_name,
+          table_field: 'students.batch_id',
+          existing_value: 'Unassigned',
+          proposed_value: `${ptBatch.batch_name} (${ptBatch.id})`,
+          reason: 'Personal Training course eligible for PT Default batch',
+          evidence: `Course ${s.course_name}`,
+          approval_required: true,
+        });
+      }
+    }
+  }
+
+  const kpis = {
+    totalStudents: rows.length,
+    requiringReconciliation: rows.filter((r) => r.verification_status !== 'Verified' && r.verification_status !== 'Not Applicable').length,
+    verificationCompleted: rows.filter((r) => r.verification_status === 'Verified').length,
+    verificationPending: rows.filter((r) => r.verification_status === 'Not Verified' || r.verification_status === 'Verification In Progress').length,
+    missingInformation: rows.filter((r) => r.verification_status === 'Missing Information').length,
+    actionRequired: rows.filter((r) => r.verification_status === 'Action Required').length,
+    unassignedStudents: rows.filter((r) => !r.onboarding_owner_id).length,
+    batchPending: rows.filter((r) => !r.assigned_batch).length,
+    consultantPending: rows.filter((r) => !r.assigned_consultant).length,
+    sapVerificationPending: rows.filter((r) => r.activities.sap_server_access !== 'completed').length,
+    fullyCompletedOnboarding: rows.filter((r) => r.case_status === 'completed').length,
+  };
+
+  const empMap = new Map<string, { staffId: string; staffName: string; assigned: number; verified: number; pending: number; blocked: number; completedOnboarding: number; pendingSap: number }>();
+  for (const r of rows) {
+    const sid = r.onboarding_owner_id || 'unassigned';
+    const sname = r.onboarding_owner || 'Unassigned';
+    const cur = empMap.get(sid) || { staffId: sid, staffName: sname, assigned: 0, verified: 0, pending: 0, blocked: 0, completedOnboarding: 0, pendingSap: 0 };
+    cur.assigned += 1;
+    if (r.verification_status === 'Verified') cur.verified += 1;
+    else cur.pending += 1;
+    if (r.verification_status === 'Blocked' || r.case_status === 'blocked') cur.blocked += 1;
+    if (r.case_status === 'completed') cur.completedOnboarding += 1;
+    if (r.activities.sap_server_access !== 'completed') cur.pendingSap += 1;
+    empMap.set(sid, cur);
+  }
+
+  return {
+    rows,
+    kpis,
+    employeeProductivity: Array.from(empMap.values()),
+    proposedCorrections,
+  };
+}
+
+export async function updateHistoricalVerification(
+  input: {
+    caseId: string;
+    verification_status: HistoricalVerificationStatus;
+    priority?: HistoricalPriority;
+    priority_reason?: string;
+    evidence?: string;
+    previous_value?: string;
+    proposed_value?: string;
+    remarks?: string;
+  },
+  actor: UserProfile
+): Promise<OnboardingCase> {
+  const idx = store.onboardingCases.findIndex((c) => c.id === input.caseId);
+  if (idx === -1) throw new Error(`Onboarding case "${input.caseId}" not found.`);
+  const raw = store.onboardingCases[idx];
+  assertSameTenant(actor, raw);
+  if (!canAccessOnboardingCase(actor, raw)) throw new Error('Forbidden: Access denied to this onboarding case.');
+  if (!canActorAccessInstitute(actor, raw.institute_id)) throw new Error('Forbidden: Cross-institute verification denied.');
+
+  const prevMeta = ((raw as unknown as { historical_verification?: Record<string, unknown> }).historical_verification || {}) as Record<string, unknown>;
+  if (input.priority && prevMeta.priority && input.priority !== prevMeta.priority && !input.priority_reason?.trim()) {
+    throw new Error('Mandatory reason is required when manually changing priority.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextMeta = {
+    ...prevMeta,
+    verification_status: input.verification_status,
+    priority: input.priority || prevMeta.priority || 'Normal',
+    priority_reason: input.priority_reason || prevMeta.priority_reason || '',
+    verified_by: actor.id,
+    verified_by_name: actor.full_name,
+    verified_at: nowIso,
+    evidence: input.evidence ?? prevMeta.evidence ?? '',
+    previous_value: input.previous_value ?? prevMeta.previous_value ?? '',
+    proposed_value: input.proposed_value ?? prevMeta.proposed_value ?? '',
+    remarks: input.remarks ?? prevMeta.remarks ?? '',
+  };
+  // Verification alone never automatically marks onboarding activities completed
+  const updated = {
+    ...raw,
+    historical_verification: nextMeta,
+    updated_at: nowIso,
+  } as OnboardingCase & { historical_verification: Record<string, unknown> };
+  store.onboardingCases[idx] = updated;
+  store.onboardingAuditLogs.unshift({
+    tenant_id: tenantId(actor),
+    id: `onb-ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    case_id: raw.id,
+    timestamp: nowIso,
+    action: 'HISTORICAL_VERIFICATION_UPDATED',
+    actor_id: actor.id,
+    actor_name: actor.full_name,
+    actor_role: actor.role,
+    details: `Verification: ${input.verification_status} · Priority: ${nextMeta.priority}${input.remarks ? ` (${input.remarks})` : ''}`,
+  });
+  store.persistSync();
+
+  await recordAuditLog({
+    user_id: actor.id,
+    user_name: actor.full_name,
+    user_role: actor.role,
+    tenant_id: tenantId(actor),
+    action: 'HISTORICAL_VERIFICATION_UPDATED',
+    module: 'ONBOARDING',
+    record_id: raw.id,
+    old_value: prevMeta,
+    new_value: { ...nextMeta, institute_id: raw.institute_id || null },
+  });
+
+  return hydrateEnterpriseOnboardingCase(updated);
+}
+
+export async function bulkAssignHistoricalOnboarding(
+  input: { caseIds: string[]; assignedStaffId: string },
+  actor: UserProfile
+): Promise<{ updatedCount: number }> {
+  const assignee = store.users.find((u) => u.id === input.assignedStaffId && u.is_active !== false);
+  if (!assignee || !['onboarding_team', 'admin', 'super_admin'].includes(assignee.role)) {
+    throw new Error('Selected onboarding employee is invalid or inactive.');
+  }
+
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  for (const caseId of input.caseIds) {
+    const idx = store.onboardingCases.findIndex((c) => c.id === caseId);
+    if (idx === -1) continue;
+    const raw = store.onboardingCases[idx];
+    assertSameTenant(actor, raw);
+    if (!canActorAccessInstitute(actor, raw.institute_id)) {
+      throw new Error('Forbidden: Cross-institute assignment denied.');
+    }
+    if (!canActorAccessInstitute(assignee, raw.institute_id)) {
+      throw new Error(`Employee ${assignee.full_name} is not authorized for ${raw.institute_name || 'this institute'}.`);
+    }
+
+    // Bulk assignment assigns responsibility only; never marks activities completed
+    store.onboardingCases[idx] = {
+      ...raw,
+      assigned_staff_id: assignee.id,
+      assigned_staff_name: assignee.full_name,
+      assigned_at: raw.assigned_at || nowIso,
+      updated_at: nowIso,
+    };
+    updatedCount += 1;
+  }
+
+  if (updatedCount > 0) {
+    store.persistSync();
+    await recordAuditLog({
+      user_id: actor.id,
+      user_name: actor.full_name,
+      user_role: actor.role,
+      tenant_id: tenantId(actor),
+      action: 'HISTORICAL_BULK_ASSIGNED',
+      module: 'ONBOARDING',
+      record_id: input.assignedStaffId,
+      new_value: { assigned_staff_id: assignee.id, assigned_staff_name: assignee.full_name, count: updatedCount },
+    });
+  }
+
+  return { updatedCount };
+}

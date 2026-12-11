@@ -72,6 +72,74 @@ interface EnterpriseDashboardPayload {
     course_name: string;
     proposed_activities: Record<string, string>;
   }>;
+  historicalReconciliation?: {
+    rows: Array<{
+      student_id: string;
+      student_name: string;
+      lms_id: string;
+      admission_id: string;
+      admission_number: string;
+      admission_date: string;
+      mobile: string;
+      email: string;
+      institute_id: string;
+      institute_name: string;
+      course_id: string;
+      course_name: string;
+      training_type: string;
+      assigned_batch: string;
+      assigned_trainer: string;
+      assigned_consultant: string;
+      counsellor: string;
+      onboarding_owner: string;
+      onboarding_owner_id: string;
+      case_id: string;
+      case_status: string;
+      activities: Record<string, string>;
+      sap_ecc_status: string;
+      sap_s4_status: string;
+      verification_status: string;
+      priority: string;
+      pending_activities: number;
+      last_verified_date: string;
+      verified_by: string;
+      evidence: string;
+      remarks: string;
+    }>;
+    kpis: {
+      totalStudents: number;
+      requiringReconciliation: number;
+      verificationCompleted: number;
+      verificationPending: number;
+      missingInformation: number;
+      actionRequired: number;
+      unassignedStudents: number;
+      batchPending: number;
+      consultantPending: number;
+      sapVerificationPending: number;
+      fullyCompletedOnboarding: number;
+    };
+    employeeProductivity: Array<{
+      staffId: string;
+      staffName: string;
+      assigned: number;
+      verified: number;
+      pending: number;
+      blocked: number;
+      completedOnboarding: number;
+      pendingSap: number;
+    }>;
+    proposedCorrections: Array<{
+      student_id: string;
+      student_name: string;
+      table_field: string;
+      existing_value: string;
+      proposed_value: string;
+      reason: string;
+      evidence: string;
+      approval_required: boolean;
+    }>;
+  };
   notifications: OnboardingNotificationRecord[];
   filtersMeta?: {
     institutes: Array<{ id: string; name: string }>;
@@ -116,6 +184,18 @@ export function EnterpriseOnboardingWorkspace() {
   // Renewal filter
   const [renewalFilter, setRenewalFilter] = React.useState('all');
   const [dispatchingReminders, setDispatchingReminders] = React.useState(false);
+
+  // Historical Reconciliation state
+  const [histVerFilter, setHistVerFilter] = React.useState('All');
+  const [histSelectedCaseIds, setHistSelectedCaseIds] = React.useState<string[]>([]);
+  const [histBulkStaffId, setHistBulkStaffId] = React.useState('');
+  const [histBusy, setHistBusy] = React.useState(false);
+  const [histVerifyCaseId, setHistVerifyCaseId] = React.useState<string | null>(null);
+  const [histVerifyStatus, setHistVerifyStatus] = React.useState('Verified');
+  const [histPriority, setHistPriority] = React.useState('Normal');
+  const [histPriorityReason, setHistPriorityReason] = React.useState('');
+  const [histEvidence, setHistEvidence] = React.useState('');
+  const [histRemarks, setHistRemarks] = React.useState('');
 
   const registerPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'reg_' });
   const renewalPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'ren_' });
@@ -1240,36 +1320,352 @@ export function EnterpriseOnboardingWorkspace() {
         </Card>
       )}
 
-      {/* Historical Student Reconciliation Report (Read-only) */}
-      {view === 'reconciliation' && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-bold flex items-center gap-1.5">
-              <ShieldAlert className="h-4 w-4 text-amber-600" /> Historical Student Reconciliation (Read-Only)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs space-y-2">
-            {data?.reconciliation.length === 0 ? (
-              <p className="text-emerald-700 flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4" /> All visible enrolled students have onboarding cases.
-              </p>
-            ) : (
-              data?.reconciliation.map((item) => (
-                <div key={item.student_id} className="p-3 border border-slate-200 rounded-lg space-y-1">
-                  <div className="font-semibold text-slate-900">
-                    {item.student_name} ({item.student_code}) · {item.course_name}
-                  </div>
-                  <div className="text-slate-600">
-                    Batch: {item.proposed_activities.batch_assignment} · SAP:{' '}
-                    {item.proposed_activities.sap_server_access} · Consultant:{' '}
-                    {item.proposed_activities.class_consultant_assignment}
-                  </div>
-                </div>
-              ))
+      {/* Historical Student Reconciliation Register, Employee Productivity & Proposed Corrections */}
+      {view === 'reconciliation' && (() => {
+        const hist = data?.historicalReconciliation;
+        const histRows = (hist?.rows || []).filter((r) => {
+          if (histVerFilter === 'All') return true;
+          if (histVerFilter === 'unassigned') return !r.onboarding_owner_id;
+          if (histVerFilter === 'batch_pending') return !r.assigned_batch;
+          if (histVerFilter === 'consultant_pending') return !r.assigned_consultant;
+          if (histVerFilter === 'sap_pending') return r.activities.sap_server_access !== 'completed';
+          if (histVerFilter === 'completed_onboarding') return r.case_status === 'completed';
+          return r.verification_status === histVerFilter;
+        });
+
+        const handleBulkAssignHistorical = async () => {
+          if (!histBulkStaffId || histSelectedCaseIds.length === 0) return;
+          setHistBusy(true);
+          setError(null);
+          try {
+            const res = await fetch('/api/onboarding/enterprise', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'bulk_assign_historical',
+                caseIds: histSelectedCaseIds,
+                assignedStaffId: histBulkStaffId,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.success) throw new Error(json.error || 'Bulk assignment failed.');
+            setHistSelectedCaseIds([]);
+            await loadEnterpriseData(renewalFilter);
+          } catch (err: any) {
+            setError(err?.message || 'Bulk assignment failed.');
+          } finally {
+            setHistBusy(false);
+          }
+        };
+
+        const handleSaveHistoricalVerification = async () => {
+          if (!histVerifyCaseId) return;
+          setHistBusy(true);
+          setError(null);
+          try {
+            const res = await fetch('/api/onboarding/enterprise', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'update_historical_verification',
+                caseId: histVerifyCaseId,
+                verification_status: histVerifyStatus,
+                priority: histPriority,
+                priority_reason: histPriorityReason || undefined,
+                evidence: histEvidence || undefined,
+                remarks: histRemarks || undefined,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.success) throw new Error(json.error || 'Verification update failed.');
+            setHistVerifyCaseId(null);
+            await loadEnterpriseData(renewalFilter);
+          } catch (err: any) {
+            setError(err?.message || 'Verification update failed.');
+          } finally {
+            setHistBusy(false);
+          }
+        };
+
+        const exportHistoricalCsv = () => {
+          const headers = [
+            'Student Name',
+            'LMS ID',
+            'Admission #',
+            'Admission Date',
+            'Institute',
+            'Course',
+            'Batch',
+            'Consultant',
+            'Counsellor',
+            'Onboarding Owner',
+            'SAP ECC',
+            'SAP S/4HANA',
+            'Verification Status',
+            'Priority',
+            'Pending Activities',
+            'Last Verified',
+            'Remarks',
+          ];
+          const csvRows = histRows.map((r) => [
+            r.student_name,
+            r.lms_id,
+            r.admission_number,
+            r.admission_date,
+            r.institute_name,
+            r.course_name,
+            r.assigned_batch || 'Unassigned',
+            r.assigned_consultant || 'Unassigned',
+            r.counsellor || '',
+            r.onboarding_owner || 'Unassigned',
+            r.sap_ecc_status,
+            r.sap_s4_status,
+            r.verification_status,
+            r.priority,
+            String(r.pending_activities),
+            r.last_verified_date,
+            r.remarks,
+          ]);
+          const csv = [headers, ...csvRows]
+            .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+            .join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `historical-student-reconciliation-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
+          <div className="space-y-4">
+            {hist?.kpis && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                {[
+                  { label: 'Total Existing Students', val: hist.kpis.totalStudents, filter: 'All' },
+                  { label: 'Verification Completed', val: hist.kpis.verificationCompleted, filter: 'Verified' },
+                  { label: 'Verification Pending', val: hist.kpis.verificationPending, filter: 'Not Verified' },
+                  { label: 'Missing Information', val: hist.kpis.missingInformation, filter: 'Missing Information' },
+                  { label: 'Action Required', val: hist.kpis.actionRequired, filter: 'Action Required' },
+                  { label: 'Unassigned Students', val: hist.kpis.unassignedStudents, filter: 'unassigned' },
+                  { label: 'Batch Pending', val: hist.kpis.batchPending, filter: 'batch_pending' },
+                  { label: 'Consultant Pending', val: hist.kpis.consultantPending, filter: 'consultant_pending' },
+                  { label: 'SAP Verification Pending', val: hist.kpis.sapVerificationPending, filter: 'sap_pending' },
+                  { label: 'Fully Completed Onboarding', val: hist.kpis.fullyCompletedOnboarding, filter: 'completed_onboarding' },
+                ].map((k) => (
+                  <button
+                    key={k.label}
+                    type="button"
+                    onClick={() => setHistVerFilter(k.filter)}
+                    className={`text-left p-2.5 rounded-lg border transition-colors ${
+                      histVerFilter === k.filter ? 'border-[#0A6ED1] bg-blue-50/50' : 'border-slate-200 bg-white hover:border-[#0A6ED1]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-semibold text-slate-500">{k.label}</div>
+                    <div className="text-lg font-bold text-slate-900 mt-0.5">{k.val}</div>
+                  </button>
+                ))}
+              </div>
             )}
-          </CardContent>
-        </Card>
-      )}
+
+            <Card>
+              <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-bold flex items-center gap-1.5">
+                  <ShieldAlert className="h-4 w-4 text-amber-600" /> Historical Student Reconciliation Register ({histRows.length})
+                </CardTitle>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <select
+                    aria-label="Bulk assign onboarding employee"
+                    value={histBulkStaffId}
+                    onChange={(e) => setHistBulkStaffId(e.target.value)}
+                    className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                  >
+                    <option value="">Assign Selected ({histSelectedCaseIds.length}) To...</option>
+                    {data?.filtersMeta?.onboardingStaff.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={histBusy || !histBulkStaffId || histSelectedCaseIds.length === 0}
+                    onClick={() => void handleBulkAssignHistorical()}
+                  >
+                    Assign Owner
+                  </Button>
+                  <Button type="button" size="sm" variant="sap" onClick={exportHistoricalCsv}>
+                    <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                      <tr>
+                        <th className="p-2">Sel</th>
+                        <th className="p-2">Student / LMS ID</th>
+                        <th className="p-2">Course &amp; Batch</th>
+                        <th className="p-2">Consultant / Owner</th>
+                        <th className="p-2">SAP ECC / S4</th>
+                        <th className="p-2">Pending</th>
+                        <th className="p-2">Verification Status</th>
+                        <th className="p-2">Priority</th>
+                        <th className="p-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {histRows.slice(0, 50).map((r) => (
+                        <tr key={r.student_id} className="hover:bg-slate-50/70">
+                          <td className="p-2">
+                            {r.case_id && (
+                              <input
+                                type="checkbox"
+                                checked={histSelectedCaseIds.includes(r.case_id)}
+                                onChange={(e) =>
+                                  setHistSelectedCaseIds((prev) =>
+                                    e.target.checked ? [...prev, r.case_id] : prev.filter((id) => id !== r.case_id)
+                                  )
+                                }
+                              />
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <div className="font-semibold text-slate-900">{r.student_name}</div>
+                            <div className="text-[10px] text-slate-500">{r.lms_id || r.admission_number}</div>
+                          </td>
+                          <td className="p-2">
+                            <div>{r.course_name}</div>
+                            <div className="text-[10px] text-slate-500">{r.assigned_batch || 'No Batch'}</div>
+                          </td>
+                          <td className="p-2">
+                            <div>{r.assigned_consultant || 'No Consultant'}</div>
+                            <div className="text-[10px] text-slate-500">Owner: {r.onboarding_owner || 'Unassigned'}</div>
+                          </td>
+                          <td className="p-2 text-[11px]">
+                            <div>ECC: {r.sap_ecc_status}</div>
+                            <div>S/4: {r.sap_s4_status}</div>
+                          </td>
+                          <td className="p-2 font-semibold">{r.pending_activities} / 7</td>
+                          <td className="p-2">
+                            <Badge variant="outline">{r.verification_status}</Badge>
+                          </td>
+                          <td className="p-2 font-semibold">{r.priority}</td>
+                          <td className="p-2 text-right whitespace-nowrap space-x-1">
+                            {r.case_id && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-[11px] px-2"
+                                  onClick={() => {
+                                    setHistVerifyCaseId(r.case_id);
+                                    setHistVerifyStatus(r.verification_status);
+                                    setHistPriority(r.priority);
+                                    setHistPriorityReason('');
+                                    setHistEvidence(r.evidence);
+                                    setHistRemarks(r.remarks);
+                                  }}
+                                >
+                                  Verify
+                                </Button>
+                                <Link href={`/onboarding/${r.case_id}`}>
+                                  <Button type="button" size="sm" variant="ghost" className="h-7 text-[11px] px-2">
+                                    Open
+                                  </Button>
+                                </Link>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {histVerifyCaseId && (
+                  <div className="p-3 border border-[#0A6ED1] rounded-lg bg-blue-50/30 space-y-2">
+                    <div className="font-bold text-slate-800">Update Historical Verification Status (Does Not Auto-Complete Activities)</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        aria-label="Verification status"
+                        value={histVerifyStatus}
+                        onChange={(e) => setHistVerifyStatus(e.target.value)}
+                        className="h-8 border border-slate-300 rounded px-2 bg-white text-xs"
+                      >
+                        <option value="Not Verified">Not Verified</option>
+                        <option value="Verification In Progress">Verification In Progress</option>
+                        <option value="Verified">Verified</option>
+                        <option value="Missing Information">Missing Information</option>
+                        <option value="Action Required">Action Required</option>
+                        <option value="Blocked">Blocked</option>
+                        <option value="Not Applicable">Not Applicable</option>
+                      </select>
+                      <select
+                        aria-label="Priority"
+                        value={histPriority}
+                        onChange={(e) => setHistPriority(e.target.value)}
+                        className="h-8 border border-slate-300 rounded px-2 bg-white text-xs"
+                      >
+                        <option value="Critical">Priority: Critical</option>
+                        <option value="High">Priority: High</option>
+                        <option value="Normal">Priority: Normal</option>
+                        <option value="Low">Priority: Low</option>
+                      </select>
+                      <Input
+                        placeholder="Mandatory reason if changing priority..."
+                        value={histPriorityReason}
+                        onChange={(e) => setHistPriorityReason(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Input
+                        placeholder="Supporting evidence..."
+                        value={histEvidence}
+                        onChange={(e) => setHistEvidence(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                      <Input
+                        placeholder="Verification remarks..."
+                        value={histRemarks}
+                        onChange={(e) => setHistRemarks(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" size="sm" variant="sap" disabled={histBusy} onClick={() => void handleSaveHistoricalVerification()}>
+                        Save Verification
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setHistVerifyCaseId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {hist && hist.proposedCorrections.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    <div className="font-bold text-slate-700 uppercase text-[10px]">
+                      Proposed Data Correction Plan ({hist.proposedCorrections.length} — Explicit Approval Required)
+                    </div>
+                    {hist.proposedCorrections.slice(0, 10).map((pc, idx) => (
+                      <div key={`${pc.student_id}-${idx}`} className="p-2 border border-amber-200 bg-amber-50/40 rounded text-[11px]">
+                        <strong>{pc.student_name}</strong> · {pc.table_field}: {pc.existing_value} → <strong>{pc.proposed_value}</strong> ({pc.reason})
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        );
+      })()}
     </div>
   );
 }

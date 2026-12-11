@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import {
+  bulkAssignHistoricalOnboarding,
   dispatchOnboardingAndServerReminders,
   getEnterpriseDashboardData,
+  getHistoricalStudentReconciliationRegister,
   getHistoricalStudentReconciliationReport,
   getHistoricalStudentReconciliationSummary,
   getServerRenewalRegister,
@@ -12,6 +14,7 @@ import {
   sendEnterpriseWelcomeKit,
   suggestWhatsAppBatchGroup,
   updateEnterpriseActivity,
+  updateHistoricalVerification,
 } from '@/lib/services/onboarding-enterprise-service';
 import { store } from '@/lib/services/data-store';
 import { canAccessCourse, canAccessOnboardingCase, canActorAccessInstitute } from '@/lib/auth/rbac';
@@ -67,10 +70,38 @@ const dispatchRemindersSchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
+const updateHistoricalVerificationSchema = z.object({
+  action: z.literal('update_historical_verification'),
+  caseId: z.string().min(1),
+  verification_status: z.enum([
+    'Not Verified',
+    'Verification In Progress',
+    'Verified',
+    'Missing Information',
+    'Action Required',
+    'Blocked',
+    'Not Applicable',
+  ]),
+  priority: z.enum(['Critical', 'High', 'Normal', 'Low']).optional(),
+  priority_reason: z.string().max(500).optional(),
+  evidence: z.string().max(500).optional(),
+  previous_value: z.string().max(500).optional(),
+  proposed_value: z.string().max(500).optional(),
+  remarks: z.string().max(1000).optional(),
+});
+
+const bulkAssignHistoricalSchema = z.object({
+  action: z.literal('bulk_assign_historical'),
+  caseIds: z.array(z.string().min(1)).min(1),
+  assignedStaffId: z.string().min(1),
+});
+
 const postSchema = z.discriminatedUnion('action', [
   updateActivitySchema,
   sendWelcomeSchema,
   dispatchRemindersSchema,
+  updateHistoricalVerificationSchema,
+  bulkAssignHistoricalSchema,
 ]);
 
 export async function GET(request: NextRequest) {
@@ -163,6 +194,7 @@ export async function GET(request: NextRequest) {
         const renewals = getServerRenewalRegister(user, renewalFilter);
         const reconciliation = getHistoricalStudentReconciliationReport(user);
         const reconciliationSummary = getHistoricalStudentReconciliationSummary(user);
+        const historicalReconciliation = getHistoricalStudentReconciliationRegister(user);
         const notifications = (store.onboardingNotifications || []).slice(0, 50);
 
         return NextResponse.json({
@@ -171,6 +203,7 @@ export async function GET(request: NextRequest) {
           renewals,
           reconciliation,
           reconciliationSummary,
+          historicalReconciliation,
           notifications,
           filtersMeta: {
             institutes: (store.institutes || []).map((i) => ({ id: i.id, name: i.name })),
@@ -258,6 +291,16 @@ export async function POST(request: NextRequest) {
             ? { error: result.notification.last_error || 'Failed to deliver welcome kit.' }
             : {}),
         });
+      }
+
+      if (parsed.data.action === 'update_historical_verification') {
+        const updated = await updateHistoricalVerification(parsed.data, user);
+        return NextResponse.json({ success: true, case: updated });
+      }
+
+      if (parsed.data.action === 'bulk_assign_historical') {
+        const result = await bulkAssignHistoricalOnboarding(parsed.data, user);
+        return NextResponse.json({ success: true, ...result });
       }
 
       const reminders = dispatchOnboardingAndServerReminders(user, {
