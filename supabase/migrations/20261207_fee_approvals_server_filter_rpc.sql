@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS idx_payments_tenant_verification_date
   ON public.payments (tenant_id, verification_status, payment_date DESC);
 
 CREATE INDEX IF NOT EXISTS idx_payments_tenant_amount
-  ON public.payments (tenant_id, amount_paid);
+  ON public.payments (tenant_id, amount);
 
 CREATE OR REPLACE FUNCTION public.query_fee_approval_payments(
   p_tenant text,
@@ -55,7 +55,7 @@ BEGIN
       COALESCE(p.external_payment_id, p.id::text) AS id,
       p.fee_account_id AS fee_id,
       p.student_id::text AS student_id,
-      COALESCE(s.full_name, adm.full_name, 'Student') AS student_name,
+      COALESCE(s.full_name, adm.student_name, 'Student') AS student_name,
       COALESCE(adm.admission_number, s.admission_number, '') AS admission_number,
       COALESCE(s.student_unique_id, adm.student_unique_id, '') AS student_unique_id,
       COALESCE(s.student_code, '') AS student_code,
@@ -64,12 +64,12 @@ BEGIN
       COALESCE(adm.counsellor_name, prof.full_name, 'Unassigned') AS counsellor_name,
       COALESCE(adm.institute_id, s.institute_id, '') AS institute_id,
       COALESCE(adm.institute_name, s.institute_name, '') AS institute_name,
-      p.amount_paid,
+      p.amount AS amount_paid,
       p.payment_date::text AS payment_date,
       p.payment_mode,
       p.transaction_reference,
       p.receipt_number,
-      p.notes,
+      p.remarks AS notes,
       p.collected_by::text AS recorded_by,
       COALESCE(rec_prof.full_name, 'Staff') AS recorded_by_name,
       p.verification_status,
@@ -127,7 +127,9 @@ BEGIN
         OR e.student_name ILIKE '%' || v_global_q || '%'
         OR e.admission_number ILIKE '%' || v_global_q || '%'
         OR e.student_unique_id ILIKE '%' || v_global_q || '%'
+        OR e.student_code ILIKE '%' || v_global_q || '%'
         OR e.student_phone ILIKE '%' || v_global_q || '%'
+        OR COALESCE(e.receipt_number, '') ILIKE '%' || v_global_q || '%'
         OR COALESCE(e.transaction_reference, '') ILIKE '%' || v_global_q || '%'
         OR e.counsellor_name ILIKE '%' || v_global_q || '%'
         OR e.effective_account_holder ILIKE '%' || v_global_q || '%'

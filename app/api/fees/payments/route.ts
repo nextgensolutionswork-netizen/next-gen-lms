@@ -44,6 +44,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const details = z.object({
   amount_paid: z.number().finite().positive(),
+  charges: z.number().finite().nonnegative().optional(),
   payment_mode: z.enum(['Cash', 'UPI', 'Card', 'Other', 'Payment Gateway', 'Credit Card', 'Debit Card', 'Net Banking', 'Bank Transfer', 'Cheque']),
   payment_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v, 'Invalid payment date'),
   next_due_date: z.string().trim().max(40).nullable().optional(),

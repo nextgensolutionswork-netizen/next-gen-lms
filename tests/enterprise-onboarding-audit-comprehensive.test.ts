@@ -127,7 +127,7 @@ describe('Final Enterprise Onboarding Production Readiness Audit', () => {
       `)
     ).rejects.toThrow();
 
-    // Verify durable cross-instance scheduler lock + stale-lock recovery
+    // Verify durable cross-instance scheduler lock, lease renewal & owner-specific release
     await pg.exec(`
       INSERT INTO public.onboarding_scheduler_locks (lock_name, locked_by, expires_at)
       VALUES ('daily_reminders', 'worker-a', NOW() + interval '15 minutes');
@@ -138,6 +138,23 @@ describe('Final Enterprise Onboarding Production Readiness Audit', () => {
         VALUES ('daily_reminders', 'worker-b', NOW() + interval '15 minutes');
       `)
     ).rejects.toThrow();
+
+    // Simulate worker-a lease expiry and worker-b takeover
+    await pg.exec(`
+      UPDATE public.onboarding_scheduler_locks SET expires_at = NOW() - interval '1 minute' WHERE lock_name = 'daily_reminders';
+      DELETE FROM public.onboarding_scheduler_locks WHERE lock_name = 'daily_reminders' AND expires_at < NOW();
+      INSERT INTO public.onboarding_scheduler_locks (lock_name, locked_by, expires_at)
+      VALUES ('daily_reminders', 'worker-b', NOW() + interval '15 minutes');
+    `);
+    // Owner-specific release by worker-a must NOT delete worker-b's active lock
+    await pg.exec(`
+      DELETE FROM public.onboarding_scheduler_locks WHERE lock_name = 'daily_reminders' AND locked_by = 'worker-a';
+    `);
+    const lockOwnerRes = await pg.query<{ locked_by: string }>(
+      `SELECT locked_by FROM public.onboarding_scheduler_locks WHERE lock_name = 'daily_reminders'`
+    );
+    expect(lockOwnerRes.rows).toHaveLength(1);
+    expect(lockOwnerRes.rows[0].locked_by).toBe('worker-b');
 
     await pg.close();
   });

@@ -2,9 +2,12 @@
 import Image from 'next/image';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
+  actualPaymentDate,
   findPotentialDuplicatePayments,
   isValidPaymentReference,
+  NEXT_DUE_DATE_ORDER_ERROR,
   PAYMENT_REFERENCE_ERROR,
+  validateNextDueDate,
 } from '@/lib/services/payment-entry-rules';
 
 import * as React from 'react';
@@ -61,10 +64,12 @@ import {
   calculateServerFeeAmount,
   getPaymentCategoryLabel,
   getServerValidityLabel,
+  isNonCourseAddonPayment,
   SAP_SERVER_PRICING,
   SAP_SERVER_VALIDITY_OPTIONS,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
+import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch, getModulesForCourse } from '@/lib/services/academics-service';
 import { StudentDashboardHub } from '@/components/portal/student-dashboard-hub';
@@ -143,8 +148,10 @@ export default function StudentDetailsPage() {
   const [payServerMonths, setPayServerMonths] = React.useState<number>(3);
   const [payServerStartDate, setPayServerStartDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
   const [payAmount, setPayAmount] = React.useState<number>(0);
+  const [payCharges, setPayCharges] = React.useState<number | ''>('');
   const [payMode, setPayMode] = React.useState<PaymentMethod>('UPI');
   const [payDate, setPayDate] = React.useState(new Date().toISOString().slice(0, 10));
+  const [payNextDueDate, setPayNextDueDate] = React.useState('');
   const [payTxnRef, setPayTxnRef] = React.useState('');
   const [payBankUpiRef, setPayBankUpiRef] = React.useState('');
   const [payNotes, setPayNotes] = React.useState('');
@@ -240,6 +247,7 @@ export default function StudentDetailsPage() {
         const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
         setPayAmount(due > 0 ? due : 5000);
         setPayDate(new Date().toISOString().slice(0, 10));
+        setPayNextDueDate('');
         setPayTxnRef('');
         setPayBankUpiRef('');
         setPayProofUrl('');
@@ -311,6 +319,14 @@ export default function StudentDetailsPage() {
     jobApplications = [],
     doubts = [],
   } = data;
+
+  const pendingCoursePaymentsTotal = (studentPayments || [])
+    .filter(
+      (p: any) =>
+        !isNonCourseAddonPayment(p) &&
+        isPaymentPending({ status: p.status, verification_status: p.verification_status })
+    )
+    .reduce((sum: number, p: any) => sum + Number(p.amount_paid || 0), 0);
 
   // Student ownership security validation (IDOR protection)
   if (role === 'student' && user) {
@@ -499,6 +515,7 @@ export default function StudentDetailsPage() {
     const due = defaultAmt ?? authoritativeFinancials.outstandingDue;
     setPayAmount(due > 0 ? due : 5000);
     setPayDate(new Date().toISOString().slice(0, 10));
+    setPayNextDueDate('');
     setPayTxnRef('');
     setPayBankUpiRef('');
     setPayProofUrl('');
@@ -533,6 +550,37 @@ export default function StudentDetailsPage() {
       setPayError('Please enter a valid payment amount greater than zero.');
       return;
     }
+    const todayYmd = actualPaymentDate();
+    if (!payDate || payDate > todayYmd) {
+      setPayError('Payment Date cannot be in the future.');
+      return;
+    }
+    const isAddonCategoryCheck = isServerFee || isRejoiningFee;
+    const remainingAfterPayment = isAddonCategoryCheck
+      ? 0
+      : Math.max(
+          0,
+          Number(
+            (
+              authoritativeFinancials.outstandingDue -
+              pendingCoursePaymentsTotal -
+              effectivePayAmount
+            ).toFixed(2)
+          )
+        );
+    let normalizedNextDueDate: string | null = null;
+    if (!isAddonCategoryCheck && remainingAfterPayment > 0) {
+      try {
+        normalizedNextDueDate = validateNextDueDate({
+          nextDueDate: payNextDueDate.trim(),
+          paymentDate: payDate,
+          remainingOutstanding: remainingAfterPayment,
+        });
+      } catch (err: any) {
+        setPayError(err?.message || 'Please enter a valid Next Payment Due Date.');
+        return;
+      }
+    }
     if (payProofUploading) {
       setPayError('Please wait for the payment proof file to finish uploading.');
       return;
@@ -543,6 +591,10 @@ export default function StudentDetailsPage() {
     }
     if (payMode !== 'Cash' && !isValidPaymentReference(payTxnRef)) {
       setPayError(PAYMENT_REFERENCE_ERROR);
+      return;
+    }
+    if (payMode !== 'Cash' && !payBankProfileId && !payBankName.trim() && !payBankAccountId.trim()) {
+      setPayError('Receiving Bank Account is required for non-cash payments.');
       return;
     }
 
@@ -609,10 +661,14 @@ export default function StudentDetailsPage() {
           student_id: student.id,
           enrollment_id: enrollmentId,
           amount_paid: effectivePayAmount,
+          charges: typeof payCharges === 'number' && payCharges > 0 ? payCharges : undefined,
           payment_mode: payMode,
           payment_date: payDate,
+          next_due_date:
+            !isAddonCategory && normalizedNextDueDate
+              ? normalizedNextDueDate
+              : null,
           transaction_reference: payTxnRef.trim() || undefined,
-          bank_upi_reference: payBankUpiRef.trim() || undefined,
           payment_proof_url: proofToUse,
           notes: payNotes.trim() || undefined,
           our_bank_profile_id:
@@ -2916,11 +2972,24 @@ export default function StudentDetailsPage() {
               <label className="font-semibold text-slate-700 block mb-1">Payment Mode</label>
               <select
                 value={payMode}
-                onChange={(e) => setPayMode(e.target.value as PaymentMethod)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as PaymentMethod;
+                  const prevMode = payMode;
+                  setPayMode(nextMode);
+                  if (nextMode === 'Credit Card') {
+                    if (payAmount > 0 && payCharges === '') {
+                      setPayCharges(Number((payAmount * 0.02).toFixed(2)));
+                    }
+                  } else if (prevMode === 'Credit Card') {
+                    setPayCharges('');
+                  }
+                }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
               >
                 <option value="UPI">UPI (Google Pay / PhonePe / Paytm)</option>
                 <option value="Net Banking">Net Banking / NEFT / RTGS / IMPS</option>
+                <option value="Credit Card">Credit Card</option>
+                <option value="Debit Card">Debit Card</option>
                 <option value="Card">Debit / Credit Card</option>
                 <option value="Cash">Cash at Counter</option>
                 <option value="Bank Transfer">Direct Bank Transfer</option>
@@ -2929,15 +2998,71 @@ export default function StudentDetailsPage() {
             </div>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Payment Date</label>
+              <label className="font-semibold text-slate-700 block mb-1">Charges (₹) (Optional)</label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={payCharges}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPayCharges(val === '' ? '' : Math.max(0, Number(val)));
+                }}
+                placeholder="0"
+                className="text-xs"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {payMode === 'Credit Card' || payMode === 'Card'
+                  ? '2% credit card transaction fee'
+                  : 'Optional transaction / processing fee'}
+              </p>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Payment Date *</label>
               <Input
                 type="date"
+                max={actualPaymentDate()}
                 value={payDate}
                 onChange={(e) => setPayDate(e.target.value)}
                 className="text-xs"
                 required
               />
             </div>
+
+            {payFeeId !== 'SERVER_FEE' &&
+              payFeeId !== 'REJOINING_FEE' &&
+              Math.max(
+                0,
+                authoritativeFinancials.outstandingDue -
+                  pendingCoursePaymentsTotal -
+                  (Number(payAmount) || 0)
+              ) > 0 && (
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Next Due Date *{' '}
+                    <span className="text-[11px] font-normal text-amber-700">
+                      (Remaining:{' '}
+                      {formatINR(
+                        Math.max(
+                          0,
+                          authoritativeFinancials.outstandingDue -
+                            pendingCoursePaymentsTotal -
+                            (Number(payAmount) || 0)
+                        )
+                      )}
+                      )
+                    </span>
+                  </label>
+                  <Input
+                    type="date"
+                    min={payDate || new Date().toISOString().slice(0, 10)}
+                    value={payNextDueDate}
+                    onChange={(e) => setPayNextDueDate(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+              )}
 
             {payMode !== 'Cash' && (
               <div>
@@ -2955,23 +3080,12 @@ export default function StudentDetailsPage() {
                 />
               </div>
             )}
-
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Bank / UPI App Reference</label>
-              <Input
-                type="text"
-                value={payBankUpiRef}
-                onChange={(e) => setPayBankUpiRef(e.target.value)}
-                placeholder="e.g. HDFC Bank UPI"
-                className="text-xs"
-              />
-            </div>
           </div>
 
           {payMode !== 'Cash' && (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Receiving Bank Account</label>
+                <label className="font-semibold text-slate-700 block mb-1">Receiving Bank Account *</label>
                 <BankAccountSearchableDropdown
                   accounts={authorizedBankAccounts}
                   selectedId={payBankProfileId}

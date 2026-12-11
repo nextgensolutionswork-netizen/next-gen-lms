@@ -284,12 +284,35 @@ function NewAdmissionModalInner({
     setTrainingCategoryOverride(next);
   }, []);
   const [discount, setDiscount] = React.useState<number | ''>('');
+  const [charges, setCharges] = React.useState<number | ''>('');
   const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
   const [discountReason, setDiscountReason] = React.useState('');
   const [discountReasonError, setDiscountReasonError] = React.useState('');
   const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(() => initialLead?.id);
+
+  React.useEffect(() => {
+    if (!initialLead) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const parsedP = parseStoredPhone(initialLead.phone || '', initialLead.country_code || '+91');
+      setName(initialLead.full_name || '');
+      setPhone(parsedP.nationalNumber || initialLead.phone || '');
+      setPhoneCountryCode(initialLead.country_code || parsedP.dialCode || '+91');
+      setEmail(initialLead.email || '');
+      setDob(initialLead.dob || '');
+      setAddress(initialLead.address || '');
+      if (initialLead.interested_course_id) setCourseId(initialLead.interested_course_id);
+      if (initialLead.counsellor_id) setCounsellorId(initialLead.counsellor_id);
+      if (initialLead.counsellor_name) setCounsellorName(initialLead.counsellor_name);
+      setConvertedLeadId(initialLead.id);
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialLead]);
 
   // Bank Details
   const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
@@ -333,6 +356,13 @@ function NewAdmissionModalInner({
     if (mode === 'Cash') {
       setInitialPaymentRef('');
       setInitialPaymentProofUrl('');
+    }
+    if (mode === 'Credit Card') {
+      if (numericInitialPayment > 0 && charges === '') {
+        setCharges(Number((numericInitialPayment * 0.02).toFixed(2)));
+      }
+    } else if (initialPaymentMode === 'Credit Card') {
+      setCharges('');
     }
   };
 
@@ -659,6 +689,7 @@ function NewAdmissionModalInner({
         fee_due_date: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
         course_fee: courseFee,
         discount: discountAmount,
+        charges: typeof charges === 'number' && charges > 0 ? charges : undefined,
         discount_reason: discountReason,
         payment_plan: 'Full Payment',
         counsellor_id: counsellorId,
@@ -714,6 +745,7 @@ function NewAdmissionModalInner({
       setEmail('');
       setAddress('');
       setDiscount('');
+      setCharges('');
       setDiscountError('');
       setFeeDueDate('');
       setFeeDueDateError('');
@@ -1271,6 +1303,25 @@ function NewAdmissionModalInner({
                   <option value="Cheque">Cheque</option>
                 </select>
               </div>
+              <div>
+                <Input
+                  label="Charges (₹) (Optional)"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0"
+                  value={charges}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCharges(val === '' ? '' : Math.max(0, Number(val)));
+                  }}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {initialPaymentMode === 'Credit Card'
+                    ? '2% credit card transaction fee'
+                    : 'Optional transaction / processing fee'}
+                </p>
+              </div>
               <Input
                 label={`Pay Date ${collectInitialPayment ? '*' : ''}`}
                 type="date"
@@ -1413,16 +1464,6 @@ function NewAdmissionModalInner({
                           setBankPreset('custom');
                         }}
                         required={collectInitialPayment}
-                      />
-                      <Input
-                        label="Our UPI Details"
-                        type="text"
-                        placeholder="e.g. 9550499661-2@ybl"
-                        value={ourUpiDetails}
-                        onChange={(e) => {
-                          setOurUpiDetails(e.target.value);
-                          setBankPreset('custom');
-                        }}
                       />
                     </div>
 

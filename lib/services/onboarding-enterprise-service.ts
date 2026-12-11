@@ -1024,7 +1024,7 @@ export async function runScheduledOnboardingReminders(
   isSchedulerRunning = true;
   schedulerLockExpiresAt = nowMs + SCHEDULER_LOCK_TTL_MS;
   const startedAt = new Date().toISOString();
-  const runId = `rem-run-${Date.now()}`;
+  const runId = `rem-run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   // When live Supabase is enabled, acquire durable cross-instance lock in onboarding_scheduler_locks
   let dbClient: any = null;
@@ -1045,6 +1045,20 @@ export async function runScheduledOnboardingReminders(
     }
   }
   try {
+    // Renew lease and fence against stale takeover before committing reminder mutations
+    if (dbClient) {
+      const renewedExpiresIso = new Date(Date.now() + SCHEDULER_LOCK_TTL_MS).toISOString();
+      const { data: ownedLock } = await dbClient
+        .from('onboarding_scheduler_locks')
+        .update({ expires_at: renewedExpiresIso })
+        .eq('lock_name', 'daily_reminders')
+        .eq('locked_by', runId)
+        .select('lock_name')
+        .maybeSingle();
+      if (!ownedLock) {
+        throw new Error('Scheduler lease lost due to TTL expiry; aborting to prevent duplicate dispatch.');
+      }
+    }
     const created = dispatchOnboardingAndServerReminders(actor, { dryRun: options.dryRun });
     let retriedCount = 0;
     let failedCount = 0;

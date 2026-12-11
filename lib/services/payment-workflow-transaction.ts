@@ -60,7 +60,11 @@ function mapRpcCommitError(error: { code?: string; message?: string; details?: s
     }
     return new Error('Conflict: A duplicate database record prevented approval. No payment was verified.');
   }
-  return new Error('Database failure: Payment verification could not be completed. Please try again after checking the transaction status.');
+  if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
+    return new Error('Database timeout: Payment verification timed out while committing. Please retry.');
+  }
+  const detailSuffix = pgMsg ? ` (${pgCode ? `${pgCode}: ` : ''}${pgMsg})` : '';
+  return new Error(`Database failure: Payment verification could not be completed. Please try again after checking the transaction status.${detailSuffix}`);
 }
 
 function upsertScopedArray<T extends { id?: string }>(arr: T[], incoming: T | T[] | null | undefined): T[] {
@@ -229,9 +233,17 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
     if (db) {
       try {
         const shouldHydrateNormalized = isLiveSupabaseEnabled() || isProductionEnvironment();
+        const profilesQuery = db.from('profiles').select('*') as unknown as {
+          eq: (col: string, val: string) => Promise<{ data: UserProfile[] | null; error: { message?: string } | null }>;
+          or?: (filter: string) => Promise<{ data: UserProfile[] | null; error: { message?: string } | null }>;
+        };
+        const rosterQuery =
+          tenant === 'default' && typeof profilesQuery?.or === 'function'
+            ? profilesQuery.or('tenant_id.eq.default,tenant_id.is.null')
+            : profilesQuery.eq('tenant_id', tenant);
         const [state, roster, admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
           db.from('fee_workflow_state').select('revision, snapshot').eq('tenant_id', tenant).maybeSingle(),
-          db.from('profiles').select('*').eq('tenant_id', tenant),
+          rosterQuery,
           shouldHydrateNormalized
             ? db.from('admissions').select('*').eq('tenant_id', tenant)
             : Promise.resolve({ data: null, error: null }),
@@ -255,6 +267,38 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         }
         if (roster.error) {
           throw new Error('Payment database unavailable: Could not verify the current staff roster.');
+        }
+        if (Array.isArray(roster.data)) {
+          const existingUsersById = new Map((store.users || []).map((u) => [u.id, u]));
+          for (const row of roster.data as any[]) {
+            if (!row?.id) continue;
+            const existing = existingUsersById.get(row.id);
+            if (existing) {
+              Object.assign(existing, {
+                email: row.email ?? existing.email,
+                full_name: row.full_name ?? existing.full_name,
+                role: row.role ?? existing.role,
+                phone: row.phone ?? existing.phone,
+                is_active: typeof row.is_active === 'boolean' ? row.is_active : existing.is_active,
+                tenant_id: row.tenant_id || existing.tenant_id || tenant,
+                assigned_course_ids: row.assigned_course_ids ?? existing.assigned_course_ids,
+              });
+            } else {
+              const hydratedUser = {
+                id: row.id,
+                email: row.email || '',
+                full_name: row.full_name || 'Staff Member',
+                role: row.role || 'counsellor',
+                phone: row.phone || undefined,
+                is_active: typeof row.is_active === 'boolean' ? row.is_active : true,
+                tenant_id: row.tenant_id || tenant,
+                assigned_course_ids: row.assigned_course_ids || [],
+                created_at: row.created_at || new Date().toISOString(),
+              } as UserProfile;
+              store.users.push(hydratedUser);
+              existingUsersById.set(row.id, hydratedUser);
+            }
+          }
         }
         if (data) {
           revision = data.revision;
@@ -447,74 +491,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         if (db) {
           const response = await db.rpc('commit_fee_workflow', { p_tenant: tenant, p_revision: revision, p_snapshot: snapshot });
           if (response.error) {
-            const pgCode = (response.error as { code?: string }).code;
-            const pgMsg = response.error.message || '';
-            console.error('[paymentTransaction] commit_fee_workflow failed:', {
-              code: pgCode,
-              message: pgMsg,
-              tenant,
-              expectedRevision: revision,
-            });
-            if (pgCode === '40001' || pgMsg.includes('Conflict: workflow revision changed')) {
-              throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
-            }
-            if (pgMsg.includes('Receipt issuer identity')) {
-              throw new Error('Database failure: Receipt issuer identity is missing or invalid. Please sign in again and retry.');
-            }
-            if (pgCode === '22023' && pgMsg) {
-              throw new Error(pgMsg);
-            }
-            if (pgCode === '42501' || pgMsg.includes('Unauthorized or inactive receipt issuer')) {
-              throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
-            }
-            if (pgCode === '23505') {
-              const pgError = response.error as {
-                code?: string;
-                message?: string;
-                details?: string;
-                hint?: string;
-                constraint?: string;
-              };
-              const constraint = pgError.constraint || '';
-              console.error('[paymentTransaction] Unique constraint violation:', {
-                constraint,
-                message: pgError.message,
-                details: pgError.details,
-                tenant,
-                expectedRevision: revision,
-              });
-
-              if (
-                constraint === 'payments_transaction_reference_key' ||
-                pgMsg.includes('payments_transaction_reference_key')
-              ) {
-                throw new Error(
-                  'Conflict: This transaction reference is already associated with another payment.'
-                );
-              }
-              if (
-                constraint === 'payments_receipt_number_key' ||
-                constraint === 'receipts_receipt_number_key' ||
-                pgMsg.includes('payments_receipt_number_key') ||
-                pgMsg.includes('receipts_receipt_number_key')
-              ) {
-                throw new Error(
-                  'Conflict: Receipt number already exists. No payment was verified. Contact Accounts support.'
-                );
-              }
-              if (
-                constraint === 'receipts_payment_id_key' ||
-                pgMsg.includes('receipts_payment_id_key')
-              ) {
-                throw new Error(
-                  'Conflict: This payment already has an issued receipt. Refresh and review the payment.'
-                );
-              }
-              throw new Error(
-                'Conflict: A duplicate database record prevented approval. No payment was verified.'
-              );
-            }
-            throw new Error('Database failure: Payment verification could not be completed. Please try again after checking the transaction status.');
+            throw mapRpcCommitError(response.error, tenant, revision);
           }
           if (!response.data) {
             throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
