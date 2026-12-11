@@ -240,6 +240,9 @@ export default function StudentOnboardingDetailPage() {
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to update activity.');
       }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('lms:onboarding-updated'));
+      }
       await loadDetail();
     } catch (err: any) {
       setError(err?.message || 'Failed to update activity.');
@@ -266,6 +269,9 @@ export default function StudentOnboardingDetailPage() {
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to send welcome notification.');
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('lms:onboarding-updated'));
       }
       await loadDetail();
     } catch (err: any) {

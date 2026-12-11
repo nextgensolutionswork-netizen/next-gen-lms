@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Activity,
   AlertTriangle,
@@ -83,6 +84,7 @@ interface EnterpriseDashboardPayload {
 }
 
 export function EnterpriseOnboardingWorkspace() {
+  const searchParams = useSearchParams();
   const [view, setView] = React.useState<WorkspaceView>('overview');
   const [data, setData] = React.useState<EnterpriseDashboardPayload | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -125,25 +127,24 @@ export function EnterpriseOnboardingWorkspace() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const urlView = searchParams?.get('view') as WorkspaceView | null;
+  const urlStatus = searchParams?.get('status');
+  const urlFilter = searchParams?.get('filter');
+
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
-      const params = new URLSearchParams(window.location.search);
-      const v = params.get('view') as WorkspaceView | null;
-      const st = params.get('status');
-      const flt = params.get('filter');
-      if (v && ['overview', 'register', 'activities', 'renewals', 'reconciliation'].includes(v)) {
-        setView(v);
+      if (urlView && ['overview', 'register', 'activities', 'renewals', 'reconciliation'].includes(urlView)) {
+        setView(urlView);
       }
-      if (st) setOverallStatusFilter(st);
-      if (flt) setRenewalFilter(flt);
+      if (urlStatus !== null) setOverallStatusFilter(urlStatus || 'All');
+      if (urlFilter !== null) setRenewalFilter(urlFilter || 'all');
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [urlView, urlStatus, urlFilter]);
 
   const loadEnterpriseData = React.useCallback(async (activeRenewalFilter = renewalFilter) => {
     setIsLoading(true);

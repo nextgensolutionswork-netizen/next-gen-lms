@@ -763,7 +763,9 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      <EnterpriseOnboardingWorkspace />
+      <React.Suspense fallback={null}>
+        <EnterpriseOnboardingWorkspace />
+      </React.Suspense>
 
       {activeViewTab === 'cases' ? (
         <>

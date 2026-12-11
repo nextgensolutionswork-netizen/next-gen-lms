@@ -154,6 +154,12 @@ export async function GET(request: NextRequest) {
         }
 
         const dashboard = getEnterpriseDashboardData(user);
+        if (searchParams.get('summaryOnly') === '1') {
+          return NextResponse.json({
+            success: true,
+            kpis: dashboard.kpis,
+          });
+        }
         const renewals = getServerRenewalRegister(user, renewalFilter);
         const reconciliation = getHistoricalStudentReconciliationReport(user);
         const reconciliationSummary = getHistoricalStudentReconciliationSummary(user);
