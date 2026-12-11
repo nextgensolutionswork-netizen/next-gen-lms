@@ -107,4 +107,16 @@
     - Onboarding Dashboard (`/api/onboarding/enterprise`): `p50 = 119.6 ms`, `p95 = 156.67 ms` (target `< 2000 ms`).
     - Student Search (`/api/students?lean=true`): `p50 = 174.06 ms`, `p95 = 228.8 ms` (target `< 500 ms`).
   - **Live UI Screenshots**: Not captured in this CLI-only environment; live authenticated Staging/Production visual & E2E verification remains a pre-deployment gate.
-- **Production Recommendation**: **NO-GO FOR DIRECT PRODUCTION DEPLOY UNTIL PRE-DEPLOY GATES COMPLETE** (Code & automated regression are **GO / VERIFIED** at `186/186` files & `2,507/2,507` tests; production deployment awaits verified PITR backup, Staging E2E/screenshot sign-off, pending migration approval, and explicit release approval).
+- **Production Recommendation**: **NO-GO FOR DIRECT PRODUCTION DEPLOY UNTIL PRE-DEPLOY GATES COMPLETE** (Code & automated regression are **GO / VERIFIED** at `187/187` files & `2,511/2,511` tests on `release/enterprise-onboarding-20261211`; production deployment awaits verified `pg_dump` backup + isolated restore, Staging Preview UAT sign-off, pending migration approval, and explicit release approval).
+
+---
+
+## 9. Release Candidate Freeze & Phase 2 Gap Audit (`ae51b25`)
+- **Freeze Branch**: `release/enterprise-onboarding-20261211` (`ae51b25`), backup branch `backup/enterprise-onboarding-final-verified-20261211`, `origin/main` divergence `0` commits ahead.
+- **Explicit Phase 2 Gap Audit Findings (Reported Prior to Any Remediation)**:
+  1. `bulkAssignHistoricalOnboarding` updates `assigned_staff_id`/`assigned_staff_name`/`assigned_at` and writes `HISTORICAL_BULK_ASSIGNED` to `audit_logs`, but does not yet accept a `reason` or append `reassignment_history` on the case record.
+  2. `updateEnterpriseActivity` (`input.assigned_staff_id`) does not yet reject inactive (`is_active === false`) employees.
+  3. `employeePerformance.serverRenewals` is initialized to `0` and not yet incremented from `sapAllocations` renewal history.
+  4. `GET /api/onboarding/enterprise` respects actor tenant/institute scope, but does not yet expose `instituteId`, `dateFrom`, `dateTo`, or `employeeId` query parameters for employee performance filtering.
+  5. Client-side CSV/Excel exports (`exportRegisterCsv`, `exportRegisterExcel`, `exportHistoricalCsv`, `exportSapAllocations`) do not yet neutralize leading formula characters (`=`, `+`, `-`, `@`, `\t`, `\r`).
+  6. `EnterpriseOnboardingWorkspace` paginates/searches client-side (`paginateItems`), rather than server-side DB pagination/search.

@@ -164,3 +164,19 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 | 9. Release Safety & Backup/Restore Gate | **BLOCKED** | Docker `29.9.2` + `postgres:17` available, but `pg_dump` + SHA-256 + isolated restore require the actual Session Pooler hostname/credentials in `E:\LMS-Database-Backups\2026-12-11\.env.backup`. |
 
 **Final Release Recommendation**: **NO-GO FOR PRODUCTION** until the manual `pg_dump` + isolated restore gate and Staging Browser UAT gate are completed and explicit stakeholder approval is granted.
+
+---
+
+## 10. Release Candidate Freeze & Phase 2/3/8 Audit (`ae51b25`)
+- **Phase 1 — Freeze**: `release/enterprise-onboarding-20261211` (`ae51b25`) includes all 7 implementation commits (`9ada7ee`..`ba04e7f`); `origin/main` has `0` newer commits ahead; backup branch `backup/enterprise-onboarding-final-verified-20261211` and all 12 stashes preserved.
+- **Phase 2 — Gap Audit (Reported Before Additional Edits)**:
+  1. `bulkAssignHistoricalOnboarding` lacks `reason` / per-case `reassignment_history` array.
+  2. `updateEnterpriseActivity` (`assigned_staff_id`) does not check `is_active !== false`.
+  3. `employeePerformance.serverRenewals` is not yet incremented from `sapAllocations` renewal history.
+  4. `GET /api/onboarding/enterprise` lacks `instituteId`/`dateFrom`/`dateTo`/`employeeId` query filters for employee performance.
+  5. CSV/Excel exports (`enterprise-onboarding-workspace.tsx`, `sap-servers/page.tsx`) lack spreadsheet formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`).
+  6. Onboarding Register uses client-side `paginateItems` rather than server-side DB pagination/search.
+- **Phase 3 — Vercel Preview Env**: `SUPABASE_SERVICE_ROLE_KEY` (preview) and `CRON_SECRET` are missing on Vercel `preview`.
+- **Phase 4–7 — Blocked Gates**:
+  - **Phase 4–5 (Staging Preview Deployment & 9-Role Browser UAT)**: **BLOCKED** pending explicit authorization for a Vercel Preview deployment and configuring `SUPABASE_SERVICE_ROLE_KEY` + `CRON_SECRET` on `preview`.
+  - **Phase 6–7 (Production `pg_dump` + Isolated Restore)**: **BLOCKED** because `E:\LMS-Database-Backups\2026-12-11\.env.backup` still has `PROD_DB_HOST=postgres.tgohtdzwehhjfahtgovq` instead of the actual Session Pooler hostname.
