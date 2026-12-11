@@ -137,3 +137,30 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
   2. **Tasks 3 & 5–10 (Staging Preview Deployment & 8-Role Browser UAT)**: `BLOCKED` — Requires `SUPABASE_SERVICE_ROLE_KEY` (preview) & `CRON_SECRET` on Vercel `preview` (pointing to `mzkrvvnmmjcjygwllabn`) and explicit user approval to deploy a staging-only Vercel preview.
   3. **Production Release**: Requires separate explicit stakeholder approval for production migrations, `main` push, and Vercel production deployment.
 - **Final Recommendation**: **NO-GO FOR PRODUCTION DEPLOYMENT UNTIL BLOCKERS 1–3 ARE COMPLETED**.
+
+---
+
+## 9. Final Student Onboarding Requirements Verification (Commit `ba04e7f`)
+- **Latest Codebase Verification (`ba04e7f`)**:
+  - `npx tsc --noEmit`: **PASS** (`0` errors)
+  - `npm run lint -- --max-warnings=0`: **PASS** (`0` errors, `0` warnings)
+  - `npx vitest run --minWorkers=1 --maxWorkers=2 --poolOptions.forks.minForks=1 --poolOptions.forks.maxForks=2`: **PASS** (`187/187` files, `2,511/2,511` tests, `0` failed, `0` skipped)
+  - `npm run build`: **PASS** (`53/53` static pages generated)
+  - `git diff --check`: **PASS** (`0` issues)
+- **Refreshed Production Baseline (`tgohtdzwehhjfahtgovq`, Read-Only)**:
+  - `146` students, `146` onboarding cases, `0` missing cases, `0` duplicate cases, `5` students with `batch_id` (`141` without), `146` cases without `trainer_id`, `292` SAP allocations (`292` `Pending Allocation`, `0` `Active`).
+
+### Requirement-Wise Verification Matrix
+| Requirement | Status | Evidence |
+|---|---|---|
+| 1. Mandatory 7 Onboarding Activities | **PASS** | Single case per enrollment, 7-activity tracking, partial save, mandatory reopen reason (`bb22a13`, `enterprise-onboarding-audit-comprehensive.test.ts`). |
+| 2. Batch Assignment (9 AM–4 PM + 2 PM + PT Default) | **PASS** | `lib/utils/batch-slots.ts`, `onboarding-enterprise-service.ts`, `[id]/page.tsx` filtered batch selector. |
+| 3. Compact 6-KPI Dashboard & Activity Progress Bars | **PASS** | `9ada7ee` + `fefdc43`: 6 clickable KPIs, 7 horizontal progress bars, Register & Activity Tracker matrix, dynamic filters, CSV/Excel export. |
+| 4. SAP Server Management & Renewals | **PASS** | `3c8aeb3`: 12-system master, authoritative pricing, verified-payment renewals (before/after expiry), 7-KPI dashboard, ECC/S4HANA summary, expiry windows, natural expiry protection. |
+| 5. Navigation (`Dashboard -> Student Onboarding -> Server Access`) | **PASS** | `7a79178`: Nested expandable sidebar, live pending counts (`summaryOnly=1`), URL query sync, `collapsible-sidebar.test.tsx` (`8/8`). |
+| 6. Historical Student Reconciliation | **PASS (Report) / BLOCKED (Backfill)** | `28261b0`: Live production read-only counts (`146` students/cases, `292` pending SAP), full reconciliation register, verification status, proposed correction plan; production backfill remains separately gated. |
+| 7. Onboarding Team RBAC & Employee Performance | **PASS** | `ba04e7f`: 9-role matrix verified (`onboarding-rbac-performance.test.ts`), financial/master/user restrictions enforced at API/RBAC/middleware layers, non-double-counting performance report. |
+| 8. Final Staging Browser UAT & Screenshots | **BLOCKED** | Staging DB migrations (`5/5`) and SQL lock concurrency passed on `mzkrvvnmmjcjygwllabn`, but live browser UAT & screenshots require `SUPABASE_SERVICE_ROLE_KEY`/`CRON_SECRET` on Vercel `preview` + explicit approval for preview deployment. |
+| 9. Release Safety & Backup/Restore Gate | **BLOCKED** | Docker `29.9.2` + `postgres:17` available, but `pg_dump` + SHA-256 + isolated restore require the actual Session Pooler hostname/credentials in `E:\LMS-Database-Backups\2026-12-11\.env.backup`. |
+
+**Final Release Recommendation**: **NO-GO FOR PRODUCTION** until the manual `pg_dump` + isolated restore gate and Staging Browser UAT gate are completed and explicit stakeholder approval is granted.
