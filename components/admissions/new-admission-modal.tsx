@@ -299,6 +299,7 @@ function NewAdmissionModalInner({
     setTrainingCategoryOverride(next);
   }, []);
   const [discount, setDiscount] = React.useState<number | ''>('');
+  const [charges, setCharges] = React.useState<number | ''>('');
   const [discountError, setDiscountError] = React.useState('');
   const [feeDueDate, setFeeDueDate] = React.useState('');
   const [feeDueDateError, setFeeDueDateError] = React.useState('');
@@ -348,6 +349,9 @@ function NewAdmissionModalInner({
     if (mode === 'Cash') {
       setInitialPaymentRef('');
       setInitialPaymentProofUrl('');
+    }
+    if (mode === 'Credit Card' && numericInitialPayment > 0 && charges === '') {
+      setCharges(Number((numericInitialPayment * 0.02).toFixed(2)));
     }
   };
 
@@ -674,6 +678,7 @@ function NewAdmissionModalInner({
         fee_due_date: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
         course_fee: courseFee,
         discount: discountAmount,
+        charges: typeof charges === 'number' && charges > 0 ? charges : undefined,
         discount_reason: discountReason,
         payment_plan: 'Full Payment',
         counsellor_id: counsellorId,
@@ -729,6 +734,7 @@ function NewAdmissionModalInner({
       setEmail('');
       setAddress('');
       setDiscount('');
+      setCharges('');
       setDiscountError('');
       setFeeDueDate('');
       setFeeDueDateError('');
@@ -1285,6 +1291,25 @@ function NewAdmissionModalInner({
                   <option value="Bank Transfer">Bank Transfer</option>
                   <option value="Cheque">Cheque</option>
                 </select>
+              </div>
+              <div>
+                <Input
+                  label="Charges (₹) (Optional)"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0"
+                  value={charges}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCharges(val === '' ? '' : Math.max(0, Number(val)));
+                  }}
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {initialPaymentMode === 'Credit Card'
+                    ? '2% credit card transaction fee'
+                    : 'Optional transaction / processing fee'}
+                </p>
               </div>
               <Input
                 label={`Pay Date ${collectInitialPayment ? '*' : ''}`}

@@ -1045,7 +1045,21 @@ export class FeeWorkflowService {
     const recorderName = recorderUser?.full_name || 'Staff User';
     const now = new Date().toISOString();
     const paymentDate = input.payment_date || actualPaymentDate();
-    const remainingAfterPayment = Math.max(0, Number((fee.outstanding_amount - amountPaid).toFixed(2)));
+    const pendingCourseAmount = isAddonCategory
+      ? 0
+      : (store.studentPayments || [])
+          .filter(
+            (p) =>
+              tenantId(p) === tenantId(recorder) &&
+              p.fee_id === fee.id &&
+              !isNonCourseAddonPayment(p) &&
+              isPaymentPending({ status: p.status, verification_status: p.verification_status })
+          )
+          .reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+    const remainingAfterPayment = Math.max(
+      0,
+      Number((fee.outstanding_amount - pendingCourseAmount - amountPaid).toFixed(2))
+    );
     const validatedNextDueDate =
       !isAddonCategory && 'next_due_date' in input
         ? validateNextDueDate({

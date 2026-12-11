@@ -69,6 +69,7 @@ const schema = z.object({
   course_id: z.string().min(1),
   course_fee: z.number().finite().positive(),
   discount: z.number().finite().nonnegative(),
+  charges: z.number().finite().nonnegative().optional(),
   collect_initial_payment: z.boolean().optional(),
   initial_payment_amount: z.number().finite().nonnegative().optional(),
   payment_mode: z.enum([

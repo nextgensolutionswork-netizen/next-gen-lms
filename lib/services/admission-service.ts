@@ -268,6 +268,7 @@ export interface CreateAdmissionInput {
   fee_due_date?: string;
   course_fee: number;
   discount: number;
+  charges?: number;
   discount_reason?: string;
   payment_plan: 'Full Payment' | '2 Installments' | '3 Installments' | 'Custom';
   counsellor_id?: string;
@@ -887,7 +888,7 @@ export async function createAdmissionWorkflow(
     discount_reason: input.discount_reason || 'Admission Discount',
     discount_approval_level: discountPct > 10 ? 'Management' : 'Accountant',
     tax_gst_amount: taxGstAmount,
-    additional_charges: 0,
+    additional_charges: Number(input.charges || 0),
     final_payable: net_payable,
     paid_amount: 0,
     outstanding_amount: net_payable,
@@ -962,11 +963,14 @@ export async function createAdmissionWorkflow(
   // 5e. Process Initial Admission Payment / Downpayment (if provided)
   let initialPayment: StudentPaymentRecord | undefined;
   if (input.initial_payment_amount && input.initial_payment_amount > 0) {
+    const chargesValue = Number(input.charges || 0);
+    const chargeNote = chargesValue > 0 ? `Transaction Charges: ₹${chargesValue.toLocaleString('en-IN')}` : '';
+    const combinedNotes = [input.initial_payment_notes?.trim(), chargeNote].filter(Boolean).join(' | ') || undefined;
     initialPayment = feeWorkflowService.recordPayment({
       fee_id: newStudentFee.id, student_id: newStudent.id, enrollment_id: newAdmission.id,
       amount_paid: input.initial_payment_amount, payment_mode: input.payment_mode || 'UPI',
       payment_date: input.payment_date || actualPaymentDate(), transaction_reference: input.transaction_reference,
-      payment_proof_url: input.payment_proof_url, notes: input.initial_payment_notes,
+      payment_proof_url: input.payment_proof_url, notes: combinedNotes,
       our_bank_profile_id: input.our_bank_profile_id,
       our_bank_name: input.our_bank_name,
       our_bank_account_name: input.our_bank_account_name,

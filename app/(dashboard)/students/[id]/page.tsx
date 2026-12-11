@@ -64,10 +64,12 @@ import {
   calculateServerFeeAmount,
   getPaymentCategoryLabel,
   getServerValidityLabel,
+  isNonCourseAddonPayment,
   SAP_SERVER_PRICING,
   SAP_SERVER_VALIDITY_OPTIONS,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
+import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch, getModulesForCourse } from '@/lib/services/academics-service';
 import { StudentDashboardHub } from '@/components/portal/student-dashboard-hub';
@@ -308,6 +310,14 @@ export default function StudentDetailsPage() {
     doubts = [],
   } = data;
 
+  const pendingCoursePaymentsTotal = (studentPayments || [])
+    .filter(
+      (p: any) =>
+        !isNonCourseAddonPayment(p) &&
+        isPaymentPending({ status: p.status, verification_status: p.verification_status })
+    )
+    .reduce((sum: number, p: any) => sum + Number(p.amount_paid || 0), 0);
+
   // Student ownership security validation (IDOR protection)
   if (role === 'student' && user) {
     const isOwnProfile =
@@ -538,7 +548,16 @@ export default function StudentDetailsPage() {
     const isAddonCategoryCheck = isServerFee || isRejoiningFee;
     const remainingAfterPayment = isAddonCategoryCheck
       ? 0
-      : Math.max(0, Number((authoritativeFinancials.outstandingDue - effectivePayAmount).toFixed(2)));
+      : Math.max(
+          0,
+          Number(
+            (
+              authoritativeFinancials.outstandingDue -
+              pendingCoursePaymentsTotal -
+              effectivePayAmount
+            ).toFixed(2)
+          )
+        );
     let normalizedNextDueDate: string | null = null;
     if (!isAddonCategoryCheck && remainingAfterPayment > 0) {
       try {
@@ -562,6 +581,10 @@ export default function StudentDetailsPage() {
     }
     if (payMode !== 'Cash' && !isValidPaymentReference(payTxnRef)) {
       setPayError(PAYMENT_REFERENCE_ERROR);
+      return;
+    }
+    if (payMode !== 'Cash' && !payBankProfileId && !payBankName.trim() && !payBankAccountId.trim()) {
+      setPayError('Receiving Bank Account is required for non-cash payments.');
       return;
     }
 
@@ -2964,12 +2987,26 @@ export default function StudentDetailsPage() {
 
             {payFeeId !== 'SERVER_FEE' &&
               payFeeId !== 'REJOINING_FEE' &&
-              Math.max(0, authoritativeFinancials.outstandingDue - (Number(payAmount) || 0)) > 0 && (
+              Math.max(
+                0,
+                authoritativeFinancials.outstandingDue -
+                  pendingCoursePaymentsTotal -
+                  (Number(payAmount) || 0)
+              ) > 0 && (
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
-                    Next Due Date{' '}
+                    Next Due Date *{' '}
                     <span className="text-[11px] font-normal text-amber-700">
-                      (Remaining: {formatINR(Math.max(0, authoritativeFinancials.outstandingDue - (Number(payAmount) || 0)))})
+                      (Remaining:{' '}
+                      {formatINR(
+                        Math.max(
+                          0,
+                          authoritativeFinancials.outstandingDue -
+                            pendingCoursePaymentsTotal -
+                            (Number(payAmount) || 0)
+                        )
+                      )}
+                      )
                     </span>
                   </label>
                   <Input
@@ -3003,7 +3040,7 @@ export default function StudentDetailsPage() {
           {payMode !== 'Cash' && (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Receiving Bank Account</label>
+                <label className="font-semibold text-slate-700 block mb-1">Receiving Bank Account *</label>
                 <BankAccountSearchableDropdown
                   accounts={authorizedBankAccounts}
                   selectedId={payBankProfileId}

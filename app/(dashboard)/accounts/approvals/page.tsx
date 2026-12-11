@@ -435,6 +435,7 @@ export default function FeeApprovalsPage() {
       approvalsAbortRef.current?.abort();
       const controller = new AbortController();
       approvalsAbortRef.current = controller;
+      setIsFilteringPayments(true);
       fetchFilteredPaymentsPayload(controller.signal)
         .then((data) => {
           if (!controller.signal.aborted) {
@@ -541,10 +542,12 @@ export default function FeeApprovalsPage() {
         const q = searchQuery.toLowerCase();
         const matchesName = fee.student_name?.toLowerCase().includes(q);
         const matchesCode = fee.student_code?.toLowerCase().includes(q);
+        const matchesAdmission = fee.admission_number?.toLowerCase().includes(q);
+        const matchesUniqueId = (fee as any).student_unique_id?.toLowerCase().includes(q);
         const matchesCourse = courseLabel(fee).toLowerCase().includes(q);
         const matchesCategory = fee.fee_category?.toLowerCase().includes(q);
         const matchesCounsellor = fee.counsellor_name?.toLowerCase().includes(q);
-        if (!matchesName && !matchesCode && !matchesCourse && !matchesCategory && !matchesCounsellor) {
+        if (!matchesName && !matchesCode && !matchesAdmission && !matchesUniqueId && !matchesCourse && !matchesCategory && !matchesCounsellor) {
           return false;
         }
       }
