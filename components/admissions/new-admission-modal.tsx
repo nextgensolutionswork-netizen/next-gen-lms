@@ -350,8 +350,12 @@ function NewAdmissionModalInner({
       setInitialPaymentRef('');
       setInitialPaymentProofUrl('');
     }
-    if (mode === 'Credit Card' && numericInitialPayment > 0 && charges === '') {
-      setCharges(Number((numericInitialPayment * 0.02).toFixed(2)));
+    if (mode === 'Credit Card') {
+      if (numericInitialPayment > 0 && charges === '') {
+        setCharges(Number((numericInitialPayment * 0.02).toFixed(2)));
+      }
+    } else if (initialPaymentMode === 'Credit Card') {
+      setCharges('');
     }
   };
 

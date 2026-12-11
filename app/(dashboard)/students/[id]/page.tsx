@@ -2965,9 +2965,14 @@ export default function StudentDetailsPage() {
                 value={payMode}
                 onChange={(e) => {
                   const nextMode = e.target.value as PaymentMethod;
+                  const prevMode = payMode;
                   setPayMode(nextMode);
-                  if (nextMode === 'Credit Card' && payAmount > 0 && payCharges === '') {
-                    setPayCharges(Number((payAmount * 0.02).toFixed(2)));
+                  if (nextMode === 'Credit Card') {
+                    if (payAmount > 0 && payCharges === '') {
+                      setPayCharges(Number((payAmount * 0.02).toFixed(2)));
+                    }
+                  } else if (prevMode === 'Credit Card') {
+                    setPayCharges('');
                   }
                 }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"

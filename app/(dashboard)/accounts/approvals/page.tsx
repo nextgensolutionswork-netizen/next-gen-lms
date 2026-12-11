@@ -4150,9 +4150,14 @@ export default function FeeApprovalsPage() {
                 value={recMode}
                 onChange={(e) => {
                   const nextMode = e.target.value as PaymentMethod;
+                  const prevMode = recMode;
                   setRecMode(nextMode);
-                  if (nextMode === 'Credit Card' && recAmount > 0 && recCharges === '') {
-                    setRecCharges(Number((recAmount * 0.02).toFixed(2)));
+                  if (nextMode === 'Credit Card') {
+                    if (recAmount > 0 && recCharges === '') {
+                      setRecCharges(Number((recAmount * 0.02).toFixed(2)));
+                    }
+                  } else if (prevMode === 'Credit Card') {
+                    setRecCharges('');
                   }
                 }}
                 className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
