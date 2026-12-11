@@ -89,7 +89,13 @@ export function EnterpriseOnboardingWorkspace() {
   const [error, setError] = React.useState<string | null>(null);
 
   // Register filters
+  const [searchInput, setSearchInput] = React.useState('');
   const [search, setSearch] = React.useState('');
+  const [sortBy, setSortBy] = React.useState<'oldest_pending' | 'admission_newest' | 'progress_asc' | 'last_updated'>('oldest_pending');
+  const [selectedActivityCell, setSelectedActivityCell] = React.useState<{
+    caseItem: OnboardingCase;
+    activityKey: string;
+  } | null>(null);
   const [instituteFilter, setInstituteFilter] = React.useState('All');
   const [courseFilter, setCourseFilter] = React.useState('All');
   const [trainingTypeFilter, setTrainingTypeFilter] = React.useState('All');
@@ -109,8 +115,15 @@ export function EnterpriseOnboardingWorkspace() {
   const [renewalFilter, setRenewalFilter] = React.useState('all');
   const [dispatchingReminders, setDispatchingReminders] = React.useState(false);
 
-  const registerPagination = usePagination();
-  const renewalPagination = usePagination();
+  const registerPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'reg_' });
+  const renewalPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'ren_' });
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -163,7 +176,9 @@ export function EnterpriseOnboardingWorkspace() {
   }, [loadEnterpriseData, renewalFilter]);
 
   const resetFilters = () => {
+    setSearchInput('');
     setSearch('');
+    setSortBy('oldest_pending');
     setInstituteFilter('All');
     setCourseFilter('All');
     setTrainingTypeFilter('All');
@@ -191,6 +206,7 @@ export function EnterpriseOnboardingWorkspace() {
           (c.lms_id || '').toLowerCase().includes(q) ||
           c.admission_number.toLowerCase().includes(q) ||
           c.student_phone.toLowerCase().includes(q) ||
+          (c.student_email || '').toLowerCase().includes(q) ||
           c.course_name.toLowerCase().includes(q);
         if (!match) return false;
       }
@@ -203,7 +219,11 @@ export function EnterpriseOnboardingWorkspace() {
       if (dateFrom && String(c.admission_date || c.created_at).slice(0, 10) < dateFrom) return false;
       if (dateTo && String(c.admission_date || c.created_at).slice(0, 10) > dateTo) return false;
       if (counsellorFilter !== 'All' && c.counsellor_id !== counsellorFilter) return false;
-      if (staffFilter !== 'All' && c.assigned_staff_id !== staffFilter) return false;
+      if (staffFilter === '__unassigned__') {
+        if (c.assigned_staff_id) return false;
+      } else if (staffFilter !== 'All' && c.assigned_staff_id !== staffFilter) {
+        return false;
+      }
       if (batchFilter !== 'All' && c.batch_id !== batchFilter) return false;
       if (consultantFilter !== 'All' && c.consultant_id !== consultantFilter) return false;
       if (overallStatusFilter !== 'All') {
@@ -260,7 +280,35 @@ export function EnterpriseOnboardingWorkspace() {
     serverStatusFilter,
   ]);
 
-  const pagedCases = paginateItems(filteredCases, registerPagination.page, registerPagination.pageSize);
+  const computePendingDays = (c: OnboardingCase): number => {
+    if (c.status === 'completed') return 0;
+    const base = c.admission_date || c.created_at;
+    const ts = Date.parse(base);
+    if (Number.isNaN(ts)) return 0;
+    return Math.max(0, Math.floor((Date.now() - ts) / 86400000));
+  };
+
+  const sortedFilteredCases = React.useMemo(() => {
+    const arr = [...filteredCases];
+    arr.sort((a, b) => {
+      if (sortBy === 'oldest_pending') {
+        const aDone = a.status === 'completed' ? 1 : 0;
+        const bDone = b.status === 'completed' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        return String(a.admission_date || a.created_at).localeCompare(String(b.admission_date || b.created_at));
+      }
+      if (sortBy === 'admission_newest') {
+        return String(b.admission_date || b.created_at).localeCompare(String(a.admission_date || a.created_at));
+      }
+      if (sortBy === 'progress_asc') {
+        return (a.completion_percentage ?? 0) - (b.completion_percentage ?? 0);
+      }
+      return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+    });
+    return arr;
+  }, [filteredCases, sortBy]);
+
+  const pagedCases = paginateItems(sortedFilteredCases, registerPagination.page, registerPagination.pageSize);
   const pagedRenewals = paginateItems(
     data?.renewals || [],
     renewalPagination.page,
@@ -285,12 +333,14 @@ export function EnterpriseOnboardingWorkspace() {
       'WhatsApp Community',
       'WhatsApp Group',
       'Completion %',
+      'Pending Activities',
+      'Pending Duration (Days)',
       'Overall Status',
       'Last Updated',
     ];
     const actStatus = (c: OnboardingCase, key: string) =>
       c.activities?.find((a) => a.activity_key === key)?.status || 'pending';
-    const rows = filteredCases.map((c) => [
+    const rows = sortedFilteredCases.map((c) => [
       c.student_name,
       c.lms_id || '',
       c.admission_date || '',
@@ -307,6 +357,8 @@ export function EnterpriseOnboardingWorkspace() {
       actStatus(c, 'whatsapp_community'),
       actStatus(c, 'whatsapp_batch_group'),
       String(c.completion_percentage ?? 0),
+      String((c.activities || []).filter((a) => a.status !== 'completed' && a.status !== 'not_applicable').length),
+      String(computePendingDays(c)),
       c.status,
       c.updated_at,
     ]);
@@ -318,6 +370,70 @@ export function EnterpriseOnboardingWorkspace() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `student-onboarding-register-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportRegisterExcel = () => {
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const actStatus = (c: OnboardingCase, key: string) =>
+      c.activities?.find((a) => a.activity_key === key)?.status || 'pending';
+    const headers = [
+      'Student Name',
+      'LMS ID',
+      'Admission Date',
+      'Mobile Number',
+      'Institute',
+      'Course',
+      'Counsellor',
+      'Onboarding Employee',
+      'Batch',
+      'Welcome',
+      'Drive/LMS',
+      'SAP Access',
+      'Consultant',
+      'WA Community',
+      'WA Batch Group',
+      'Completion %',
+      'Pending Duration (Days)',
+      'Overall Status',
+    ];
+    const rowsXml = sortedFilteredCases
+      .map((c) => {
+        const vals = [
+          c.student_name,
+          c.lms_id || '',
+          c.admission_date || '',
+          c.student_phone,
+          c.institute_name || '',
+          c.course_name,
+          c.counsellor_name || '',
+          c.assigned_staff_name || '',
+          actStatus(c, 'batch_assignment'),
+          actStatus(c, 'welcome_notification'),
+          actStatus(c, 'drive_lms_access'),
+          actStatus(c, 'sap_server_access'),
+          actStatus(c, 'class_consultant_assignment'),
+          actStatus(c, 'whatsapp_community'),
+          actStatus(c, 'whatsapp_batch_group'),
+          `${c.completion_percentage ?? 0}%`,
+          computePendingDays(c),
+          c.status,
+        ];
+        return `<Row>${vals.map((v) => `<Cell><Data ss:Type="String">${esc(v)}</Data></Cell>`).join('')}</Row>`;
+      })
+      .join('');
+    const headerRow = `<Row>${headers.map((h) => `<Cell><Data ss:Type="String">${esc(h)}</Data></Cell>`).join('')}</Row>`;
+    const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Onboarding Register"><Table>${headerRow}${rowsXml}</Table></Worksheet></Workbook>`;
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `student-onboarding-register-${new Date().toISOString().slice(0, 10)}.xls`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -670,160 +786,369 @@ export function EnterpriseOnboardingWorkspace() {
         </div>
       )}
 
-      {/* Student Onboarding Register */}
+      {/* Student Onboarding Register & Activity Tracker Matrix */}
       {(view === 'register' || view === 'activities') && (
-        <Card>
-          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-sm font-bold text-slate-900">
-              {view === 'activities' ? 'Seven-Activity Tracker' : 'Student Onboarding Register'} ({filteredCases.length})
-            </CardTitle>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
-                <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset Filters
-              </Button>
-              <Button type="button" variant="sap" size="sm" onClick={exportRegisterCsv}>
-                <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {/* Dynamic Filter Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
-              <Input
-                placeholder="Search student, LMS ID, mobile..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-8 text-xs col-span-2"
-              />
-              <select aria-label="Filter by institute" value={instituteFilter} onChange={(e) => setInstituteFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Institutes</option>
-                {data?.filtersMeta?.institutes.map((i) => (
-                  <option key={i.id} value={i.id}>{i.name}</option>
-                ))}
-              </select>
-              <select aria-label="Filter by course" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Courses</option>
-                {data?.filtersMeta?.courses.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-              <select aria-label="Filter by training type" value={trainingTypeFilter} onChange={(e) => setTrainingTypeFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Training Types</option>
-                <option value="Personal Training">Personal Training</option>
-                <option value="Normal Training">Normal Training</option>
-              </select>
-              <select aria-label="Filter by batch" value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Batches</option>
-                {data?.filtersMeta?.batches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
-              <input
-                type="month"
-                aria-label="Filter by admission month"
-                value={admissionMonthFilter}
-                onChange={(e) => setAdmissionMonthFilter(e.target.value)}
-                className="h-8 border border-slate-300 rounded-md px-2 bg-white"
-              />
-              <select aria-label="Filter by assigned employee" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Employees</option>
-                {data?.filtersMeta?.onboardingStaff.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-              <select aria-label="Filter by status" value={overallStatusFilter} onChange={(e) => setOverallStatusFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
-                <option value="All">All Statuses</option>
-                <option value="pending">Pending</option>
-                <option value="in_progress">In Progress</option>
-                <option value="blocked">Blocked</option>
-                <option value="completed">Completed</option>
-                <option value="incomplete">All Incomplete</option>
-                <option value="overdue">Overdue</option>
-              </select>
-            </div>
-            {activityKeyFilter !== 'All' && (
-              <div className="flex items-center gap-2 text-xs bg-blue-50 border border-blue-200 text-blue-800 px-3 py-1.5 rounded-lg">
-                <span>
-                  Filtered by pending activity: <strong>{data?.activityPendingCounts.find((a) => a.key === activityKeyFilter)?.title || activityKeyFilter}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivityKeyFilter('All');
-                    setActivityStatusFilter('All');
-                  }}
-                  className="underline font-semibold ml-auto"
-                >
-                  Clear activity filter
+        <div className="space-y-4">
+          {kpis && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                { label: 'Total Students', val: kpis.total, accent: 'text-slate-900', onClick: () => resetFilters() },
+                { label: 'Completed Onboarding', val: kpis.completed, accent: 'text-emerald-700', onClick: () => { resetFilters(); setOverallStatusFilter('completed'); } },
+                { label: 'Pending Onboarding', val: kpis.pending, accent: 'text-amber-700', onClick: () => { resetFilters(); setOverallStatusFilter('incomplete'); } },
+                { label: 'This Month Pending', val: kpis.thisMonthPending, accent: 'text-orange-700', onClick: () => { resetFilters(); setAdmissionMonthFilter(new Date().toISOString().slice(0, 7)); setOverallStatusFilter('incomplete'); } },
+                { label: 'Overdue Onboarding', val: kpis.overdue, accent: 'text-rose-700', onClick: () => { resetFilters(); setOverallStatusFilter('overdue'); } },
+                {
+                  label: 'Unassigned Onboarding',
+                  val: (data?.cases || []).filter((c) => !c.assigned_staff_id).length,
+                  accent: 'text-indigo-700',
+                  onClick: () => { resetFilters(); setStaffFilter('__unassigned__'); },
+                },
+              ].map((card) => (
+                <button key={card.label} type="button" onClick={card.onClick} className="text-left group">
+                  <Card className="hover:border-[#0A6ED1] transition-colors cursor-pointer h-full">
+                    <CardContent className="p-3">
+                      <p className="text-[11px] font-semibold text-slate-500 group-hover:text-[#0A6ED1]">{card.label}</p>
+                      <p className={`text-xl font-bold mt-1 ${card.accent}`}>{card.val}</p>
+                    </CardContent>
+                  </Card>
                 </button>
-              </div>
-            )}
-
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
-                  <tr>
-                    <th className="p-2.5">Student</th>
-                    <th className="p-2.5">LMS ID</th>
-                    <th className="p-2.5">Admission Date</th>
-                    <th className="p-2.5">Course</th>
-                    <th className="p-2.5">Batch</th>
-                    <th className="p-2.5">Welcome</th>
-                    <th className="p-2.5">Drive/LMS</th>
-                    <th className="p-2.5">SAP</th>
-                    <th className="p-2.5">Consultant</th>
-                    <th className="p-2.5">WA Comm</th>
-                    <th className="p-2.5">WA Group</th>
-                    <th className="p-2.5">Progress</th>
-                    <th className="p-2.5">Status</th>
-                    <th className="p-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {pagedCases.items.map((c) => {
-                    const actBadge = (key: string) =>
-                      c.activities?.find((a) => a.activity_key === key)?.status || 'pending';
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50/70">
-                        <td className="p-2.5 font-semibold text-slate-900">
-                          <div>{c.student_name}</div>
-                          <div className="text-[10px] text-slate-500 font-normal">{c.student_phone}</div>
-                        </td>
-                        <td className="p-2.5 font-mono text-[11px]">{c.lms_id || '—'}</td>
-                        <td className="p-2.5">{c.admission_date ? formatDate(c.admission_date) : '—'}</td>
-                        <td className="p-2.5">{c.course_name}</td>
-                        <td className="p-2.5 capitalize">{actBadge('batch_assignment')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('welcome_notification')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('drive_lms_access')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('sap_server_access')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('class_consultant_assignment')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('whatsapp_community')}</td>
-                        <td className="p-2.5 capitalize">{actBadge('whatsapp_batch_group')}</td>
-                        <td className="p-2.5 font-bold text-[#0A6ED1]">{c.completion_percentage ?? 0}%</td>
-                        <td className="p-2.5 capitalize">{c.status.replace('_', ' ')}</td>
-                        <td className="p-2.5 text-right">
-                          <Link href={`/onboarding/${c.id}`}>
-                            <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]">
-                              Detail <ExternalLink className="h-3 w-3 ml-1" />
-                            </Button>
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              ))}
             </div>
-            <Pagination
-              page={pagedCases.page}
-              pageSize={pagedCases.pageSize}
-              totalItems={pagedCases.totalItems}
-              onPageChange={registerPagination.setPage}
-              onPageSizeChange={registerPagination.setPageSize}
-              itemLabel="onboarding cases"
-            />
-          </CardContent>
-        </Card>
+          )}
+
+          <Card>
+            <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-sm font-bold text-slate-900">
+                {view === 'activities' ? 'Seven-Activity Tracker Matrix' : 'Student Onboarding Register'} ({sortedFilteredCases.length})
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" /> Clear / Reset Filters
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={exportRegisterCsv}>
+                  <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
+                </Button>
+                <Button type="button" variant="sap" size="sm" onClick={exportRegisterExcel}>
+                  <Download className="h-3.5 w-3.5 mr-1" /> Export Excel
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {/* Dynamic Filter Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-xs">
+                <Input
+                  placeholder="Search name, LMS ID, admission, phone, email..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  className="h-8 text-xs col-span-2"
+                />
+                <select aria-label="Filter by institute" value={instituteFilter} onChange={(e) => setInstituteFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Institutes</option>
+                  {data?.filtersMeta?.institutes.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by course" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Courses</option>
+                  {data?.filtersMeta?.courses.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by training type" value={trainingTypeFilter} onChange={(e) => setTrainingTypeFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Training Types</option>
+                  <option value="Personal Training">Personal Training</option>
+                  <option value="Normal Training">Normal Training</option>
+                </select>
+                <select aria-label="Filter by batch" value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Batches</option>
+                  {data?.filtersMeta?.batches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="month"
+                  aria-label="Filter by admission month"
+                  value={admissionMonthFilter}
+                  onChange={(e) => setAdmissionMonthFilter(e.target.value)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                />
+                <input
+                  type="date"
+                  aria-label="Admission date from"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                />
+                <input
+                  type="date"
+                  aria-label="Admission date to"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                />
+                <select aria-label="Filter by counsellor" value={counsellorFilter} onChange={(e) => setCounsellorFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Counsellors</option>
+                  {data?.filtersMeta?.counsellors.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by assigned employee" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Onboarding Owners</option>
+                  <option value="__unassigned__">Unassigned</option>
+                  {data?.filtersMeta?.onboardingStaff.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by consultant" value={consultantFilter} onChange={(e) => setConsultantFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Consultants</option>
+                  {data?.filtersMeta?.consultants.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by status" value={overallStatusFilter} onChange={(e) => setOverallStatusFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="blocked">Blocked</option>
+                  <option value="completed">Completed</option>
+                  <option value="incomplete">All Incomplete</option>
+                  <option value="overdue">Overdue</option>
+                </select>
+                <select
+                  aria-label="Filter by pending activity"
+                  value={activityKeyFilter}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setActivityKeyFilter(val);
+                    setActivityStatusFilter(val === 'All' ? 'All' : 'incomplete');
+                  }}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                >
+                  <option value="All">All Pending Activities</option>
+                  {data?.activityPendingCounts.map((a) => (
+                    <option key={a.key} value={a.key}>{a.title}</option>
+                  ))}
+                </select>
+                <select aria-label="Filter by server status" value={serverStatusFilter} onChange={(e) => setServerStatusFilter(e.target.value)} className="h-8 border border-slate-300 rounded-md px-2 bg-white">
+                  <option value="All">All Server Statuses</option>
+                  <option value="pending">SAP Pending</option>
+                  <option value="in_progress">SAP In Progress</option>
+                  <option value="completed">SAP Completed</option>
+                  <option value="blocked">SAP Blocked</option>
+                  <option value="incomplete">SAP Incomplete</option>
+                </select>
+                <select
+                  aria-label="Sort register"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="h-8 border border-slate-300 rounded-md px-2 bg-white font-medium"
+                >
+                  <option value="oldest_pending">Sort: Oldest Pending First</option>
+                  <option value="admission_newest">Sort: Admission Date (Newest)</option>
+                  <option value="progress_asc">Sort: Progress (Lowest)</option>
+                  <option value="last_updated">Sort: Last Activity Update</option>
+                </select>
+              </div>
+
+              {pagedCases.items.length === 0 ? (
+                <div className="p-8 text-center border border-dashed border-slate-200 rounded-lg text-xs text-slate-500">
+                  No students match the selected onboarding filters.
+                </div>
+              ) : view === 'register' ? (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                      <tr>
+                        <th className="p-2.5">Admission Date</th>
+                        <th className="p-2.5">Student</th>
+                        <th className="p-2.5">LMS ID</th>
+                        <th className="p-2.5">Institute</th>
+                        <th className="p-2.5">Course &amp; Type</th>
+                        <th className="p-2.5">Batch</th>
+                        <th className="p-2.5">Counsellor</th>
+                        <th className="p-2.5">Owner</th>
+                        <th className="p-2.5">Consultant</th>
+                        <th className="p-2.5">Progress</th>
+                        <th className="p-2.5">Pending</th>
+                        <th className="p-2.5">SAP Status</th>
+                        <th className="p-2.5">Pending Age</th>
+                        <th className="p-2.5">Updated</th>
+                        <th className="p-2.5">Status</th>
+                        <th className="p-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pagedCases.items.map((c) => {
+                        const pendingCount = (c.activities || []).filter(
+                          (a) => a.status !== 'completed' && a.status !== 'not_applicable'
+                        ).length;
+                        const sapStatus = c.activities?.find((a) => a.activity_key === 'sap_server_access')?.status || 'pending';
+                        const pendingDays = computePendingDays(c);
+                        const todayStr = new Date().toISOString().slice(0, 10);
+                        const isOverdue = c.status !== 'completed' && Boolean(c.due_date && c.due_date < todayStr);
+                        return (
+                          <tr key={c.id} className={isOverdue ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50/70'}>
+                            <td className="p-2.5 whitespace-nowrap">{c.admission_date ? formatDate(c.admission_date) : '—'}</td>
+                            <td className="p-2.5 font-semibold text-slate-900">
+                              <div>{c.student_name}</div>
+                              <div className="text-[10px] text-slate-500 font-normal">{c.student_phone}</div>
+                            </td>
+                            <td className="p-2.5 font-mono text-[11px]">{c.lms_id || '—'}</td>
+                            <td className="p-2.5">{c.institute_name || 'Main'}</td>
+                            <td className="p-2.5">
+                              <div>{c.course_name}</div>
+                              <div className="text-[10px] text-slate-500">{c.training_type || 'Normal Training'}</div>
+                            </td>
+                            <td className="p-2.5">{c.batch_name || 'Pending'}</td>
+                            <td className="p-2.5">{c.counsellor_name || '—'}</td>
+                            <td className="p-2.5">{c.assigned_staff_name || 'Unassigned'}</td>
+                            <td className="p-2.5">{c.consultant_name || 'Unassigned'}</td>
+                            <td className="p-2.5 font-bold text-[#0A6ED1]">{c.completion_percentage ?? 0}%</td>
+                            <td className="p-2.5">{pendingCount}</td>
+                            <td className="p-2.5 capitalize">{sapStatus.replace('_', ' ')}</td>
+                            <td className="p-2.5 font-semibold">{c.status === 'completed' ? 'Done' : `${pendingDays}d`}</td>
+                            <td className="p-2.5 whitespace-nowrap text-slate-500">{c.updated_at ? formatDate(c.updated_at) : '—'}</td>
+                            <td className="p-2.5">
+                              <Badge variant="outline" className={isOverdue ? 'border-rose-300 text-rose-800 bg-rose-50' : ''}>
+                                {isOverdue ? 'Overdue' : c.status.replace('_', ' ')}
+                              </Badge>
+                            </td>
+                            <td className="p-2.5 text-right whitespace-nowrap space-x-1">
+                              <Link href={`/students/${c.student_id}`}>
+                                <Button type="button" size="sm" variant="ghost" className="h-7 text-[11px] px-2">
+                                  View
+                                </Button>
+                              </Link>
+                              <Link href={`/onboarding/${c.id}`}>
+                                <Button type="button" size="sm" variant="outline" className="h-7 text-[11px] px-2">
+                                  Update <ExternalLink className="h-3 w-3 ml-1" />
+                                </Button>
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                      <tr>
+                        <th className="p-2.5">Student</th>
+                        <th className="p-2.5">Batch</th>
+                        <th className="p-2.5">Welcome</th>
+                        <th className="p-2.5">Drive / LMS</th>
+                        <th className="p-2.5">SAP Server</th>
+                        <th className="p-2.5">Consultant</th>
+                        <th className="p-2.5">WA Comm</th>
+                        <th className="p-2.5">WA Group</th>
+                        <th className="p-2.5">Progress</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pagedCases.items.map((c) => {
+                        const todayStr = new Date().toISOString().slice(0, 10);
+                        const pillStyle = (status: string, due?: string | null) => {
+                          if (status === 'completed') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                          if (status === 'blocked' || (status !== 'not_applicable' && due && due < todayStr)) {
+                            return 'bg-rose-50 text-rose-800 border-rose-200';
+                          }
+                          if (status === 'in_progress') return 'bg-blue-50 text-blue-800 border-blue-200';
+                          if (status === 'not_applicable') return 'bg-slate-100 text-slate-600 border-slate-200';
+                          return 'bg-amber-50 text-amber-800 border-amber-200';
+                        };
+                        const keys = [
+                          'batch_assignment',
+                          'welcome_notification',
+                          'drive_lms_access',
+                          'sap_server_access',
+                          'class_consultant_assignment',
+                          'whatsapp_community',
+                          'whatsapp_batch_group',
+                        ] as const;
+                        return (
+                          <tr key={c.id} className="hover:bg-slate-50/70">
+                            <td className="p-2.5 font-semibold text-slate-900">
+                              <Link href={`/onboarding/${c.id}`} className="hover:text-[#0A6ED1] underline-offset-2 hover:underline">
+                                {c.student_name}
+                              </Link>
+                              <div className="text-[10px] text-slate-500 font-normal">{c.lms_id || c.admission_number}</div>
+                            </td>
+                            {keys.map((k) => {
+                              const act = c.activities?.find((a) => a.activity_key === k);
+                              const st = act?.status || 'pending';
+                              const overdue = st !== 'completed' && st !== 'not_applicable' && Boolean(act?.due_date && act.due_date < todayStr);
+                              return (
+                                <td key={k} className="p-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedActivityCell({ caseItem: c, activityKey: k })}
+                                    className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold capitalize ${pillStyle(st, act?.due_date)}`}
+                                  >
+                                    {overdue ? 'Overdue' : st.replace('_', ' ')}
+                                  </button>
+                                </td>
+                              );
+                            })}
+                            <td className="p-2.5 font-bold text-[#0A6ED1]">{c.completion_percentage ?? 0}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <Pagination
+                page={pagedCases.page}
+                pageSize={pagedCases.pageSize}
+                totalItems={pagedCases.totalItems}
+                pageSizeOptions={[25, 50, 100]}
+                onPageChange={registerPagination.setPage}
+                onPageSizeChange={registerPagination.setPageSize}
+                itemLabel="onboarding cases"
+              />
+            </CardContent>
+          </Card>
+
+          {selectedActivityCell && (() => {
+            const act = selectedActivityCell.caseItem.activities?.find(
+              (a) => a.activity_key === selectedActivityCell.activityKey
+            );
+            return (
+              <Card className="border-[#0A6ED1]">
+                <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                  <CardTitle className="text-sm font-bold">
+                    {selectedActivityCell.caseItem.student_name} — {act?.title || selectedActivityCell.activityKey}
+                  </CardTitle>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedActivityCell(null)}>
+                    Close
+                  </Button>
+                </CardHeader>
+                <CardContent className="text-xs space-y-2">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    <div>Status: <strong className="capitalize">{act?.status || 'pending'}</strong></div>
+                    <div>Owner: <strong>{act?.assigned_staff_name || selectedActivityCell.caseItem.assigned_staff_name || 'Unassigned'}</strong></div>
+                    <div>Completed: <strong>{act?.completed_at ? formatDate(act.completed_at) : '—'}</strong></div>
+                    <div>By: <strong>{act?.completed_by_name || '—'}</strong></div>
+                  </div>
+                  {act?.remarks && <div>Remarks: {act.remarks}</div>}
+                  {act?.evidence && <div>Evidence: {act.evidence}</div>}
+                  {act?.blocking_reason && <div className="text-rose-700">Blocking Reason: {act.blocking_reason}</div>}
+                  <div className="pt-1">
+                    <Link href={`/onboarding/${selectedActivityCell.caseItem.id}`}>
+                      <Button type="button" size="sm" variant="sap">
+                        Open Full Checklist &amp; Audit History <ExternalLink className="h-3 w-3 ml-1" />
+                      </Button>
+                    </Link>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })()}
+        </div>
       )}
 
       {/* Server Renewal Register */}
