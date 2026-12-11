@@ -169,13 +169,18 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 
 ## 10. Release Candidate Freeze & Phase 2/3/8 Audit (`ae51b25`)
 - **Phase 1 — Freeze**: `release/enterprise-onboarding-20261211` (`ae51b25`) includes all 7 implementation commits (`9ada7ee`..`ba04e7f`); `origin/main` has `0` newer commits ahead; backup branch `backup/enterprise-onboarding-final-verified-20261211` and all 12 stashes preserved.
-- **Phase 2 — Gap Audit (Reported Before Additional Edits)**:
-  1. `bulkAssignHistoricalOnboarding` lacks `reason` / per-case `reassignment_history` array.
-  2. `updateEnterpriseActivity` (`assigned_staff_id`) does not check `is_active !== false`.
-  3. `employeePerformance.serverRenewals` is not yet incremented from `sapAllocations` renewal history.
-  4. `GET /api/onboarding/enterprise` lacks `instituteId`/`dateFrom`/`dateTo`/`employeeId` query filters for employee performance.
-  5. CSV/Excel exports (`enterprise-onboarding-workspace.tsx`, `sap-servers/page.tsx`) lack spreadsheet formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`).
-  6. Onboarding Register uses client-side `paginateItems` rather than server-side DB pagination/search.
+## 11. Six-Gap Remediation & Final Release Hardening
+- **Backup Branch**: `backup/before-final-six-gap-remediation-20261211` (all 12 stashes preserved).
+- **Six-Gap Remediation Matrix**:
+  - Gap 1 (Bulk Reassignment History & Mandatory Reason): **PASS** (`lib/services/onboarding-enterprise-service.ts`, `tests/final-six-gap-remediation.test.ts`).
+  - Gap 2 (Inactive & Cross-Institute Employee Rejection): **PASS** (`updateEnterpriseActivity` & `bulkAssignHistoricalOnboarding`).
+  - Gap 3 (Employee Server Renewal Attribution): **PASS** (`employeePerformance.serverRenewals` + `Unattributed` handling).
+  - Gap 4 (Employee Performance Filters): **PASS** (`instituteId`, `employeeId`, `courseId`, `dateFrom`, `dateTo` with `400`/`403` validation).
+  - Gap 5 (Spreadsheet Formula Injection Protection): **PASS** (`sanitizeSpreadsheetFormula`, `buildSafeCsv`, `downloadSafeCsv`, `buildXmlSpreadsheet`).
+  - Gap 6 (Server-Side Register Pagination & Search): **PASS** (`queryEnterpriseRegisterCases` + `latestEnterpriseReqSeq` stale-response guard).
+- **Migration Impact**: No new schema migrations required (`5` pending production migrations remain unchanged).
+- **Final Verification**: `npx tsc --noEmit` (`0` errors), `npm run lint -- --max-warnings=0` (`0` warnings), `npx vitest run` (`188/188` files, `2,514/2,514` tests passed), `npm run build` (`53/53` static pages), `git diff --check` (`0`).
+- **Remaining Blockers**: Manual `pg_dump` + isolated restore (`tgohtdzwehhjfahtgovq` Session Pooler host/password) and Vercel Preview 9-role Browser UAT (`mzkrvvnmmjcjygwllabn`). **NO-GO FOR PRODUCTION** until cleared.
 - **Phase 3 — Vercel Preview Env**: `SUPABASE_SERVICE_ROLE_KEY` (preview) and `CRON_SECRET` are missing on Vercel `preview`.
 - **Phase 4–7 — Blocked Gates**:
   - **Phase 4–5 (Staging Preview Deployment & 9-Role Browser UAT)**: **BLOCKED** pending explicit authorization for a Vercel Preview deployment and configuring `SUPABASE_SERVICE_ROLE_KEY` + `CRON_SECRET` on `preview`.

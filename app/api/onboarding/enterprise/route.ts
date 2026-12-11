@@ -11,6 +11,7 @@ import {
   getHistoricalStudentReconciliationSummary,
   getServerRenewalRegister,
   hydrateEnterpriseOnboardingCase,
+  queryEnterpriseRegisterCases,
   sendEnterpriseWelcomeKit,
   suggestWhatsAppBatchGroup,
   updateEnterpriseActivity,
@@ -94,6 +95,7 @@ const bulkAssignHistoricalSchema = z.object({
   action: z.literal('bulk_assign_historical'),
   caseIds: z.array(z.string().min(1)).min(1),
   assignedStaffId: z.string().min(1),
+  reason: z.string().max(500).optional(),
 });
 
 const postSchema = z.discriminatedUnion('action', [
@@ -184,13 +186,49 @@ export async function GET(request: NextRequest) {
           });
         }
 
-        const dashboard = getEnterpriseDashboardData(user);
+        const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+        const instituteId = searchParams.get('instituteId') || undefined;
+        const employeeId = searchParams.get('employeeId') || undefined;
+        const courseId = searchParams.get('courseId') || undefined;
+        const dateFrom = searchParams.get('dateFrom') || undefined;
+        const dateTo = searchParams.get('dateTo') || undefined;
+
+        if ((dateFrom && !dateRegex.test(dateFrom)) || (dateTo && !dateRegex.test(dateTo))) {
+          return NextResponse.json({ success: false, error: 'Invalid date filter format. Expected YYYY-MM-DD.' }, { status: 400 });
+        }
+        if (dateFrom && dateTo && dateFrom > dateTo) {
+          return NextResponse.json({ success: false, error: 'Invalid date range: dateFrom cannot be after dateTo.' }, { status: 400 });
+        }
+        if (instituteId && instituteId !== 'All' && !canActorAccessInstitute(user, instituteId)) {
+          return NextResponse.json({ success: false, error: 'Forbidden: Unauthorized institute scope filter.' }, { status: 403 });
+        }
+
+        const dashboard = getEnterpriseDashboardData(user, { instituteId, employeeId, courseId, dateFrom, dateTo });
         if (searchParams.get('summaryOnly') === '1') {
           return NextResponse.json({
             success: true,
             kpis: dashboard.kpis,
           });
         }
+        const registerPagination = queryEnterpriseRegisterCases(dashboard.cases, {
+          page: Number(searchParams.get('registerPage') || 1),
+          pageSize: Number(searchParams.get('registerPageSize') || 25),
+          search: searchParams.get('search') || undefined,
+          instituteId,
+          courseId,
+          trainingType: searchParams.get('trainingType') || undefined,
+          batchId: searchParams.get('batchId') || undefined,
+          admissionMonth: searchParams.get('admissionMonth') || undefined,
+          dateFrom,
+          dateTo,
+          counsellorId: searchParams.get('counsellorId') || undefined,
+          staffId: searchParams.get('staffId') || undefined,
+          consultantId: searchParams.get('consultantId') || undefined,
+          status: searchParams.get('status') || undefined,
+          activityKey: searchParams.get('activityKey') || undefined,
+          serverStatus: searchParams.get('serverStatus') || undefined,
+          sortBy: (searchParams.get('sortBy') as any) || 'oldest_pending',
+        });
         const renewals = getServerRenewalRegister(user, renewalFilter);
         const reconciliation = getHistoricalStudentReconciliationReport(user);
         const reconciliationSummary = getHistoricalStudentReconciliationSummary(user);
@@ -200,6 +238,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           success: true,
           ...dashboard,
+          registerPagination,
           renewals,
           reconciliation,
           reconciliationSummary,

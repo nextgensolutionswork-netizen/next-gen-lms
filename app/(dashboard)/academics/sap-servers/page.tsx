@@ -71,6 +71,7 @@ import {
 } from '@/lib/utils/sap-server-catalog';
 import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
+import { buildXmlSpreadsheet, downloadExcelFile, downloadSafeCsv } from '@/lib/utils/excel-export';
 
 export default function SapServersPage() {
   const { user, role, isLoading: authLoading, hasPermission } = useAuth();
@@ -857,35 +858,11 @@ export default function SapServersPage() {
       getEffectiveSapAllocationStatus(a, { referenceDate: now }),
     ]);
     if (format === 'csv') {
-      const csv = [headers, ...rows]
-        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-        .join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `sap-server-allocations-${new Date().toISOString().slice(0, 10)}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      downloadSafeCsv(`sap-server-allocations-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
       return;
     }
-    const esc = (v: unknown) =>
-      String(v ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-    const headerXml = `<Row>${headers.map((h) => `<Cell><Data ss:Type="String">${esc(h)}</Data></Cell>`).join('')}</Row>`;
-    const rowsXml = rows
-      .map((r) => `<Row>${r.map((c) => `<Cell><Data ss:Type="String">${esc(c)}</Data></Cell>`).join('')}</Row>`)
-      .join('');
-    const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="SAP Allocations"><Table>${headerXml}${rowsXml}</Table></Worksheet></Workbook>`;
-    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `sap-server-allocations-${new Date().toISOString().slice(0, 10)}.xls`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const xml = buildXmlSpreadsheet([{ name: 'SAP Allocations', headers, rows }]);
+    downloadExcelFile(`sap-server-allocations-${new Date().toISOString().slice(0, 10)}.xls`, xml);
   };
 
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();

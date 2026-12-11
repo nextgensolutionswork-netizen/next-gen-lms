@@ -2,6 +2,8 @@
  * Utility functions for currency, date formatting, receipt/admission numbers, and data exports.
  */
 
+import { sanitizeSpreadsheetFormula } from './excel-export';
+
 export function formatINR(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || isNaN(amount)) return '₹0';
   return new Intl.NumberFormat('en-IN', {
@@ -105,13 +107,15 @@ export function exportToCSV<T extends Record<string, any>>(filename: string, row
             let cell = row[k] === null || row[k] === undefined ? '' : row[k];
             if (cell instanceof Date) {
               cell = cell.toLocaleString();
-            } else if (typeof cell === 'object') {
-              cell = JSON.stringify(cell);
-            } else {
+            } else if (typeof cell === 'number' && Number.isFinite(cell)) {
               cell = cell.toString();
+            } else if (typeof cell === 'object') {
+              cell = sanitizeSpreadsheetFormula(JSON.stringify(cell));
+            } else {
+              cell = sanitizeSpreadsheetFormula(cell.toString());
             }
             cell = cell.replace(/"/g, '""');
-            if (cell.search(/("|,|\n)/g) >= 0) {
+            if (cell.search(/("|,|\n|\r)/g) >= 0) {
               cell = `"${cell}"`;
             }
             return cell;

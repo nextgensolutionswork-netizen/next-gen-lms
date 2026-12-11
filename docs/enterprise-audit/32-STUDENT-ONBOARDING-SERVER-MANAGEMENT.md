@@ -113,10 +113,13 @@
 
 ## 9. Release Candidate Freeze & Phase 2 Gap Audit (`ae51b25`)
 - **Freeze Branch**: `release/enterprise-onboarding-20261211` (`ae51b25`), backup branch `backup/enterprise-onboarding-final-verified-20261211`, `origin/main` divergence `0` commits ahead.
-- **Explicit Phase 2 Gap Audit Findings (Reported Prior to Any Remediation)**:
-  1. `bulkAssignHistoricalOnboarding` updates `assigned_staff_id`/`assigned_staff_name`/`assigned_at` and writes `HISTORICAL_BULK_ASSIGNED` to `audit_logs`, but does not yet accept a `reason` or append `reassignment_history` on the case record.
-  2. `updateEnterpriseActivity` (`input.assigned_staff_id`) does not yet reject inactive (`is_active === false`) employees.
-  3. `employeePerformance.serverRenewals` is initialized to `0` and not yet incremented from `sapAllocations` renewal history.
-  4. `GET /api/onboarding/enterprise` respects actor tenant/institute scope, but does not yet expose `instituteId`, `dateFrom`, `dateTo`, or `employeeId` query parameters for employee performance filtering.
-  5. Client-side CSV/Excel exports (`exportRegisterCsv`, `exportRegisterExcel`, `exportHistoricalCsv`, `exportSapAllocations`) do not yet neutralize leading formula characters (`=`, `+`, `-`, `@`, `\t`, `\r`).
-  6. `EnterpriseOnboardingWorkspace` paginates/searches client-side (`paginateItems`), rather than server-side DB pagination/search.
+## 10. Six-Gap Remediation & Release Hardening (`fix(onboarding): resolve final six release gaps and harden reporting security`)
+- **All 6 Phase 2 Gaps Resolved**:
+  1. **Spreadsheet Formula Injection (`P0`)**: Added `sanitizeSpreadsheetFormula()`, `buildSafeCsv()`, and `downloadSafeCsv()` in `lib/utils/excel-export.ts`, integrated into `lib/utils/formatters.ts`, `components/onboarding/enterprise-onboarding-workspace.tsx`, and `app/(dashboard)/academics/sap-servers/page.tsx`.
+  2. **Bulk Reassignment History**: `bulkAssignHistoricalOnboarding()` now pre-validates all cases atomically, requires a mandatory `reason` when changing an existing owner, appends `reassignment_history`, and records `ONBOARDING_OWNER_REASSIGNED` / `HISTORICAL_BULK_ASSIGNED` audit logs.
+  3. **Inactive Employee Prevention**: `updateEnterpriseActivity()` (`assigned_staff_id`) and `bulkAssignHistoricalOnboarding()` reject inactive (`is_active === false`), missing, unauthorized-role, or cross-institute/cross-tenant employees.
+  4. **Server Renewal Attribution**: `employeePerformance.serverRenewals` credits verified non-duplicate renewals from `renewal_history` to `renewed_by_id` (or `Unattributed` if missing).
+  5. **Performance Filters**: `GET /api/onboarding/enterprise` validates `instituteId`, `employeeId`, `courseId`, `dateFrom`, `dateTo` (`400` on invalid date/range, `403` on unauthorized institute).
+  6. **Server-Side Pagination & Search**: Added `queryEnterpriseRegisterCases()` returning `registerPagination` (`25`/`50`/`100`, deterministic `id` tie-breaker) with `latestEnterpriseReqSeq` stale-response protection in `EnterpriseOnboardingWorkspace`.
+- **Migration Impact**: Zero additional migrations required; reuses existing CAS snapshot, `audit_logs`, and `20261211000000` schema.
+- **Full Verification**: `188/188` test files (`2,514/2,514` tests), `0` TS errors, `0` ESLint errors/warnings, `53/53` static pages built.

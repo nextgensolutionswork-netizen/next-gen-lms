@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { formatDate, formatINR } from '@/lib/utils/formatters';
+import { buildXmlSpreadsheet, downloadExcelFile, downloadSafeCsv } from '@/lib/utils/excel-export';
 import type {
   OnboardingAuditEvent,
   OnboardingCase,
@@ -32,6 +33,7 @@ import type {
 } from '@/types';
 
 type WorkspaceView = 'overview' | 'register' | 'activities' | 'renewals' | 'reconciliation';
+let latestEnterpriseReqSeq = 0;
 
 interface EnterpriseDashboardPayload {
   kpis: {
@@ -158,6 +160,13 @@ interface EnterpriseDashboardPayload {
     }>;
   };
   notifications: OnboardingNotificationRecord[];
+  registerPagination?: {
+    items: OnboardingCase[];
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
   filtersMeta?: {
     institutes: Array<{ id: string; name: string }>;
     courses: Array<{ id: string; name: string }>;
@@ -206,6 +215,11 @@ export function EnterpriseOnboardingWorkspace() {
   const [histVerFilter, setHistVerFilter] = React.useState('All');
   const [histSelectedCaseIds, setHistSelectedCaseIds] = React.useState<string[]>([]);
   const [histBulkStaffId, setHistBulkStaffId] = React.useState('');
+  const [histBulkReason, setHistBulkReason] = React.useState('');
+  const [perfInstitute, setPerfInstitute] = React.useState('All');
+  const [perfEmployee, setPerfEmployee] = React.useState('All');
+  const [perfDateFrom, setPerfDateFrom] = React.useState('');
+  const [perfDateTo, setPerfDateTo] = React.useState('');
   const [histBusy, setHistBusy] = React.useState(false);
   const [histVerifyCaseId, setHistVerifyCaseId] = React.useState<string | null>(null);
   const [histVerifyStatus, setHistVerifyStatus] = React.useState('Verified');
@@ -244,24 +258,77 @@ export function EnterpriseOnboardingWorkspace() {
   }, [urlView, urlStatus, urlFilter]);
 
   const loadEnterpriseData = React.useCallback(async (activeRenewalFilter = renewalFilter) => {
+    const reqId = ++latestEnterpriseReqSeq;
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/onboarding/enterprise?renewalFilter=${encodeURIComponent(activeRenewalFilter)}`,
-        { credentials: 'same-origin', cache: 'no-store' }
-      );
+      const qs = new URLSearchParams();
+      qs.set('renewalFilter', activeRenewalFilter);
+      qs.set('registerPage', String(registerPagination.page));
+      qs.set('registerPageSize', String(registerPagination.pageSize));
+      if (search.trim()) qs.set('search', search.trim());
+      if (instituteFilter !== 'All') qs.set('instituteId', instituteFilter);
+      else if (perfInstitute !== 'All') qs.set('instituteId', perfInstitute);
+      if (courseFilter !== 'All') qs.set('courseId', courseFilter);
+      if (trainingTypeFilter !== 'All') qs.set('trainingType', trainingTypeFilter);
+      if (batchFilter !== 'All') qs.set('batchId', batchFilter);
+      if (admissionMonthFilter) qs.set('admissionMonth', admissionMonthFilter);
+      if (dateFrom) qs.set('dateFrom', dateFrom);
+      else if (perfDateFrom) qs.set('dateFrom', perfDateFrom);
+      if (dateTo) qs.set('dateTo', dateTo);
+      else if (perfDateTo) qs.set('dateTo', perfDateTo);
+      if (counsellorFilter !== 'All') qs.set('counsellorId', counsellorFilter);
+      if (staffFilter !== 'All') qs.set('staffId', staffFilter);
+      if (consultantFilter !== 'All') qs.set('consultantId', consultantFilter);
+      if (overallStatusFilter !== 'All') qs.set('status', overallStatusFilter);
+      if (activityKeyFilter !== 'All') qs.set('activityKey', activityKeyFilter);
+      if (serverStatusFilter !== 'All') qs.set('serverStatus', serverStatusFilter);
+      if (perfEmployee !== 'All') qs.set('employeeId', perfEmployee);
+      qs.set('sortBy', sortBy);
+
+      const res = await fetch(`/api/onboarding/enterprise?${qs.toString()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
       const json = await res.json();
+      if (reqId !== latestEnterpriseReqSeq) return;
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to load onboarding workspace.');
       }
       setData(json);
     } catch (err: any) {
-      setError(err?.message || 'Unable to load enterprise onboarding workspace.');
+      if (reqId === latestEnterpriseReqSeq) {
+        setError(err?.message || 'Unable to load enterprise onboarding workspace.');
+      }
     } finally {
-      setIsLoading(false);
+      if (reqId === latestEnterpriseReqSeq) {
+        setIsLoading(false);
+      }
     }
-  }, [renewalFilter]);
+  }, [
+    renewalFilter,
+    registerPagination.page,
+    registerPagination.pageSize,
+    search,
+    instituteFilter,
+    courseFilter,
+    trainingTypeFilter,
+    batchFilter,
+    admissionMonthFilter,
+    dateFrom,
+    dateTo,
+    counsellorFilter,
+    staffFilter,
+    consultantFilter,
+    overallStatusFilter,
+    activityKeyFilter,
+    serverStatusFilter,
+    sortBy,
+    perfInstitute,
+    perfEmployee,
+    perfDateFrom,
+    perfDateTo,
+  ]);
 
   React.useEffect(() => {
     let active = true;
@@ -406,7 +473,15 @@ export function EnterpriseOnboardingWorkspace() {
     return arr;
   }, [filteredCases, sortBy]);
 
-  const pagedCases = paginateItems(sortedFilteredCases, registerPagination.page, registerPagination.pageSize);
+  const pagedCases = data?.registerPagination
+    ? {
+        items: data.registerPagination.items,
+        page: data.registerPagination.page,
+        pageSize: data.registerPagination.pageSize,
+        totalItems: data.registerPagination.totalItems,
+        totalPages: data.registerPagination.totalPages,
+      }
+    : paginateItems(sortedFilteredCases, registerPagination.page, registerPagination.pageSize);
   const pagedRenewals = paginateItems(
     data?.renewals || [],
     renewalPagination.page,
@@ -460,24 +535,10 @@ export function EnterpriseOnboardingWorkspace() {
       c.status,
       c.updated_at,
     ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `student-onboarding-register-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadSafeCsv(`student-onboarding-register-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
   };
 
   const exportRegisterExcel = () => {
-    const esc = (v: unknown) =>
-      String(v ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
     const actStatus = (c: OnboardingCase, key: string) =>
       c.activities?.find((a) => a.activity_key === key)?.status || 'pending';
     const headers = [
@@ -500,40 +561,28 @@ export function EnterpriseOnboardingWorkspace() {
       'Pending Duration (Days)',
       'Overall Status',
     ];
-    const rowsXml = sortedFilteredCases
-      .map((c) => {
-        const vals = [
-          c.student_name,
-          c.lms_id || '',
-          c.admission_date || '',
-          c.student_phone,
-          c.institute_name || '',
-          c.course_name,
-          c.counsellor_name || '',
-          c.assigned_staff_name || '',
-          actStatus(c, 'batch_assignment'),
-          actStatus(c, 'welcome_notification'),
-          actStatus(c, 'drive_lms_access'),
-          actStatus(c, 'sap_server_access'),
-          actStatus(c, 'class_consultant_assignment'),
-          actStatus(c, 'whatsapp_community'),
-          actStatus(c, 'whatsapp_batch_group'),
-          `${c.completion_percentage ?? 0}%`,
-          computePendingDays(c),
-          c.status,
-        ];
-        return `<Row>${vals.map((v) => `<Cell><Data ss:Type="String">${esc(v)}</Data></Cell>`).join('')}</Row>`;
-      })
-      .join('');
-    const headerRow = `<Row>${headers.map((h) => `<Cell><Data ss:Type="String">${esc(h)}</Data></Cell>`).join('')}</Row>`;
-    const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Onboarding Register"><Table>${headerRow}${rowsXml}</Table></Worksheet></Workbook>`;
-    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `student-onboarding-register-${new Date().toISOString().slice(0, 10)}.xls`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const rows = sortedFilteredCases.map((c) => [
+      c.student_name,
+      c.lms_id || '',
+      c.admission_date || '',
+      c.student_phone,
+      c.institute_name || '',
+      c.course_name,
+      c.counsellor_name || '',
+      c.assigned_staff_name || '',
+      actStatus(c, 'batch_assignment'),
+      actStatus(c, 'welcome_notification'),
+      actStatus(c, 'drive_lms_access'),
+      actStatus(c, 'sap_server_access'),
+      actStatus(c, 'class_consultant_assignment'),
+      actStatus(c, 'whatsapp_community'),
+      actStatus(c, 'whatsapp_batch_group'),
+      `${c.completion_percentage ?? 0}%`,
+      computePendingDays(c),
+      c.status,
+    ]);
+    const xml = buildXmlSpreadsheet([{ name: 'Onboarding Register', headers, rows }]);
+    downloadExcelFile(`student-onboarding-register-${new Date().toISOString().slice(0, 10)}.xls`, xml);
   };
 
   const handleDispatchReminders = async () => {
@@ -884,10 +933,48 @@ export function EnterpriseOnboardingWorkspace() {
 
           {/* Employee-Wise Performance Report */}
           <Card>
-            <CardHeader className="pb-2">
+            <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-[#0A6ED1]" /> Employee-Wise Onboarding Performance
               </CardTitle>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Filter performance by institute"
+                  value={perfInstitute}
+                  onChange={(e) => setPerfInstitute(e.target.value)}
+                  className="h-7 border border-slate-300 rounded px-2 bg-white text-[11px]"
+                >
+                  <option value="All">All Institutes</option>
+                  {data?.filtersMeta?.institutes.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter performance by employee"
+                  value={perfEmployee}
+                  onChange={(e) => setPerfEmployee(e.target.value)}
+                  className="h-7 border border-slate-300 rounded px-2 bg-white text-[11px]"
+                >
+                  <option value="All">All Employees</option>
+                  {data?.filtersMeta?.onboardingStaff.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  aria-label="Performance from date"
+                  value={perfDateFrom}
+                  onChange={(e) => setPerfDateFrom(e.target.value)}
+                  className="h-7 border border-slate-300 rounded px-2 bg-white text-[11px]"
+                />
+                <input
+                  type="date"
+                  aria-label="Performance to date"
+                  value={perfDateTo}
+                  onChange={(e) => setPerfDateTo(e.target.value)}
+                  className="h-7 border border-slate-300 rounded px-2 bg-white text-[11px]"
+                />
+              </div>
             </CardHeader>
             <CardContent className="text-xs">
               <div className="overflow-x-auto border border-slate-200 rounded-lg">
@@ -905,6 +992,7 @@ export function EnterpriseOnboardingWorkspace() {
                       <th className="p-2">Completion Rate</th>
                       <th className="p-2">Avg Days</th>
                       <th className="p-2">SAP Activations</th>
+                      <th className="p-2">Server Renewals</th>
                       <th className="p-2">Activities Done</th>
                     </tr>
                   </thead>
@@ -922,6 +1010,7 @@ export function EnterpriseOnboardingWorkspace() {
                         <td className="p-2 font-bold text-[#0A6ED1]">{emp.completionRate ?? 0}%</td>
                         <td className="p-2">{emp.avgCompletionDays ?? 0}d</td>
                         <td className="p-2">{emp.sapActivations ?? 0}</td>
+                        <td className="p-2">{emp.serverRenewals ?? 0}</td>
                         <td className="p-2">{emp.completed}</td>
                       </tr>
                     ))}
@@ -1412,6 +1501,7 @@ export function EnterpriseOnboardingWorkspace() {
                 action: 'bulk_assign_historical',
                 caseIds: histSelectedCaseIds,
                 assignedStaffId: histBulkStaffId,
+                reason: histBulkReason || undefined,
               }),
             });
             const json = await res.json();
@@ -1490,20 +1580,11 @@ export function EnterpriseOnboardingWorkspace() {
             r.sap_s4_status,
             r.verification_status,
             r.priority,
-            String(r.pending_activities),
+            r.pending_activities,
             r.last_verified_date,
             r.remarks,
           ]);
-          const csv = [headers, ...csvRows]
-            .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-            .join('\n');
-          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `historical-student-reconciliation-${new Date().toISOString().slice(0, 10)}.csv`;
-          a.click();
-          URL.revokeObjectURL(url);
+          downloadSafeCsv(`historical-student-reconciliation-${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
         };
 
         return (
@@ -1554,6 +1635,12 @@ export function EnterpriseOnboardingWorkspace() {
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
+                  <Input
+                    placeholder="Reassignment reason (mandatory if owned)..."
+                    value={histBulkReason}
+                    onChange={(e) => setHistBulkReason(e.target.value)}
+                    className="h-8 w-52 text-xs bg-white"
+                  />
                   <Button
                     type="button"
                     size="sm"

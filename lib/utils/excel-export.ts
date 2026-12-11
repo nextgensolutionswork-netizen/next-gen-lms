@@ -37,6 +37,63 @@ export function escapeXml(value: any): string {
     .replace(/'/g, '&apos;');
 }
 
+const SAFE_INTL_PHONE_RE = /^\+\d[\d\s()-]{5,20}$/;
+
+/**
+ * Neutralizes spreadsheet formula injection (=, +, -, @, tab, CR, LF, or leading whitespace/control + formula prefix)
+ * while preserving legitimate international phone numbers and numeric values.
+ */
+export function sanitizeSpreadsheetFormula(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (!str) return '';
+  if (SAFE_INTL_PHONE_RE.test(str)) {
+    return str;
+  }
+  const strippedLeading = str.replace(/^[\s\u0000-\u001F]+/, '');
+  if (/^[\t\r\n]/.test(str) || /^[=+\-@]/.test(strippedLeading)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+export function buildSafeCsv(
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<string | number | boolean | null | undefined>>
+): string {
+  const formatCell = (cell: string | number | boolean | null | undefined): string => {
+    if (cell === null || cell === undefined) return '';
+    const raw =
+      typeof cell === 'number' && Number.isFinite(cell)
+        ? String(cell)
+        : typeof cell === 'boolean'
+          ? String(cell)
+          : sanitizeSpreadsheetFormula(cell);
+    const escaped = raw.replace(/"/g, '""');
+    return /["\r\n,]/.test(escaped) ? `"${escaped}"` : escaped;
+  };
+  return [headers.map(formatCell).join(','), ...rows.map((r) => r.map(formatCell).join(','))].join('\n');
+}
+
+export function downloadSafeCsv(
+  filename: string,
+  headers: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<string | number | boolean | null | undefined>>
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const csv = buildSafeCsv(headers, rows);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename.endsWith('.csv') ? filename : `${filename}.csv`);
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 /**
  * Generates an XML Spreadsheet 2003 string with full styling support
  */
@@ -184,7 +241,7 @@ export function buildXmlSpreadsheet(sheets: ExcelSheet[]): string {
           } else if (colDef?.style) {
             styleAttr = ` ss:StyleID="${colDef.style}"`;
           }
-          xml += `    <Cell${styleAttr}><Data ss:Type="String">${escapeXml(str)}</Data></Cell>\n`;
+          xml += `    <Cell${styleAttr}><Data ss:Type="String">${escapeXml(sanitizeSpreadsheetFormula(str))}</Data></Cell>\n`;
         }
       }
       xml += `   </Row>\n`;
@@ -199,7 +256,7 @@ export function buildXmlSpreadsheet(sheets: ExcelSheet[]): string {
         } else if (typeof val === 'number') {
           xml += `    <Cell ss:StyleID="Currency"><Data ss:Type="Number">${val}</Data></Cell>\n`;
         } else {
-          xml += `    <Cell ss:StyleID="Bold"><Data ss:Type="String">${escapeXml(val)}</Data></Cell>\n`;
+          xml += `    <Cell ss:StyleID="Bold"><Data ss:Type="String">${escapeXml(sanitizeSpreadsheetFormula(val))}</Data></Cell>\n`;
         }
       }
       xml += `   </Row>\n`;

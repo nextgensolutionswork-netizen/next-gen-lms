@@ -423,8 +423,18 @@ export async function updateEnterpriseActivity(
   target.due_date = input.due_date ?? target.due_date;
   if (input.assigned_staff_id) {
     const assignee = store.users.find((u) => u.id === input.assigned_staff_id);
-    target.assigned_staff_id = input.assigned_staff_id;
-    target.assigned_staff_name = assignee?.full_name || target.assigned_staff_name;
+    if (!assignee || assignee.is_active === false) {
+      throw new Error('Selected employee is inactive or does not exist.');
+    }
+    if (!['onboarding_team', 'admin', 'super_admin'].includes(assignee.role)) {
+      throw new Error('Selected employee does not have an authorized onboarding role.');
+    }
+    assertSameTenant(actor, assignee);
+    if (!canActorAccessInstitute(assignee, hydrated.institute_id)) {
+      throw new Error('Selected employee is not authorized for this student institute.');
+    }
+    target.assigned_staff_id = assignee.id;
+    target.assigned_staff_name = assignee.full_name;
   }
   if (!target.started_at && input.status !== 'pending') {
     target.started_at = nowIso;
@@ -690,7 +700,129 @@ export function getServerRenewalRegister(
   });
 }
 
-export function getEnterpriseDashboardData(actor: UserProfile) {
+export interface EnterpriseDashboardFilters {
+  instituteId?: string;
+  employeeId?: string;
+  courseId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface RegisterQueryParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  instituteId?: string;
+  courseId?: string;
+  trainingType?: string;
+  batchId?: string;
+  admissionMonth?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  counsellorId?: string;
+  staffId?: string;
+  consultantId?: string;
+  status?: string;
+  activityKey?: string;
+  serverStatus?: string;
+  sortBy?: 'oldest_pending' | 'admission_newest' | 'progress_asc' | 'last_updated';
+}
+
+export function queryEnterpriseRegisterCases(
+  visibleCases: OnboardingCase[],
+  params: RegisterQueryParams
+): {
+  items: OnboardingCase[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+} {
+  const today = getTodayInInstituteTimezone();
+  const q = (params.search || '').trim().toLowerCase();
+  const filtered = visibleCases.filter((c) => {
+    if (q) {
+      const match =
+        c.student_name.toLowerCase().includes(q) ||
+        (c.lms_id || '').toLowerCase().includes(q) ||
+        c.admission_number.toLowerCase().includes(q) ||
+        c.student_phone.toLowerCase().includes(q) ||
+        (c.student_email || '').toLowerCase().includes(q) ||
+        c.course_name.toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    if (params.instituteId && params.instituteId !== 'All' && c.institute_id !== params.instituteId) return false;
+    if (params.courseId && params.courseId !== 'All' && c.course_id !== params.courseId) return false;
+    if (params.trainingType && params.trainingType !== 'All' && c.training_type !== params.trainingType) return false;
+    if (params.batchId && params.batchId !== 'All' && c.batch_id !== params.batchId) return false;
+    if (params.admissionMonth && !String(c.admission_date || c.created_at).startsWith(params.admissionMonth)) {
+      return false;
+    }
+    if (params.dateFrom && String(c.admission_date || c.created_at).slice(0, 10) < params.dateFrom) return false;
+    if (params.dateTo && String(c.admission_date || c.created_at).slice(0, 10) > params.dateTo) return false;
+    if (params.counsellorId && params.counsellorId !== 'All' && c.counsellor_id !== params.counsellorId) return false;
+    if (params.staffId === '__unassigned__') {
+      if (c.assigned_staff_id) return false;
+    } else if (params.staffId && params.staffId !== 'All' && c.assigned_staff_id !== params.staffId) {
+      return false;
+    }
+    if (params.consultantId && params.consultantId !== 'All' && c.consultant_id !== params.consultantId) return false;
+    if (params.status && params.status !== 'All') {
+      if (params.status === 'incomplete') {
+        if (c.status === 'completed') return false;
+      } else if (params.status === 'overdue') {
+        if (c.status === 'completed' || !c.due_date || c.due_date >= today) return false;
+      } else if (c.status !== params.status) {
+        return false;
+      }
+    }
+    if (params.activityKey && params.activityKey !== 'All') {
+      const targetAct = c.activities?.find((a) => a.activity_key === params.activityKey);
+      if (!targetAct || targetAct.status === 'completed' || targetAct.status === 'not_applicable') return false;
+    }
+    if (params.serverStatus && params.serverStatus !== 'All') {
+      const sapAct = c.activities?.find((a) => a.activity_key === 'sap_server_access');
+      if (params.serverStatus === 'incomplete') {
+        if (!sapAct || sapAct.status === 'completed' || sapAct.status === 'not_applicable') return false;
+      } else if (sapAct?.status !== params.serverStatus) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const sortBy = params.sortBy || 'oldest_pending';
+  filtered.sort((a, b) => {
+    let cmp = 0;
+    if (sortBy === 'oldest_pending') {
+      const aDone = a.status === 'completed' ? 1 : 0;
+      const bDone = b.status === 'completed' ? 1 : 0;
+      cmp = aDone !== bDone ? aDone - bDone : String(a.admission_date || a.created_at).localeCompare(String(b.admission_date || b.created_at));
+    } else if (sortBy === 'admission_newest') {
+      cmp = String(b.admission_date || b.created_at).localeCompare(String(a.admission_date || a.created_at));
+    } else if (sortBy === 'progress_asc') {
+      cmp = (a.completion_percentage ?? 0) - (b.completion_percentage ?? 0);
+    } else {
+      cmp = String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+    }
+    return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+  });
+
+  const pageSize = [25, 50, 100].includes(Number(params.pageSize)) ? Number(params.pageSize) : 25;
+  const totalItems = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const page = Math.min(Math.max(1, Math.floor(Number(params.page) || 1)), totalPages);
+  const start = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(start, start + pageSize),
+    page,
+    pageSize,
+    totalItems,
+    totalPages,
+  };
+}
+
+export function getEnterpriseDashboardData(actor: UserProfile, filters: EnterpriseDashboardFilters = {}) {
   const tenant = tenantId(actor);
   const today = getTodayInInstituteTimezone();
   const currentMonthPrefix = today.slice(0, 7);
@@ -889,15 +1021,46 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
   for (const a of store.sapAllocations || []) {
     if (actor.role !== 'super_admin' && (a.tenant_id || 'default') !== tenant) continue;
     if (!canActorAccessInstitute(actor, a.institute_id)) continue;
+    if (filters.instituteId && filters.instituteId !== 'All' && a.institute_id !== filters.instituteId) continue;
     if (a.allocated_by && a.status !== 'Pending Allocation') {
-      const staff = store.users.find((u) => u.id === a.allocated_by);
+      const actDate = String(a.activated_at || a.sap_provisioned_at || '').slice(0, 10);
+      const inRange =
+        (!filters.dateFrom || (actDate && actDate >= filters.dateFrom)) &&
+        (!filters.dateTo || (actDate && actDate <= filters.dateTo));
+      if (inRange) {
+        const staff = store.users.find((u) => u.id === a.allocated_by);
+        if (staff) {
+          ensureEmp(staff.id, staff.full_name).sapActivations += 1;
+        }
+      }
+    }
+    // Credit verified server renewals to the employee who completed the renewal (or Unattributed)
+    const renewalHist = Array.isArray((a as unknown as { renewal_history?: Array<Record<string, unknown>> }).renewal_history)
+      ? ((a as unknown as { renewal_history?: Array<Record<string, unknown>> }).renewal_history || [])
+      : [];
+    const seenRenewalTx = new Set<string>();
+    for (const rh of renewalHist) {
+      const st = String(rh.status || 'Renewed');
+      if (['Pending', 'Payment Pending', 'Failed', 'Cancelled', 'Rejected'].includes(st)) continue;
+      const txKey = String(rh.payment_id || rh.id || `${a.id}:${rh.renewal_date || rh.new_expiry_date || ''}`);
+      if (seenRenewalTx.has(txKey)) continue;
+      seenRenewalTx.add(txKey);
+      const rDate = String(rh.renewal_date || rh.renewed_at || '').slice(0, 10);
+      if (filters.dateFrom && (!rDate || rDate < filters.dateFrom)) continue;
+      if (filters.dateTo && (!rDate || rDate > filters.dateTo)) continue;
+      const renewerIdRaw = String(rh.renewed_by_id || rh.renewed_by || '');
+      const staff = renewerIdRaw
+        ? store.users.find((u) => u.id === renewerIdRaw || u.full_name === renewerIdRaw)
+        : undefined;
       if (staff) {
-        ensureEmp(staff.id, staff.full_name).sapActivations += 1;
+        ensureEmp(staff.id, staff.full_name).serverRenewals += 1;
+      } else {
+        ensureEmp('unattributed', 'Unattributed').serverRenewals += 1;
       }
     }
   }
 
-  const employeePerformance = Array.from(empMap.values()).map((e) => ({
+  let employeePerformance = Array.from(empMap.values()).map((e) => ({
     staffId: e.staffId,
     staffName: e.staffName,
     pending: e.pending,
@@ -916,6 +1079,10 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
       e._completionDaysCount === 0 ? 0 : Number((e._completionDaysSum / e._completionDaysCount).toFixed(1)),
     lastActivityAt: e.lastActivityAt,
   }));
+
+  if (filters.employeeId && filters.employeeId !== 'All') {
+    employeePerformance = employeePerformance.filter((e) => e.staffId === filters.employeeId);
+  }
 
   const recentActivities = (store.onboardingAuditLogs || [])
     .filter((l) => (actor.role === 'super_admin' || (l.tenant_id || 'default') === tenant))
@@ -1539,20 +1706,22 @@ export async function updateHistoricalVerification(
 }
 
 export async function bulkAssignHistoricalOnboarding(
-  input: { caseIds: string[]; assignedStaffId: string },
+  input: { caseIds: string[]; assignedStaffId: string; reason?: string },
   actor: UserProfile
 ): Promise<{ updatedCount: number }> {
   const assignee = store.users.find((u) => u.id === input.assignedStaffId && u.is_active !== false);
   if (!assignee || !['onboarding_team', 'admin', 'super_admin'].includes(assignee.role)) {
     throw new Error('Selected onboarding employee is invalid or inactive.');
   }
+  assertSameTenant(actor, assignee);
 
-  const nowIso = new Date().toISOString();
-  let updatedCount = 0;
-
+  // Pre-validate all cases atomically before mutating any record (no partial updates)
+  const validatedIndices: number[] = [];
   for (const caseId of input.caseIds) {
     const idx = store.onboardingCases.findIndex((c) => c.id === caseId);
-    if (idx === -1) continue;
+    if (idx === -1) {
+      throw new Error(`Onboarding case "${caseId}" not found.`);
+    }
     const raw = store.onboardingCases[idx];
     assertSameTenant(actor, raw);
     if (!canActorAccessInstitute(actor, raw.institute_id)) {
@@ -1561,15 +1730,61 @@ export async function bulkAssignHistoricalOnboarding(
     if (!canActorAccessInstitute(assignee, raw.institute_id)) {
       throw new Error(`Employee ${assignee.full_name} is not authorized for ${raw.institute_name || 'this institute'}.`);
     }
+    if (raw.assigned_staff_id && raw.assigned_staff_id !== assignee.id && !input.reason?.trim()) {
+      throw new Error('Mandatory reassignment reason is required when changing an existing onboarding owner.');
+    }
+    validatedIndices.push(idx);
+  }
 
-    // Bulk assignment assigns responsibility only; never marks activities completed
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  for (const idx of validatedIndices) {
+    const raw = store.onboardingCases[idx] as OnboardingCase & {
+      assigned_by_id?: string;
+      assigned_by_name?: string;
+      reassignment_history?: Array<Record<string, unknown>>;
+    };
+    const prevHistory = Array.isArray(raw.reassignment_history) ? raw.reassignment_history : [];
+    const nextHistory = [
+      ...prevHistory,
+      {
+        previous_staff_id: raw.assigned_staff_id || null,
+        previous_staff_name: raw.assigned_staff_name || 'Unassigned',
+        new_staff_id: assignee.id,
+        new_staff_name: assignee.full_name,
+        assigned_by_id: actor.id,
+        assigned_by_name: actor.full_name,
+        assigned_at: nowIso,
+        reason: (input.reason || (raw.assigned_staff_id ? 'Reassigned' : 'Initial assignment')).trim(),
+        case_id: raw.id,
+        institute_id: raw.institute_id || 'default',
+        tenant_id: raw.tenant_id || tenantId(actor),
+      },
+    ];
+
+    // Bulk assignment assigns responsibility only; preserves activity completion and history
     store.onboardingCases[idx] = {
       ...raw,
       assigned_staff_id: assignee.id,
       assigned_staff_name: assignee.full_name,
-      assigned_at: raw.assigned_at || nowIso,
+      assigned_at: nowIso,
+      assigned_by_id: actor.id,
+      assigned_by_name: actor.full_name,
+      reassignment_history: nextHistory,
       updated_at: nowIso,
-    };
+    } as OnboardingCase;
+    store.onboardingAuditLogs.unshift({
+      tenant_id: tenantId(actor),
+      id: `onb-asg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      case_id: raw.id,
+      timestamp: nowIso,
+      action: raw.assigned_staff_id ? 'ONBOARDING_OWNER_REASSIGNED' : 'ONBOARDING_OWNER_ASSIGNED',
+      actor_id: actor.id,
+      actor_name: actor.full_name,
+      actor_role: actor.role,
+      details: `${raw.assigned_staff_name || 'Unassigned'} -> ${assignee.full_name}${input.reason ? ` (${input.reason})` : ''}`,
+    });
     updatedCount += 1;
   }
 
@@ -1583,7 +1798,12 @@ export async function bulkAssignHistoricalOnboarding(
       action: 'HISTORICAL_BULK_ASSIGNED',
       module: 'ONBOARDING',
       record_id: input.assignedStaffId,
-      new_value: { assigned_staff_id: assignee.id, assigned_staff_name: assignee.full_name, count: updatedCount },
+      new_value: {
+        assigned_staff_id: assignee.id,
+        assigned_staff_name: assignee.full_name,
+        reason: input.reason || null,
+        count: updatedCount,
+      },
     });
   }
 
