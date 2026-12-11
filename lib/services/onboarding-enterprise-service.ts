@@ -225,6 +225,7 @@ export interface UpdateActivityInput {
   status: OnboardingActivityStatus;
   remarks?: string;
   blocking_reason?: string;
+  reopen_reason?: string;
   evidence?: string;
   due_date?: string;
   assigned_staff_id?: string;
@@ -455,9 +456,15 @@ export async function updateEnterpriseActivity(
     hydrated.completed_at = hydrated.completed_at || nowIso;
     hydrated.completed_by = hydrated.completed_by || actor.full_name;
   } else if (prevCaseStatus === 'completed') {
-    // Reopen case automatically if a required activity was invalidated
+    const reopenReason = (input.reopen_reason || input.remarks || input.blocking_reason || '').trim();
+    if (!reopenReason) {
+      throw new Error('A mandatory reason is required to reopen a completed onboarding case.');
+    }
     hydrated.completed_at = undefined;
     hydrated.completed_by = undefined;
+    hydrated.notes = hydrated.notes
+      ? `${hydrated.notes}\n[Reopened ${nowIso} by ${actor.full_name}]: ${reopenReason}`
+      : `[Reopened ${nowIso} by ${actor.full_name}]: ${reopenReason}`;
   }
   hydrated.updated_at = nowIso;
 

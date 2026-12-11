@@ -14,7 +14,8 @@ import {
   updateEnterpriseActivity,
 } from '@/lib/services/onboarding-enterprise-service';
 import { store } from '@/lib/services/data-store';
-import { canAccessOnboardingCase } from '@/lib/auth/rbac';
+import { canAccessCourse, canAccessOnboardingCase, canActorAccessInstitute } from '@/lib/auth/rbac';
+import { filterBatchesByCourseAndInstitute } from '@/lib/utils/batch-slots';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import type { EnterpriseOnboardingActivityKey, OnboardingActivityStatus } from '@/types';
 
@@ -36,6 +37,7 @@ const updateActivitySchema = z.object({
   status: z.enum(['pending', 'in_progress', 'completed', 'blocked', 'not_applicable']),
   remarks: z.string().max(1000).optional(),
   blocking_reason: z.string().max(500).optional(),
+  reopen_reason: z.string().max(500).optional(),
   evidence: z.string().max(500).optional(),
   due_date: z.string().max(30).optional(),
   assigned_staff_id: z.string().optional(),
@@ -107,6 +109,37 @@ export async function GET(request: NextRequest) {
             hydrated.batch_name,
             hydrated.institute_name
           );
+          const availableBatches = filterBatchesByCourseAndInstitute(
+            store.batches || [],
+            hydrated.course_id,
+            hydrated.institute_id
+          ).map((b) => ({
+            id: b.id,
+            name: b.batch_name,
+            course_id: b.course_id,
+            timing: b.start_time || undefined,
+            is_personal_training: /personal\s+training/i.test(b.batch_name || ''),
+          }));
+          const availableConsultants = (store.users || [])
+            .filter(
+              (u) =>
+                (u.role === 'consultant' || u.role === 'trainer') &&
+                u.is_active !== false &&
+                canActorAccessInstitute(u, hydrated.institute_id) &&
+                canAccessCourse(u, hydrated.course_id)
+            )
+            .map((u) => ({
+              id: u.id,
+              name: u.full_name,
+              role: u.role,
+            }));
+          const onboardingStaff = (store.users || [])
+            .filter(
+              (u) =>
+                (u.role === 'onboarding_team' || u.role === 'admin' || u.role === 'super_admin') &&
+                u.is_active !== false
+            )
+            .map((u) => ({ id: u.id, name: u.full_name }));
           return NextResponse.json({
             success: true,
             case: hydrated,
@@ -114,6 +147,9 @@ export async function GET(request: NextRequest) {
             sapAllocations,
             auditEvents,
             suggestedWhatsApp,
+            availableBatches,
+            availableConsultants,
+            onboardingStaff,
           });
         }
 

@@ -318,4 +318,75 @@ describe('Final Enterprise Onboarding Production Readiness Audit', () => {
     expect(dashP95).toBeLessThan(2000);
     expect(searchP95).toBeLessThan(500);
   });
+
+  it('CHECKLIST: Allows saving partial activity progress and requires mandatory reason to reopen a completed case', async () => {
+    const targetCase = store.onboardingCases[0];
+    expect(targetCase).toBeDefined();
+
+    // Save partial progress on batch_assignment without completing the case
+    const partialRes = await enterprisePost(
+      new NextRequest('http://localhost:3000/api/onboarding/enterprise', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'update_activity',
+          caseId: targetCase.id,
+          activityKey: 'batch_assignment',
+          status: 'in_progress',
+          due_date: '2026-12-20',
+          evidence: 'Slot preference captured',
+          remarks: 'Awaiting batch confirmation',
+        }),
+      })
+    );
+    expect(partialRes.status).toBe(200);
+    const partialJson = await partialRes.json();
+    expect(partialJson.case.status).toBe('in_progress');
+
+    // Use a dedicated completed case with no pending external SAP sync to verify mandatory reopen reason
+    const completedCase = {
+      ...store.onboardingCases[0],
+      id: `onb-reopen-test-${Date.now()}`,
+      student_id: `stu-reopen-test-${Date.now()}`,
+      status: 'completed' as const,
+      activities: (hydrateEnterpriseOnboardingCase(targetCase).activities || []).map((a) => ({
+        ...a,
+        status: 'completed' as const,
+      })),
+    };
+    store.onboardingCases.push(completedCase);
+
+    const denyReopenRes = await enterprisePost(
+      new NextRequest('http://localhost:3000/api/onboarding/enterprise', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'update_activity',
+          caseId: completedCase.id,
+          activityKey: 'batch_assignment',
+          status: 'in_progress',
+          remarks: '',
+        }),
+      })
+    );
+    expect(denyReopenRes.status).toBe(400);
+
+    const allowReopenRes = await enterprisePost(
+      new NextRequest('http://localhost:3000/api/onboarding/enterprise', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          action: 'update_activity',
+          caseId: completedCase.id,
+          activityKey: 'batch_assignment',
+          status: 'in_progress',
+          reopen_reason: 'Student requested batch timing change to 2 PM',
+        }),
+      })
+    );
+    expect(allowReopenRes.status).toBe(200);
+    const reopenJson = await allowReopenRes.json();
+    expect(reopenJson.case.status).toBe('in_progress');
+    expect(reopenJson.case.notes).toContain('Student requested batch timing change to 2 PM');
+  });
 });
