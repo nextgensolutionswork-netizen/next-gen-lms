@@ -59,7 +59,24 @@ interface EnterpriseDashboardPayload {
   }>;
   institutePerformance: Array<{ name: string; total: number; completed: number; pending: number }>;
   coursePerformance: Array<{ name: string; total: number; completed: number; pending: number }>;
-  employeePerformance: Array<{ staffId: string; staffName: string; pending: number; completed: number }>;
+  employeePerformance: Array<{
+    staffId: string;
+    staffName: string;
+    pending: number;
+    completed: number;
+    assignedStudents?: number;
+    completedStudents?: number;
+    pendingStudents?: number;
+    completedToday?: number;
+    completedThisMonth?: number;
+    overdueStudents?: number;
+    blockedCases?: number;
+    sapActivations?: number;
+    serverRenewals?: number;
+    completionRate?: number;
+    avgCompletionDays?: number;
+    lastActivityAt?: string;
+  }>;
   recentActivities: OnboardingAuditEvent[];
   oldestPendingCases: OnboardingCase[];
   cases: OnboardingCase[];
@@ -864,6 +881,55 @@ export function EnterpriseOnboardingWorkspace() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Employee-Wise Performance Report */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-[#0A6ED1]" /> Employee-Wise Onboarding Performance
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="text-xs">
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                    <tr>
+                      <th className="p-2">Employee</th>
+                      <th className="p-2">Assigned</th>
+                      <th className="p-2">Completed</th>
+                      <th className="p-2">Pending</th>
+                      <th className="p-2">Today</th>
+                      <th className="p-2">This Month</th>
+                      <th className="p-2">Overdue</th>
+                      <th className="p-2">Blocked</th>
+                      <th className="p-2">Completion Rate</th>
+                      <th className="p-2">Avg Days</th>
+                      <th className="p-2">SAP Activations</th>
+                      <th className="p-2">Activities Done</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(data?.employeePerformance || []).map((emp) => (
+                      <tr key={emp.staffId} className="hover:bg-slate-50/70">
+                        <td className="p-2 font-semibold text-slate-900">{emp.staffName}</td>
+                        <td className="p-2">{emp.assignedStudents ?? 0}</td>
+                        <td className="p-2 text-emerald-700 font-medium">{emp.completedStudents ?? 0}</td>
+                        <td className="p-2 text-amber-700 font-medium">{emp.pendingStudents ?? 0}</td>
+                        <td className="p-2">{emp.completedToday ?? 0}</td>
+                        <td className="p-2">{emp.completedThisMonth ?? 0}</td>
+                        <td className="p-2 text-rose-700">{emp.overdueStudents ?? 0}</td>
+                        <td className="p-2 text-rose-700">{emp.blockedCases ?? 0}</td>
+                        <td className="p-2 font-bold text-[#0A6ED1]">{emp.completionRate ?? 0}%</td>
+                        <td className="p-2">{emp.avgCompletionDays ?? 0}d</td>
+                        <td className="p-2">{emp.sapActivations ?? 0}</td>
+                        <td className="p-2">{emp.completed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 

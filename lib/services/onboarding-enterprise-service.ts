@@ -794,18 +794,128 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
     courseMap.set(key, cur);
   }
 
-  // Employee-wise pending and completed activities
-  const empMap = new Map<string, { staffId: string; staffName: string; pending: number; completed: number }>();
+  // Employee-wise performance: distinguish current ownership from historical activity completion credit
+  const empMap = new Map<
+    string,
+    {
+      staffId: string;
+      staffName: string;
+      pending: number;
+      completed: number;
+      assignedStudents: number;
+      completedStudents: number;
+      pendingStudents: number;
+      completedToday: number;
+      completedThisMonth: number;
+      overdueStudents: number;
+      blockedCases: number;
+      sapActivations: number;
+      serverRenewals: number;
+      completionRate: number;
+      avgCompletionDays: number;
+      lastActivityAt: string;
+      _completionDaysSum: number;
+      _completionDaysCount: number;
+    }
+  >();
+  const ensureEmp = (sid: string, sname: string) => {
+    const existing = empMap.get(sid);
+    if (existing) return existing;
+    const created = {
+      staffId: sid,
+      staffName: sname,
+      pending: 0,
+      completed: 0,
+      assignedStudents: 0,
+      completedStudents: 0,
+      pendingStudents: 0,
+      completedToday: 0,
+      completedThisMonth: 0,
+      overdueStudents: 0,
+      blockedCases: 0,
+      sapActivations: 0,
+      serverRenewals: 0,
+      completionRate: 0,
+      avgCompletionDays: 0,
+      lastActivityAt: '',
+      _completionDaysSum: 0,
+      _completionDaysCount: 0,
+    };
+    empMap.set(sid, created);
+    return created;
+  };
+
   for (const c of visibleCases) {
+    const ownerId = c.assigned_staff_id || 'unassigned';
+    const ownerName = c.assigned_staff_name || 'Unassigned';
+    const ownerEntry = ensureEmp(ownerId, ownerName);
+    ownerEntry.assignedStudents += 1;
+    if (c.status === 'completed') {
+      ownerEntry.completedStudents += 1;
+      if (String(c.completed_at || '').startsWith(today)) ownerEntry.completedToday += 1;
+      if (String(c.completed_at || '').startsWith(currentMonthPrefix)) ownerEntry.completedThisMonth += 1;
+      const startMs = Date.parse(c.admission_date || c.created_at || '');
+      const endMs = Date.parse(c.completed_at || '');
+      if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {
+        ownerEntry._completionDaysSum += (endMs - startMs) / 86400000;
+        ownerEntry._completionDaysCount += 1;
+      }
+    } else {
+      ownerEntry.pendingStudents += 1;
+      if (c.due_date && c.due_date < today) ownerEntry.overdueStudents += 1;
+      if (c.status === 'blocked') ownerEntry.blockedCases += 1;
+    }
+    if (!ownerEntry.lastActivityAt || String(c.updated_at) > ownerEntry.lastActivityAt) {
+      ownerEntry.lastActivityAt = c.updated_at;
+    }
+
     for (const act of c.activities || []) {
-      const sid = act.assigned_staff_id || c.assigned_staff_id || 'unassigned';
-      const sname = act.assigned_staff_name || c.assigned_staff_name || 'Unassigned';
-      const cur = empMap.get(sid) || { staffId: sid, staffName: sname, pending: 0, completed: 0 };
-      if (act.status === 'completed') cur.completed += 1;
-      else if (act.status !== 'not_applicable') cur.pending += 1;
-      empMap.set(sid, cur);
+      if (act.status === 'completed') {
+        const creditId = act.completed_by || act.assigned_staff_id || ownerId;
+        const creditName = act.completed_by_name || act.assigned_staff_name || ownerName;
+        const creditEntry = ensureEmp(creditId, creditName);
+        creditEntry.completed += 1;
+        if (act.completed_at && act.completed_at > creditEntry.lastActivityAt) {
+          creditEntry.lastActivityAt = act.completed_at;
+        }
+      } else if (act.status !== 'not_applicable') {
+        const respId = act.assigned_staff_id || ownerId;
+        const respName = act.assigned_staff_name || ownerName;
+        ensureEmp(respId, respName).pending += 1;
+      }
     }
   }
+
+  for (const a of store.sapAllocations || []) {
+    if (actor.role !== 'super_admin' && (a.tenant_id || 'default') !== tenant) continue;
+    if (!canActorAccessInstitute(actor, a.institute_id)) continue;
+    if (a.allocated_by && a.status !== 'Pending Allocation') {
+      const staff = store.users.find((u) => u.id === a.allocated_by);
+      if (staff) {
+        ensureEmp(staff.id, staff.full_name).sapActivations += 1;
+      }
+    }
+  }
+
+  const employeePerformance = Array.from(empMap.values()).map((e) => ({
+    staffId: e.staffId,
+    staffName: e.staffName,
+    pending: e.pending,
+    completed: e.completed,
+    assignedStudents: e.assignedStudents,
+    completedStudents: e.completedStudents,
+    pendingStudents: e.pendingStudents,
+    completedToday: e.completedToday,
+    completedThisMonth: e.completedThisMonth,
+    overdueStudents: e.overdueStudents,
+    blockedCases: e.blockedCases,
+    sapActivations: e.sapActivations,
+    serverRenewals: e.serverRenewals,
+    completionRate: e.assignedStudents === 0 ? 0 : Math.round((e.completedStudents / e.assignedStudents) * 100),
+    avgCompletionDays:
+      e._completionDaysCount === 0 ? 0 : Number((e._completionDaysSum / e._completionDaysCount).toFixed(1)),
+    lastActivityAt: e.lastActivityAt,
+  }));
 
   const recentActivities = (store.onboardingAuditLogs || [])
     .filter((l) => (actor.role === 'super_admin' || (l.tenant_id || 'default') === tenant))
@@ -836,7 +946,7 @@ export function getEnterpriseDashboardData(actor: UserProfile) {
     activityPendingCounts,
     institutePerformance: Array.from(instituteMap.values()),
     coursePerformance: Array.from(courseMap.values()),
-    employeePerformance: Array.from(empMap.values()),
+    employeePerformance,
     recentActivities,
     oldestPendingCases,
     cases: visibleCases,

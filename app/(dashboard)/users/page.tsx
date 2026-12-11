@@ -915,6 +915,18 @@ export default function UsersPage() {
             )}
           </div>
 
+          {editRole === 'onboarding_team' && (
+            <div className="p-3 rounded-lg border border-teal-200 bg-teal-50/50 text-[11px] space-y-1.5">
+              <div className="font-bold text-teal-900">Onboarding Team RBAC Boundary (Institute-Scoped)</div>
+              <div className="text-emerald-800">
+                <strong>Operational:</strong> Manage 7 onboarding activities, assign batches, send/retry welcome kits, manage Drive/LMS access, allocate &amp; activate eligible SAP servers, process verified renewals, assign consultants, confirm WhatsApp membership, complete onboarding.
+              </div>
+              <div className="text-rose-800">
+                <strong>Restricted (Hard-Blocked):</strong> Payment approvals, fee/receipt edits, course/SAP pricing, SAP Server Master admin, role/user management, cross-institute access, deleting student or audit records.
+              </div>
+            </div>
+          )}
+
           {isCourseRestrictedRole(editRole) && (
             <CourseMultiSelect
               label="Assign Course Scope(s) *"
