@@ -49,7 +49,7 @@ SELECT
   cid,
   COALESCE(p.tenant_id, 'default')
 FROM public.profiles AS p
-CROSS JOIN LATERAL unnest(COALESCE(p.assigned_course_ids, ARRAY[]::text[])) AS cid
+CROSS JOIN LATERAL unnest(COALESCE(p.assigned_course_ids::text[], ARRAY[]::text[])) AS cid
 WHERE cid IS NOT NULL AND btrim(cid) <> ''
 ON CONFLICT (user_id, course_id) DO NOTHING;
 

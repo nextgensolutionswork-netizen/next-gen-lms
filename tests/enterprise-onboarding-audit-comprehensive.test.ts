@@ -71,8 +71,10 @@ describe('Final Enterprise Onboarding Production Readiness Audit', () => {
     const pg = new PGlite();
     await pg.exec(`
       CREATE SCHEMA IF NOT EXISTS auth;
+      CREATE SCHEMA IF NOT EXISTS crm_private;
       CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '00000000-0000-0000-0000-000000000001'::uuid; $$;
       CREATE OR REPLACE FUNCTION public.get_current_user_role() RETURNS text LANGUAGE sql AS $$ SELECT 'super_admin'::text; $$;
+      CREATE OR REPLACE FUNCTION crm_private.get_current_user_role() RETURNS text LANGUAGE sql AS $$ SELECT 'super_admin'::text; $$;
       CREATE TABLE public.profiles (id uuid PRIMARY KEY, role text);
       CREATE TABLE public.courses (id uuid PRIMARY KEY);
       CREATE TABLE public.batches (id uuid PRIMARY KEY);

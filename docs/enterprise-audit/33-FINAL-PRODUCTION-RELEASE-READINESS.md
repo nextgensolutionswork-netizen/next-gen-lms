@@ -70,18 +70,57 @@ Verified exact migration files present in `supabase/migrations/`:
 - `npm run build` (`next build --webpack`): **Passed** (`53/53` static pages generated, TypeScript check passed).
 - **Isolated PostgreSQL Migration Rehearsal (`PGlite`)**: Verified `006_onboarding_team_and_cases.sql` + idempotent re-runs of `20261211000000_enterprise_onboarding_activities_and_notifications.sql`, `onboarding_activities` unique constraint, and `onboarding_scheduler_locks` TTL expiry takeover + owner-specific release in `tests/enterprise-onboarding-audit-comprehensive.test.ts`.
 
-## 6. Deployment & Rollback Plan (Task 10)
-1. **Integrated Local Checkpoint**: `release/enterprise-onboarding-20261211` has integrated `origin/main` (`c124a78`) via a reviewed local merge commit (`merge: reconcile latest main with enterprise onboarding release candidate`).
-2. **Backup Gate (`BLOCKED`)**: Take verified PITR snapshot + `pg_dump` backup and rehearse restore on isolated DB.
-3. **Staging Rollout (`BLOCKED`)**: Verify `supabase_migrations` history in target DBs, apply pending migrations to Staging, run authenticated 8-role browser UAT + screenshot capture + concurrent scheduler test, and capture fresh production baseline counts.
-4. **Production Rollout (Requires Explicit Approval)**: Apply ordered migrations -> merge PR to `main` -> deploy via Vercel -> run post-deployment read-only smoke tests + reconciliation.
-5. **Separate Operations**: Historical onboarding backfill (`/api/onboarding/backfill`) and production cron activation remain separately approved post-deploy steps.
-6. **Rollback Procedure**: Revert application release via Vercel / `git revert` (database migrations are additive and backward-compatible; do not run destructive down-migrations).
+## 6. Phase B — Live Supabase/Vercel Inspection, Staging Migration & UAT Evidence
+### 6.1 Environment & Backup Capabilities (Tasks 1–2)
+- **Supabase Organization**: `noqjcbejucqwtjaikmya` (`plan: "free"`, `tier: "tier_free"`). Because the organization is on the **Free tier**, **automated daily backups and PITR are unavailable**.
+- **Production Project**: `tgohtdzwehhjfahtgovq` (`next-gen lms`, `ap-southeast-2`, Postgres `17.11.0.002`, `ACTIVE_HEALTHY`).
+- **Staging Project**: `mzkrvvnmmjcjygwllabn` (`next-gen-lms-staging`, `ap-south-1`, Postgres `17.12.0.000`, `ACTIVE_HEALTHY`).
+- **Vercel Project**: `prj_1rGAxyBqKGLcoILmfL2f4w2qLHyn` (`next-gen-lms`, team `team_qzWSkA7CUQ6yZ3U7JRiRWk9P`); latest production deployment `dpl_J13sZK1ifroLAet886QA63Eu3RVX` (`2c83a04`). `preview` env has `PROD_SUPABASE_HOST_BLOCKLIST`, `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `AUTH_COOKIE_SECRET`; `SUPABASE_SERVICE_ROLE_KEY` (preview) and `CRON_SECRET` are not yet configured.
+- **Production Backup & Isolated Restore Gate (Task 2)**: **BLOCKED** — `pg_dump`, `pg_restore`, `psql`, and `supabase` CLI are not installed locally and `DATABASE_URL` is absent. Requires manual `pg_dump --format=custom` with SHA-256 checksum and isolated restore rehearsal (or Supabase Pro upgrade for PITR) before any production migration.
 
-## 7. Remaining Blockers & Final Recommendation
+### 6.2 Live Production Migration Inventory (`tgohtdzwehhjfahtgovq`, Task 3)
+Read-only inspection of `supabase_migrations` and `information_schema` / `pg_proc`:
+- `20261208163000_sap_server_pricing_master`: **Already applied** (`schema_migrations` version `20261208110856`).
+- `20261208170000_add_leads_dob_address_education`: **Already applied** (`schema_migrations` version `20261208112235`; `leads.dob` present, `leads.joining_date` absent).
+- `20261207_expenses_enterprise_remediation.sql`: **Pending** (`expenses.approved_by` and `expense_categories` absent in production).
+- `20261208_payment_rejection_resubmission.sql`: **Pending** (`payment_workflow_events`, `payments.resubmitted_at`, `transition_payment_workflow_atomic` absent in production).
+- `20261208180000_sap_server_master_revised_config.sql`: **Pending** (`sap_server_systems` has 2 legacy rows without `server_type`).
+- `20261208200000_user_multi_course_scope_mapping.sql`: **Pending** (`user_course_scopes` absent in production).
+- `20261211000000_enterprise_onboarding_activities_and_notifications.sql`: **Pending** (`onboarding_activities`, `onboarding_scheduler_locks`, `onboarding_cases.completion_percentage` absent in production).
+- `20261208190000_crm_lead_joining_date_and_batch_timings.sql`: **Superseded / Omitted** (`leads.joining_date` confirmed unnecessary).
+
+### 6.3 Fresh Production Baseline Reconciliation (`tgohtdzwehhjfahtgovq`, Task 4, Read-Only)
+- **Counts**: Leads `144`, Admissions `145`, Students `145`, Users (`profiles`) `13` (`counsellor: 7`, `super_admin: 1`, `admin: 1`, `accountant: 1`, `onboarding_team: 1`, `support: 1`, `student: 1`, `consultants: 0`), Courses `6`, Batches `2`, Payments `197` (`Approved: 136`, `Pending Approval: 56`, `Rejected: 5`), Receipts `136`, Fee Accounts (`student_fee_accounts`) `145`, Expenses `0`, SAP Systems `2`, SAP Allocations `290`, Onboarding Cases `145`, Audit Logs `863`.
+- **Financial Totals**: Approved Payments `₹1,494,000`, Pending Approval `₹672,500`, Rejected `₹35,000`, Receipts `₹1,480,000`, Student Paid `₹1,480,000`, Student Outstanding `₹2,859,000`, Expenses `₹0`.
+- **Pre-Existing Discrepancy Noted (Untouched)**: Approved payment total (`₹1,494,000`) exceeds receipt/student paid total (`₹1,480,000`) by `₹14,000`.
+
+### 6.4 Staging Migration Rehearsal & Compatibility Fixes (`mzkrvvnmmjcjygwllabn`, Tasks 5, 11–12)
+All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvnmmjcjygwllabn`)** and caught 3 real schema compatibility issues before production:
+1. `20261208200000_user_multi_course_scope_mapping.sql`: `profiles.assigned_course_ids` is `uuid[]` in both Staging and Production; fixed `COALESCE(p.assigned_course_ids::text[], ARRAY[]::text[])`.
+2. `20261211000000_enterprise_onboarding_activities_and_notifications.sql`: Production only defines `crm_private.get_current_user_role()` (not `public.get_current_user_role()`); updated all RLS policies to `crm_private.get_current_user_role()`.
+3. `20261211000000_enterprise_onboarding_activities_and_notifications.sql`: Added `ADD COLUMN IF NOT EXISTS assigned_staff_id`, `assigned_staff_name`, `batch_id`, `batch_name`, `due_date` to `onboarding_cases` for cross-environment compatibility.
+- **Staging Post-Migration Verification**: Existing records preserved (`leads: 7`, `admissions: 6`, `students: 7`, `users: 21`, `onboarding_cases: 4`), `12` active SAP systems (`3` legacy systems deactivated without deletion), `8` expense categories, `all_new_tables_rls_enabled = true`, `3` unique constraints verified, `transition_payment_workflow_atomic` and `approve_expense_atomic` RPCs present, and SQL scheduler lock concurrency test (`SCHEDULER_LOCK_CONCURRENCY_OK`) passed.
+- **PGlite Test Re-Verification**: Updated `tests/enterprise-onboarding-audit-comprehensive.test.ts` to provide `crm_private.get_current_user_role()` and re-ran `npx vitest run tests/enterprise-onboarding-audit-comprehensive.test.ts --minWorkers=1 --maxWorkers=1 --reporter=verbose` (`1/1` file, `6/6` tests passed).
+
+### 6.5 Authenticated Browser UAT (Tasks 7–10)
+- **Status**: **BLOCKED** — Preview/Staging deployment of `release/enterprise-onboarding-20261211` (with `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` on Vercel `preview` pointing to `mzkrvvnmmjcjygwllabn` plus synthetic 8-role test credentials) requires explicit authorization to deploy a preview build.
+
+## 7. Deployment, Rollback & Recovery Plan
+1. **Integrated Release Candidate**: `release/enterprise-onboarding-20261211` (`11550cf` + Phase B migration compatibility fixes).
+2. **Backup & Restore Gate (`BLOCKED`)**: Execute `pg_dump --format=custom` against `tgohtdzwehhjfahtgovq`, record SHA-256 checksum, and rehearse restore on an isolated PostgreSQL 17 instance.
+3. **Staging Preview UAT (`BLOCKED`)**: Configure `SUPABASE_SERVICE_ROLE_KEY` and `CRON_SECRET` for Vercel `preview`, deploy `release/enterprise-onboarding-20261211` preview, and run 8-role browser UAT with screenshots.
+4. **Ordered Production Migrations (Requires Explicit Approval)**:
+   1. `20261207_expenses_enterprise_remediation.sql`
+   2. `20261208_payment_rejection_resubmission.sql`
+   3. `20261208180000_sap_server_master_revised_config.sql`
+   4. `20261208200000_user_multi_course_scope_mapping.sql`
+   5. `20261211000000_enterprise_onboarding_activities_and_notifications.sql`
+5. **Application Deployment & Rollback**: Merge PR to `main` -> deploy via Vercel -> run read-only smoke checks & baseline reconciliation. Rollback via Vercel instant rollback / `git revert` (all 5 migrations are additive and backward-compatible; restore from verified `pg_dump` only if catastrophic DB recovery is required).
+6. **Separate Post-Deploy Operations**: Historical onboarding backfill (`/api/onboarding/backfill`) and production cron activation remain separately approved steps.
+
+## 8. Remaining Blockers & Final Recommendation
 - **Remaining Blockers**:
-  1. Live Supabase PITR + `pg_dump` backup & isolated restore verification (`BLOCKED` — no live Supabase credentials/access in this session).
-  2. Live `supabase_migrations` verification & fresh read-only production baseline counts (`BLOCKED`).
-  3. Staging migration execution + authenticated 8-role browser UAT with screenshots (`BLOCKED`).
-  4. Explicit stakeholder approval for migrations, `main` push, and Vercel deployment.
-- **Final Recommendation**: **NO-GO FOR PRODUCTION DEPLOYMENT UNTIL ITEMS 1–4 ARE COMPLETED** (Local post-merge codebase & automated verification are **100% GREEN**: `186/186` files, `2,507/2,507` tests, `53/53` static pages built, `0` TS/ESLint errors/warnings).
+  1. Production `pg_dump` backup, SHA-256 checksum, and isolated PostgreSQL 17 restore verification (`BLOCKED` — Free tier has no PITR/automated backups, and local `pg_dump`/`DATABASE_URL` are unavailable).
+  2. Vercel `preview` deployment + 8-role authenticated browser UAT with screenshots (`BLOCKED` — requires `SUPABASE_SERVICE_ROLE_KEY` on `preview`, `CRON_SECRET`, and approval to deploy preview).
+  3. Explicit stakeholder approval for production migrations, `main` push, and Vercel production deployment.
+- **Final Recommendation**: **NO-GO FOR PRODUCTION DEPLOYMENT UNTIL BLOCKERS 1–3 ARE COMPLETED**.
