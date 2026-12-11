@@ -185,3 +185,64 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 - **Phase 4–7 — Blocked Gates**:
   - **Phase 4–5 (Staging Preview Deployment & 9-Role Browser UAT)**: **BLOCKED** pending explicit authorization for a Vercel Preview deployment and configuring `SUPABASE_SERVICE_ROLE_KEY` + `CRON_SECRET` on `preview`.
   - **Phase 6–7 (Production `pg_dump` + Isolated Restore)**: **BLOCKED** because `E:\LMS-Database-Backups\2026-12-11\.env.backup` still has `PROD_DB_HOST=postgres.tgohtdzwehhjfahtgovq` instead of the actual Session Pooler hostname.
+
+---
+
+## 12. Final Operational Release Verification (Commit `8d64d45`)
+
+### 12.1 Production Backup & Archive Integrity (Task 1 — PASS)
+- **Production Project**: `tgohtdzwehhjfahtgovq` (`ap-southeast-2`, PostgreSQL `17.11.0.002`, `ACTIVE_HEALTHY`)
+- **Verified Connection**: `aws-0-ap-southeast-2.pooler.supabase.com:5432` (Note: `E:\LMS-Database-Backups\2026-12-11\.env.backup` still contains `PROD_DB_HOST=postgres.tgohtdzwehhjfahtgovq`, which does not resolve in DNS; Session Pooler host `aws-0-ap-southeast-2.pooler.supabase.com` was verified read-only without modifying `.env.backup` or exposing credentials).
+- **Backup Archive**: `E:\LMS-Database-Backups\2026-12-11\prod_tgohtdzwehhjfahtgovq_20261211.dump` (`pg_dump` 17.x custom format `-Fc --no-owner --no-acl`, exit code `0`)
+- **Archive Size**: `20,331,064` bytes
+- **SHA-256 Checksum**: `84DE568CDC1318D49440CD7E474FC79BAE6F7B47BAE2E3C78F9511CF99932286` (saved to `prod_tgohtdzwehhjfahtgovq_20261211.dump.sha256`)
+- **Archive Contents**: `pg_restore --list` exited `0` (`1,146` entries saved to `prod_tgohtdzwehhjfahtgovq_20261211.dump.list.txt`).
+
+### 12.2 Isolated PostgreSQL 17 Restoration & Reconciliation (Task 2 — PASS)
+- **Vanilla `postgres:17` Observation**: Restoring into vanilla `postgres:17` produced `337` errors (`PG_RESTORE_EXIT=1`) because `supabase_vault` extension and managed roles (`authenticated`, `anon`, `service_role`) are absent.
+- **Supabase-Compatible `public.ecr.aws/supabase/postgres:17.11.0.011` Restoration**: Restored into isolated database `lms_restore_verify_admin` as `supabase_admin` (no published host ports; pre-existing Docker containers/volumes untouched; temporary container removed after verification) with **`PG_RESTORE_EXIT=0` and `ERROR_LINES=0`**.
+- **Source (`tgohtdzwehhjfahtgovq`) vs. Restored (`lms_restore_verify_admin`) Reconciliation**:
+  - `leads`: `145` / `145`
+  - `admissions`: `146` / `146`
+  - `students`: `146` / `146`
+  - `profiles`: `13` / `13`
+  - `student_fee_accounts`: `146` / `146`
+  - `payments`: `202` / `202`
+  - `receipts`: `136` / `136`
+  - `expenses`: `0` / `0`
+  - `sap_server_systems`: `2` / `2`
+  - `sap_server_allocations`: `292` / `292`
+  - `onboarding_cases`: `146` / `146`
+  - `audit_logs`: `870` / `870`
+  - `onboarding_audit_logs`: `0` / `0`
+  - `auth.users`: `13` / `13`
+  - `storage.buckets`: `8` / `8`
+  - `storage.objects`: `353` / `353`
+  - `sum(student_fee_accounts.original_fee)`: `4,753,000` / `4,753,000`
+  - `sum(student_fee_accounts.collected_amount)`: `1,480,000` / `1,480,000`
+  - `sum(student_fee_accounts.outstanding_balance)`: `2,884,000` / `2,884,000`
+  - `sum(payments.amount)`: `2,271,500` / `2,271,500`
+  - `sum(receipts.amount)`: `1,480,000` / `1,480,000`
+  - `sum(expenses.amount)`: `0` / `0`
+  - Functions (`public` + `crm_private`): `25` / `25`
+  - RLS policies (`public`): `133` / `133`
+  - Triggers (`public`): `18` / `18`
+  - Orphan check (`admissions`, `student_fee_accounts`, `onboarding_cases`, `sap_server_allocations`): `0` across all 4 checks.
+- **Supabase Recovery Limitations Documented**:
+  1. `pg_dump` backs up `storage.buckets` (`8`) and `storage.objects` (`353`) metadata rows, **not** the underlying binary files in S3/Storage buckets (requires separate Storage object sync).
+  2. Platform-managed Auth provider secrets, JWT signing keys, Edge Function secrets, and external Vault keys are not included in `pg_dump`.
+  3. Clean full-database restoration requires a Supabase-compatible PostgreSQL 17 image (`supabase_vault` + Supabase roles) restored as `supabase_admin`.
+
+### 12.3 Staging Environment & Migration Inventory (Tasks 3 & 6)
+- **Vercel Preview Environment (`prj_1rGAxyBqKGLcoILmfL2f4w2qLHyn`)**:
+  - Present on `preview`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_APP_ENV`, `PROD_SUPABASE_HOST_BLOCKLIST`, `AUTH_COOKIE_SECRET` (`production,preview`).
+  - **Missing on `preview` (Awaiting Explicit Approval)**: `SUPABASE_SERVICE_ROLE_KEY` (staging `mzkrvvnmmjcjygwllabn` only) and `CRON_SECRET`.
+- **Final Migration Inventory**:
+  - Production (`tgohtdzwehhjfahtgovq`) has `2` recorded migrations (`20261208163000_sap_server_pricing_master`, `20261208170000_add_leads_dob_address_education`).
+  - Staging (`mzkrvvnmmjcjygwllabn`) has all `5` pending migrations rehearsed and recorded (`20261207_expenses_enterprise_remediation`, `20261208_payment_rejection_resubmission`, `20261208180000_sap_server_master_revised_config`, `20261208200000_user_multi_course_scope_mapping`, `20261211000000_enterprise_onboarding_activities_and_notifications`).
+  - Commit `8d64d45` requires **0 additional migrations**.
+
+### 12.4 Remaining Approval Gates & Recommendation (Tasks 4, 5, 7)
+- **Task 3/4 (Vercel Preview Env & Deployment)**: **BLOCKED** — Requires explicit user approval to set `SUPABASE_SERVICE_ROLE_KEY` (staging) and `CRON_SECRET` on Vercel `preview`, and to deploy `release/enterprise-onboarding-20261211` (`8d64d45`) to Preview.
+- **Task 5 (9-Role Browser UAT & Six-Gap Browser Verification)**: **BLOCKED** — Depends on Preview deployment (`Task 4`).
+- **GO / NO-GO Recommendation**: **NO-GO FOR PRODUCTION** until Preview env configuration, Preview deployment, 9-role + 6-gap Browser UAT, and explicit production migration/deployment approvals are completed.
