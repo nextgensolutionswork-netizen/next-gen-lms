@@ -44,7 +44,12 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
 
   it('SA-003 & SA-004 & SA-009: Onboarding, Placement, and Student 360 use authoritative data without hardcoded fallbacks', () => {
     const onbSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/onboarding/page.tsx'), 'utf8');
-    expect(onbSrc).toContain('/api/onboarding/cases?');
+    expect(onbSrc).toContain('<EnterpriseOnboardingWorkspace');
+    const onbWorkspaceSrc = fs.readFileSync(
+      path.join(root, 'components/onboarding/enterprise-onboarding-workspace.tsx'),
+      'utf8'
+    );
+    expect(onbWorkspaceSrc).toContain('/api/onboarding/enterprise');
 
     const plcSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/placement/page.tsx'), 'utf8');
     expect(plcSrc).toContain('/api/placement/enrollments');

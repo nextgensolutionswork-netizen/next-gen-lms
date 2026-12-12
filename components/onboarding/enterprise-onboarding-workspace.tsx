@@ -25,14 +25,17 @@ import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { formatDate, formatINR } from '@/lib/utils/formatters';
 import { buildXmlSpreadsheet, downloadExcelFile, downloadSafeCsv } from '@/lib/utils/excel-export';
+import { SAP_SERVER_PRICING, type SapServerTypeCode } from '@/lib/utils/payment-categories';
 import type {
   OnboardingAuditEvent,
   OnboardingCase,
   OnboardingNotificationRecord,
   SapRenewalRegisterRow,
+  SapServerAllocation,
+  SapServerSystem,
 } from '@/types';
 
-type WorkspaceView = 'overview' | 'register' | 'activities' | 'renewals' | 'reconciliation';
+type WorkspaceView = 'overview' | 'register' | 'admissions' | 'activities' | 'renewals' | 'reconciliation';
 let latestEnterpriseReqSeq = 0;
 
 interface EnterpriseDashboardPayload {
@@ -167,6 +170,38 @@ interface EnterpriseDashboardPayload {
     totalItems: number;
     totalPages: number;
   };
+  admissionsRegister?: Array<{
+    admission_id: string;
+    admission_number: string;
+    admission_date: string;
+    student_id: string;
+    student_name: string;
+    lms_id: string;
+    mobile: string;
+    email: string;
+    institute_id: string;
+    institute_name: string;
+    course_id: string;
+    course_name: string;
+    training_type: string;
+    batch_id: string;
+    batch_name: string;
+    case_id: string | null;
+    sap_ecc_status: string;
+    sap_ecc_allocation_id: string | null;
+    sap_ecc_notification_status: string;
+    sap_s4_status: string;
+    sap_s4_allocation_id: string | null;
+    sap_s4_notification_status: string;
+  }>;
+  admissionsPagination?: {
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  };
+  sapSystems?: SapServerSystem[];
+  sapAllocations?: SapServerAllocation[];
   filtersMeta?: {
     institutes: Array<{ id: string; name: string }>;
     courses: Array<{ id: string; name: string }>;
@@ -229,7 +264,34 @@ export function EnterpriseOnboardingWorkspace() {
   const [histRemarks, setHistRemarks] = React.useState('');
 
   const registerPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'reg_' });
+  const admissionsPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'adm_' });
   const renewalPagination = usePagination({ defaultPageSize: 25, paramPrefix: 'ren_' });
+
+  // Admissions Register & SAP Server Allocation Modal state
+  const [allocModalStudent, setAllocModalStudent] = React.useState<{
+    student_id: string;
+    student_name: string;
+    mobile: string;
+    email: string;
+    course_id: string;
+    course_name: string;
+    institute_id: string;
+    institute_name: string;
+    sap_ecc_allocation_id: string | null;
+    sap_s4_allocation_id: string | null;
+  } | null>(null);
+  const [allocServerType, setAllocServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
+  const [allocSystemId, setAllocSystemId] = React.useState('');
+  const [allocClientNumber, setAllocClientNumber] = React.useState('100');
+  const [allocSapUserId, setAllocSapUserId] = React.useState('');
+  const [allocTempPassword, setAllocTempPassword] = React.useState('');
+  const [allocActivationDate, setAllocActivationDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [allocValidityMonths, setAllocValidityMonths] = React.useState<1 | 3 | 6 | 12>(3);
+  const [allocPackageMode, setAllocPackageMode] = React.useState<'complimentary' | 'paid'>('complimentary');
+  const [allocAccountCreated, setAllocAccountCreated] = React.useState(false);
+  const [allocBusy, setAllocBusy] = React.useState(false);
+  const [allocFeedback, setAllocFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [sendingAccessId, setSendingAccessId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -246,7 +308,7 @@ export function EnterpriseOnboardingWorkspace() {
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
-      if (urlView && ['overview', 'register', 'activities', 'renewals', 'reconciliation'].includes(urlView)) {
+      if (urlView && ['overview', 'register', 'admissions', 'activities', 'renewals', 'reconciliation'].includes(urlView)) {
         setView(urlView);
       }
       if (urlStatus !== null) setOverallStatusFilter(urlStatus || 'All');
@@ -263,9 +325,12 @@ export function EnterpriseOnboardingWorkspace() {
     setError(null);
     try {
       const qs = new URLSearchParams();
+      qs.set('view', view);
       qs.set('renewalFilter', activeRenewalFilter);
       qs.set('registerPage', String(registerPagination.page));
       qs.set('registerPageSize', String(registerPagination.pageSize));
+      qs.set('admissionsPage', String(admissionsPagination.page));
+      qs.set('admissionsPageSize', String(admissionsPagination.pageSize));
       if (search.trim()) qs.set('search', search.trim());
       if (instituteFilter !== 'All') qs.set('instituteId', instituteFilter);
       else if (perfInstitute !== 'All') qs.set('instituteId', perfInstitute);
@@ -309,6 +374,8 @@ export function EnterpriseOnboardingWorkspace() {
     renewalFilter,
     registerPagination.page,
     registerPagination.pageSize,
+    admissionsPagination.page,
+    admissionsPagination.pageSize,
     search,
     instituteFilter,
     courseFilter,
@@ -328,6 +395,7 @@ export function EnterpriseOnboardingWorkspace() {
     perfEmployee,
     perfDateFrom,
     perfDateTo,
+    view,
   ]);
 
   React.useEffect(() => {
@@ -626,6 +694,7 @@ export function EnterpriseOnboardingWorkspace() {
             [
               ['overview', 'Onboarding Overview'],
               ['register', 'Student Register'],
+              ['admissions', 'Admissions Register'],
               ['activities', 'Activity Tracker'],
               ['renewals', 'Server Renewals'],
               ['reconciliation', 'Historical Sync Report'],
@@ -1816,6 +1885,650 @@ export function EnterpriseOnboardingWorkspace() {
                 )}
               </CardContent>
             </Card>
+          </div>
+        );
+      })()}
+
+      {/* Admissions Register View (Task 1–5) */}
+      {view === 'admissions' && (() => {
+        const admRows = data?.admissionsRegister || [];
+        const admPag = data?.admissionsPagination;
+        const activeSystems = (data?.sapSystems || []).filter((s) => s.is_active !== false);
+
+        const computeExpiryDate = (startIso: string, months: number) => {
+          const d = new Date(`${startIso || new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+          if (Number.isNaN(d.getTime())) return '';
+          d.setUTCMonth(d.getUTCMonth() + months);
+          return d.toISOString().slice(0, 10);
+        };
+
+        const openAllocateModal = (row: NonNullable<EnterpriseDashboardPayload['admissionsRegister']>[number]) => {
+          const defaultType: SapServerTypeCode =
+            row.sap_ecc_allocation_id && row.sap_ecc_status === 'Pending Allocation'
+              ? 'SAP_ECC'
+              : row.sap_s4_allocation_id && row.sap_s4_status === 'Pending Allocation'
+              ? 'SAP_S4HANA'
+              : 'SAP_ECC';
+          const matchingSystems = activeSystems.filter((s) => (s.server_type || 'SAP_ECC') === defaultType);
+          const firstSys = matchingSystems[0];
+          setAllocModalStudent({
+            student_id: row.student_id,
+            student_name: row.student_name,
+            mobile: row.mobile,
+            email: row.email,
+            course_id: row.course_id,
+            course_name: row.course_name,
+            institute_id: row.institute_id,
+            institute_name: row.institute_name,
+            sap_ecc_allocation_id: row.sap_ecc_allocation_id,
+            sap_s4_allocation_id: row.sap_s4_allocation_id,
+          });
+          setAllocServerType(defaultType);
+          setAllocSystemId(firstSys?.id || '');
+          setAllocClientNumber(firstSys?.default_client || (defaultType === 'SAP_ECC' ? '100' : '800'));
+          setAllocSapUserId('');
+          setAllocTempPassword('');
+          setAllocActivationDate(new Date().toISOString().slice(0, 10));
+          setAllocValidityMonths(defaultType === 'SAP_ECC' ? 3 : 1);
+          setAllocPackageMode('complimentary');
+          setAllocAccountCreated(false);
+          setAllocFeedback(null);
+        };
+
+        const handleSendAccessDetails = async (allocationId: string, resend = false) => {
+          setSendingAccessId(allocationId);
+          setAllocFeedback(null);
+          try {
+            const res = await fetch('/api/onboarding/enterprise', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                action: 'send_server_access_details',
+                allocationId,
+                resend,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.success) {
+              throw new Error(json.error || 'Failed to send SAP access details.');
+            }
+            await loadEnterpriseData(renewalFilter);
+          } catch (err: any) {
+            setError(err?.message || 'Failed to send SAP access details.');
+          } finally {
+            setSendingAccessId(null);
+          }
+        };
+
+        const modalCourseModule = /abap/i.test(allocModalStudent?.course_name || '')
+          ? 'ABAP'
+          : /\bmm\b/i.test(allocModalStudent?.course_name || '')
+          ? 'MM'
+          : /fico/i.test(allocModalStudent?.course_name || '')
+          ? 'FICO'
+          : null;
+
+        const serverTypeSystems = activeSystems.filter((s) => (s.server_type || 'SAP_ECC') === allocServerType);
+        const compatibleSystems = modalCourseModule
+          ? serverTypeSystems.filter((s) => !s.sap_module || s.sap_module === modalCourseModule)
+          : serverTypeSystems;
+        const displayedSystems = compatibleSystems.length > 0 ? compatibleSystems : serverTypeSystems;
+        const selectedSystem =
+          displayedSystems.find((s) => s.id === allocSystemId) || displayedSystems[0] || null;
+        const targetAllocationId = allocModalStudent
+          ? allocServerType === 'SAP_ECC'
+            ? allocModalStudent.sap_ecc_allocation_id
+            : allocModalStudent.sap_s4_allocation_id
+          : null;
+
+        const handleSaveAndActivateServer = async () => {
+          if (!allocModalStudent || !selectedSystem) return;
+          if (!targetAllocationId) {
+            setAllocFeedback({
+              type: 'error',
+              text: 'No pending SAP entitlement found for this server type. Submit a paid server payment request for Accountant verification first.',
+            });
+            return;
+          }
+          if (!allocAccountCreated) {
+            setAllocFeedback({
+              type: 'error',
+              text: 'Please confirm that the actual SAP account has been created before activating.',
+            });
+            return;
+          }
+          if (!allocSapUserId.trim() || allocSapUserId.trim().length < 2) {
+            setAllocFeedback({ type: 'error', text: 'Enter a valid SAP User ID.' });
+            return;
+          }
+          if (allocTempPassword.trim().length < 6) {
+            setAllocFeedback({ type: 'error', text: 'Enter a temporary password (at least 6 characters).' });
+            return;
+          }
+          setAllocBusy(true);
+          setAllocFeedback(null);
+          try {
+            const res = await fetch('/api/academics/sap-allocations', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                action: 'confirm_provisioning',
+                allocationId: targetAllocationId,
+                sap_provisioned_confirmed: true,
+                provisioning_reference: `ADM-${selectedSystem.sid}-${allocSapUserId.trim().toUpperCase()}`,
+                activation_date: allocActivationDate,
+                sap_user_id: allocSapUserId.trim().toUpperCase(),
+                sap_password: allocTempPassword.trim(),
+                system_id: selectedSystem.id,
+                client_number: allocClientNumber.trim() || selectedSystem.default_client,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.success) {
+              throw new Error(json.error || 'SAP server activation failed.');
+            }
+            setAllocFeedback({ type: 'success', text: 'SAP server allocated and activated successfully.' });
+            await loadEnterpriseData(renewalFilter);
+            setAllocModalStudent(null);
+          } catch (err: any) {
+            setAllocFeedback({ type: 'error', text: err?.message || 'SAP server activation failed.' });
+          } finally {
+            setAllocBusy(false);
+          }
+        };
+
+        const handleRequestServerPayment = async () => {
+          if (!allocModalStudent) return;
+          setAllocBusy(true);
+          setAllocFeedback(null);
+          try {
+            const res = await fetch('/api/academics/sap-allocations', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                action: 'request_server_payment',
+                studentId: allocModalStudent.student_id,
+                serverType: allocServerType,
+                validMonths: allocValidityMonths,
+                systemId: selectedSystem?.id,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.success) {
+              throw new Error(json.error || 'Failed to submit paid server payment request.');
+            }
+            setAllocFeedback({
+              type: 'success',
+              text: json.message || 'Paid server payment request submitted for Accountant verification.',
+            });
+          } catch (err: any) {
+            setAllocFeedback({ type: 'error', text: err?.message || 'Failed to submit paid server payment request.' });
+          } finally {
+            setAllocBusy(false);
+          }
+        };
+
+        return (
+          <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm">Admissions Register &amp; SAP Server Allocation</CardTitle>
+                    <p className="text-xs text-slate-500">
+                      Authoritative enrolled students ({admPag?.total ?? admRows.length} total). Allocate SAP servers and send connection details without exposing financial controls.
+                    </p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                    <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                    Reset Filters
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                  <Input
+                    placeholder="Search Name, LMS ID, Mobile, Email..."
+                    value={searchInput}
+                    onChange={(e) => {
+                      setSearchInput(e.target.value);
+                      admissionsPagination.resetPage();
+                    }}
+                    className="h-8 text-xs lg:col-span-2"
+                  />
+                  <select
+                    aria-label="Admissions Institute Filter"
+                    value={instituteFilter}
+                    onChange={(e) => {
+                      setInstituteFilter(e.target.value);
+                      admissionsPagination.resetPage();
+                    }}
+                    className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                  >
+                    <option value="All">All Institutes</option>
+                    {data?.filtersMeta?.institutes.map((i) => (
+                      <option key={i.id} value={i.id}>{i.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Admissions Course Filter"
+                    value={courseFilter}
+                    onChange={(e) => {
+                      setCourseFilter(e.target.value);
+                      admissionsPagination.resetPage();
+                    }}
+                    className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                  >
+                    <option value="All">All Courses</option>
+                    {data?.filtersMeta?.courses.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Admissions Training Type Filter"
+                    value={trainingTypeFilter}
+                    onChange={(e) => {
+                      setTrainingTypeFilter(e.target.value);
+                      admissionsPagination.resetPage();
+                    }}
+                    className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                  >
+                    <option value="All">All Training Types</option>
+                    <option value="Personal Training">Personal Training</option>
+                    <option value="Normal Training">Normal Training</option>
+                  </select>
+                  <select
+                    aria-label="Admissions Server Status Filter"
+                    value={serverStatusFilter}
+                    onChange={(e) => {
+                      setServerStatusFilter(e.target.value);
+                      admissionsPagination.resetPage();
+                    }}
+                    className="h-8 border border-slate-300 rounded-md px-2 bg-white"
+                  >
+                    <option value="All">All SAP Statuses</option>
+                    <option value="Pending Allocation">Pending Allocation</option>
+                    <option value="Active">Active</option>
+                    <option value="Expired">Expired</option>
+                    <option value="Not Allocated">Not Allocated</option>
+                  </select>
+                </div>
+
+                {admRows.length === 0 ? (
+                  <div className="p-8 text-center border border-dashed border-slate-200 rounded-lg text-xs text-slate-500">
+                    No enrolled admissions match the current filters.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                        <tr>
+                          <th className="p-2.5">Admission Date</th>
+                          <th className="p-2.5">Student Name</th>
+                          <th className="p-2.5">LMS ID</th>
+                          <th className="p-2.5">Mobile</th>
+                          <th className="p-2.5">Email ID</th>
+                          <th className="p-2.5">Institute</th>
+                          <th className="p-2.5">Course</th>
+                          <th className="p-2.5">Training Type</th>
+                          <th className="p-2.5">Batch</th>
+                          <th className="p-2.5">SAP ECC</th>
+                          <th className="p-2.5">SAP S/4HANA</th>
+                          <th className="p-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {admRows.map((row) => (
+                          <tr key={row.admission_id} className="hover:bg-slate-50/70">
+                            <td className="p-2.5 whitespace-nowrap text-slate-600">
+                              {row.admission_date ? formatDate(row.admission_date) : '—'}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                              {row.student_name}
+                            </td>
+                            <td className="p-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                              {row.lms_id || '—'}
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">{row.mobile || '—'}</td>
+                            <td className="p-2.5 text-slate-600 whitespace-nowrap">{row.email || '—'}</td>
+                            <td className="p-2.5 whitespace-nowrap">{row.institute_name}</td>
+                            <td className="p-2.5 whitespace-nowrap">{row.course_name}</td>
+                            <td className="p-2.5 whitespace-nowrap">{row.training_type}</td>
+                            <td className="p-2.5 whitespace-nowrap">{row.batch_name}</td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              <div className="flex flex-col gap-1">
+                                <Badge
+                                  variant={
+                                    row.sap_ecc_status === 'Active'
+                                      ? 'success'
+                                      : row.sap_ecc_status === 'Pending Allocation'
+                                      ? 'warning'
+                                      : 'secondary'
+                                  }
+                                >
+                                  {row.sap_ecc_status}
+                                </Badge>
+                                {row.sap_ecc_allocation_id && row.sap_ecc_status === 'Active' && (
+                                  <span className="text-[10px] text-slate-500 uppercase">
+                                    Email: {row.sap_ecc_notification_status}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              <div className="flex flex-col gap-1">
+                                <Badge
+                                  variant={
+                                    row.sap_s4_status === 'Active'
+                                      ? 'success'
+                                      : row.sap_s4_status === 'Pending Allocation'
+                                      ? 'warning'
+                                      : 'secondary'
+                                  }
+                                >
+                                  {row.sap_s4_status}
+                                </Badge>
+                                {row.sap_s4_allocation_id && row.sap_s4_status === 'Active' && (
+                                  <span className="text-[10px] text-slate-500 uppercase">
+                                    Email: {row.sap_s4_notification_status}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="sap"
+                                  onClick={() => openAllocateModal(row)}
+                                >
+                                  <Server className="h-3 w-3 mr-1" />
+                                  Allocate Server
+                                </Button>
+                                {row.sap_ecc_allocation_id && row.sap_ecc_status === 'Active' && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={sendingAccessId === row.sap_ecc_allocation_id}
+                                    onClick={() =>
+                                      void handleSendAccessDetails(
+                                        row.sap_ecc_allocation_id!,
+                                        row.sap_ecc_notification_status === 'sent' ||
+                                          row.sap_ecc_notification_status === 'delivered'
+                                      )
+                                    }
+                                  >
+                                    {row.sap_ecc_notification_status === 'sent'
+                                      ? 'Resend ECC'
+                                      : 'Send ECC Details'}
+                                  </Button>
+                                )}
+                                {row.sap_s4_allocation_id && row.sap_s4_status === 'Active' && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={sendingAccessId === row.sap_s4_allocation_id}
+                                    onClick={() =>
+                                      void handleSendAccessDetails(
+                                        row.sap_s4_allocation_id!,
+                                        row.sap_s4_notification_status === 'sent' ||
+                                          row.sap_s4_notification_status === 'delivered'
+                                      )
+                                    }
+                                  >
+                                    {row.sap_s4_notification_status === 'sent'
+                                      ? 'Resend S/4'
+                                      : 'Send S/4 Details'}
+                                  </Button>
+                                )}
+                                {row.case_id && (
+                                  <Link href={`/onboarding/${row.case_id}`}>
+                                    <Button type="button" size="sm" variant="ghost">
+                                      View
+                                    </Button>
+                                  </Link>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <Pagination
+                  page={admPag?.page || admissionsPagination.page}
+                  pageSize={admPag?.pageSize || admissionsPagination.pageSize}
+                  totalItems={admPag?.total || admRows.length}
+                  pageSizeOptions={[25, 50, 100]}
+                  onPageChange={admissionsPagination.setPage}
+                  onPageSizeChange={admissionsPagination.setPageSize}
+                  itemLabel="admissions"
+                />
+              </CardContent>
+            </Card>
+
+            {/* Student-Wise SAP Server Allocation Modal */}
+            {allocModalStudent && (
+              <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+                <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">
+                        Allocate &amp; Activate SAP Server
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {allocModalStudent.student_name} · {allocModalStudent.course_name} · {allocModalStudent.institute_name}
+                      </p>
+                    </div>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setAllocModalStudent(null)}>
+                      Close
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
+                    <div><span className="text-slate-500">Student:</span> <strong>{allocModalStudent.student_name}</strong></div>
+                    <div><span className="text-slate-500">Mobile:</span> <strong>{allocModalStudent.mobile || '—'}</strong></div>
+                    <div><span className="text-slate-500">Email:</span> <strong>{allocModalStudent.email || '—'}</strong></div>
+                    <div><span className="text-slate-500">Course:</span> <strong>{allocModalStudent.course_name}</strong></div>
+                    <div><span className="text-slate-500">Institute:</span> <strong>{allocModalStudent.institute_name}</strong></div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Server Type *</label>
+                      <select
+                        value={allocServerType}
+                        onChange={(e) => {
+                          const nextType = e.target.value as SapServerTypeCode;
+                          setAllocServerType(nextType);
+                          const nextList = activeSystems.filter((s) => (s.server_type || 'SAP_ECC') === nextType);
+                          setAllocSystemId(nextList[0]?.id || '');
+                          setAllocClientNumber(nextList[0]?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                          if (allocPackageMode === 'complimentary') {
+                            setAllocValidityMonths(nextType === 'SAP_ECC' ? 3 : 1);
+                          }
+                        }}
+                        className="w-full h-9 border border-slate-300 rounded-md px-2 bg-white"
+                      >
+                        <option value="SAP_ECC">SAP ECC (Default Client 100 · 3m Complimentary)</option>
+                        <option value="SAP_S4HANA">SAP S/4HANA (Default Client 800 · 1m Complimentary)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">SAP System *</label>
+                      <select
+                        value={selectedSystem?.id || ''}
+                        onChange={(e) => {
+                          const sys = displayedSystems.find((s) => s.id === e.target.value);
+                          setAllocSystemId(e.target.value);
+                          if (sys?.default_client) setAllocClientNumber(sys.default_client);
+                        }}
+                        className="w-full h-9 border border-slate-300 rounded-md px-2 bg-white"
+                      >
+                        {displayedSystems.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.system_name} ({s.sid})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {selectedSystem && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-blue-50/50 p-3 rounded-lg border border-blue-200">
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500">Description:</span>{' '}
+                        <strong>{selectedSystem.description || selectedSystem.system_name}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Application Server:</span>{' '}
+                        <strong className="font-mono">{selectedSystem.server_host}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Instance Number:</span>{' '}
+                        <strong className="font-mono">{selectedSystem.instance_number}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">System ID (SID):</span>{' '}
+                        <strong className="font-mono">{selectedSystem.sid}</strong>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Client Number *</label>
+                        <Input
+                          value={allocClientNumber}
+                          onChange={(e) => setAllocClientNumber(e.target.value)}
+                          className="h-8 text-xs bg-white font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Package Type *</label>
+                      <select
+                        value={allocPackageMode}
+                        onChange={(e) => {
+                          const mode = e.target.value as 'complimentary' | 'paid';
+                          setAllocPackageMode(mode);
+                          if (mode === 'complimentary') {
+                            setAllocValidityMonths(allocServerType === 'SAP_ECC' ? 3 : 1);
+                          }
+                        }}
+                        className="w-full h-9 border border-slate-300 rounded-md px-2 bg-white"
+                      >
+                        <option value="complimentary">
+                          Complimentary ({allocServerType === 'SAP_ECC' ? '3 Months Free' : '1 Month Free'})
+                        </option>
+                        <option value="paid">Paid Server Access (Requires Accountant Verification)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Validity Package *</label>
+                      <select
+                        value={allocValidityMonths}
+                        disabled={allocPackageMode === 'complimentary'}
+                        onChange={(e) => setAllocValidityMonths(Number(e.target.value) as 1 | 3 | 6 | 12)}
+                        className="w-full h-9 border border-slate-300 rounded-md px-2 bg-white"
+                      >
+                        {([1, 3, 6, 12] as const).map((m) => (
+                          <option key={m} value={m}>
+                            {m} Month{m > 1 ? 's' : ''} — {allocPackageMode === 'complimentary' ? '₹0 (Complimentary)' : formatINR(SAP_SERVER_PRICING[allocServerType].pricingByMonths[m])}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">SAP User ID *</label>
+                      <Input
+                        placeholder="e.g. SAP_STUDENT01"
+                        value={allocSapUserId}
+                        onChange={(e) => setAllocSapUserId(e.target.value)}
+                        className="h-9 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Temporary Password *</label>
+                      <Input
+                        type="password"
+                        placeholder="Minimum 6 characters"
+                        value={allocTempPassword}
+                        onChange={(e) => setAllocTempPassword(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Activation Date *</label>
+                      <Input
+                        type="date"
+                        value={allocActivationDate}
+                        onChange={(e) => setAllocActivationDate(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Expiry Date (Calculated)</label>
+                      <Input
+                        type="date"
+                        readOnly
+                        value={computeExpiryDate(allocActivationDate, allocValidityMonths)}
+                        className="h-9 text-xs bg-slate-50"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={allocAccountCreated}
+                      onChange={(e) => setAllocAccountCreated(e.target.checked)}
+                    />
+                    <span>I confirm that the actual SAP user account has been created on the target SAP system.</span>
+                  </label>
+
+                  {allocFeedback && (
+                    <div
+                      className={`p-2.5 rounded-lg text-xs border ${
+                        allocFeedback.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                    >
+                      {allocFeedback.text}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                    {allocPackageMode === 'paid' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={allocBusy}
+                        onClick={() => void handleRequestServerPayment()}
+                      >
+                        Request Paid Server Payment ({formatINR(SAP_SERVER_PRICING[allocServerType].pricingByMonths[allocValidityMonths])})
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="sap"
+                      disabled={allocBusy}
+                      onClick={() => void handleSaveAndActivateServer()}
+                    >
+                      Save &amp; Activate Server
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

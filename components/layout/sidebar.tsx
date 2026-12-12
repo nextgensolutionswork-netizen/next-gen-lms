@@ -297,6 +297,12 @@ export function Sidebar({
                   <span>All Students</span>
                 </Link>
                 <Link
+                  href="/onboarding?view=admissions"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'admissions')}
+                >
+                  <span>Admissions Register</span>
+                </Link>
+                <Link
                   href="/onboarding?view=register&status=incomplete"
                   className={linkClass(pathname === '/onboarding' && currentView === 'register' && (currentStatus === 'incomplete' || currentStatus === 'pending'))}
                 >
