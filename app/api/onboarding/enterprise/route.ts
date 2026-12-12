@@ -169,7 +169,7 @@ export async function GET(request: NextRequest) {
           const db = createAdminClient();
           let casesQ = db
             .from('onboarding_cases')
-            .select('id, status, due_date, institute_id, assigned_staff_id, trainer_id, consultant_id, course_id, tenant_id, admission_date, created_at')
+            .select('id, status, due_date, institute_id, assigned_staff_id, consultant_id, course_id, tenant_id, admission_date, created_at')
             .eq('tenant_id', tenant);
           let allocsQ = db
             .from('sap_server_allocations')
