@@ -16,15 +16,37 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { formatDate } from '@/lib/utils/formatters';
-import type { CourseModule, MockInterviewSlot } from '@/types';
+import type { ConsultantShift, CourseModule, MockInterviewSlot } from '@/types';
 
-const PRESET_SLOT_TIMINGS = [
-  '06:00 AM - 06:30 AM',
-  '09:00 AM - 09:30 AM',
-  '11:00 AM - 11:30 AM',
-  '02:00 PM - 02:30 PM',
-  '05:00 PM - 05:30 PM',
-  '07:00 PM - 07:30 PM',
+const CONSULTANT_SHIFT_OPTIONS: Array<{
+  value: ConsultantShift;
+  label: string;
+  timings: string[];
+}> = [
+  {
+    value: '9_to_6',
+    label: '9 AM – 6 PM (9–1 & 2–6)',
+    timings: [
+      '09:00 AM - 01:00 PM',
+      '02:00 PM - 06:00 PM',
+    ],
+  },
+  {
+    value: '6_to_2',
+    label: '6 AM – 2 PM (6–10 & 11–2)',
+    timings: [
+      '06:00 AM - 10:00 AM',
+      '11:00 AM - 02:00 PM',
+    ],
+  },
+  {
+    value: '2_to_10',
+    label: '2 PM – 10 PM (2–6 & 7–10)',
+    timings: [
+      '02:00 PM - 06:00 PM',
+      '07:00 PM - 10:00 PM',
+    ],
+  },
 ];
 
 interface MockInterviewSlotsCardProps {
@@ -54,16 +76,77 @@ export function MockInterviewSlotsCard({
   const [bookingBusy, setBookingBusy] = React.useState(false);
   const [bookError, setBookError] = React.useState<string | null>(null);
 
-  // Consultant Publish Slot modal
+  // Consultant Shift & Publish Slot modal
+  const [consultantShift, setConsultantShift] = React.useState<ConsultantShift>('9_to_6');
+  const [savingShift, setSavingShift] = React.useState(false);
   const [createModalOpen, setCreateModalOpen] = React.useState(false);
   const [slotDate, setSlotDate] = React.useState(() => new Date().toISOString().slice(0, 10));
-  const [slotTimePreset, setSlotTimePreset] = React.useState(PRESET_SLOT_TIMINGS[1]);
-  const [customSlotTime, setCustomSlotTime] = React.useState('');
-  const [createModuleId, setCreateModuleId] = React.useState('');
-  const [createCustomTopic, setCreateCustomTopic] = React.useState('');
+  const [slotTimePreset, setSlotTimePreset] = React.useState(CONSULTANT_SHIFT_OPTIONS[0].timings[0]);
   const [createNotes, setCreateNotes] = React.useState('');
   const [creatingBusy, setCreatingBusy] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
+
+  const activeShiftConfig = React.useMemo(
+    () =>
+      CONSULTANT_SHIFT_OPTIONS.find((opt) => opt.value === consultantShift) ||
+      CONSULTANT_SHIFT_OPTIONS[0],
+    [consultantShift]
+  );
+
+  React.useEffect(() => {
+    if (mode !== 'staff') return;
+    let active = true;
+    fetch('/api/academics/consultant-shift', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json?.success && json.shift) {
+          setConsultantShift(json.shift as ConsultantShift);
+          const cfg = CONSULTANT_SHIFT_OPTIONS.find((o) => o.value === json.shift);
+          if (cfg?.timings[0]) {
+            setSlotTimePreset(cfg.timings[0]);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mode]);
+
+  const handleChangeShift = async (nextShift: ConsultantShift) => {
+    const prev = consultantShift;
+    setConsultantShift(nextShift);
+    const cfg = CONSULTANT_SHIFT_OPTIONS.find((o) => o.value === nextShift);
+    if (cfg?.timings[0]) {
+      setSlotTimePreset(cfg.timings[0]);
+    }
+    setSavingShift(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/academics/consultant-shift', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ shift: nextShift }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to update shift.');
+      }
+      setFeedback({
+        type: 'success',
+        text: `Shift updated to ${cfg?.label || nextShift}.`,
+      });
+    } catch (err: any) {
+      setConsultantShift(prev);
+      setFeedback({ type: 'error', text: err?.message || 'Unable to update shift.' });
+    } finally {
+      setSavingShift(false);
+    }
+  };
 
   const fetchSlotsPayload = React.useCallback(async () => {
     const params = new URLSearchParams();
@@ -201,12 +284,10 @@ export function MockInterviewSlotsCard({
 
   const handleCreateSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveTime = slotTimePreset === 'CUSTOM' ? customSlotTime.trim() : slotTimePreset;
-    const selectedMod = modules.find((m) => m.id === createModuleId);
-    const effectiveTopic = createCustomTopic.trim() || selectedMod?.title || '';
+    const effectiveTime = slotTimePreset;
 
-    if (!slotDate || !effectiveTime || !effectiveTopic) {
-      setCreateError('Slot date, timing, and Mock Topic are required.');
+    if (!slotDate || !effectiveTime) {
+      setCreateError('Slot date and timing are required.');
       return;
     }
 
@@ -221,9 +302,7 @@ export function MockInterviewSlotsCard({
         body: JSON.stringify({
           slot_date: slotDate,
           slot_time: effectiveTime,
-          mock_topic: effectiveTopic,
           course_id: courseId || null,
-          module_id: createModuleId || null,
           notes: createNotes.trim() || null,
         }),
       });
@@ -232,9 +311,8 @@ export function MockInterviewSlotsCard({
         throw new Error(json?.error || 'Failed to publish mock slot.');
       }
       setCreateModalOpen(false);
-      setCreateCustomTopic('');
       setCreateNotes('');
-      setFeedback({ type: 'success', text: `Published slot on ${formatDate(slotDate)} (${effectiveTime}) for "${effectiveTopic}".` });
+      setFeedback({ type: 'success', text: `Published slot on ${formatDate(slotDate)} (${effectiveTime}).` });
       await loadSlots();
     } catch (err: any) {
       setCreateError(err?.message || 'Unable to publish slot.');
@@ -301,20 +379,41 @@ export function MockInterviewSlotsCard({
             <span>{maxMocksReached ? 'Max 10 Mocks Reached' : 'Book Slot'}</span>
           </Button>
         ) : (
-          <Button
-            type="button"
-            variant="sap"
-            size="sm"
-            onClick={() => {
-              setFeedback(null);
-              setCreateError(null);
-              setCreateModalOpen(true);
-            }}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Publish Slot Timing</span>
-          </Button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-600 uppercase">My Shift:</span>
+              <select
+                value={consultantShift}
+                disabled={savingShift}
+                onChange={(e) => void handleChangeShift(e.target.value as ConsultantShift)}
+                aria-label="Consultant Shift"
+                className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800"
+              >
+                {CONSULTANT_SHIFT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              type="button"
+              variant="sap"
+              size="sm"
+              onClick={() => {
+                setFeedback(null);
+                setCreateError(null);
+                if (!activeShiftConfig.timings.includes(slotTimePreset)) {
+                  setSlotTimePreset(activeShiftConfig.timings[0]);
+                }
+                setCreateModalOpen(true);
+              }}
+              className="text-xs flex items-center gap-1.5"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Publish Slot Timing</span>
+            </Button>
+          </div>
         )}
       </CardHeader>
 
@@ -554,57 +653,17 @@ export function MockInterviewSlotsCard({
                 onChange={(e) => setSlotTimePreset(e.target.value)}
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
               >
-                {PRESET_SLOT_TIMINGS.map((t) => (
+                {activeShiftConfig.timings.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
                 ))}
-                <option value="CUSTOM">Custom Timing...</option>
               </select>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Shift: {activeShiftConfig.label}
+              </p>
             </div>
           </div>
-
-          {slotTimePreset === 'CUSTOM' && (
-            <Input
-              label="Custom Slot Timing *"
-              placeholder="e.g. 04:00 PM - 04:45 PM"
-              value={customSlotTime}
-              onChange={(e) => setCustomSlotTime(e.target.value)}
-              required
-            />
-          )}
-
-          {modules.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Course Module (Mock Topic)
-              </label>
-              <select
-                value={createModuleId}
-                onChange={(e) => {
-                  setCreateModuleId(e.target.value);
-                  const mod = modules.find((m) => m.id === e.target.value);
-                  if (mod) setCreateCustomTopic(mod.title);
-                }}
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
-              >
-                <option value="">Select module or enter custom topic below</option>
-                {modules.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <Input
-            label="Mock Topic *"
-            placeholder="e.g. General Ledger (GL) & Enterprise Structure"
-            value={createCustomTopic}
-            onChange={(e) => setCreateCustomTopic(e.target.value)}
-            required
-          />
 
           <Input
             label="Notes (Optional)"

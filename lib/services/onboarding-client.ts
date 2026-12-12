@@ -1,4 +1,5 @@
 import type * as Service from './onboarding-service';
+import type { OnboardingStaffPerformance, UserProfile } from '@/types';
 import { store } from './data-store';
 
 async function call(path: string, body?: unknown, method = 'PATCH') {
@@ -14,6 +15,15 @@ export const getOnboardingCases: typeof Service.getOnboardingCases = async (_use
   const data = await call(`/cases?${query}`);
   store.onboardingCases = data.cases;
   return data.cases;
+};
+export const getOnboardingAnalyticsBundle = async () => {
+  const data = await call('/analytics');
+  return {
+    kpis: data.kpis,
+    eligibleStaff: (data.eligibleStaff || []) as UserProfile[],
+    staffPerformance: (data.staffPerformance || []) as OnboardingStaffPerformance[],
+    unbackfilledCount: (data.unbackfilledCount || 0) as number,
+  };
 };
 export const getOnboardingKpis: typeof Service.getOnboardingKpis = async () => (await call('/analytics')).kpis;
 export const getEligibleOnboardingStaff: typeof Service.getEligibleOnboardingStaff = async () => (await call('/analytics')).eligibleStaff || [];

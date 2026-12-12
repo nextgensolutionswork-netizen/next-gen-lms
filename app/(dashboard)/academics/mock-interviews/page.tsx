@@ -23,7 +23,7 @@ import { Modal } from '@/components/ui/modal';
 import { store } from '@/lib/services/data-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
-import { matchesBatchId, matchesCourseId, getCourses, getBatches } from '@/lib/services/academics-service';
+import { matchesCourseId, getCourses } from '@/lib/services/academics-service';
 import { getStudents } from '@/lib/services/student-service';
 import {
   DEFAULT_RUBRIC_SCORES,
@@ -31,7 +31,6 @@ import {
 } from '@/components/academics/mock-rubric-fields';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
 import type {
-  Batch,
   Course,
   CourseModule,
   MockInterviewRubricScores,
@@ -55,14 +54,12 @@ export default function ModuleMockInterviewsPage() {
   const [refreshing, setRefreshing] = React.useState(false);
 
   const [courses, setCourses] = React.useState<Course[]>(() => store.courses || []);
-  const [batches, setBatches] = React.useState<Batch[]>(() => store.batches || []);
   const [allModules, setAllModules] = React.useState<CourseModule[]>(() => store.modules || []);
   const [allStudents, setAllStudents] = React.useState<Student[]>(() => store.students || []);
   const allLessons = React.useMemo(() => store.lessons || [], []);
   const allLessonProgress = React.useMemo(() => store.lessonProgress || [], []);
 
   const [selectedCourseId, setSelectedCourseId] = React.useState<string>('');
-  const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
   const [selectedModuleId, setSelectedModuleId] = React.useState<string>('');
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [search, setSearch] = React.useState('');
@@ -93,24 +90,22 @@ export default function ModuleMockInterviewsPage() {
   } | null>(null);
 
   const fetchInterviewPayload = React.useCallback(async () => {
-    const [intRes, loadedCourses, loadedBatches, loadedStudents] = await Promise.all([
+    const [intRes, loadedCourses, loadedStudents] = await Promise.all([
       fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
       getCourses().catch(() => store.courses || []),
-      getBatches().catch(() => store.batches || []),
       getStudents().catch(() => store.students || []),
     ]);
-    return { intRes, loadedCourses, loadedBatches, loadedStudents };
+    return { intRes, loadedCourses, loadedStudents };
   }, []);
 
   const loadInterviews = React.useCallback(async () => {
     try {
       setRefreshing(true);
-      const { intRes, loadedCourses, loadedBatches, loadedStudents } = await fetchInterviewPayload();
+      const { intRes, loadedCourses, loadedStudents } = await fetchInterviewPayload();
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
       setCourses(loadedCourses);
-      setBatches(loadedBatches);
       setAllModules(
         Array.isArray(intRes?.modules) && intRes.modules.length > 0
           ? intRes.modules
@@ -128,13 +123,12 @@ export default function ModuleMockInterviewsPage() {
   React.useEffect(() => {
     let active = true;
     fetchInterviewPayload()
-      .then(({ intRes, loadedCourses, loadedBatches, loadedStudents }) => {
+      .then(({ intRes, loadedCourses, loadedStudents }) => {
         if (!active) return;
         if (intRes?.success && Array.isArray(intRes.interviews)) {
           setInterviews(intRes.interviews);
         }
         setCourses(loadedCourses);
-        setBatches(loadedBatches);
         setAllModules(
           Array.isArray(intRes?.modules) && intRes.modules.length > 0
             ? intRes.modules
@@ -153,11 +147,6 @@ export default function ModuleMockInterviewsPage() {
     };
   }, [fetchInterviewPayload]);
 
-  const filteredBatches = React.useMemo(() => {
-    if (!selectedCourseId) return batches;
-    return batches.filter((b) => matchesCourseId(b.course_id, selectedCourseId));
-  }, [batches, selectedCourseId]);
-
   const filteredModules = React.useMemo(() => {
     if (!selectedCourseId) return allModules;
     return allModules
@@ -168,11 +157,6 @@ export default function ModuleMockInterviewsPage() {
   const effectiveModuleId = React.useMemo(
     () => (selectedModuleId && filteredModules.some((m) => m.id === selectedModuleId) ? selectedModuleId : ''),
     [filteredModules, selectedModuleId]
-  );
-
-  const effectiveBatchId = React.useMemo(
-    () => (selectedBatchId && filteredBatches.some((b) => b.id === selectedBatchId) ? selectedBatchId : ''),
-    [filteredBatches, selectedBatchId]
   );
 
   const getModuleCompletionPct = React.useCallback(
@@ -191,9 +175,6 @@ export default function ModuleMockInterviewsPage() {
     let students = allStudents.filter((s) => s.status !== 'Dropped');
     if (selectedCourseId) {
       students = students.filter((s) => matchesCourseId(s.course_id, selectedCourseId));
-    }
-    if (effectiveBatchId) {
-      students = students.filter((s) => matchesBatchId(s.batch_id, effectiveBatchId));
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -214,11 +195,9 @@ export default function ModuleMockInterviewsPage() {
         const latest = moduleRecords[0] || null;
         const effectiveStatus: MockInterviewStatus = latest?.status || 'Pending';
         const modulePct = effectiveModuleId ? getModuleCompletionPct(student.id, effectiveModuleId) : student.course_progress || 0;
-        const batchName = batches.find((b) => matchesBatchId(student.batch_id, b.id))?.batch_name || 'Unassigned';
 
         return {
           student,
-          batchName,
           modulePct,
           latest,
           attemptsCount: moduleRecords.length,
@@ -230,13 +209,11 @@ export default function ModuleMockInterviewsPage() {
   }, [
     allStudents,
     selectedCourseId,
-    effectiveBatchId,
     effectiveModuleId,
     search,
     interviews,
     statusFilter,
     getModuleCompletionPct,
-    batches,
   ]);
 
   const kpis = React.useMemo(() => {
@@ -311,7 +288,7 @@ export default function ModuleMockInterviewsPage() {
           student_id: evalTarget.student.id,
           course_id: evalTarget.student.course_id || selectedCourseId,
           module_id: evalTarget.moduleId,
-          batch_id: evalTarget.student.batch_id || selectedBatchId || null,
+          batch_id: evalTarget.student.batch_id || null,
           status: evalStatus,
           score: evalScore.trim() === '' ? null : Number(evalScore),
           topics: evalTopics.trim() || null,
@@ -360,14 +337,13 @@ export default function ModuleMockInterviewsPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          {(selectedCourseId || selectedBatchId || selectedModuleId || statusFilter !== 'All' || search) && (
+          {(selectedCourseId || selectedModuleId || statusFilter !== 'All' || search) && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => {
                 setSelectedCourseId('');
-                setSelectedBatchId('');
                 setSelectedModuleId('');
                 setStatusFilter('All');
                 setSearch('');
@@ -452,7 +428,7 @@ export default function ModuleMockInterviewsPage() {
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Course</label>
               <select
@@ -464,22 +440,6 @@ export default function ModuleMockInterviewsPage() {
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.course_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Batch</label>
-              <select
-                value={selectedBatchId}
-                onChange={(e) => setSelectedBatchId(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
-              >
-                <option value="">All Batches</option>
-                {filteredBatches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.batch_name}
                   </option>
                 ))}
               </select>
@@ -583,7 +543,6 @@ export default function ModuleMockInterviewsPage() {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
                     <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Batch</th>
                     <th className="px-4 py-3">Module Progress</th>
                     <th className="px-4 py-3">Latest Status</th>
                     <th className="px-4 py-3">Score</th>
@@ -593,7 +552,7 @@ export default function ModuleMockInterviewsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {rosterRows.map(({ student, batchName, modulePct, latest, attemptsCount, allRecords, effectiveStatus }) => (
+                  {rosterRows.map(({ student, modulePct, latest, attemptsCount, allRecords, effectiveStatus }) => (
                     <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-4 py-3">
                         <Link
@@ -604,7 +563,6 @@ export default function ModuleMockInterviewsPage() {
                         </Link>
                         <span className="text-[11px] text-slate-500">{student.student_code}</span>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{batchName}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2 min-w-[110px]">
                           <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">

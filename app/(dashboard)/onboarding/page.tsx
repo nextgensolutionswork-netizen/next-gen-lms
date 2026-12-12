@@ -68,6 +68,7 @@ import {
   getEligibleOnboardingStaff,
   getOnboardingStaffPerformance,
   getUnbackfilledAdmissionsCount,
+  getOnboardingAnalyticsBundle,
   backfillLegacyAdmissions,
   dispatchStudentWelcomeNotification,
 } from '@/lib/services/onboarding-client';
@@ -120,6 +121,7 @@ export default function OnboardingPage() {
   const [auditLoading, setAuditLoading] = React.useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = React.useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = React.useState<string | null>(null);
+  const [togglingChecklistKeys, setTogglingChecklistKeys] = React.useState<Record<string, boolean>>({});
 
   // Reassignment Modal (Admin only)
   const [isReassignModal, setIsReassignModal] = React.useState(false);
@@ -169,9 +171,12 @@ export default function OnboardingPage() {
       if (courseFilter && courseFilter !== 'all') params.set('courseId', courseFilter);
       if (staffFilter && staffFilter !== 'all') params.set('staffId', staffFilter);
 
-      const res = await fetch(`/api/onboarding/cases?${params.toString()}`, {
-        credentials: 'same-origin',
-      });
+      const [res, analyticsBundle] = await Promise.all([
+        fetch(`/api/onboarding/cases?${params.toString()}`, {
+          credentials: 'same-origin',
+        }),
+        getOnboardingAnalyticsBundle().catch(() => null),
+      ]);
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.error || `Failed to load onboarding cases (HTTP ${res.status}).`);
@@ -182,24 +187,15 @@ export default function OnboardingPage() {
         setKpis(data.kpis);
       }
 
-      const staffList = await getEligibleOnboardingStaff();
-      setEligibleStaff(staffList);
-      if (staffList.length > 0) {
-        setSelectedStaffId((current) => current || staffList[0].id);
-      }
-
-      if (isAdmin) {
-        try {
-          const perfList = await getOnboardingStaffPerformance(currentUserProfile);
-          setStaffPerformance(perfList);
-        } catch (perfErr) {
-          console.warn('Error fetching staff performance:', perfErr);
+      if (analyticsBundle) {
+        const staffList = analyticsBundle.eligibleStaff;
+        setEligibleStaff(staffList);
+        if (staffList.length > 0) {
+          setSelectedStaffId((current) => current || staffList[0].id);
         }
-        try {
-          const unbackfilled = await getUnbackfilledAdmissionsCount(currentUserProfile);
-          setUnbackfilledCount(unbackfilled);
-        } catch (unbErr) {
-          console.warn('Error fetching unbackfilled admissions count:', unbErr);
+        if (isAdmin) {
+          setStaffPerformance(analyticsBundle.staffPerformance);
+          setUnbackfilledCount(analyticsBundle.unbackfilledCount);
         }
       }
     } catch (err: any) {
@@ -228,11 +224,7 @@ export default function OnboardingPage() {
   };
 
   React.useEffect(() => {
-    void (async () => {
-      await loadData();
-    })();
-    const timer = window.setInterval(loadData, 45000);
-    return () => window.clearInterval(timer);
+    void loadData();
   }, [loadData]);
 
   useDataSync({
@@ -270,23 +262,56 @@ export default function OnboardingPage() {
     itemKey: OnboardingChecklistKey,
     currentCompleted: boolean
   ) => {
-    if (!selectedCase) return;
+    if (!selectedCase || togglingChecklistKeys[itemKey]) return;
+    const prevCase = selectedCase;
+    const nextCompleted = !currentCompleted;
+    const nowIso = new Date().toISOString();
+
     setActionErrorMsg(null);
     setActionSuccessMsg(null);
+    setTogglingChecklistKeys((prev) => ({ ...prev, [itemKey]: true }));
+
+    // Optimistic update so user gets instant visual feedback and cannot spam-click
+    const optimisticCase: OnboardingCase = {
+      ...selectedCase,
+      checklist: {
+        ...selectedCase.checklist,
+        [itemKey]: {
+          ...selectedCase.checklist[itemKey],
+          completed: nextCompleted,
+          completed_at: nextCompleted ? nowIso : undefined,
+          completed_by: nextCompleted ? currentUserProfile.id : undefined,
+          completed_by_name: nextCompleted ? currentUserProfile.full_name : undefined,
+        },
+      },
+    };
+    setSelectedCase(optimisticCase);
+    setCases((prev) => prev.map((c) => (c.id === optimisticCase.id ? optimisticCase : c)));
+
     try {
       const updated = await updateChecklistItem(
         selectedCase.id,
         itemKey,
-        !currentCompleted,
+        nextCompleted,
         undefined,
         currentUserProfile
       );
-      await refreshCurrentCase(updated.id);
+      setSelectedCase({ ...updated });
+      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...updated } : c)));
       setActionSuccessMsg(
-        `✓ "${selectedCase.checklist[itemKey].title}" marked as ${!currentCompleted ? 'Completed' : 'Pending'}.`
+        `✓ "${updated.checklist[itemKey]?.title || itemKey}" marked as ${nextCompleted ? 'Completed' : 'Pending'}.`
       );
+      void refreshCurrentCase(updated.id);
     } catch (err: any) {
+      setSelectedCase(prevCase);
+      setCases((prev) => prev.map((c) => (c.id === prevCase.id ? prevCase : c)));
       setActionErrorMsg(err?.message || 'Failed to update checklist item');
+    } finally {
+      setTogglingChecklistKeys((prev) => {
+        const next = { ...prev };
+        delete next[itemKey];
+        return next;
+      });
     }
   };
 
@@ -1442,6 +1467,7 @@ export default function OnboardingPage() {
               <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">
                 {Object.values(selectedCase.checklist).map((item, idx) => {
                   const isCompleted = item.completed;
+                  const isSavingItem = Boolean(togglingChecklistKeys[item.key]);
 
                   return (
                     <div
@@ -1454,10 +1480,13 @@ export default function OnboardingPage() {
                         <div className="flex items-start space-x-2.5">
                           <button
                             type="button"
+                            disabled={isSavingItem}
                             onClick={() => handleToggleChecklist(item.key, isCompleted)}
-                            className="mt-0.5 text-slate-700 hover:text-blue-600 transition-colors"
+                            className="mt-0.5 text-slate-700 hover:text-blue-600 transition-colors disabled:opacity-60 disabled:cursor-wait"
                           >
-                            {isCompleted ? (
+                            {isSavingItem ? (
+                              <RefreshCw className="h-4 w-4 text-[#0A6ED1] animate-spin" />
+                            ) : isCompleted ? (
                               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                             ) : (
                               <div className="h-4 w-4 rounded border border-slate-300 bg-white" />
@@ -1470,6 +1499,11 @@ export default function OnboardingPage() {
                               </span>
                               {item.mandatory && (
                                 <span className="text-[10px] text-rose-600 font-bold">*Mandatory</span>
+                              )}
+                              {isSavingItem && (
+                                <span className="text-[10px] font-semibold text-[#0A6ED1] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                                  Saving...
+                                </span>
                               )}
                             </div>
                             <p className="text-[11px] text-slate-500 mt-0.5">{item.description}</p>

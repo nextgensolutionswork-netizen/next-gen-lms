@@ -72,12 +72,34 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const course_id = searchParams.get('course_id') || undefined;
-    const consultant_id = searchParams.get('consultant_id') || undefined;
+    let consultant_id = searchParams.get('consultant_id') || undefined;
     const status = (searchParams.get('status') as MockInterviewSlotStatus) || undefined;
 
     let student_id = searchParams.get('student_id') || undefined;
     if (auth.user.role === 'student') {
       student_id = (await resolveOwnStudentId(auth.user)) || undefined;
+      if (student_id && !consultant_id) {
+        const localProfile = (store.studentDashboardProfiles || []).find(
+          (p) => p.student_id === student_id
+        );
+        if (localProfile?.consultant_id) {
+          consultant_id = localProfile.consultant_id;
+        } else if (isLiveSupabaseEnabled()) {
+          try {
+            const admin = createAdminClient();
+            const { data: prof } = await admin
+              .from('student_dashboard_profiles')
+              .select('consultant_id')
+              .eq('student_id', student_id)
+              .maybeSingle();
+            if (prof?.consultant_id) {
+              consultant_id = prof.consultant_id;
+            }
+          } catch {}
+        }
+      }
+    } else if (auth.user.role === 'consultant') {
+      consultant_id = auth.user.id;
     }
 
     const slots = await listMockInterviewSlots(

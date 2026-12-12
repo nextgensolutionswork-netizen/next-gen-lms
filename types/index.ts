@@ -11,6 +11,8 @@ export type UserRole =
   | 'consultant'
   | 'student';
 
+export type ConsultantShift = '9_to_6' | '6_to_2' | '2_to_10';
+
 export interface UserProfile {
   tenant_id?: string;
   id: string;
@@ -26,6 +28,7 @@ export interface UserProfile {
   allowed_institutes?: string[];
   tenant_wide_access?: boolean;
   assigned_course_ids?: string[];
+  consultant_shift?: ConsultantShift | null;
   permissions?: Permission[];
   can_assign_admissions?: boolean;
   can_act_as_counsellor?: boolean;

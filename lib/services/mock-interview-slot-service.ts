@@ -71,17 +71,18 @@ export async function createMockInterviewSlot(
   input: {
     slot_date: string;
     slot_time: string;
-    mock_topic: string;
+    mock_topic?: string | null;
     course_id?: string | null;
     module_id?: string | null;
     notes?: string | null;
   },
   actor: UserProfile
 ): Promise<MockInterviewSlot> {
-  if (!input.slot_date || !input.slot_time || !input.mock_topic?.trim()) {
-    throw new Error('Slot date, slot timing, and mock topic are required.');
+  if (!input.slot_date || !input.slot_time) {
+    throw new Error('Slot date and slot timing are required.');
   }
 
+  const resolvedTopic = input.mock_topic?.trim() || 'Mock Interview';
   const now = new Date().toISOString();
   const activeTenant = tenantId(actor ?? {});
   const newSlot: MockInterviewSlot = {
@@ -91,7 +92,7 @@ export async function createMockInterviewSlot(
     consultant_name: actor.full_name || actor.email || 'Consultant',
     course_id: input.course_id || null,
     module_id: input.module_id || null,
-    mock_topic: input.mock_topic.trim(),
+    mock_topic: resolvedTopic,
     slot_date: input.slot_date.slice(0, 10),
     slot_time: input.slot_time.trim(),
     status: 'Available',
