@@ -767,23 +767,36 @@ export async function POST(request: NextRequest) {
 
       if (isLiveSupabaseEnabled()) {
         const db = createAdminClient();
+        const { data: feeAcc } = await db
+          .from('student_fee_accounts')
+          .select('id')
+          .eq('student_id', studentRecord.id)
+          .maybeSingle();
+        if (!feeAcc?.id) {
+          return NextResponse.json(
+            { success: false, error: 'Student fee account not found for server payment request.' },
+            { status: 400 }
+          );
+        }
         const { error: payErr } = await db.from('payments').insert({
           id: paymentId,
+          receipt_number: `PENDING-${paymentId.slice(0, 8).toUpperCase()}`,
+          fee_account_id: feeAcc.id,
           tenant_id: paymentRecord.tenant_id,
           institute_id: paymentRecord.institute_id,
           institute_name: paymentRecord.institute_name,
           student_id: paymentRecord.student_id,
-          student_name: paymentRecord.student_name,
           amount: paymentRecord.amount,
           payment_mode: paymentRecord.payment_mode,
           payment_date: paymentRecord.payment_date,
+          payment_category: 'server_fee',
           fee_category: 'server_fee',
           server_type: serverType,
-          sap_valid_months: validMonths,
+          server_validity_months: validMonths,
           status: 'Pending',
           verification_status: 'Pending Approval',
-          notes,
-          recorded_by: actor.id,
+          remarks: notes,
+          collected_by: actor.id,
           created_at: nowIso,
         });
         if (payErr) {
