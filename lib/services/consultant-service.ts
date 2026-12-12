@@ -2,6 +2,7 @@ import { UserProfile, UserRole } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { isUserActive } from '@/lib/auth/rbac';
 import { getRoleLabel } from '@/lib/utils/role-labels';
+import { matchesCourseId } from '@/lib/services/academics-service';
 
 export interface EligibleConsultantOption {
   id: string;
@@ -164,7 +165,7 @@ export function matchesCourseFilter(
   }
 
   if (Array.isArray(user.assigned_course_ids) && user.assigned_course_ids.length > 0) {
-    return user.assigned_course_ids.includes(courseId);
+    return user.assigned_course_ids.some((id) => matchesCourseId(id, courseId));
   }
 
   return true;
@@ -296,4 +297,29 @@ export async function fetchAuthoritativeConsultants(params: {
   }
 
   return Array.isArray(data.consultants) ? data.consultants : [];
+}
+
+/**
+ * Validates and resolves an explicitly selected consultant for a student/admission.
+ */
+export function resolveValidatedConsultant(
+  consultantId: string | null | undefined,
+  users: UserProfile[],
+  options: { tenant?: string; instituteId?: string | null; courseId?: string | null } = {}
+): UserProfile | null {
+  const trimmed = typeof consultantId === 'string' ? consultantId.trim() : '';
+  if (!trimmed) return null;
+
+  const targetTenant = options.tenant || 'default';
+  const consultant = (users || []).find((u) => u.id === trimmed);
+  if (!consultant || tenantId(consultant) !== targetTenant || !isEligibleConsultant(consultant)) {
+    throw new Error('Selected consultant is inactive, deleted, or not authorized.');
+  }
+  if (!isConsultantInInstituteScope(consultant, options.instituteId || null)) {
+    throw new Error('Selected consultant does not belong to the student institute.');
+  }
+  if (!matchesCourseFilter(consultant, options.courseId || null)) {
+    throw new Error('Selected consultant is not assigned to the selected course.');
+  }
+  return consultant;
 }

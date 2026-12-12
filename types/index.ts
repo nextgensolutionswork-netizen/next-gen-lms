@@ -231,6 +231,8 @@ export interface Admission {
   payment_plan: 'Full Payment' | '2 Installments' | '3 Installments' | 'Custom';
   counsellor_id?: string;
   counsellor_name?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   lead_id?: string;
   our_bank_profile_id?: string;
   our_bank_name?: string;
@@ -274,6 +276,8 @@ export interface Student {
   trainer_name?: string;
   counsellor_id?: string;
   counsellor_name?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   training_category?: Admission['training_category'];
   training_mode?: Admission['training_mode'];
   lead_id?: string;

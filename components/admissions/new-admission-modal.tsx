@@ -33,6 +33,10 @@ import {
   EligibleCounsellorOption,
 } from '@/lib/services/counsellor-service';
 import {
+  fetchAuthoritativeConsultants,
+  type EligibleConsultantOption,
+} from '@/lib/services/consultant-service';
+import {
   findPotentialDuplicatePayments,
   isValidPaymentReference,
   PAYMENT_REFERENCE_ERROR,
@@ -97,6 +101,11 @@ function NewAdmissionModalInner({
   const [authoritativeCounsellors, setAuthoritativeCounsellors] = React.useState<
     EligibleCounsellorOption[]
   >([]);
+  const [consultantId, setConsultantId] = React.useState('');
+  const [consultantName, setConsultantName] = React.useState('');
+  const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
+  const [consultantsLoading, setConsultantsLoading] = React.useState(true);
+  const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -239,6 +248,38 @@ function NewAdmissionModalInner({
       isMounted = false;
     };
   }, [courseId]);
+
+  React.useEffect(() => {
+    let active = true;
+    if (!user?.id) return;
+    void (async () => {
+      try {
+        const list = await fetchAuthoritativeConsultants({
+          courseId: courseId || null,
+          instituteId: initialLead?.institute_id || user?.institute_id || null,
+        });
+        if (!active) return;
+        setConsultants(list);
+        setConsultantsError(null);
+        setConsultantId((prev) => {
+          if (prev && !list.some((c) => c.id === prev)) {
+            setConsultantName('');
+            return '';
+          }
+          return prev;
+        });
+      } catch (err: any) {
+        if (!active) return;
+        setConsultants([]);
+        setConsultantsError(err?.message || 'Unable to load consultants');
+      } finally {
+        if (active) setConsultantsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user?.id, user?.institute_id, initialLead?.institute_id, courseId]);
 
   const [trainingMode, setTrainingMode] = React.useState<
     'Online' | 'Offline' | 'Classroom' | 'Hybrid'
@@ -688,6 +729,8 @@ function NewAdmissionModalInner({
         counsellor_id: counsellorId,
         counsellor_name:
           counsellorName || counsellorMap.get(counsellorId)?.full_name || user.full_name,
+        consultant_id: consultantId || undefined,
+        consultant_name: consultantName || undefined,
         lead_id: convertedLeadId,
         collect_initial_payment: collectInitialPayment,
         initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
@@ -750,6 +793,8 @@ function NewAdmissionModalInner({
       setInitialPaymentDate(actualPaymentDate());
       setPayDateError('');
       setInitialPaymentNotes('');
+      setConsultantId('');
+      setConsultantName('');
       setConvertedLeadId(undefined);
       await onSuccess?.(result);
     } catch (err: any) {
@@ -1071,6 +1116,45 @@ function NewAdmissionModalInner({
                   <option value="Online">Online Live</option>
                   <option value="Classroom">Classroom Lab</option>
                 </select>
+              </div>
+
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="admission-assigned-consultant"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1"
+                >
+                  Assigned Consultant
+                </label>
+                <select
+                  id="admission-assigned-consultant"
+                  value={consultantId}
+                  disabled={consultantsLoading || Boolean(consultantsError)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const selected = consultants.find((c) => c.id === nextId);
+                    setConsultantId(nextId);
+                    setConsultantName(selected?.full_name || '');
+                  }}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100"
+                >
+                  <option value="">
+                    {consultantsLoading
+                      ? 'Loading consultants...'
+                      : consultantsError
+                      ? 'Unable to load consultants'
+                      : consultants.length === 0
+                      ? 'No active consultants'
+                      : 'Select Consultant...'}
+                  </option>
+                  {consultants.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.display_label}
+                    </option>
+                  ))}
+                </select>
+                {consultantsError && (
+                  <p className="mt-1 text-[10px] text-rose-600">{consultantsError}</p>
+                )}
               </div>
 
               <div className="md:col-span-3">

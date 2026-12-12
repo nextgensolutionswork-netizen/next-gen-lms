@@ -148,6 +148,7 @@ export const paymentWorkflowClient = {
       date: input.admission_date,
       phone: input.phone,
       counsellor_id: input.counsellor_id,
+      consultant_id: input.consultant_id,
       batch_id: input.batch_id,
       discount: input.discount,
       initial_payment_amount: input.initial_payment_amount,

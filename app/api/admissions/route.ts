@@ -16,6 +16,7 @@ import {
   validateAdmissionRegistrationOwnership,
 } from '@/lib/auth/admission-access';
 import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
+import { resolveValidatedConsultant } from '@/lib/services/consultant-service';
 import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
 import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { recordAuditLog } from '@/lib/services/audit-service';
@@ -27,9 +28,9 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { UserProfile } from '@/types';
 
-async function ensureCounsellorProfileLoaded(counsellorId: string | undefined, fallbackTenant: string) {
-  if (!counsellorId || !isLiveSupabaseEnabled()) return;
-  const trimmed = counsellorId.trim();
+async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
+  if (!staffId || !isLiveSupabaseEnabled()) return;
+  const trimmed = staffId.trim();
   if (!trimmed) return;
   if ((store.users || []).some((u) => u.id === trimmed)) return;
 
@@ -50,12 +51,19 @@ async function ensureCounsellorProfileLoaded(counsellorId: string | undefined, f
         phone: profile.phone || undefined,
         is_active: typeof profile.is_active === 'boolean' ? profile.is_active : true,
         tenant_id: profile.tenant_id || fallbackTenant,
+        institute_id: profile.institute_id ?? null,
+        allowed_institutes: profile.allowed_institutes || [],
+        tenant_wide_access: Boolean(profile.tenant_wide_access),
         assigned_course_ids: profile.assigned_course_ids || [],
+        can_act_as_consultant: profile.can_act_as_consultant,
+        designation: profile.designation ?? undefined,
+        specialization: profile.specialization ?? undefined,
         created_at: profile.created_at || new Date().toISOString(),
+        updated_at: profile.updated_at || profile.created_at || new Date().toISOString(),
       } as UserProfile);
     }
   } catch (err) {
-    console.warn('[Admissions API] Failed to load counsellor profile from Supabase:', err);
+    console.warn('[Admissions API] Failed to load staff profile from Supabase:', err);
   }
 }
 
@@ -112,6 +120,8 @@ const schema = z.object({
   idempotency_key: z.string().trim().max(200).optional(),
   payment_plan: z.string().optional(),
   counsellor_id: z.string().optional(),
+  consultant_id: z.string().trim().max(200).nullable().optional(),
+  consultant_name: z.string().trim().max(200).nullable().optional(),
   lean: z.boolean().optional(),
 }).passthrough();
 
@@ -256,9 +266,18 @@ export async function POST(request: NextRequest) {
     // Enforce strict registration ownership: carry forward CRM lead's counsellor_id when omitted
     const effectiveRequestedCounsellorId =
       input.counsellor_id?.trim() || authorizedLeadRecord?.counsellor_id || undefined;
-    await ensureCounsellorProfileLoaded(effectiveRequestedCounsellorId, targetTenant);
+    await Promise.all([
+      ensureStaffProfileLoaded(effectiveRequestedCounsellorId, targetTenant),
+      ensureStaffProfileLoaded(input.consultant_id, targetTenant),
+    ]);
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
+    const resolvedInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined;
+    const assignedConsultant = resolveValidatedConsultant(input.consultant_id, store.users, {
+      tenant: targetTenant,
+      instituteId: resolvedInstituteId ?? null,
+      courseId: input.course_id,
+    });
 
     const currentActor = actor;
     const currentInput = input;
@@ -269,7 +288,9 @@ export async function POST(request: NextRequest) {
           ...currentInput,
           counsellor_id: assignedCounsellorId,
           counsellor_name: assignedCounsellorName,
-          institute_id: currentInput.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined,
+          consultant_id: assignedConsultant?.id ?? null,
+          consultant_name: assignedConsultant?.full_name ?? null,
+          institute_id: resolvedInstituteId,
           institute_name: currentInput.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
         },
         currentActor.id,

@@ -12,6 +12,8 @@ export const dynamic = 'force-dynamic';
 const ALLOWED_ROLES = [
   'super_admin',
   'admin',
+  'counsellor',
+  'counsellor_lead',
   'consultant',
   'trainer',
   'placement_coordinator',

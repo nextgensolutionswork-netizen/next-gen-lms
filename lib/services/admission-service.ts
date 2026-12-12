@@ -42,6 +42,7 @@ import {
   validateCounsellorAssignment,
   isEligibleAdmissionsCounsellor,
 } from './counsellor-service';
+import { resolveValidatedConsultant } from './consultant-service';
 import {
   canAccessAdmission,
   resolveAdmissionScope,
@@ -273,6 +274,8 @@ export interface CreateAdmissionInput {
   payment_plan: 'Full Payment' | '2 Installments' | '3 Installments' | 'Custom';
   counsellor_id?: string;
   counsellor_name?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   training_category?: 'Normal Training' | 'Personal Training';
   lead_id?: string; // Optional: if converted from CRM
   institute_id?: string | null;
@@ -679,6 +682,12 @@ export async function createAdmissionWorkflow(
   const resolvedInstituteName =
     input.institute_name || linkedLead?.institute_name || resolvedInstituteObj?.name || null;
 
+  const assignedConsultant = resolveValidatedConsultant(input.consultant_id, store.users || [], {
+    tenant: admissionTenant,
+    instituteId: resolvedInstituteId,
+    courseId: input.course_id,
+  });
+
   // Preserve separate WhatsApp number as alternate_phone if provided on linked lead and not overridden
   if (!normalizedAltPhone && linkedLead?.whatsapp_number) {
     const leadWaDigits = linkedLead.whatsapp_number.replace(/\D/g, '');
@@ -740,6 +749,8 @@ export async function createAdmissionWorkflow(
     payment_plan: 'Full Payment',
     counsellor_id: counsellor?.id,
     counsellor_name: counsellor?.full_name || input.counsellor_name,
+    consultant_id: assignedConsultant?.id ?? null,
+    consultant_name: assignedConsultant?.full_name ?? null,
     our_bank_profile_id: input.our_bank_profile_id,
     our_bank_name: input.our_bank_name,
     our_bank_account_name: input.our_bank_account_name,
@@ -800,6 +811,9 @@ export async function createAdmissionWorkflow(
     trainer_id: trainer?.id,
     trainer_name: trainer?.full_name,
     counsellor_id: counsellor?.id,
+    counsellor_name: counsellor?.full_name || input.counsellor_name,
+    consultant_id: assignedConsultant?.id ?? null,
+    consultant_name: assignedConsultant?.full_name ?? null,
     lead_id: input.lead_id,
     joining_date: input.admission_date,
     status: 'Active',
@@ -815,6 +829,74 @@ export async function createAdmissionWorkflow(
 
   newAdmission.student_id = newStudent.id;
   store.students.unshift(newStudent);
+
+  // Sync Assigned Consultant to Student Dashboard Profile (store + Supabase)
+  const consultantDashboardProfile = assignedConsultant
+    ? {
+        id: crypto.randomUUID(),
+        tenant_id: admissionTenant,
+        student_id: newStudent.id,
+        course_duration: null,
+        consultant_id: assignedConsultant.id,
+        consultant_name: assignedConsultant.full_name,
+        support_time_slot: null,
+        shift_plan: null,
+        current_topic: null,
+        aadhar_full_name: newStudent.full_name,
+        dob: newAdmission.dob || null,
+        gender: (newAdmission.gender as any) || null,
+        mobile_number: newStudent.phone || null,
+        alternate_mobile_number: newStudent.alternate_phone || null,
+        whatsapp_same_as_mobile: true,
+        whatsapp_number: newStudent.phone || null,
+        email: newStudent.email || null,
+        current_city: newStudent.city || null,
+        state: newStudent.state || null,
+        native_place: null,
+        current_address: newStudent.address || null,
+        highest_qualification: newAdmission.education || null,
+        year_of_passing: null,
+        percentage_or_cgpa: null,
+        current_employment_status: newAdmission.current_employment_status || null,
+        total_work_experience:
+          newAdmission.experience_years !== undefined && newAdmission.experience_years !== null
+            ? String(newAdmission.experience_years)
+            : null,
+        current_or_last_company: null,
+        domain_experience: null,
+        career_gap_duration: null,
+        planned_start_date: null,
+        planned_end_date: null,
+        actual_start_date: null,
+        actual_end_date: null,
+        topic_schedule: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+    : null;
+
+  if (consultantDashboardProfile) {
+    store.studentDashboardProfiles = [
+      consultantDashboardProfile,
+      ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== newStudent.id),
+    ];
+    if (isLiveSupabaseEnabled() && transactional) {
+      const profilePayload = { ...consultantDashboardProfile };
+      onTransactionCommit(async () => {
+        try {
+          const supabase = createAdminClient();
+          const { error: sdpErr } = await supabase
+            .from('student_dashboard_profiles')
+            .upsert(profilePayload, { onConflict: 'student_id' });
+          if (sdpErr) {
+            console.warn('[admission-service] Failed to persist assigned consultant profile on commit:', sdpErr.message);
+          }
+        } catch (err) {
+          console.warn('[admission-service] Assigned consultant profile persistence error:', err);
+        }
+      });
+    }
+  }
 
   // 4. Automatically Create Student Fee Ledger with RFC-4122 UUID
   const newFeeAccountId = crypto.randomUUID();
@@ -1098,6 +1180,12 @@ export async function createAdmissionWorkflow(
       payment_plan: newFeeAccount.payment_plan,
       status: newFeeAccount.status,
     });
+
+    if (consultantDashboardProfile) {
+      await supabase
+        .from('student_dashboard_profiles')
+        .upsert(consultantDashboardProfile, { onConflict: 'student_id' });
+    }
 
     // 4. Direct update to leads table if converted ONLY after admission succeeded
     if (input.lead_id) {
