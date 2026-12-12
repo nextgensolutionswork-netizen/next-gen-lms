@@ -438,24 +438,49 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               store.studentPayments = store.studentPayments.filter((sp) => tenantId(sp) !== tenant || validStudentIds.has(sp.student_id));
 
               if (!onbRes.error && Array.isArray(onbRes.data)) {
-                const liveOnbById = new Map<string, any>(onbRes.data.map((r: any) => [r.id, r]));
-                const existingOnbIds = new Set<string>();
-                store.onboardingCases = (store.onboardingCases || []).map((c) => {
-                  existingOnbIds.add(c.id);
-                  const row = liveOnbById.get(c.id);
-                  if (!row) return c;
-                  const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-                  const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
-                  if (rowUpdated >= curUpdated) {
-                    return { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant };
+                const liveOnbById = new Map<string, any>();
+                const liveOnbByAdmId = new Map<string, any>();
+                const liveOnbByStuId = new Map<string, any>();
+                const liveOnbByCaseNum = new Map<string, any>();
+                for (const r of onbRes.data as any[]) {
+                  if (r.id) liveOnbById.set(r.id, r);
+                  if (r.admission_id) liveOnbByAdmId.set(r.admission_id, r);
+                  if (r.student_id) liveOnbByStuId.set(r.student_id, r);
+                  if (r.case_number) liveOnbByCaseNum.set(r.case_number, r);
+                }
+                const matchedDbIds = new Set<string>();
+                const seenLogicalKeys = new Set<string>();
+                const dedupedCases: any[] = [];
+                for (const c of store.onboardingCases || []) {
+                  const row =
+                    liveOnbById.get(c.id) ||
+                    (c.admission_id ? liveOnbByAdmId.get(c.admission_id) : undefined) ||
+                    (c.student_id ? liveOnbByStuId.get(c.student_id) : undefined) ||
+                    (c.case_number ? liveOnbByCaseNum.get(c.case_number) : undefined);
+                  let merged = c;
+                  if (row) {
+                    matchedDbIds.add(row.id);
+                    const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+                    const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
+                    if (rowUpdated >= curUpdated) {
+                      merged = { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant };
+                    }
                   }
-                  return c;
-                });
+                  const logicalKey = merged.admission_id || merged.student_id || merged.case_number || merged.id;
+                  if (seenLogicalKeys.has(logicalKey)) continue;
+                  seenLogicalKeys.add(logicalKey);
+                  dedupedCases.push(merged);
+                }
                 for (const row of onbRes.data as any[]) {
-                  if (!existingOnbIds.has(row.id) && validStudentIds.has(row.student_id)) {
-                    store.onboardingCases.push({ ...row, tenant_id: row.tenant_id || tenant });
+                  if (matchedDbIds.has(row.id)) continue;
+                  const logicalKey = row.admission_id || row.student_id || row.case_number || row.id;
+                  if (seenLogicalKeys.has(logicalKey)) continue;
+                  if (validStudentIds.has(row.student_id)) {
+                    seenLogicalKeys.add(logicalKey);
+                    dedupedCases.push({ ...row, tenant_id: row.tenant_id || tenant });
                   }
                 }
+                store.onboardingCases = dedupedCases;
               }
             }
           } else {

@@ -3,10 +3,13 @@ import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { synchronizeStudentFromAdmission } from '@/lib/auth/admission-access';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { store } from '@/lib/services/data-store';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import type { Student } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,6 +35,27 @@ export async function GET(request: NextRequest) {
           (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
       );
 
+      if (!matched && isLiveSupabaseEnabled()) {
+        try {
+          const admin = createAdminClient();
+          const { data: byUser } = await admin
+            .from('students')
+            .select('*')
+            .eq('user_id', actor.id)
+            .maybeSingle();
+          if (byUser) {
+            matched = byUser as Student;
+          } else if (normalizedEmail) {
+            const { data: byEmail } = await admin
+              .from('students')
+              .select('*')
+              .ilike('email', normalizedEmail)
+              .maybeSingle();
+            if (byEmail) matched = byEmail as Student;
+          }
+        } catch {}
+      }
+
       if (!matched && actor.role !== 'student' && allStudents.length > 0) {
         matched = allStudents[0];
       }
@@ -50,7 +74,7 @@ export async function GET(request: NextRequest) {
         student: syncedStudent,
         course,
       };
-    });
+    }, true, true);
 
     return NextResponse.json(
       { success: true, ...data },

@@ -229,7 +229,22 @@ export async function getOnboardingCases(
     cases = cases.filter((c) => c.assigned_staff_id === filters.staffId);
   }
 
-  return cases
+  const dedupedByKey = new Map<string, OnboardingCase>();
+  for (const c of cases) {
+    const key = c.admission_id || c.student_id || c.case_number || c.id;
+    const prev = dedupedByKey.get(key);
+    if (!prev) {
+      dedupedByKey.set(key, c);
+    } else {
+      const prevTs = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
+      const curTs = c.updated_at ? new Date(c.updated_at).getTime() : 0;
+      if (curTs >= prevTs) {
+        dedupedByKey.set(key, c);
+      }
+    }
+  }
+
+  return Array.from(dedupedByKey.values())
     .map((c) => ({ ...c, checklist: normalizeOnboardingChecklist(c.checklist) }))
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
