@@ -36,85 +36,77 @@ export interface OnboardingFilters {
 
 export function buildDefaultChecklist(): Record<OnboardingChecklistKey, OnboardingChecklistItem> {
   return {
-    admission_confirmation: {
-      key: 'admission_confirmation',
-      title: 'Admission & Enrollment Verification',
-      description: 'Confirm verified admission number, student code, and enrollment record',
-      completed: true, // Auto-verified when admission confirmed
-      completed_at: new Date().toISOString(),
-      mandatory: true,
-    },
-    student_details_verification: {
-      key: 'student_details_verification',
-      title: 'Student Details & Contact Confirmation',
-      description: 'Confirm phone, email, WhatsApp, residential address, and qualification background',
-      completed: false,
-      mandatory: true,
-    },
-    document_verification: {
-      key: 'document_verification',
-      title: 'Required Student Documents Check',
-      description: 'Verify government ID proof, degree certificates, and passport photo in storage',
-      completed: false,
-      mandatory: true,
-    },
-    course_confirmation: {
-      key: 'course_confirmation',
-      title: 'Course Selection Verification',
-      description: 'Verify registered SAP module curriculum, training mode, and syllabus alignment',
-      completed: false,
-      mandatory: true,
-    },
     batch_allocation: {
       key: 'batch_allocation',
-      title: 'Batch Assignment Coordination',
-      description: 'Coordinate batch timetable, schedule slot, and primary faculty assignment',
-      completed: false,
-      mandatory: true,
-    },
-    fee_clearance_verification: {
-      key: 'fee_clearance_verification',
-      title: 'Financial Clearance Verification',
-      description: 'Verify initial fee payment clearance without modifying accounts or ledgers',
-      completed: false,
-      mandatory: true,
-    },
-    lms_account_activation: {
-      key: 'lms_account_activation',
-      title: 'LMS Account Provisioning & Activation',
-      description: 'Coordinate LMS portal credentials and ensure active student portal access',
+      title: 'Batch Assignment',
+      description: 'Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM).',
       completed: false,
       mandatory: true,
     },
     welcome_notification: {
       key: 'welcome_notification',
-      title: 'Welcome Notification & Guidelines Dispatched',
-      description: 'Send official onboarding kit, LMS access guide, and academic calendar',
+      title: 'Welcome Notification',
+      description: 'Send the welcome notification and onboarding kit.',
       completed: false,
       mandatory: true,
     },
-    orientation_confirmation: {
-      key: 'orientation_confirmation',
-      title: 'Student Orientation Confirmation',
-      description: 'Coordinate and confirm attendance at scheduled orientation session',
+    lms_account_activation: {
+      key: 'lms_account_activation',
+      title: 'Drive / LMS Access',
+      description: 'Provide the required Google Drive or LMS access.',
       completed: false,
       mandatory: true,
     },
-    first_class_confirmation: {
-      key: 'first_class_confirmation',
-      title: 'First-Class Session Confirmation',
-      description: 'Confirm successful first class attendance, live lab, and server connectivity',
+    server_access: {
+      key: 'server_access',
+      title: 'Server Access',
+      description: 'Activate the required SAP server access.',
       completed: false,
       mandatory: true,
     },
-    academic_handover: {
-      key: 'academic_handover',
-      title: 'Academic Operations Handover',
-      description: 'Formal handover to academic operations desk, trainer, and support mentor',
+    class_consultant_assignment: {
+      key: 'class_consultant_assignment',
+      title: 'Class & Consultant Assignment',
+      description: 'Assign the student to the appropriate class and consultant.',
+      completed: false,
+      mandatory: true,
+    },
+    whatsapp_community: {
+      key: 'whatsapp_community',
+      title: 'WhatsApp Community',
+      description: 'Add the student to the relevant WhatsApp community.',
+      completed: false,
+      mandatory: true,
+    },
+    whatsapp_group: {
+      key: 'whatsapp_group',
+      title: 'WhatsApp Group',
+      description: 'Add the student to the respective batch group for class updates and communication.',
       completed: false,
       mandatory: true,
     },
   };
+}
+
+export function normalizeOnboardingChecklist(
+  existing?: Partial<Record<string, OnboardingChecklistItem>> | null
+): Record<OnboardingChecklistKey, OnboardingChecklistItem> {
+  const defaults = buildDefaultChecklist();
+  const keys = Object.keys(defaults) as OnboardingChecklistKey[];
+  for (const key of keys) {
+    const prev = existing?.[key];
+    if (prev) {
+      defaults[key] = {
+        ...defaults[key],
+        completed: Boolean(prev.completed),
+        completed_at: prev.completed_at,
+        completed_by: prev.completed_by,
+        completed_by_name: prev.completed_by_name,
+        notes: prev.notes,
+      };
+    }
+  }
+  return defaults;
 }
 
 function recordAuditEvent(
@@ -184,7 +176,9 @@ export async function getOnboardingCases(
     cases = cases.filter((c) => c.assigned_staff_id === filters.staffId);
   }
 
-  return cases.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  return cases
+    .map((c) => ({ ...c, checklist: normalizeOnboardingChecklist(c.checklist) }))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
 
 /**
@@ -292,11 +286,6 @@ function initializeOnboardingCase(
   dueDate.setDate(dueDate.getDate() + 7); // Default 7-day onboarding SLA
 
   const checklist = buildDefaultChecklist();
-  checklist.admission_confirmation.completed = true;
-  checklist.admission_confirmation.completed_at = new Date().toISOString();
-  checklist.admission_confirmation.completed_by = actor.id;
-  checklist.admission_confirmation.completed_by_name = actor.full_name;
-  checklist.admission_confirmation.notes = `Admission ${admission.admission_number} confirmed with course ${admission.course_name}`;
 
   const newCase: OnboardingCase = {
     tenant_id: tenantId(admission),
@@ -384,7 +373,7 @@ export function forwardSubmittedPaymentToOnboarding(payment: StudentPaymentRecor
 
   const { caseRecord, student, staff } = resolved;
   const item = caseRecord.checklist.fee_clearance_verification;
-  if (!item.completed) {
+  if (item && !item.completed) {
     item.notes = `Payment of ₹${payment.amount_paid} (${payment.payment_mode}) submitted; pending Finance verification. Non-financial onboarding steps can proceed in parallel.`;
   }
   caseRecord.updated_at = new Date().toISOString();
@@ -429,15 +418,17 @@ export function forwardApprovedPaymentToOnboarding(payment: StudentPaymentRecord
   const isFinanciallyCleared = finalPayable === 0 || totalVerifiedPaid >= finalPayable || totalVerifiedPaid >= minRequiredClearance;
 
   const item = caseRecord.checklist.fee_clearance_verification;
-  if (isFinanciallyCleared) {
-    item.completed = true;
-    item.completed_by = actor.id;
-    item.completed_by_name = actor.full_name;
-    item.completed_at = payment.verified_at || new Date().toISOString();
-    item.notes = `Accounts approved payment ${payment.id}; receipt ${payment.receipt_number}. Verified paid (₹${totalVerifiedPaid}/${finalPayable}) satisfies financial clearance policy.`;
-  } else {
-    item.completed = false;
-    item.notes = `Partial payment of ₹${payment.amount_paid} recorded (Total verified: ₹${totalVerifiedPaid}/${finalPayable}). Required clearance threshold is ₹${minRequiredClearance} (${minThresholdPct}%). Financial clearance pending.`;
+  if (item) {
+    if (isFinanciallyCleared) {
+      item.completed = true;
+      item.completed_by = actor.id;
+      item.completed_by_name = actor.full_name;
+      item.completed_at = payment.verified_at || new Date().toISOString();
+      item.notes = `Accounts approved payment ${payment.id}; receipt ${payment.receipt_number}. Verified paid (₹${totalVerifiedPaid}/${finalPayable}) satisfies financial clearance policy.`;
+    } else {
+      item.completed = false;
+      item.notes = `Partial payment of ₹${payment.amount_paid} recorded (Total verified: ₹${totalVerifiedPaid}/${finalPayable}). Required clearance threshold is ₹${minRequiredClearance} (${minThresholdPct}%). Financial clearance pending.`;
+    }
   }
   caseRecord.updated_at = new Date().toISOString();
   const recipients = staff.length ? staff : store.users.filter((u) => ['admin', 'super_admin'].includes(u.role) && u.is_active && tenantId(u) === tenantId(actor));
@@ -522,50 +513,10 @@ export async function updateChecklistItem(
     throw new Error('Cannot update checklist: This onboarding case is already completed.');
   }
 
+  caseRecord.checklist = normalizeOnboardingChecklist(caseRecord.checklist);
   const item = caseRecord.checklist[itemKey];
   if (!item) {
     throw new Error(`Invalid checklist item key: ${itemKey}`);
-  }
-  if (itemKey === 'lms_account_activation') throw new Error('Use the LMS activation action after completing the required checks.');
-  if (itemKey === 'document_verification' && completed) {
-    if (!caseRecord.documents || caseRecord.documents.length === 0) {
-      throw new Error('Cannot complete document verification: No student documents have been submitted.');
-    }
-  }
-  if (itemKey === 'batch_allocation' && completed) {
-    if (!caseRecord.batch_id) {
-      throw new Error('Cannot complete batch allocation: No batch has been allocated to this onboarding case.');
-    }
-    const batch = store.batches.find((b) => b.id === caseRecord.batch_id);
-    if (!batch) {
-      throw new Error(`Cannot complete batch allocation: Allocated batch "${caseRecord.batch_id}" does not exist.`);
-    }
-    if (caseRecord.course_id && batch.course_id && batch.course_id !== caseRecord.course_id) {
-      throw new Error(`Cannot complete batch allocation: Batch "${batch.batch_name}" belongs to course "${batch.course_id}", not student course "${caseRecord.course_id}".`);
-    }
-  }
-  if (itemKey === 'fee_clearance_verification' && completed) {
-    const fee = (store.studentFees || []).find(
-      (f) => (f.enrollment_id === caseRecord.admission_id || f.student_id === caseRecord.student_id) && tenantId(f) === tenantId(caseRecord)
-    );
-    const finalPayable = fee ? fee.final_payable : 0;
-    const totalVerifiedPaid = (store.studentPayments || [])
-      .filter(
-        (p) =>
-          p.student_id === caseRecord.student_id &&
-          tenantId(p) === tenantId(caseRecord) &&
-          p.verification_status === 'Verified' &&
-          p.status !== 'Voided' &&
-          (!p.enrollment_id || p.enrollment_id === caseRecord.admission_id)
-      )
-      .reduce((sum, p) => sum + p.amount_paid, 0);
-    const minThresholdPct = store.financeSettings?.minimum_down_payment_percent ?? 25;
-    const minRequiredClearance = finalPayable > 0 ? (finalPayable * minThresholdPct) / 100 : 0;
-    if (finalPayable > 0 && totalVerifiedPaid < minRequiredClearance) {
-      throw new Error(
-        `Cannot grant financial clearance: Verified payment (₹${totalVerifiedPaid}) is below the required policy threshold of ${minThresholdPct}% (₹${minRequiredClearance}) of ₹${finalPayable}.`
-      );
-    }
   }
 
   item.completed = completed;
@@ -697,7 +648,7 @@ export async function verifyStudentDocument(
   const allVerified =
     caseRecord.documents.length >= 2 &&
     caseRecord.documents.every((d) => d.status === 'verified');
-  if (allVerified) {
+  if (allVerified && caseRecord.checklist.document_verification) {
     caseRecord.checklist.document_verification.completed = true;
     caseRecord.checklist.document_verification.completed_at = new Date().toISOString();
     caseRecord.checklist.document_verification.completed_by = performedBy.id;
@@ -736,9 +687,8 @@ export async function provisionStudentLmsAccount(
   }
 
   assertSameTenant(performedBy, caseRecord);
-  const prerequisites: OnboardingChecklistKey[] = ['admission_confirmation', 'student_details_verification', 'document_verification', 'course_confirmation', 'batch_allocation', 'fee_clearance_verification'];
+  caseRecord.checklist = normalizeOnboardingChecklist(caseRecord.checklist);
   if (caseRecord.status === 'blocked') throw new Error('Cannot activate LMS access while onboarding is blocked.');
-  if (prerequisites.some((key) => !caseRecord.checklist[key]?.completed)) throw new Error('Cannot activate LMS access until admission, identity, documents, course, batch, and payment checks are completed.');
 
   // B05: If documents are uploaded, ensure they are verified
   if (caseRecord.documents && caseRecord.documents.length > 0 && !caseRecord.documents.some((d) => d.status === 'verified')) {
@@ -957,11 +907,13 @@ export async function arrangeStudentOrientation(
 
   caseRecord.orientation_date = orientationDate;
   caseRecord.orientation_mode = mode;
-  caseRecord.checklist.orientation_confirmation.completed = true;
-  caseRecord.checklist.orientation_confirmation.completed_at = new Date().toISOString();
-  caseRecord.checklist.orientation_confirmation.completed_by = performedBy.id;
-  caseRecord.checklist.orientation_confirmation.completed_by_name = performedBy.full_name;
-  caseRecord.checklist.orientation_confirmation.notes = `Orientation scheduled on ${orientationDate} (${mode})${notes ? `: ${notes}` : ''}`;
+  if (caseRecord.checklist.orientation_confirmation) {
+    caseRecord.checklist.orientation_confirmation.completed = true;
+    caseRecord.checklist.orientation_confirmation.completed_at = new Date().toISOString();
+    caseRecord.checklist.orientation_confirmation.completed_by = performedBy.id;
+    caseRecord.checklist.orientation_confirmation.completed_by_name = performedBy.full_name;
+    caseRecord.checklist.orientation_confirmation.notes = `Orientation scheduled on ${orientationDate} (${mode})${notes ? `: ${notes}` : ''}`;
+  }
 
   caseRecord.updated_at = new Date().toISOString();
   store.persist();
@@ -1115,11 +1067,13 @@ export async function confirmStudentPortalAccess(
   }
 
   caseRecord.portal_access_confirmed = true;
-  caseRecord.checklist.first_class_confirmation.completed = true;
-  caseRecord.checklist.first_class_confirmation.completed_at = new Date().toISOString();
-  caseRecord.checklist.first_class_confirmation.completed_by = performedBy.id;
-  caseRecord.checklist.first_class_confirmation.completed_by_name = performedBy.full_name;
-  if (notes) caseRecord.checklist.first_class_confirmation.notes = notes;
+  if (caseRecord.checklist.first_class_confirmation) {
+    caseRecord.checklist.first_class_confirmation.completed = true;
+    caseRecord.checklist.first_class_confirmation.completed_at = new Date().toISOString();
+    caseRecord.checklist.first_class_confirmation.completed_by = performedBy.id;
+    caseRecord.checklist.first_class_confirmation.completed_by_name = performedBy.full_name;
+    if (notes) caseRecord.checklist.first_class_confirmation.notes = notes;
+  }
 
   caseRecord.updated_at = new Date().toISOString();
   store.persist();
@@ -1232,11 +1186,8 @@ export async function completeOnboardingWorkflow(
   }
 
   // Mark academic handover
+  caseRecord.checklist = normalizeOnboardingChecklist(caseRecord.checklist);
   caseRecord.academic_handover_confirmed = true;
-  caseRecord.checklist.academic_handover.completed = true;
-  caseRecord.checklist.academic_handover.completed_at = new Date().toISOString();
-  caseRecord.checklist.academic_handover.completed_by = performedBy.id;
-  caseRecord.checklist.academic_handover.completed_by_name = performedBy.full_name;
 
   caseRecord.status = 'completed';
   caseRecord.completed_at = new Date().toISOString();
@@ -1270,10 +1221,9 @@ export async function completeOnboardingWorkflow(
   const orientationDate = caseRecord.orientation_date || 'Attended & Verified';
   const firstLectureConfirmation = caseRecord.portal_access_confirmed
     ? 'Confirmed Attendance'
-    : (caseRecord.checklist.first_class_confirmation?.completed ? 'Confirmed Attendance' : 'Cleared for First Lecture');
+    : 'Cleared for First Lecture';
 
   const handoverNotes = `Handover package dispatched to Trainer ${trainer?.full_name || 'Academic Faculty'} and Academic Operations for batch ${batchName}. Orientation: ${orientationDate}. First Lecture: ${firstLectureConfirmation}.`;
-  caseRecord.checklist.academic_handover.notes = handoverNotes;
 
   // 2. Prepare Academic Handover HTML template with mandatory payload fields
   const handoverHtml = `
@@ -1574,51 +1524,13 @@ export async function backfillLegacyAdmissions(
 
     const checklist = buildDefaultChecklist();
 
-    // 1. Admission confirmation
-    checklist.admission_confirmation.completed = true;
-    checklist.admission_confirmation.completed_at = new Date().toISOString();
-    checklist.admission_confirmation.completed_by = user.id;
-    checklist.admission_confirmation.completed_by_name = user.full_name;
-    checklist.admission_confirmation.notes = `Legacy admission ${adm.admission_number} backfilled by ${user.full_name}`;
-
-    // 2. Personal contact info (verified if phone & email present)
-    if (adm.phone && adm.email) {
-      checklist.student_details_verification.completed = true;
-      checklist.student_details_verification.completed_at = new Date().toISOString();
-      checklist.student_details_verification.completed_by = user.id;
-      checklist.student_details_verification.completed_by_name = user.full_name;
-    }
-
-    // 3. Course confirmation
-    if (adm.course_id) {
-      checklist.course_confirmation.completed = true;
-      checklist.course_confirmation.completed_at = new Date().toISOString();
-      checklist.course_confirmation.completed_by = user.id;
-      checklist.course_confirmation.completed_by_name = user.full_name;
-    }
-
-    // 4. Batch allocation (if assigned)
+    // Batch allocation (if assigned)
     if (student?.batch_id || adm.batch_id) {
       checklist.batch_allocation.completed = true;
       checklist.batch_allocation.completed_at = new Date().toISOString();
       checklist.batch_allocation.completed_by = user.id;
       checklist.batch_allocation.completed_by_name = user.full_name;
       checklist.batch_allocation.notes = `Batch: ${student?.batch_name || adm.batch_name || 'Assigned'}`;
-    }
-
-    // 5. Financial clearance (enforce statutory threshold policy - G10)
-    const finalPayable = feeAccount ? feeAccount.net_payable : (adm.net_payable ?? adm.course_fee ?? 0);
-    const paidAmount = feeAccount ? feeAccount.paid_amount : 0;
-    const minThresholdPct = store.financeSettings?.minimum_down_payment_percent ?? 25;
-    const minRequiredClearance = finalPayable > 0 ? (finalPayable * minThresholdPct) / 100 : 0;
-    const isFinanciallyCleared = finalPayable === 0 || paidAmount >= finalPayable || (paidAmount >= minRequiredClearance && minRequiredClearance > 0);
-
-    if (isFinanciallyCleared) {
-      checklist.fee_clearance_verification.completed = true;
-      checklist.fee_clearance_verification.completed_at = new Date().toISOString();
-      checklist.fee_clearance_verification.completed_by = user.id;
-      checklist.fee_clearance_verification.completed_by_name = user.full_name;
-      checklist.fee_clearance_verification.notes = `Verified payment (₹${paidAmount}/${finalPayable}) satisfies financial clearance policy (${minThresholdPct}% threshold).`;
     }
 
     // 6. LMS account activation

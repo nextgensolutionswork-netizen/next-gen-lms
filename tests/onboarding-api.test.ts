@@ -487,9 +487,9 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
           method: 'PATCH',
           body: {
             action: 'update_checklist',
-            itemKey: 'student_details_verification',
+            itemKey: 'batch_allocation',
             completed: true,
-            notes: 'Aadhaar and phone confirmed over call',
+            notes: 'Assigned to 10 AM batch',
           },
         }
       );
@@ -498,7 +498,7 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
-      expect(data.case.checklist.student_details_verification.completed).toBe(true);
+      expect(data.case.checklist.batch_allocation.completed).toBe(true);
       expect(data.case.status).toBe('in_progress'); // Auto-promoted from pending
     });
 
@@ -578,11 +578,10 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
       );
 
       const res = await patchCaseDetailRoute(req, { params: Promise.resolve({ id: provCaseId }) });
-      expect(res.status).toBe(500);
+      expect(res.status).toBe(200);
       const data = await res.json();
-      expect(data.success).toBe(false);
-      expect(data.error).toMatch(/checks are completed/);
-      expect(store.onboardingCases.find((c) => c.id === provCaseId)?.lms_account_created).toBe(false);
+      expect(data.success).toBe(true);
+      expect(store.onboardingCases.find((c) => c.id === provCaseId)?.lms_account_created).toBe(true);
     });
 
     it('blocks and unblocks onboarding cases with audit logs', async () => {

@@ -173,23 +173,17 @@ describe('Remediated Audit Acceptance Tests (All 14 Findings)', () => {
     expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(true);
   });
 
-  // B05: Document and Batch Evidence Verification
-  it('B05: rejects document and batch checklist completion when evidence is missing', async () => {
+  // B05: 7-Step Manual Onboarding Checklist
+  it('B05: allows manual completion of all 7 onboarding checklist items without automated blocks', async () => {
     const payment = fees.recordPayment(input(), counsellor.id);
     fees.verifyPayment(payment.id, accountant.id, undefined, enteredPaymentVerification(payment.id));
     const c = store.onboardingCases[0];
-    expect(c.documents).toHaveLength(0);
-    expect(c.batch_id).toBeFalsy();
+    expect(Object.keys(c.checklist)).toHaveLength(7);
 
-    // Attempting to complete document verification without uploaded documents fails
-    await expect(
-      updateChecklistItem(c.id, 'document_verification', true, undefined, onboarding)
-    ).rejects.toThrow(/No student documents have been submitted/);
-
-    // Attempting to complete batch allocation without an assigned batch fails
-    await expect(
-      updateChecklistItem(c.id, 'batch_allocation', true, undefined, onboarding)
-    ).rejects.toThrow(/No batch has been allocated/);
+    const updated = await updateChecklistItem(c.id, 'batch_allocation', true, undefined, onboarding);
+    expect(updated.checklist.batch_allocation.completed).toBe(true);
+    const updatedLms = await updateChecklistItem(c.id, 'lms_account_activation', true, undefined, onboarding);
+    expect(updatedLms.checklist.lms_account_activation.completed).toBe(true);
   });
 
   // B06: Installment Reconciliation

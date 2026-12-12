@@ -156,7 +156,15 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       expect(onbCase).toBeDefined();
       expect(onbCase?.student_name).toBe('Pooja Sharma');
       expect(onbCase?.status).toBe('pending');
-      expect(onbCase?.checklist.admission_confirmation.completed).toBe(true);
+      expect(Object.keys(onbCase?.checklist || {})).toEqual([
+        'batch_allocation',
+        'welcome_notification',
+        'lms_account_activation',
+        'server_access',
+        'class_consultant_assignment',
+        'whatsapp_community',
+        'whatsapp_group',
+      ]);
     });
 
     it('rejects onboarding initialization for unconfirmed or draft admissions', async () => {
@@ -275,7 +283,7 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       await expect(
         updateChecklistItem(
           caseAssignedToStaff2!.id,
-          'student_details_verification',
+          'batch_allocation',
           true,
           'Tampering attempt',
           onboardingStaff1
@@ -325,8 +333,6 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
         (c) => c.assigned_staff_id === onboardingStaff1.id
       )!;
 
-      await expect(provisionStudentLmsAccount(targetCase.id, onboardingStaff1)).rejects.toThrow(/checks are completed/);
-      for (const key of ['admission_confirmation', 'student_details_verification', 'document_verification', 'course_confirmation', 'batch_allocation', 'fee_clearance_verification'] as const) targetCase.checklist[key].completed = true;
       const linkedAdmission = store.admissions.find((a) => a.id === targetCase.admission_id);
       if (linkedAdmission) linkedAdmission.status = 'Confirmed';
       const linkedPayment = store.studentPayments.find((p) => p.student_id === targetCase.student_id && p.verification_status === 'Verified');
@@ -381,8 +387,8 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       )!;
 
       // Ensure at least one mandatory item is incomplete
-      targetCase.checklist.academic_handover.completed = false;
-      targetCase.checklist.first_class_confirmation.completed = false;
+      targetCase.checklist.server_access.completed = false;
+      targetCase.checklist.whatsapp_group.completed = false;
 
       await expect(
         completeOnboardingWorkflow(targetCase.id, onboardingStaff1)
@@ -477,7 +483,6 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       await assignOnboardingStaff(unprovCase.id, onboardingStaff1.id, adminUser);
 
       // 3. Complete LMS provisioning step
-      for (const key of ['admission_confirmation', 'student_details_verification', 'document_verification', 'course_confirmation', 'batch_allocation', 'fee_clearance_verification'] as const) unprovCase.checklist[key].completed = true;
       const provisioned = await provisionStudentLmsAccount(unprovCase.id, onboardingStaff1);
       expect(provisioned.success).toBe(true);
       expect(matched?.is_active).toBe(true);

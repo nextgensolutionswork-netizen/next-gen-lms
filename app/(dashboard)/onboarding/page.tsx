@@ -1428,11 +1428,11 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            {/* Interactive 11-Step Onboarding Checklist */}
+            {/* Interactive 7-Step Onboarding Checklist */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="font-bold text-slate-900 uppercase tracking-wider text-xs">
-                  Mandatory Onboarding Verification Checklist (11 Steps)
+                  Mandatory Onboarding Verification Checklist (7 Steps)
                 </h4>
                 <span className="text-[10px] text-slate-500">
                   Every step is audited with employee timestamps
@@ -1489,19 +1489,6 @@ export default function OnboardingPage() {
 
                         {/* Step-specific Interactive Actions */}
                         <div className="flex items-center space-x-2 flex-shrink-0">
-                          {item.key === 'document_verification' && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setIsUploadDocModal(true)}
-                              className="text-[10px] h-7 px-2"
-                            >
-                              <Upload className="h-3 w-3 mr-1" />
-                              <span>Upload Document</span>
-                            </Button>
-                          )}
-
                           {item.key === 'lms_account_activation' && !selectedCase.lms_account_created && (
                             <Button
                               type="button"
@@ -1527,33 +1514,6 @@ export default function OnboardingPage() {
                               <span>{isCompleted ? 'Resend Welcome Kit' : 'Send Welcome & Orientation Kit'}</span>
                             </Button>
                           )}
-
-                          {item.key === 'orientation_confirmation' && !isCompleted && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setIsOrientationModal(true)}
-                              className="text-[10px] h-7 px-2"
-                            >
-                              <Calendar className="h-3 w-3 mr-1" />
-                              <span>Schedule Orientation</span>
-                            </Button>
-                          )}
-
-                          {item.key === 'first_class_confirmation' &&
-                            !isCompleted &&
-                            selectedCase.lms_account_created && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleConfirmPortalAccess}
-                                className="text-[10px] h-7 px-2 text-blue-700 border-blue-300"
-                              >
-                                <span>Confirm Attendance</span>
-                              </Button>
-                            )}
                         </div>
                       </div>
                     </div>

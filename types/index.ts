@@ -1741,17 +1741,13 @@ export interface FinanceWorkflowSettings {
 export type OnboardingStatus = 'pending' | 'in_progress' | 'blocked' | 'completed';
 
 export type OnboardingChecklistKey =
-  | 'admission_confirmation'
-  | 'student_details_verification'
-  | 'document_verification'
-  | 'course_confirmation'
   | 'batch_allocation'
-  | 'fee_clearance_verification'
-  | 'lms_account_activation'
   | 'welcome_notification'
-  | 'orientation_confirmation'
-  | 'first_class_confirmation'
-  | 'academic_handover';
+  | 'lms_account_activation'
+  | 'server_access'
+  | 'class_consultant_assignment'
+  | 'whatsapp_community'
+  | 'whatsapp_group';
 
 export interface OnboardingChecklistItem {
   key: OnboardingChecklistKey;
@@ -1812,7 +1808,7 @@ export interface OnboardingCase {
   assigned_at?: string;
   status: OnboardingStatus;
   blocked_reason?: string;
-  checklist: Record<OnboardingChecklistKey, OnboardingChecklistItem>;
+  checklist: Record<string, OnboardingChecklistItem>;
   documents: OnboardingDocument[];
   orientation_date?: string;
   orientation_mode?: 'Online' | 'Classroom' | 'Hybrid';
