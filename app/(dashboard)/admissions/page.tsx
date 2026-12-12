@@ -38,7 +38,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
@@ -453,6 +453,10 @@ export default function AdmissionsPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
+          {viewState === 'initial_loading' ? (
+            <ActionButtonsSkeleton count={3} />
+          ) : (
+          <>
           <Button
             type="button"
             variant="outline"
@@ -469,7 +473,7 @@ export default function AdmissionsPage() {
               variant="outline"
               size="sm"
               onClick={handleExportCSV}
-              disabled={viewState === 'initial_loading' || admissions.length === 0}
+              disabled={admissions.length === 0}
               className="flex items-center space-x-1.5 text-xs text-slate-700 hover:bg-slate-50"
             >
               <Download className="h-3.5 w-3.5" />
@@ -481,6 +485,8 @@ export default function AdmissionsPage() {
               <Plus className="h-4 w-4" />
               <span>New Admission</span>
             </Button>
+          )}
+          </>
           )}
         </div>
       </div>

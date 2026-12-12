@@ -13,6 +13,7 @@ import {
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { FilterBarSkeleton } from '@/components/ui/skeleton';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
 import {
@@ -1941,6 +1942,17 @@ export default function FeeApprovalsPage() {
       {activeDesk === 'payment_approvals' && (
         <div className="space-y-6">
           {/* Summary KPI Cards for Payments */}
+          {isLoading && payments.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 animate-pulse" aria-hidden="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Card key={i} className="p-4 space-y-2">
+                  <div className="h-3 w-28 bg-slate-200 rounded" />
+                  <div className="h-7 w-14 bg-slate-200 rounded" />
+                  <div className="h-3 w-32 bg-slate-100 rounded" />
+                </Card>
+              ))}
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <Card className="border-l-4 border-l-amber-500 shadow-xs">
               <CardContent className="p-4">
@@ -2001,8 +2013,12 @@ export default function FeeApprovalsPage() {
               </CardContent>
             </Card>
           </div>
+          )}
 
           {/* Payment Filter and Search Bar */}
+          {isLoading && payments.length === 0 ? (
+            <FilterBarSkeleton pills={4} controls={1} />
+          ) : (
           <Card className="p-4 shadow-xs">
             <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
               {/* Payment Status Tabs */}
@@ -2091,6 +2107,7 @@ export default function FeeApprovalsPage() {
               </span>
             </div>
           </Card>
+          )}
 
           {/* Payment Approvals Table with Column-wise Filters & Sorting */}
           <Card className="shadow-xs overflow-hidden">

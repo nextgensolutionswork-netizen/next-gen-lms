@@ -38,6 +38,7 @@ import {
   formatDisplayDateRange,
 } from '@/lib/utils/dashboard-metrics';
 import { CustomDateRangePicker } from '@/components/ui/custom-date-range-picker';
+import { FilterBarSkeleton } from '@/components/ui/skeleton';
 import {
   DashboardEnhancementsSection,
   useDashboardEnhancements,
@@ -237,6 +238,9 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       {/* Global Filter Bar */}
+      {isMetricsLoading && !metricsResponse ? (
+        <FilterBarSkeleton pills={6} controls={2} />
+      ) : (
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center space-x-1 text-slate-500 font-medium">
@@ -343,6 +347,7 @@ export default function DashboardPage() {
           </Button>
         </div>
       </div>
+      )}
 
       {/* Database / API Error Banner */}
       {dashboardError && (

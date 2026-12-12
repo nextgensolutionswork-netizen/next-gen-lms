@@ -19,7 +19,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton, FilterBarSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Modal } from '@/components/ui/modal';
@@ -239,12 +239,16 @@ export default function StudentFeesPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isLoading ? (
+            <ActionButtonsSkeleton count={4} />
+          ) : (
+          <>
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => void handleManualRefresh()}
-            disabled={isLoading || isRefreshing}
+            disabled={isRefreshing}
             className="text-xs"
           >
             {isRefreshing ? 'Refreshing' : 'Refresh'}
@@ -268,6 +272,8 @@ export default function StudentFeesPage() {
               <span>Approvals Desk</span>
             </Button>
           </Link>
+          </>
+          )}
         </div>
       </div>
 
@@ -323,6 +329,9 @@ export default function StudentFeesPage() {
       )}
 
       {/* Filter and Search Bar */}
+      {isLoading ? (
+        <FilterBarSkeleton pills={6} controls={1} />
+      ) : (
       <Card className="p-3 shadow-xs">
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-80">
@@ -370,6 +379,7 @@ export default function StudentFeesPage() {
           </div>
         </div>
       </Card>
+      )}
 
       {/* Fee Ledger Table */}
       <Card className="shadow-xs overflow-hidden">

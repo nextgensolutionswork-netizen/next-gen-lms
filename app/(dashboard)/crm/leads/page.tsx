@@ -25,7 +25,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TableSkeleton } from '@/components/ui/skeleton';
+import { TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
@@ -1179,8 +1179,17 @@ export default function LeadsPage() {
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{scopeLabel} Leads</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!initialLoaded && isLoading ? (
+            <ActionButtonsSkeleton count={3} />
+          ) : (
+          <>
           {canExport && (
-            <Button variant="outline" size="sm" onClick={handleExportCSV} className="text-xs">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCSV}
+              className="text-xs"
+            >
               <Download className="h-3.5 w-3.5 mr-1" />
               Export CSV
             </Button>
@@ -1207,10 +1216,22 @@ export default function LeadsPage() {
               </Button>
             </>
           )}
+          </>
+          )}
         </div>
       </div>
 
       {/* Compact KPI Strip */}
+      {!initialLoaded && isLoading ? (
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 animate-pulse" aria-hidden="true">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-white border border-slate-200 rounded-lg px-2.5 py-2 flex items-center justify-between">
+              <div className="h-3 w-14 bg-slate-200 rounded" />
+              <div className="h-4 w-8 bg-slate-200 rounded" />
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center justify-between gap-2" aria-label="Lead statistics">
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1">
           {['total', 'new', 'followups', 'pending', 'converted', 'conversionRate'].map((key, index) => (
@@ -1241,6 +1262,7 @@ export default function LeadsPage() {
           </Button>
         )}
       </div>
+      )}
 
       {showTeamPerformance && role !== 'counsellor' && visibleSummary && (
         <Card className="p-3">

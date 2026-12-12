@@ -25,7 +25,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { BulkImportModal } from '@/components/bulk-import-modal';
@@ -237,6 +237,10 @@ export default function StudentsListPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
+          {isInitialLoading ? (
+            <ActionButtonsSkeleton count={4} />
+          ) : (
+          <>
           {canImport && (
             <Button
               variant="outline"
@@ -276,6 +280,8 @@ export default function StudentsListPage() {
               Admissions Desk
             </Button>
           </Link>
+          </>
+          )}
         </div>
       </div>
 

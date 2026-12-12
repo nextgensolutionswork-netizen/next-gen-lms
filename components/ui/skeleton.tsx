@@ -48,3 +48,39 @@ export function TableSkeleton({ columns, rows = 6 }: TableSkeletonProps) {
   );
 }
 
+interface FilterBarSkeletonProps {
+  pills?: number;
+  controls?: number;
+}
+
+export function FilterBarSkeleton({ pills = 5, controls = 2 }: FilterBarSkeletonProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        {Array.from({ length: pills }).map((_, idx) => (
+          <Skeleton key={idx} className="h-7 w-20 rounded-lg" />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {Array.from({ length: controls }).map((_, idx) => (
+          <Skeleton key={idx} className="h-7 w-36 rounded-lg" />
+        ))}
+        <Skeleton className="h-7 w-20 rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
+export function ActionButtonsSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
+      {Array.from({ length: count }).map((_, idx) => (
+        <Skeleton key={idx} className="h-8 w-24 rounded-lg" />
+      ))}
+    </div>
+  );
+}
+

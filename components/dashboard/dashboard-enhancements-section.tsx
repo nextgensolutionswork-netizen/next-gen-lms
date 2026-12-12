@@ -4,7 +4,6 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   CalendarClock,
-  BookOpen,
   Users,
   IndianRupee,
   AlertTriangle,
@@ -20,7 +19,6 @@ import { Button } from '@/components/ui/button';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
 import type {
   CollectionPaymentRow,
-  CourseCategoryBucket,
   CourseCategoryEnrollmentRow,
   DashboardEnhancementsPayload,
   FeeFollowupDayBox,
@@ -619,7 +617,7 @@ export function DashboardEnhancementsSection({
                 Hard Balance Dashboard
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 items-stretch">
+            <CardContent className="flex flex-col gap-3 flex-1 justify-center">
               <button
                 type="button"
                 onClick={() =>
@@ -629,14 +627,18 @@ export function DashboardEnhancementsSection({
                     data.hardBalance.activeItems
                   )
                 }
-                className="text-left p-4 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors"
+                className="w-full text-left px-4 py-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-amber-800">Hard Balance Count</span>
-                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-9 w-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase text-amber-800">Hard Balance Count</p>
+                    <p className="text-[11px] text-slate-500">Active overdue / paused balance cases</p>
+                  </div>
                 </div>
-                <p className="text-2xl font-bold text-slate-900 mt-2">{data.hardBalance.activeCount}</p>
-                <p className="text-[11px] text-slate-500 mt-1">Active overdue / paused balance cases</p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums shrink-0">{data.hardBalance.activeCount}</p>
               </button>
 
               <button
@@ -648,18 +650,22 @@ export function DashboardEnhancementsSection({
                     data.hardBalance.wantsToRejoinItems
                   )
                 }
-                className="text-left p-4 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors"
+                className="w-full text-left px-4 py-3 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors flex items-center justify-between gap-3"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-indigo-800">Wants to Rejoin</span>
-                  <Clock className="h-4 w-4 text-indigo-600" />
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-9 w-9 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                    <Clock className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase text-indigo-800">Wants to Rejoin</p>
+                    <p className="text-[11px] text-indigo-700">
+                      {data.hardBalance.wantsToRejoinItems[0]?.reminder_date
+                        ? `Next Reminder: ${formatDate(data.hardBalance.wantsToRejoinItems[0].reminder_date)}`
+                        : 'Scheduled rejoining students'}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-2xl font-bold text-slate-900 mt-2">{data.hardBalance.wantsToRejoinCount}</p>
-                {data.hardBalance.wantsToRejoinItems[0]?.reminder_date && (
-                  <p className="text-[11px] text-indigo-700 mt-1">
-                    Next Reminder: {formatDate(data.hardBalance.wantsToRejoinItems[0].reminder_date)}
-                  </p>
-                )}
+                <p className="text-2xl font-bold text-slate-900 tabular-nums shrink-0">{data.hardBalance.wantsToRejoinCount}</p>
               </button>
 
               <button
@@ -672,14 +678,18 @@ export function DashboardEnhancementsSection({
                     false
                   )
                 }
-                className="text-left p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors"
+                className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between gap-3"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-slate-600">Hard Balance - Closed</span>
-                  <CheckCircle2 className="h-4 w-4 text-slate-500" />
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-9 w-9 rounded-lg bg-slate-200/80 text-slate-600 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase text-slate-600">Hard Balance - Closed</p>
+                    <p className="text-[11px] text-slate-500">Tracked separately from active cases</p>
+                  </div>
                 </div>
-                <p className="text-2xl font-bold text-slate-900 mt-2">{data.hardBalance.closedCount}</p>
-                <p className="text-[11px] text-slate-500 mt-1">Tracked separately from active cases</p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums shrink-0">{data.hardBalance.closedCount}</p>
               </button>
             </CardContent>
           </Card>
@@ -708,40 +718,6 @@ export function DashboardEnhancementsSection({
             </CardContent>
           </Card>
           </div>
-
-          {/* Admin/Accounts Extra Summary Sections */}
-          {!isSalesRole && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-[#0A6ED1]" />
-                  Course-Wise Enrollment Dashboard (Current Month)
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {data.courseWiseEnrollments.map((bucket: CourseCategoryBucket) => (
-                  <button
-                    key={bucket.category}
-                    type="button"
-                    onClick={() =>
-                      openEnrollmentDrilldown(
-                        bucket.category,
-                        `Current month enrollments in ${bucket.category}`,
-                        bucket.items
-                      )
-                    }
-                    className="text-left p-3.5 rounded-xl border border-slate-200 bg-white hover:border-[#0A6ED1] hover:bg-blue-50/30 transition-all"
-                  >
-                    <p className="text-xs font-semibold text-slate-700 line-clamp-1">{bucket.category}</p>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-2xl font-bold text-slate-900">{bucket.count}</span>
-                      <span className="text-[11px] text-[#0A6ED1] font-medium">View →</span>
-                    </div>
-                  </button>
-                ))}
-              </CardContent>
-            </Card>
-          )}
 
           {/* Fallback Below ₹5,000 Outstanding List when no courseReconciliationSlot */}
           <div className="space-y-6">

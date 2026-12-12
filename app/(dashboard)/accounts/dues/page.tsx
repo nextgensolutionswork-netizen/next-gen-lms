@@ -21,7 +21,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { Skeleton, TableSkeleton, FilterBarSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -208,6 +208,10 @@ export default function StudentPaymentDueDatesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {isLoading && dues.length === 0 ? (
+            <ActionButtonsSkeleton count={2} />
+          ) : (
+          <>
           <Button
             variant="outline"
             size="sm"
@@ -225,6 +229,8 @@ export default function StudentPaymentDueDatesPage() {
               <ArrowRight className="w-3.5 h-3.5" />
             </Button>
           </Link>
+          </>
+          )}
         </div>
       </div>
 
@@ -338,6 +344,9 @@ export default function StudentPaymentDueDatesPage() {
       )}
 
       {/* Filter and Search Bar */}
+      {isLoading && dues.length === 0 ? (
+        <FilterBarSkeleton pills={6} controls={2} />
+      ) : (
       <Card className="shadow-xs">
         <CardContent className="p-4 space-y-3">
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -442,6 +451,7 @@ export default function StudentPaymentDueDatesPage() {
           </div>
         </CardContent>
       </Card>
+      )}
 
       {/* Error alert */}
       {error && (
