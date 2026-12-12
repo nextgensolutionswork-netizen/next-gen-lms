@@ -196,10 +196,8 @@ export async function getOnboardingCases(
 
   let cases: OnboardingCase[] = [];
 
-  if (user.role === 'super_admin' || user.role === 'admin') {
+  if (user.role === 'super_admin' || user.role === 'admin' || user.role === 'onboarding_team') {
     cases = store.onboardingCases.filter((c) => tenantId(c) === tenantId(user));
-  } else if (user.role === 'onboarding_team') {
-    cases = store.onboardingCases.filter((c) => c.assigned_staff_id === user.id && tenantId(c) === tenantId(user));
   } else {
     // Default-deny for any other role
     return [];

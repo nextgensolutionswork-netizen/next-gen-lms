@@ -80,6 +80,7 @@ export function StudentDashboardHub({
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -113,16 +114,24 @@ export function StudentDashboardHub({
 
   React.useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError(null);
     fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
       cache: 'no-store',
+      credentials: 'same-origin',
     })
       .then((res) => res.json())
       .then((data) => {
-        if (active && data?.success && data.profile) {
+        if (!active) return;
+        if (data?.success && data.profile) {
           setProfile(data.profile);
+        } else {
+          setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
         }
       })
-      .catch(() => {})
+      .catch((err: any) => {
+        if (active) setLoadError(err?.message || 'Unable to load Student Dashboard profile.');
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -296,11 +305,21 @@ export function StudentDashboardHub({
     { id: 'mock_interview', label: 'Mock Interview', icon: <Award className="h-3.5 w-3.5" /> },
   ];
 
-  if (loading || !profile) {
+  if (loading) {
     return (
       <Card>
         <CardContent className="p-8 text-center text-xs text-slate-500 animate-pulse">
           Loading your Student Dashboard...
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <Card>
+        <CardContent className="p-8 text-center text-xs text-rose-600">
+          {loadError || 'Unable to load Student Dashboard profile.'}
         </CardContent>
       </Card>
     );
@@ -401,12 +420,21 @@ export function StudentDashboardHub({
                   Duration
                 </span>
                 {canEditConsultantFields ? (
-                  <Input
+                  <select
                     value={profile.course_duration || ''}
-                    placeholder="e.g. 90 days (planned)"
                     onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
-                    className="mt-1 h-8 text-xs"
-                  />
+                    className="mt-1 h-8 w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 text-slate-800"
+                  >
+                    <option value="">Select Duration...</option>
+                    <option value="30 Days">30 Days</option>
+                    <option value="45 Days">45 Days</option>
+                    <option value="60 Days">60 Days</option>
+                    <option value="90 Days">90 Days</option>
+                    {profile.course_duration &&
+                      !['30 Days', '45 Days', '60 Days', '90 Days'].includes(profile.course_duration) && (
+                        <option value={profile.course_duration}>{profile.course_duration}</option>
+                      )}
+                  </select>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
                     {profile.course_duration || 'Assigned by Consultant'}
@@ -968,10 +996,15 @@ export function StudentDashboardHub({
           </Card>
 
           <Card>
-            <CardHeader className="pb-3 border-b border-slate-100">
+            <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between flex-wrap gap-2">
               <CardTitle className="text-sm font-bold text-slate-800">
                 Topic-wise Schedule
               </CardTitle>
+              {profile.course_duration && (
+                <Badge variant="outline" className="text-[11px] bg-blue-50 text-blue-700 border-blue-200">
+                  Plan: {profile.course_duration} (Excl. Sundays)
+                </Badge>
+              )}
             </CardHeader>
             <CardContent className="p-0">
               {!profile.topic_schedule || profile.topic_schedule.length === 0 ? (
@@ -983,6 +1016,7 @@ export function StudentDashboardHub({
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-100">
                       <tr>
+                        <th className="px-4 py-2.5">Module</th>
                         <th className="px-4 py-2.5">Topic</th>
                         <th className="px-4 py-2.5">Days</th>
                         <th className="px-4 py-2.5">Planned Start</th>
@@ -995,6 +1029,11 @@ export function StudentDashboardHub({
                     <tbody className="divide-y divide-slate-100">
                       {profile.topic_schedule.map((item, idx) => (
                         <tr key={item.id || idx}>
+                          <td className="px-4 py-2.5">
+                            <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                              {item.module || 'SAP Module'}
+                            </span>
+                          </td>
                           <td className="px-4 py-2.5 font-semibold text-slate-800">
                             {idx + 1}. {item.topic}
                           </td>

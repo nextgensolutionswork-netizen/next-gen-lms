@@ -9,6 +9,11 @@ import {
   fetchAuthoritativeConsultants,
   type EligibleConsultantOption,
 } from '@/lib/services/consultant-service';
+import {
+  COURSE_PLAN_DURATION_OPTIONS,
+  generateCoursePlanSchedule,
+  type CoursePlanDurationDays,
+} from '@/lib/data/course-plan-templates';
 import type {
   StudentDashboardProfile,
   SupportTimeSlot,
@@ -42,6 +47,7 @@ export function ConsultantStudentPlanCard({
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [consultantsLoading, setConsultantsLoading] = React.useState(true);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
+  const [selectedPlanDays, setSelectedPlanDays] = React.useState<CoursePlanDurationDays>(30);
   const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -78,6 +84,10 @@ export function ConsultantStudentPlanCard({
       .then((data) => {
         if (active && data?.success && data.profile) {
           setProfile(data.profile);
+          const match = String(data.profile.course_duration || '').match(/\b(30|45|60|90)\b/);
+          if (match) {
+            setSelectedPlanDays(Number(match[1]) as CoursePlanDurationDays);
+          }
         }
       })
       .catch(() => {})
@@ -127,6 +137,23 @@ export function ConsultantStudentPlanCard({
     } finally {
       setSaving(false);
     }
+  };
+
+  const applyCoursePlanTemplate = (days: CoursePlanDurationDays) => {
+    if (!profile) return;
+    setSelectedPlanDays(days);
+    const generated = generateCoursePlanSchedule(days, profile.planned_start_date);
+    setProfile({
+      ...profile,
+      course_duration: generated.course_duration,
+      planned_start_date: generated.planned_start_date,
+      planned_end_date: generated.planned_end_date,
+      topic_schedule: generated.topic_schedule,
+    });
+    setMessage({
+      type: 'success',
+      text: `Generated ${days}-day Course Plan (Sundays excluded). Click "Save Student Plan" to save.`,
+    });
   };
 
   const addTopicRow = () => {
@@ -194,13 +221,27 @@ export function ConsultantStudentPlanCard({
           </CardTitle>
         </CardHeader>
         <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <Input
-            label="Course Duration"
-            placeholder="e.g. 90 days (planned)"
-            value={profile.course_duration || ''}
-            disabled={!canEdit}
-            onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
-          />
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+              Course Duration
+            </label>
+            <select
+              value={profile.course_duration || ''}
+              disabled={!canEdit}
+              onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
+              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
+            >
+              <option value="">Select Duration...</option>
+              <option value="30 Days">30 Days</option>
+              <option value="45 Days">45 Days</option>
+              <option value="60 Days">60 Days</option>
+              <option value="90 Days">90 Days</option>
+              {profile.course_duration &&
+                !['30 Days', '45 Days', '60 Days', '90 Days'].includes(profile.course_duration) && (
+                  <option value={profile.course_duration}>{profile.course_duration}</option>
+                )}
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
               Assigned Consultant
@@ -299,16 +340,44 @@ export function ConsultantStudentPlanCard({
 
       {/* Course Plan vs Actual Dates + Topic Schedule */}
       <Card>
-        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <CalendarDays className="h-4 w-4 text-emerald-600" />
-            <span>Course Plan vs Actual</span>
-          </CardTitle>
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between flex-wrap gap-2">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-emerald-600" />
+              <span>Course Plan vs Actual</span>
+            </CardTitle>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Select a 30 / 45 / 60 / 90-day plan (Sundays automatically excluded).
+            </p>
+          </div>
           {canEdit && (
-            <Button type="button" variant="outline" size="sm" onClick={addTopicRow} className="text-xs">
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              Add Topic Row
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                value={selectedPlanDays}
+                onChange={(e) => setSelectedPlanDays(Number(e.target.value) as CoursePlanDurationDays)}
+                aria-label="Course Plan Duration"
+                className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
+              >
+                {COURSE_PLAN_DURATION_OPTIONS.map((opt) => (
+                  <option key={opt.days} value={opt.days}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="sap"
+                size="sm"
+                onClick={() => applyCoursePlanTemplate(selectedPlanDays)}
+                className="text-xs"
+              >
+                Generate Plan
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={addTopicRow} className="text-xs">
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                Add Topic Row
+              </Button>
+            </div>
           )}
         </CardHeader>
         <CardContent className="p-4 space-y-4 text-xs">
@@ -348,6 +417,7 @@ export function ConsultantStudentPlanCard({
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
                   <tr>
+                    <th className="px-2.5 py-2 w-36">Module</th>
                     <th className="px-2.5 py-2">Topic</th>
                     <th className="px-2 py-2 w-16">Days</th>
                     <th className="px-2 py-2">Planned Start</th>
@@ -361,6 +431,16 @@ export function ConsultantStudentPlanCard({
                 <tbody className="divide-y divide-slate-100">
                   {(profile.topic_schedule || []).map((row, idx) => (
                     <tr key={row.id || idx}>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="text"
+                          value={row.module || ''}
+                          disabled={!canEdit}
+                          onChange={(e) => updateTopicRow(idx, { module: e.target.value })}
+                          placeholder="Module"
+                          className="w-36 text-xs border border-slate-200 rounded px-2 py-1 bg-slate-50 font-medium text-slate-700"
+                        />
+                      </td>
                       <td className="px-2 py-1.5">
                         <input
                           type="text"

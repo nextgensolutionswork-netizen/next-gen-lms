@@ -19,6 +19,8 @@ const READ_ROLES = [
   'trainer',
   'placement_coordinator',
   'onboarding_team',
+  'counsellor',
+  'counsellor_lead',
   'support',
   'student',
 ] as const;

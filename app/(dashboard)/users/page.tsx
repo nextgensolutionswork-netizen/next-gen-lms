@@ -187,7 +187,11 @@ export default function UsersPage() {
     setCreateSuccessMsg(null);
 
     const trimmedPwd = initialPassword.trim();
-    if (trimmedPwd && trimmedPwd.length < 8) {
+    if (!trimmedPwd) {
+      setActionError('Initial password is required.');
+      return;
+    }
+    if (trimmedPwd.length < 8) {
       setActionError('Initial password must be at least 8 characters long.');
       return;
     }
@@ -1146,14 +1150,16 @@ export default function UsersPage() {
 
           <div>
             <Input
-              label="Initial Password (Optional)"
+              label="Initial Password *"
               type="text"
-              placeholder="Min 8 chars — sets password immediately without invite email"
+              placeholder="Min 8 chars — sets password immediately for login"
               value={initialPassword}
               onChange={(e) => setInitialPassword(e.target.value)}
+              minLength={8}
+              required
             />
             <p className="text-[10px] text-slate-400 mt-1">
-              Recommended: enter a password here so the user can log in immediately even if invite emails are rate-limited.
+              Minimum 8 characters. The user can log in immediately with this password.
             </p>
           </div>
 

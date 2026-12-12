@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, AlertCircle } from 'l
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
+import { getSafeRedirectUrl } from '@/lib/auth/rbac';
 // Removed client-side auth cookie signing imports
 
 
@@ -59,7 +60,7 @@ function getValidatedSameOriginRedirect(rawRedirect: string | null, origin: stri
 }
 
 export default function LoginPage() {
-  const { login, user } = useAuth();
+  const { login, user, isLoading: authLoading } = useAuth();
   const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -180,6 +181,23 @@ export default function LoginPage() {
     };
   }, []);
 
+
+  useEffect(() => {
+    if (authLoading || !user || recoveryMode || forgotPasswordMode || passwordResetComplete) return;
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash || '';
+      const search = window.location.search || '';
+      if (
+        hash.includes('access_token=') ||
+        hash.includes('type=recovery') ||
+        search.includes('type=recovery') ||
+        search.includes('code=')
+      ) {
+        return;
+      }
+      window.location.replace(getSafeRedirectUrl(user.role, targetRedirect));
+    }
+  }, [authLoading, user, recoveryMode, forgotPasswordMode, passwordResetComplete, targetRedirect]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

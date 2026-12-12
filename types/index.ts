@@ -1906,6 +1906,7 @@ export type SupportTimeSlot = '6:00 AM' | '9:00 AM' | '2:00 PM';
 
 export interface TopicScheduleItem {
   id: string;
+  module?: string;
   topic: string;
   days: number;
   planned_start_date?: string;

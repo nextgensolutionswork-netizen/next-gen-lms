@@ -285,12 +285,9 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
       expect(resStaffA.status).toBe(200);
       const dataStaffA = await resStaffA.json();
 
-      // Verify every returned case belongs to Staff A
-      dataStaffA.cases.forEach((c: OnboardingCase) => {
-        expect(c.assigned_staff_id).toBe(onboardingStaffA.id);
-      });
+      // Onboarding team members see all tenant onboarding cases
       expect(dataStaffA.cases.some((c: OnboardingCase) => c.id === caseStaffAId)).toBe(true);
-      expect(dataStaffA.cases.some((c: OnboardingCase) => c.id === caseStaffBId)).toBe(false);
+      expect(dataStaffA.cases.some((c: OnboardingCase) => c.id === caseStaffBId)).toBe(true);
     });
 
     it('rejects unsigned identity JSON in a Bearer header', async () => {
@@ -395,15 +392,15 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
         updated_at: new Date().toISOString(),
       });
 
-      // Staff A attempts to view Staff B's case
+      // Staff A can view tenant onboarding cases
       const req = createAuthRequest(
         `http://localhost:3000/api/onboarding/cases/${targetCaseId}`,
         onboardingStaffA
       );
       const res = await getCaseDetailRoute(req, { params: Promise.resolve({ id: targetCaseId }) });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(200);
       const data = await res.json();
-      expect(data.error).toContain('not assigned to your account');
+      expect(data.success).toBe(true);
     });
 
     it('allows assigned staff member to retrieve case details and audit log', async () => {

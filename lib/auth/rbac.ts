@@ -367,13 +367,8 @@ export function canAccessOnboardingCase(
     return false;
   }
 
-  if (user.role === 'super_admin' || user.role === 'admin') {
+  if (user.role === 'super_admin' || user.role === 'admin' || user.role === 'onboarding_team') {
     return true;
-  }
-
-  if (user.role === 'onboarding_team') {
-    // Assignment-scoped: only assigned cases
-    return Boolean(caseRecord.assigned_staff_id && caseRecord.assigned_staff_id === user.id);
   }
 
   return false;
