@@ -61,7 +61,7 @@ describe('Global Pagination Implementation', () => {
       'app/(dashboard)/crm/followups/page.tsx',
       'app/(dashboard)/admissions/page.tsx',
       'app/(dashboard)/students/page.tsx',
-      'app/(dashboard)/onboarding/page.tsx',
+      'components/onboarding/enterprise-onboarding-workspace.tsx',
       'app/(dashboard)/accounts/fees/page.tsx',
       'app/(dashboard)/accounts/approvals/page.tsx',
       'app/(dashboard)/accounts/receipts/page.tsx',
