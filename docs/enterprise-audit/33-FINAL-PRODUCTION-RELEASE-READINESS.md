@@ -331,3 +331,37 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
   1. Acceptance of the cross-region (`iad1 <-> ap-south-1/ap-southeast-2`) warm p95 latency on `sidebarSummary` (`1,865 ms` vs `1,000 ms` target) and `studentSearch` (`1,172 ms` vs `500 ms` target; `0.148 ms` DB execution) — or co-locating Vercel Functions region closer to Supabase.
   2. Fresh pre-migration `pg_dump -Fc` + supplementary Storage bucket backup (`353` objects across `8` buckets).
   3. Explicit authorization to apply the 6 rehearsed migrations, merge `release/enterprise-onboarding-20261211` to `main`, and deploy to Production.
+
+---
+
+## 15. Final Controlled Production Release Preparation (`861950c`)
+
+### 15.1 Release Identity, Region Evaluation & Security Audit (Tasks 1–4)
+- **Backup Branch**: `backup/pre-production-release-20261212` (all 12 stashes & previous backup branches preserved; `origin/main` has `0` commits ahead).
+- **Latest Verified Preview**: `dpl_FY3pYoUfwe9oKPdi9GseFGcBqTeV` (`https://next-gen-dz8ofdqi8-nextgensolutionswork-3370.vercel.app`, commit `861950c` fixing `request_server_payment` PostgreSQL `payments` schema insert).
+- **Vercel Function Region Evaluation (Task 2)**:
+  - Vercel project `prj_1rGAxyBqKGLcoILmfL2f4w2qLHyn` runs on the Hobby/Free plan (`iad1` default region; multi-region requires Pro/Enterprise).
+  - Staging Supabase (`mzkrvvnmmjcjygwllabn`) is in `ap-south-1` (Mumbai) -> `bom1` (Mumbai) recommended if single-region co-located; Production Supabase (`tgohtdzwehhjfahtgovq`) is in `ap-southeast-2` (Sydney) -> `syd1` (Sydney) recommended for Production to eliminate ~`250 ms` cross-continent RTT per DB round-trip.
+  - `activityTracker` `21.008 s` cold-start spike traced to cold Vercel `iad1` lambda + `auth.getUser()` + initial Supabase Session Pooler connection across regions (warm p50 `1,156 ms`, p95 `1,422 ms`).
+- **Optimization Security & End-to-End Browser Workflow (`workflow-uat.mjs` on `861950c`)**:
+  - `summaryOnly=1` cache isolation: unauthenticated `401`, `counsellor` `403`, `student` `403`, `super_admin` `200` (`total: 4`), `onboarding_team` `200` (`total: 0`, strictly scoped).
+  - End-to-end synthetic browser workflow (`QA Workflow Synthetic`, cleaned up post-test): `syntheticStudentInAdmissionsRegister: true`, `activatedAndPersistedAfterReload: true`, `paidServerPaymentRequest: { status: 200, paymentStatus: "Pending", amount: 2500 }`.
+
+### 15.2 Fresh Production Baseline, Storage Binary Backup & Database Backup Gate (Tasks 5–7)
+- **Supplementary Storage Binary Backup (`PASS`)**: Downloaded all **`354 / 354`** binary objects (`43,299,603` bytes, `0` failures) across all `8` production buckets (`payment-proofs`: `354` objects; 7 other buckets: `0` objects) to `E:\LMS-Database-Backups\2026-12-12\storage\` with per-file SHA-256 manifest (`storage-manifest.json`), keeping private buckets private.
+- **Fresh Production Pre-Migration Baseline (`tgohtdzwehhjfahtgovq`, Read-Only)**:
+  - `leads`: `145`, `admissions`: `146`, `students`: `146`, `profiles`: `13`, `courses`: `6`, `batches`: `2`, `student_fee_accounts`: `146` (`original_fee: ₹4,753,000`, `collected: ₹1,480,000`, `outstanding: ₹2,884,000`), `payments`: `203` (`Approved`: `136` / `₹1,494,000`, `Pending Approval`: `62` / `₹752,500`, `Rejected`: `5` / `₹35,000`), `receipts`: `136` (`₹1,480,000`), `expenses`: `0`, `sap_server_systems`: `14`, `sap_server_allocations`: `292`, `onboarding_cases`: `146`, `audit_logs`: `871`, `auth.users`: `13`, `storage.buckets`: `8`, `storage.objects`: `354`.
+  - Orphan & duplicate checks: `0` across all 6 checks (`orphan_admissions`, `orphan_fee_accounts`, `orphan_onboarding_cases`, `orphan_sap_allocations`, `duplicate_onboarding_cases`, `duplicate_admission_numbers`).
+- **Fresh `2026-12-12` `pg_dump` Gate (`BLOCKED` on Docker Desktop)**: Docker Desktop daemon (`dockerDesktopLinuxEngine`) was stopped after server restart and could not be started headlessly; the verified `2026-12-11` archive (`E:\LMS-Database-Backups\2026-12-11\prod_tgohtdzwehhjfahtgovq_20261211.dump`, `20,331,064` bytes, SHA-256 `84DE568CDC1318D49440CD7E474FC79BAE6F7B47BAE2E3C78F9511CF99932286`, `0`-error isolated restore) remains preserved. A fresh `pg_dump` + isolated restore must be executed at the start of the maintenance window once Docker Desktop is running.
+
+### 15.3 Six-Migration SHA-256 Inventory & Controlled Production Release Plan (Tasks 8–9)
+1. `20261207_expenses_enterprise_remediation.sql` — `60356D24F82385DBEBB6774877BF33769CF7FE05BD956BBB114215C7559F768D`
+2. `20261208_payment_rejection_resubmission.sql` — `49EA7E986A2A8708596B252DBB30C573E6630825011E9FCCB602F3B062988253`
+3. `20261208180000_sap_server_master_revised_config.sql` — `5DDF6C4EA6CE4970286DE7088486BEC975CBEE22A9D73907712C463CB94FD715`
+4. `20261208200000_user_multi_course_scope_mapping.sql` — `EC9723911E0D4F8727702A026F8ECD5F04DAFE198B23E06B0B795D06EFDE6104`
+5. `20261211000000_enterprise_onboarding_activities_and_notifications.sql` — `590BBAD7A2A3D09DB62C7A45049BBD6BE0712FFA7BEEDF81CF2F2A750A9116CB`
+6. `20261212000000_onboarding_and_student_search_indexes.sql` — `F0833518F635A5FF39E82B61C3C43236AE07BA97BA5118DD093B664A958EB5FD`
+
+- **14-Step Production Execution & Rollback Plan**: (1) Approved maintenance window -> (2) Pause concurrent writes -> (3) Fresh `pg_dump -Fc` + SHA-256 + isolated restore -> (4) Verify Storage binary sync -> (5) Capture final pre-migration baseline -> (6) Apply 6 migrations in dependency order -> (7) Verify schema & `schema_migrations` -> (8) Reconcile counts & financial totals (`0` drift) -> (9) Merge `release/enterprise-onboarding-20261211` to `main` -> (10) Deploy Production on Vercel -> (11) Smoke tests -> (12) RBAC & data integrity checks -> (13) Monitor logs/latency -> (14) Reopen operations (keep cron & historical backfill disabled until separately approved).
+- **Stop Conditions**: Any migration error, orphan/financial mismatch, or failed auth/RBAC smoke check halts rollout; rollback Vercel via instant rollback / `git revert` and restore DB from verified `pg_dump` if required.
+- **Final Recommendation**: **CONDITIONAL GO FOR CONTROLLED PRODUCTION RELEASE** — awaiting Docker Desktop startup for the maintenance-window `pg_dump`, stakeholder acceptance of cross-region `iad1` p95 latency (`sidebarSummary` `1,865 ms`, `studentSearch` `1,172 ms`), and explicit production execution approval.
