@@ -192,6 +192,14 @@ describe('Assigned Consultant Dropdown & Persistence', () => {
         institute_id: 'inst-a',
       }),
       makeUser({
+        id: 'c-unrestricted',
+        email: 'unrestricted@inst.edu',
+        full_name: 'Unrestricted Consultant',
+        role: 'consultant',
+        tenant_id: 'default',
+        institute_id: undefined,
+      }),
+      makeUser({
         id: 'c-super',
         email: 'super@inst.edu',
         full_name: 'Tenant Super Admin',
@@ -209,7 +217,8 @@ describe('Assigned Consultant Dropdown & Persistence', () => {
 
     const ids = result.map((r) => r.id);
     expect(ids).toContain('c-inst-a-fico');
-    expect(ids).toContain('c-super');
+    expect(ids).toContain('c-unrestricted');
+    expect(ids).not.toContain('c-super');
     expect(ids).not.toContain('c-inst-a-mm');
     expect(ids).not.toContain('c-inst-b');
     expect(ids).not.toContain('c-other-tenant');

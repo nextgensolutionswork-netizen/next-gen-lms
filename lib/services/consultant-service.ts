@@ -28,8 +28,6 @@ const CONSULTANT_ELIGIBLE_ROLES: UserRole[] = [
   'consultant',
   'trainer',
   'placement_coordinator',
-  'admin',
-  'super_admin',
 ];
 
 const DEMO_CONSULTANT_IDS = new Set([
@@ -148,7 +146,7 @@ export function isConsultantInInstituteScope(
   );
 
   if (userInstitutes.size === 0) {
-    return false;
+    return true;
   }
 
   return userInstitutes.has(targetInstituteId);
