@@ -325,6 +325,7 @@ export function EnterpriseOnboardingWorkspace() {
     setError(null);
     try {
       const qs = new URLSearchParams();
+      qs.set('view', view);
       qs.set('renewalFilter', activeRenewalFilter);
       qs.set('registerPage', String(registerPagination.page));
       qs.set('registerPageSize', String(registerPagination.pageSize));
@@ -394,6 +395,7 @@ export function EnterpriseOnboardingWorkspace() {
     perfEmployee,
     perfDateFrom,
     perfDateTo,
+    view,
   ]);
 
   React.useEffect(() => {
