@@ -298,6 +298,7 @@ export function getAllPaymentDues(
       faStatusNorm === 'paid' ||
       faStatusNorm === 'settled' ||
       faStatusNorm === 'written off' ||
+      fa.hard_balance_status === 'Closed' ||
       fa.discontinuation_record
     ) {
       continue;
@@ -479,6 +480,7 @@ export function getAllPaymentDues(
       faStatusNorm === 'paid' ||
       faStatusNorm === 'settled' ||
       faStatusNorm === 'written off' ||
+      fa.hard_balance_status === 'Closed' ||
       fa.discontinuation_record
     ) {
       continue;

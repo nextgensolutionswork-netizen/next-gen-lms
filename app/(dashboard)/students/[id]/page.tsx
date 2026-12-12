@@ -166,6 +166,18 @@ export default function StudentDetailsPage() {
   const [editDiscountReason, setEditDiscountReason] = React.useState('');
   const [editDiscountError, setEditDiscountError] = React.useState<string | null>(null);
   const [editDiscountSaving, setEditDiscountSaving] = React.useState(false);
+  // Hard Balance & Revise Due Date modal state
+  const [isReviseDueModalOpen, setIsReviseDueModalOpen] = React.useState(false);
+  const [reviseDueDate, setReviseDueDate] = React.useState('');
+  const [reviseReason, setReviseReason] = React.useState('');
+  const [isRejoinModalOpen, setIsRejoinModalOpen] = React.useState(false);
+  const [rejoinDate, setRejoinDate] = React.useState('');
+  const [rejoinNotes, setRejoinNotes] = React.useState('');
+  const [isCloseHbModalOpen, setIsCloseHbModalOpen] = React.useState(false);
+  const [closeHbReason, setCloseHbReason] = React.useState('');
+  const [hbActionLoading, setHbActionLoading] = React.useState(false);
+  const [hbActionError, setHbActionError] = React.useState<string | null>(null);
+  const [hbActionMsg, setHbActionMsg] = React.useState<string | null>(null);
   const authorizedBankAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
   const [payBankProfileId, setPayBankProfileId] = React.useState('');
   const [payBankName, setPayBankName] = React.useState('');
@@ -353,6 +365,12 @@ export default function StudentDetailsPage() {
     role === 'admin' ||
     role === 'super_admin' ||
     role === 'counsellor';
+  const canManageHardBalance =
+    role === 'super_admin' ||
+    role === 'admin' ||
+    role === 'counsellor' ||
+    role === 'counsellor_lead';
+  const canReviseDueDate = canManageHardBalance || role === 'accountant';
   const canTransferBatch =
     role === 'admin' ||
     role === 'super_admin' ||
@@ -1067,7 +1085,23 @@ export default function StudentDetailsPage() {
                   );
                 })()}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {feeAccount?.hard_balance_status && (
+                  <Badge
+                    variant={
+                      feeAccount.hard_balance_status === 'Closed'
+                        ? 'secondary'
+                        : feeAccount.hard_balance_status === 'Wants to Rejoin'
+                          ? 'outline'
+                          : 'warning'
+                    }
+                    className="text-[11px]"
+                  >
+                    {feeAccount.hard_balance_status === 'Wants to Rejoin' && feeAccount.rejoin_reminder_date
+                      ? `Wants to Rejoin (${formatDate(feeAccount.rejoin_reminder_date)})`
+                      : `Hard Balance: ${feeAccount.hard_balance_status}`}
+                  </Badge>
+                )}
                 <Button
                   type="button"
                   variant="sap"
@@ -1078,6 +1112,61 @@ export default function StudentDetailsPage() {
                   <CreditCard className="h-3.5 w-3.5" />
                   <span>Record Fee Payment</span>
                 </Button>
+                {canReviseDueDate &&
+                  authoritativeFinancials.outstandingDue > 0 &&
+                  feeAccount?.hard_balance_status !== 'Closed' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setHbActionError(null);
+                        setReviseDueDate(
+                          String(feeAccount?.next_due_date || feeAccount?.due_date || '').slice(0, 10) ||
+                            new Date().toISOString().slice(0, 10)
+                        );
+                        setReviseReason('');
+                        setIsReviseDueModalOpen(true);
+                      }}
+                      className="text-xs flex items-center gap-1.5"
+                    >
+                      <Calendar className="h-3.5 w-3.5" />
+                      <span>Revise Due Date</span>
+                    </Button>
+                  )}
+                {canManageHardBalance &&
+                  feeAccount?.hard_balance_status &&
+                  feeAccount.hard_balance_status !== 'Closed' && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setHbActionError(null);
+                          setRejoinDate(feeAccount?.rejoin_reminder_date || new Date().toISOString().slice(0, 10));
+                          setRejoinNotes('');
+                          setIsRejoinModalOpen(true);
+                        }}
+                        className="text-xs"
+                      >
+                        Set Rejoin Date
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setHbActionError(null);
+                          setCloseHbReason('');
+                          setIsCloseHbModalOpen(true);
+                        }}
+                        className="text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
+                      >
+                        Close Hard Balance
+                      </Button>
+                    </>
+                  )}
                 {role === 'super_admin' && (admission?.id || student.admission_id || student.admission_number) && (
                   <Button
                     type="button"
@@ -3153,6 +3242,210 @@ export default function StudentDetailsPage() {
               disabled={payLoading || payProofUploading || (!payProofUrl && payMode !== 'Cash')}
             >
               {payLoading ? 'Submitting...' : role === 'counsellor' ? 'Submit Payment for Approval' : 'Record Payment'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Revise Due Date (Moves Student to Hard Balance & Notifies Onboarding Team) */}
+      <Modal
+        isOpen={isReviseDueModalOpen}
+        onClose={() => setIsReviseDueModalOpen(false)}
+        title="Revise Fee Due Date"
+        description="Revising the due date moves this student to Hard Balance and notifies the Onboarding Team."
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!reviseDueDate) {
+              setHbActionError('Please select a revised due date.');
+              return;
+            }
+            setHbActionLoading(true);
+            setHbActionError(null);
+            try {
+              const res = await fetch('/api/fees/hard-balance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'revise_due_date',
+                  student_id: student.id,
+                  fee_account_id: feeAccount?.id,
+                  new_due_date: reviseDueDate,
+                  reason: reviseReason,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to revise due date.');
+              }
+              setIsReviseDueModalOpen(false);
+              setHbActionMsg('Due date revised. Student moved to Hard Balance and Onboarding Team notified.');
+              await reloadData();
+            } catch (err: any) {
+              setHbActionError(err?.message || 'Failed to revise due date.');
+            } finally {
+              setHbActionLoading(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {hbActionError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
+          )}
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">New Due Date *</label>
+            <Input type="date" value={reviseDueDate} onChange={(e) => setReviseDueDate(e.target.value)} required />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Reason (Optional)</label>
+            <Input
+              type="text"
+              value={reviseReason}
+              onChange={(e) => setReviseReason(e.target.value)}
+              placeholder="e.g. Student requested extension due to personal reasons"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsReviseDueModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="sap" size="sm" disabled={hbActionLoading}>
+              {hbActionLoading ? 'Saving...' : 'Save & Move to Hard Balance'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Set Rejoining Date (Wants to Rejoin) */}
+      <Modal
+        isOpen={isRejoinModalOpen}
+        onClose={() => setIsRejoinModalOpen(false)}
+        title="Set Rejoining Date"
+        description="Marks this Hard Balance student as Wants to Rejoin with a reminder date."
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!rejoinDate) {
+              setHbActionError('Please select a rejoining date.');
+              return;
+            }
+            setHbActionLoading(true);
+            setHbActionError(null);
+            try {
+              const res = await fetch('/api/fees/hard-balance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'set_rejoin_date',
+                  student_id: student.id,
+                  fee_account_id: feeAccount?.id,
+                  rejoin_date: rejoinDate,
+                  notes: rejoinNotes,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to save rejoining date.');
+              }
+              setIsRejoinModalOpen(false);
+              setHbActionMsg('Rejoining date saved. Student updated to Wants to Rejoin.');
+              await reloadData();
+            } catch (err: any) {
+              setHbActionError(err?.message || 'Failed to save rejoining date.');
+            } finally {
+              setHbActionLoading(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {hbActionError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
+          )}
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Rejoining Reminder Date *</label>
+            <Input type="date" value={rejoinDate} onChange={(e) => setRejoinDate(e.target.value)} required />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Notes (Optional)</label>
+            <Input
+              type="text"
+              value={rejoinNotes}
+              onChange={(e) => setRejoinNotes(e.target.value)}
+              placeholder="e.g. Will rejoin next month batch"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsRejoinModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="sap" size="sm" disabled={hbActionLoading}>
+              {hbActionLoading ? 'Saving...' : 'Save Rejoining Date'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Close Hard Balance */}
+      <Modal
+        isOpen={isCloseHbModalOpen}
+        onClose={() => setIsCloseHbModalOpen(false)}
+        title="Mark Hard Balance - Closed"
+        description="Closes this Hard Balance case if the student does not want to rejoin. Historical fee amounts are preserved."
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setHbActionLoading(true);
+            setHbActionError(null);
+            try {
+              const res = await fetch('/api/fees/hard-balance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'close_hard_balance',
+                  student_id: student.id,
+                  fee_account_id: feeAccount?.id,
+                  reason: closeHbReason,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to close Hard Balance case.');
+              }
+              setIsCloseHbModalOpen(false);
+              setHbActionMsg('Student marked as Hard Balance - Closed.');
+              await reloadData();
+            } catch (err: any) {
+              setHbActionError(err?.message || 'Failed to close Hard Balance case.');
+            } finally {
+              setHbActionLoading(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {hbActionError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
+          )}
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Closure Reason (Optional)</label>
+            <Input
+              type="text"
+              value={closeHbReason}
+              onChange={(e) => setCloseHbReason(e.target.value)}
+              placeholder="e.g. Student confirmed they do not want to rejoin"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsCloseHbModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" size="sm" disabled={hbActionLoading}>
+              {hbActionLoading ? 'Closing...' : 'Confirm Hard Balance - Closed'}
             </Button>
           </div>
         </form>

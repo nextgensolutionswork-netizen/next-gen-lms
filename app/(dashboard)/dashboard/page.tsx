@@ -38,9 +38,16 @@ import {
   formatDisplayDateRange,
 } from '@/lib/utils/dashboard-metrics';
 import { CustomDateRangePicker } from '@/components/ui/custom-date-range-picker';
+import {
+  DashboardEnhancementsSection,
+  useDashboardEnhancements,
+} from '@/components/dashboard/dashboard-enhancements-section';
+import { CourseReconciliationChart } from '@/components/dashboard/course-reconciliation-chart';
 
 export default function DashboardPage() {
   const { role, user } = useAuth();
+  const isSalesRole = role === 'counsellor' || role === 'counsellor_lead';
+  const enhancementsState = useDashboardEnhancements(user?.id);
   const [filterPeriod, setFilterPeriod] = React.useState<DashboardPeriod>('month');
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isCustomPickerOpen, setIsCustomPickerOpen] = React.useState<boolean>(false);
@@ -228,18 +235,11 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Top Header & Filter Controls */}
-      <div className="flex max-w-full flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Enterprise Institute Executive Dashboard
-          </h1>
-        </div>
-
-        {/* Global Filter Bar */}
-        <div className="flex max-w-full flex-wrap items-center gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-xs text-xs">
-          <div className="flex items-center space-x-1 pl-1 text-slate-500 font-medium">
+    <div className="space-y-5">
+      {/* Global Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center space-x-1 text-slate-500 font-medium">
             <Filter className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Period:</span>
           </div>
@@ -308,10 +308,10 @@ export default function DashboardPage() {
               </button>
             </div>
           )}
+        </div>
 
-          <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
-
-          <div className="flex flex-wrap items-center gap-1 max-w-full">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">Course:</span>
             <select
               value={filterCourse}
@@ -328,7 +328,6 @@ export default function DashboardPage() {
             </select>
           </div>
 
-          <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
           <InstituteFilterDropdown value={filterInstitute} onChange={setFilterInstitute} />
           <Button
             type="button"
@@ -406,59 +405,51 @@ export default function DashboardPage() {
         </div>
       ) : (
       <>
-      {/* KPI Metric Cards (6 Cards: 3x2 Desktop, 2x3 Tablet, 1x6 Mobile) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* Card 1: This Month's Collections */}
-        <Card className="border-l-4 border-l-[#0A6ED1] h-full shadow-xs">
-          <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{collectionsPeriodTitle}</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{formatINR(periodCollections)}</h3>
-                <div className="flex items-center space-x-1 mt-1 text-emerald-600 text-xs font-semibold">
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                  <span>
-                    {filterPeriod === 'today'
-                      ? `${periodApprovedTransactionCount} successful transactions today`
-                      : filterPeriod === 'week'
-                      ? `${periodApprovedTransactionCount} successful transactions this week`
-                      : filterPeriod === 'month'
-                      ? `${periodApprovedTransactionCount} successful transactions this month`
-                      : filterPeriod === 'custom'
-                      ? `${periodApprovedTransactionCount} successful transactions in selected range`
-                      : `${periodApprovedTransactionCount} total successful transactions`}
-                  </span>
+      <DashboardEnhancementsSection
+        state={enhancementsState}
+        isSalesRole={isSalesRole}
+        part="top"
+        paymentApprovalSlot={
+          <Card className="border-l-4 border-l-teal-500 h-full shadow-xs">
+            <CardContent className="p-4 flex flex-col justify-between h-full">
+              <div className="flex items-start justify-between">
+                <div className="space-y-1 flex-1 min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Payment Approval Status
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Approved</p>
+                      <h3 className="text-base font-bold text-emerald-700 truncate">
+                        {formatINR(paymentApprovalMetrics.approvedAmount)}
+                      </h3>
+                      <p className="text-[11px] text-emerald-600 font-medium">
+                        {paymentApprovalMetrics.approvedCount} verified
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">Pending</p>
+                      <h3 className="text-base font-bold text-amber-600 truncate">
+                        {formatINR(paymentApprovalMetrics.pendingAmount)}
+                      </h3>
+                      <p className="text-[11px] text-amber-600 font-medium">
+                        {paymentApprovalMetrics.pendingCount} awaiting
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="h-10 w-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 ml-2">
+                  <CheckCircle className="h-5 w-5" />
                 </div>
               </div>
-              <div className="h-12 w-12 rounded-xl bg-blue-50 text-[#0A6ED1] flex items-center justify-center shrink-0">
-                <IndianRupee className="h-6 w-6" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        }
+      />
 
-        {/* Card 2: Total Outstanding Fees */}
-        <Card className="border-l-4 border-l-amber-500 h-full shadow-xs">
-          <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Total Outstanding Fees
-                </p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">
-                  {formatINR(filterPeriod === 'all' ? totalOutstanding : pendingAmountInPeriod)}
-                </h3>
-                <p className="text-xs text-amber-600 font-medium mt-1">
-                  Current balance across {pendingAccountsCount} {pendingAccountsCount === 1 ? 'account' : 'accounts'} (pending txns excluded)
-                </p>
-              </div>
-              <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <CreditCard className="h-6 w-6" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
+      {/* Extra Executive KPI Cards (Admin / Accounts only) */}
+      {!isSalesRole && (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 3: Institute-Wise Performance */}
         <Card className="border-l-4 border-l-emerald-500 h-full shadow-xs">
           <CardContent className="p-4 flex flex-col justify-between h-full">
@@ -540,42 +531,6 @@ export default function DashboardPage() {
           </Card>
         </Link>
 
-        {/* Card 5: Payment Approval Status (NEW) */}
-        <Card className="border-l-4 border-l-teal-500 h-full shadow-xs">
-          <CardContent className="p-4 flex flex-col justify-between h-full">
-            <div className="flex items-start justify-between">
-              <div className="space-y-1.5 flex-1 min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Payment Approval Status
-                </p>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div>
-                    <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Approved</p>
-                    <h3 className="text-lg sm:text-xl font-bold text-emerald-700 truncate">
-                      {formatINR(paymentApprovalMetrics.approvedAmount)}
-                    </h3>
-                    <p className="text-[11px] text-emerald-600 font-medium">
-                      {paymentApprovalMetrics.approvedCount} verified
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Pending</p>
-                    <h3 className="text-lg sm:text-xl font-bold text-amber-600 truncate">
-                      {formatINR(paymentApprovalMetrics.pendingAmount)}
-                    </h3>
-                    <p className="text-[11px] text-amber-600 font-medium">
-                      {paymentApprovalMetrics.pendingCount} awaiting
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="h-12 w-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0 ml-2">
-                <CheckCircle className="h-6 w-6" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
         {/* Card 6: Student Enrollment */}
         <Card className="border-l-4 border-l-violet-500 h-full shadow-xs">
           <CardContent className="p-4 flex flex-col justify-between h-full">
@@ -621,28 +576,10 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Course reconciliation ({periodLabel})</CardTitle>
-          <p className="text-xs text-slate-500">Collections and transactions use the selected period. Students are the current enrolled roster, not unique payers. All course rows, including unassigned records, sum to All Courses.</p>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead><tr><th className="py-2">Course</th><th>Collections</th><th>Transactions</th><th>Enrolled students</th></tr></thead>
-            <tbody>{courseBreakdown.map((row) => <tr key={row.id} className="border-t border-slate-100">
-              <td className="py-2"><button className="text-blue-700 hover:underline" onClick={() => setFilterCourse(row.id)}>{row.name}</button></td>
-              <td>{formatINR(row.amount)}</td><td>{row.transactions}</td><td>{row.students}</td>
-            </tr>)}</tbody>
-            <tfoot><tr className="border-t font-semibold"><td className="py-2">All Courses</td>
-              <td>{formatINR(courseBreakdown.reduce((sum, row) => sum + row.amount, 0))}</td>
-              <td>{courseBreakdown.reduce((sum, row) => sum + row.transactions, 0)}</td>
-              <td>{courseBreakdown.reduce((sum, row) => sum + row.students, 0)}</td>
-            </tr></tfoot>
-          </table>
-        </CardContent>
-      </Card>
-
+      {!isSalesRole && (
+      <>
       {/* Operational Highlights Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center space-x-3">
@@ -1015,6 +952,32 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+      </>
+      )}
+
+      {/* Modular Operational & Sales Dashboard Enhancements */}
+      <DashboardEnhancementsSection
+        state={enhancementsState}
+        isSalesRole={isSalesRole}
+        part="bottom"
+        courseReconciliationSlot={
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Course reconciliation ({periodLabel})</CardTitle>
+              <p className="text-xs text-slate-500">
+                {isSalesRole ? 'Enrolled student count per course' : 'Course-wise collections and enrolled roster'}
+              </p>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <CourseReconciliationChart
+                rows={courseBreakdown}
+                isSalesRole={isSalesRole}
+                onSelectCourse={setFilterCourse}
+              />
+            </CardContent>
+          </Card>
+        }
+      />
       </>
       )}
 

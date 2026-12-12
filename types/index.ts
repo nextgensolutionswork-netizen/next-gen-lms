@@ -576,6 +576,13 @@ export interface StudentFeeAccount {
   status: FeeStatus;
   next_due_date?: string | null;
   due_date?: string | null;
+  hard_balance_status?: 'Active' | 'Wants to Rejoin' | 'Closed';
+  hard_balance_entered_at?: string;
+  hard_balance_reason?: string;
+  rejoin_reminder_date?: string;
+  hard_balance_closed_at?: string;
+  hard_balance_closed_reason?: string;
+  due_date_revised_count?: number;
   discontinuation_record?: FeeDiscontinuationRecord;
   created_at: string;
   updated_at: string;
