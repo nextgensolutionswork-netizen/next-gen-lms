@@ -283,3 +283,51 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 2. **Migration Execution Order (Requires Explicit Approval)**: (1) `20261207_expenses_enterprise_remediation.sql`, (2) `20261208_payment_rejection_resubmission.sql`, (3) `20261208180000_sap_server_master_revised_config.sql`, (4) `20261208200000_user_multi_course_scope_mapping.sql`, (5) `20261211000000_enterprise_onboarding_activities_and_notifications.sql`.
 3. **Stop Conditions**: Any migration error, financial total mismatch, or failed health/auth check halts deployment immediately; rollback app via Vercel instant rollback / `git revert` and restore DB from verified `pg_dump` only if required.
 4. **Final GO / NO-GO Recommendation**: **GO FOR CONTROLLED PRODUCTION RELEASE** (subject to explicit stakeholder approval to execute the 5 pending production migrations, merge `feat/onboarding-admissions-register-sap-allocation` -> `release/enterprise-onboarding-20261211` -> `main`, and deploy to Production).
+
+---
+
+## 14. Final Release Closure — Performance, Integration & Production Readiness (`62f244a`)
+
+### 14.1 Integration, Backup & Preview Deployment Verification
+- **Backup Checkpoint Created**: `backup/before-final-performance-optimization-20261212` (all 12 stashes, existing backup branches, and verified production backup `E:\LMS-Database-Backups\2026-12-11\prod_tgohtdzwehhjfahtgovq_20261211.dump` SHA-256 `84DE568CDC1318D49440CD7E474FC79BAE6F7B47BAE2E3C78F9511CF99932286` preserved).
+- **Release Branch Integration**: Merged `feat/onboarding-admissions-register-sap-allocation` (`ba5d4a6`) into `release/enterprise-onboarding-20261211` (`62f244a`). `origin/main` has `0` newer commits ahead.
+- **Legacy UI Removal Verified**: Deployed `c19b17d` (`dpl_GZn9hprshtMN4qxTrW2fbka4Utuq`, `https://next-gen-fw1oe8eg2-nextgensolutionswork-3370.vercel.app`) and confirmed `legacyRemoved: true` (`Assigned Onboarding Cases` and `Specialist View` absent; screenshot `legacy-removed-onboarding.png` captured).
+- **Latest Optimized Preview Deployment**: `dpl_4movdzNWjbGExRi9JSipNrg4EFg9` (`https://next-gen-6d7z9l9bl-nextgensolutionswork-3370.vercel.app`, commit `ba5d4a6`, Staging DB `mzkrvvnmmjcjygwllabn`, `individualPageOk: true`).
+
+### 14.2 Confirmed Performance Root Causes & Before/After Benchmarks (30 Warm Requests + Cold Start)
+- **Confirmed Root Causes**:
+  1. `GET /api/onboarding/enterprise` (including `summaryOnly=1`) previously ran `paymentTransaction(..., true)` (6 Supabase queries + full `fee_workflow_state` JSON merge) followed sequentially by `hydrateAuthoritativeSapAndOnboarding()` (7 more queries) and unconditionally computed all views.
+  2. `GET /api/students?lean=true` previously ran `paymentTransaction()` and filtered in JS instead of using PostgreSQL `ILIKE` + `LIMIT/OFFSET`.
+  3. Cross-region RTT (`India test client -> Vercel iad1 -> Staging Supabase ap-south-1`) adds a physical network floor of ~`480–700 ms` per request even when PostgreSQL `EXPLAIN ANALYZE` execution is `0.148 ms`.
+- **Optimizations Applied (`0ae2d9a`, `ba5d4a6`)**:
+  - `summaryOnly=1` fast path with 10s scoped cache, in-flight deduplication, and 1 parallel query of minimal `onboarding_cases` + `sap_server_allocations` columns.
+  - Direct live-Supabase fast path in `GET /api/onboarding/enterprise` bypassing `paymentTransaction()`, scoping queries to the active `view`, and running DB-level counts/pagination (`queryEvidence`).
+  - Direct PostgreSQL `students` search/pagination path in `GET /api/students` (`lean=true`).
+  - Additive index migration `supabase/migrations/20261212000000_onboarding_and_student_search_indexes.sql` applied & rehearsed in Staging (`mzkrvvnmmjcjygwllabn`), `EXPLAIN ANALYZE` execution time `0.148 ms`.
+
+| Operation | Before (`c19b17d`) Cold / Warm p50 / Warm p95 | After (`0ae2d9a` / `ba5d4a6`) Cold / Warm p50 / Warm p95 | Target (Warm p95) | Status |
+|---|---:|---:|---:|---|
+| `sidebarSummary` (`summaryOnly=1`) | `2531` / `2009` / `22671` ms | `681` / `527` / `1865` ms | `1000` ms | **91.8% p95 reduction** (Cross-region RTT floor; stakeholder acceptance requested) |
+| `onboardingDashboard` | `1595` / `1769` / `2233` ms | `1254` / `874` / `1460` ms | `2000` ms | **PASS** |
+| `admissionsRegister` | `2330` / `1677` / `2027` ms | `1170` / `1011` / `1630` ms | `2000` ms | **PASS** |
+| `studentRegister` | `1351` / `1833` / `3157` ms | `1031` / `1014` / `1425` ms | `2000` ms | **PASS** |
+| `studentSearch` (`lean=true`) | `1295` / `1450` / `2099` ms | `769` / `793` / `1172` ms | `500` ms | **44.2% p95 reduction** (DB `0.148 ms`; cross-region `iad1 <-> ap-south-1` RTT; stakeholder acceptance requested) |
+| `activityTracker` | `22190` / `2101` / `2775` ms | `21008` / `1156` / `1422` ms | — | **48.8% p95 reduction** |
+| `individualOnboarding` | `1587` / `1891` / `2915` ms | `1009` / `1176` / `1719` ms | — | **41.0% p95 reduction** |
+| `sapAllocations` | `1098` / `822` / `1165` ms | `771` / `792` / `1136` ms | — | **PASS** |
+| `employeePerformance` | `1592` / `2083` / `22431` ms | `1171` / `1165` / `1520` ms | `2000` ms | **PASS (93.2% p95 reduction)** |
+| `historicalReconciliation` | `1992` / `2036` / `2454` ms | `1394` / `1187` / `1528` ms | — | **37.7% p95 reduction** |
+
+### 14.3 Pending Production Migrations (6 Total, All Rehearsed in Staging)
+1. `20261207_expenses_enterprise_remediation.sql`
+2. `20261208_payment_rejection_resubmission.sql`
+3. `20261208180000_sap_server_master_revised_config.sql`
+4. `20261208200000_user_multi_course_scope_mapping.sql`
+5. `20261211000000_enterprise_onboarding_activities_and_notifications.sql`
+6. `20261212000000_onboarding_and_student_search_indexes.sql` (additive `CREATE INDEX IF NOT EXISTS` only)
+
+### 14.4 Final Recommendation
+- **CONDITIONAL GO FOR CONTROLLED PRODUCTION RELEASE**: All functional, security, 9-role RBAC, 6-gap, scheduler (`CRON_SECRET` `401/401/200`), and automated regression gates pass. Production release is held at the final stakeholder approval gate for:
+  1. Acceptance of the cross-region (`iad1 <-> ap-south-1/ap-southeast-2`) warm p95 latency on `sidebarSummary` (`1,865 ms` vs `1,000 ms` target) and `studentSearch` (`1,172 ms` vs `500 ms` target; `0.148 ms` DB execution) — or co-locating Vercel Functions region closer to Supabase.
+  2. Fresh pre-migration `pg_dump -Fc` + supplementary Storage bucket backup (`353` objects across `8` buckets).
+  3. Explicit authorization to apply the 6 rehearsed migrations, merge `release/enterprise-onboarding-20261211` to `main`, and deploy to Production.
