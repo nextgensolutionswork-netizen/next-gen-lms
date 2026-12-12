@@ -52,6 +52,7 @@ export function MockInterviewSlotsCard({
   const [bookModuleId, setBookModuleId] = React.useState('');
   const [bookCustomTopic, setBookCustomTopic] = React.useState('');
   const [bookingBusy, setBookingBusy] = React.useState(false);
+  const [bookError, setBookError] = React.useState<string | null>(null);
 
   // Consultant Publish Slot modal
   const [createModalOpen, setCreateModalOpen] = React.useState(false);
@@ -62,6 +63,7 @@ export function MockInterviewSlotsCard({
   const [createCustomTopic, setCreateCustomTopic] = React.useState('');
   const [createNotes, setCreateNotes] = React.useState('');
   const [creatingBusy, setCreatingBusy] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
 
   const fetchSlotsPayload = React.useCallback(async () => {
     const params = new URLSearchParams();
@@ -121,6 +123,7 @@ export function MockInterviewSlotsCard({
 
   const openBookModal = () => {
     setFeedback(null);
+    setBookError(null);
     const firstAvail = availableSlots[0];
     setSelectedSlotId(firstAvail?.id || '');
     setBookModuleId(firstAvail?.module_id || '');
@@ -144,11 +147,12 @@ export function MockInterviewSlotsCard({
     const selectedMod = modules.find((m) => m.id === bookModuleId);
     const resolvedTopic = bookCustomTopic.trim() || selectedMod?.title || '';
     if (!resolvedTopic) {
-      setFeedback({ type: 'error', text: 'Please select a module or enter a Mock Topic.' });
+      setBookError('Please select a module or enter a Mock Topic.');
       return;
     }
 
     setBookingBusy(true);
+    setBookError(null);
     setFeedback(null);
     try {
       const res = await fetch(`/api/academics/mock-interview-slots/${encodeURIComponent(selectedSlotId)}`, {
@@ -169,7 +173,7 @@ export function MockInterviewSlotsCard({
       setFeedback({ type: 'success', text: `Mock interview slot booked for "${resolvedTopic}".` });
       await loadSlots();
     } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'Unable to book slot.' });
+      setBookError(err?.message || 'Unable to book slot.');
     } finally {
       setBookingBusy(false);
     }
@@ -202,11 +206,12 @@ export function MockInterviewSlotsCard({
     const effectiveTopic = createCustomTopic.trim() || selectedMod?.title || '';
 
     if (!slotDate || !effectiveTime || !effectiveTopic) {
-      setFeedback({ type: 'error', text: 'Slot date, timing, and Mock Topic are required.' });
+      setCreateError('Slot date, timing, and Mock Topic are required.');
       return;
     }
 
     setCreatingBusy(true);
+    setCreateError(null);
     setFeedback(null);
     try {
       const res = await fetch('/api/academics/mock-interview-slots', {
@@ -232,7 +237,7 @@ export function MockInterviewSlotsCard({
       setFeedback({ type: 'success', text: `Published slot on ${formatDate(slotDate)} (${effectiveTime}) for "${effectiveTopic}".` });
       await loadSlots();
     } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'Unable to publish slot.' });
+      setCreateError(err?.message || 'Unable to publish slot.');
     } finally {
       setCreatingBusy(false);
     }
@@ -302,6 +307,7 @@ export function MockInterviewSlotsCard({
             size="sm"
             onClick={() => {
               setFeedback(null);
+              setCreateError(null);
               setCreateModalOpen(true);
             }}
             className="text-xs flex items-center gap-1.5"
@@ -445,6 +451,11 @@ export function MockInterviewSlotsCard({
         title="Book Mock Interview Slot"
       >
         <form onSubmit={handleBookSlot} className="space-y-4 text-xs">
+          {bookError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              {bookError}
+            </div>
+          )}
           {availableSlots.length === 0 ? (
             <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
               No available mock interview slots have been published by your consultant yet. Please check back shortly.
@@ -521,6 +532,11 @@ export function MockInterviewSlotsCard({
         title="Publish Mock Interview Slot"
       >
         <form onSubmit={handleCreateSlot} className="space-y-4 text-xs">
+          {createError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              {createError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Slot Date *"

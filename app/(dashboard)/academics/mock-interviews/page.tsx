@@ -111,7 +111,11 @@ export default function ModuleMockInterviewsPage() {
       }
       setCourses(loadedCourses);
       setBatches(loadedBatches);
-      setAllModules([...(store.modules || [])]);
+      setAllModules(
+        Array.isArray(intRes?.modules) && intRes.modules.length > 0
+          ? intRes.modules
+          : [...(store.modules || [])]
+      );
       setAllStudents(loadedStudents);
     } catch (err) {
       console.error('Failed to load mock interviews:', err);
@@ -131,7 +135,11 @@ export default function ModuleMockInterviewsPage() {
         }
         setCourses(loadedCourses);
         setBatches(loadedBatches);
-        setAllModules([...(store.modules || [])]);
+        setAllModules(
+          Array.isArray(intRes?.modules) && intRes.modules.length > 0
+            ? intRes.modules
+            : [...(store.modules || [])]
+        );
         setAllStudents(loadedStudents);
       })
       .catch((err) => {
@@ -298,6 +306,7 @@ export default function ModuleMockInterviewsPage() {
       const res = await fetch('/api/academics/mock-interviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           student_id: evalTarget.student.id,
           course_id: evalTarget.student.course_id || selectedCourseId,
@@ -693,14 +702,17 @@ export default function ModuleMockInterviewsPage() {
                   required
                 >
                   <option value="">Select a module...</option>
-                  {allModules
-                    .filter((m) => matchesCourseId(m.course_id, evalTarget.student.course_id))
-                    .sort((a, b) => (a.order_index || 0) - (b.order_index || 0))
-                    .map((m) => (
+                  {(() => {
+                    const matched = allModules
+                      .filter((m) => matchesCourseId(m.course_id, evalTarget.student.course_id))
+                      .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+                    const list = matched.length > 0 ? matched : [...allModules].sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+                    return list.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.order_index}. {m.title}
                       </option>
-                    ))}
+                    ));
+                  })()}
                 </select>
               </div>
               <div className="text-slate-500">

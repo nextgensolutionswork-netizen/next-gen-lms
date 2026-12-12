@@ -228,11 +228,22 @@ export async function POST(request: NextRequest) {
         updated_at: now,
       };
 
-      const { data: inserted, error: insertError } = await supabase
+      let { data: inserted, error: insertError } = await supabase
         .from('courses')
         .insert(insertPayload)
         .select('*')
         .single();
+
+      if (insertError && insertError.message?.toLowerCase().includes('syllabus_url')) {
+        const { syllabus_url: _omit, ...fallbackPayload } = insertPayload;
+        const retry = await supabase
+          .from('courses')
+          .insert(fallbackPayload)
+          .select('*')
+          .single();
+        inserted = retry.data;
+        insertError = retry.error;
+      }
 
       if (insertError) {
         console.error('Course creation insert failed:', insertError);

@@ -301,7 +301,23 @@ export default function CoursesPage() {
   // Create Course Handler
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!courseName.trim() || !courseCode.trim() || !canCreateCourse || isSubmittingCourse) return;
+    if (isSubmittingCourse) return;
+    if (!canCreateCourse) {
+      setCourseFormError('Only Administrators can create courses.');
+      return;
+    }
+    if (!courseName.trim() || !courseCode.trim()) {
+      setCourseFormError('Course Name and Course Code are required.');
+      return;
+    }
+    if (!Number.isFinite(durationWeeks) || durationWeeks <= 0) {
+      setCourseFormError('Duration (Weeks) must be greater than 0.');
+      return;
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      setCourseFormError('Course Price must be 0 or greater.');
+      return;
+    }
     setIsSubmittingCourse(true);
     setCourseFormError(null);
     try {
@@ -1159,15 +1175,17 @@ export default function CoursesPage() {
             <Input
               label="Duration (Weeks) *"
               type="number"
-              value={durationWeeks}
-              onChange={(e) => setDurationWeeks(Number(e.target.value))}
+              min={1}
+              value={Number.isFinite(durationWeeks) ? durationWeeks : ''}
+              onChange={(e) => setDurationWeeks(e.target.value === '' ? 0 : Number(e.target.value))}
               required
             />
             <Input
               label="Course Price (₹) *"
               type="number"
-              value={price}
-              onChange={(e) => setPrice(Number(e.target.value))}
+              min={0}
+              value={Number.isFinite(price) ? price : ''}
+              onChange={(e) => setPrice(e.target.value === '' ? 0 : Number(e.target.value))}
               required
             />
           </div>

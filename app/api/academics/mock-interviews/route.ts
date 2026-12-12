@@ -4,6 +4,8 @@ import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { canAccessCourse, filterByCourseScope } from '@/lib/auth/rbac';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   listModuleMockInterviews,
   recordModuleMockInterview,
@@ -101,9 +103,25 @@ export async function GET(req: NextRequest) {
       interviews = stripInternalNotesForStudent(interviews);
     }
 
+    let modules = store.modules || [];
+    if (isLiveSupabaseEnabled()) {
+      try {
+        const db = createAdminClient();
+        const { data: dbModules, error: modErr } = await db
+          .from('course_modules')
+          .select('*')
+          .order('order_index', { ascending: true });
+        if (!modErr && Array.isArray(dbModules) && dbModules.length > 0) {
+          modules = dbModules as any[];
+          store.modules = modules;
+        }
+      } catch {}
+    }
+
     return NextResponse.json({
       success: true,
       interviews,
+      modules,
     });
   } catch (err: any) {
     return NextResponse.json(
