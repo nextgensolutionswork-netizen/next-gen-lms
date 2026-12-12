@@ -41,7 +41,7 @@ describe('Login Security & Credential Protection Tests', () => {
       const res = await verifyUserCredentials('admin@next-generpsolutions.com', 'CompletelyWrongPass!999');
       expect(res.success).toBe(false);
       expect(res.errorCode).toBe('invalid_credentials');
-      expect(res.error).toBe('Unable to sign in. Check your email and password and try again.');
+      expect(res.error).toBe('Invalid credentials. Please check your email and password and try again.');
       // Ensure password never appears in error message
       expect(res.error).not.toContain('CompletelyWrongPass!999');
     });
@@ -50,7 +50,7 @@ describe('Login Security & Credential Protection Tests', () => {
       const res = await verifyUserCredentials('ghost.user@doesnotexist.com', 'AnyPassword#2026');
       expect(res.success).toBe(false);
       expect(res.errorCode).toBe('invalid_credentials');
-      expect(res.error).toBe('Unable to sign in. Check your email and password and try again.');
+      expect(res.error).toBe('Invalid credentials. Please check your email and password and try again.');
     });
 
     it('rejects empty email or empty password safely', async () => {
@@ -267,7 +267,7 @@ describe('Login Security & Credential Protection Tests', () => {
 
       const data = await res.json();
       expect(data.success).toBe(false);
-      expect(data.error).toBe('Unable to sign in. Check your email and password and try again.');
+      expect(data.error).toBe('Invalid credentials. Please check your email and password and try again.');
     });
   });
 

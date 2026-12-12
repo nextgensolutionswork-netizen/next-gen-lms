@@ -349,5 +349,43 @@ describe('User Management — Multiple Course Scope Assignment', () => {
         expect(['crs-fico-01', 'crs-mm-01']).toContain(interview.course_id);
       }
     });
+
+    it('restricts consultant student scope strictly to students assigned to that consultant', async () => {
+      const consultant = makeProfile({
+        id: 'usr-consultant-only',
+        role: 'consultant',
+        assigned_course_ids: ['crs-fico-01'],
+      });
+      store.studentDashboardProfiles = [
+        ...(store.studentDashboardProfiles || []).filter(
+          (p) => p.student_id !== 'stu-assigned-01' && p.student_id !== 'stu-unassigned-02'
+        ),
+        {
+          id: 'sdp-assigned-01',
+          tenant_id: 'default',
+          student_id: 'stu-assigned-01',
+          consultant_id: 'usr-consultant-only',
+          consultant_name: 'Test User',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as any,
+        {
+          id: 'sdp-other-02',
+          tenant_id: 'default',
+          student_id: 'stu-unassigned-02',
+          consultant_id: 'usr-other-consultant',
+          consultant_name: 'Other Consultant',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as any,
+      ];
+
+      const scope = await resolveStudentScope(consultant);
+      const assignedStudent = { id: 'stu-assigned-01', course_id: 'crs-fico-01', tenant_id: 'default' } as any;
+      const unassignedSameCourse = { id: 'stu-unassigned-02', course_id: 'crs-fico-01', tenant_id: 'default' } as any;
+
+      expect(canAccessStudent(scope, assignedStudent)).toBe(true);
+      expect(canAccessStudent(scope, unassignedSameCourse)).toBe(false);
+    });
   });
 });

@@ -115,7 +115,7 @@ export async function verifyUserCredentials(
         if (isProduction) {
           return {
             success: false,
-            error: 'Unable to sign in. Check your email and password and try again.',
+            error: 'Invalid credentials. Please check your email and password and try again.',
             errorCode: 'invalid_credentials',
           };
         }
@@ -143,7 +143,7 @@ export async function verifyUserCredentials(
   if (isProduction) {
     return {
       success: false,
-      error: 'Unable to sign in. Check your email and password and try again.',
+      error: 'Invalid credentials. Please check your email and password and try again.',
       errorCode: 'invalid_credentials',
     };
   }
@@ -155,7 +155,7 @@ export async function verifyUserCredentials(
   if (!user) {
     return {
       success: false,
-      error: 'Unable to sign in. Check your email and password and try again.',
+      error: 'Invalid credentials. Please check your email and password and try again.',
       errorCode: 'invalid_credentials',
     };
   }
@@ -171,7 +171,7 @@ export async function verifyUserCredentials(
   if (!isGenericValid) {
     return {
       success: false,
-      error: 'Unable to sign in. Check your email and password and try again.',
+      error: 'Invalid credentials. Please check your email and password and try again.',
       errorCode: 'invalid_credentials',
     };
   }

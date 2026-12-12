@@ -525,7 +525,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // 2. Validate credentials safely via verifyUserCredentials
       const verification = await verifyUserCredentials(email, password);
       if (!verification.success || !verification.user) {
-        throw new Error(verification.error || 'Unable to sign in. Check your email and password and try again.');
+        throw new Error(verification.error || 'Invalid credentials. Please check your email and password and try again.');
       }
 
       const matched = verification.user;

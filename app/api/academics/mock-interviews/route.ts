@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { canAccessCourse, filterByCourseScope } from '@/lib/auth/rbac';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
@@ -89,6 +90,11 @@ export async function GET(req: NextRequest) {
 
     if (actor.role === 'trainer' || actor.role === 'consultant') {
       interviews = filterByCourseScope(actor, interviews, (item) => item.course_id);
+    }
+
+    if (actor.role === 'consultant') {
+      const assignedStudentIds = await resolveConsultantStudentIds(actor);
+      interviews = interviews.filter((item) => assignedStudentIds.has(item.student_id));
     }
 
     if (actor.role === 'student') {

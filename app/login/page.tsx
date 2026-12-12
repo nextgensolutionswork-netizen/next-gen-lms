@@ -1,13 +1,10 @@
 'use client';
 
-import { getRoleLabel } from '@/lib/utils/role-labels';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
-import { getSafeRedirectUrl } from '@/lib/auth/rbac';
 // Removed client-side auth cookie signing imports
 
 
@@ -62,7 +59,6 @@ function getValidatedSameOriginRedirect(rawRedirect: string | null, origin: stri
 }
 
 export default function LoginPage() {
-  const router = useRouter();
   const { login, user } = useAuth();
   const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null);
   const [visible, setVisible] = useState(false);
@@ -106,7 +102,7 @@ export default function LoginPage() {
       const urlError = query.get('error') || query.get('reason');
       if (urlError) {
         const errorMap: Record<string, string> = {
-          invalid_credentials: 'Unable to sign in. Check your email and password and try again.',
+          invalid_credentials: 'Invalid credentials. Please check your email and password and try again.',
           missing_credentials: 'Please enter both your email address and password.',
           onboarding_pending: 'Your LMS portal account is currently pending onboarding verification. Please contact your coordinator.',
           account_deactivated: 'This account has been deactivated. Please contact the administrator.',
@@ -193,14 +189,14 @@ export default function LoginPage() {
     try {
       const ok = await login(email, password, targetRedirect || undefined);
       if (!ok) {
-        setError('Unable to sign in. Check your email and password and try again.');
+        setError('Invalid credentials. Please check your email and password and try again.');
       } else {
             // await signCurrentAuthCookie(); // Removed: server sets signed cookies securely.
     // No client-side signing needed.
 
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to sign in. Check your email and password and try again.');
+      setError(err?.message || 'Invalid credentials. Please check your email and password and try again.');
     } finally {
       setBusy(false);
     }
@@ -405,35 +401,6 @@ export default function LoginPage() {
               >
                 Dismiss
               </button>
-            </div>
-          )}
-
-          {/* Active Session Indicator */}
-          {user && (
-            <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between text-xs animate-in fade-in">
-              <div>
-                <p className="font-semibold text-blue-900 text-xs">Active Session Detected</p>
-                <p className="text-[11px] text-blue-700">
-                  Signed in as <strong>{user.full_name}</strong> ({getRoleLabel(user.role)})
-                </p>
-                {targetRedirect && (
-                  <p className="text-[10px] text-blue-600 mt-0.5 truncate max-w-[220px]">
-                    Target: <code className="bg-blue-100/80 px-1 py-0.5 rounded font-mono text-[10px]">{getSafeRedirectUrl(user.role, targetRedirect)}</code>
-                  </p>
-                )}
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="sap"
-                onClick={() => {
-                  const dest = getSafeRedirectUrl(user.role, targetRedirect);
-                  router.push(dest);
-                }}
-                className="text-xs py-1 h-8 shrink-0"
-              >
-                {targetRedirect ? 'Continue to Page \u2192' : 'Go to Workspace \u2192'}
-              </Button>
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { resolveCanonicalCounsellorId, validateCounsellorAssignment } from '@/li
 import { localTeamMembers } from '@/lib/services/lead-security';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { store } from '@/lib/services/data-store';
 
 export const ADMISSION_READ_ROLES = [
   'super_admin',
@@ -27,6 +28,7 @@ export interface AdmissionScope {
   counsellorIds: string[] | null;
   tenant: string;
   onboardingStudentIds?: Set<string>;
+  consultantStudentIds?: Set<string>;
 }
 
 /**
@@ -317,6 +319,40 @@ export const STUDENT_DIRECTORY_ROLES = [
   'student',
 ] as const;
 
+export async function resolveConsultantStudentIds(actor: UserProfile): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (!actor || actor.role !== 'consultant') {
+    return ids;
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const db = createAdminClient();
+      const { data, error } = await db
+        .from('student_dashboard_profiles')
+        .select('student_id')
+        .eq('consultant_id', actor.id);
+
+      if (!error && Array.isArray(data)) {
+        for (const row of data) {
+          if (row?.student_id) ids.add(String(row.student_id));
+        }
+        return ids;
+      }
+    } catch (err) {
+      console.warn('[admission-access] Consultant student scope query failed, falling back to local store:', err);
+    }
+  }
+
+  for (const profile of store.studentDashboardProfiles || []) {
+    if (profile.consultant_id === actor.id && profile.student_id) {
+      ids.add(profile.student_id);
+    }
+  }
+
+  return ids;
+}
+
 export async function resolveStudentScope(
   actor: UserProfile,
   explicitTeamMembers?: string[],
@@ -336,6 +372,15 @@ export async function resolveStudentScope(
     actor.role === 'onboarding_team'
   ) {
     return resolveAdmissionScope(actor, explicitTeamMembers, onboardingStudentIds);
+  }
+  if (actor.role === 'consultant') {
+    const consultantStudentIds = await resolveConsultantStudentIds(actor);
+    return {
+      actor,
+      counsellorIds: null,
+      tenant: tenantId(actor),
+      consultantStudentIds,
+    };
   }
   return {
     actor,
@@ -408,8 +453,8 @@ export function canAccessStudent(
     return Boolean(effectiveCourseId && canAccessCourse(actor, effectiveCourseId));
   }
 
-  if (actor.role === 'consultant' && Array.isArray(actor.assigned_course_ids) && actor.assigned_course_ids.length > 0) {
-    return Boolean(effectiveCourseId && actor.assigned_course_ids.includes(effectiveCourseId));
+  if (actor.role === 'consultant') {
+    return Boolean(scope.consultantStudentIds && scope.consultantStudentIds.has(student.id));
   }
 
   return STUDENT_DIRECTORY_ROLES.includes(actor.role as any);
