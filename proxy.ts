@@ -167,7 +167,8 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/database/health' ||
     (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
     pathname.startsWith('/api/storage/signed');
-  const isWebhookApi = pathname.startsWith('/api/webhooks/');
+  const isWebhookApi =
+    pathname.startsWith('/api/webhooks/') || pathname === '/api/onboarding/reminders/cron';
   const bearerToken = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim() || undefined;
 
   if (!userId && !userEmail && isActiveUser && isSupabaseLive && !(isPublicApi || isWebhookApi)) {
