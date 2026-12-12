@@ -365,3 +365,40 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 - **14-Step Production Execution & Rollback Plan**: (1) Approved maintenance window -> (2) Pause concurrent writes -> (3) Fresh `pg_dump -Fc` + SHA-256 + isolated restore -> (4) Verify Storage binary sync -> (5) Capture final pre-migration baseline -> (6) Apply 6 migrations in dependency order -> (7) Verify schema & `schema_migrations` -> (8) Reconcile counts & financial totals (`0` drift) -> (9) Merge `release/enterprise-onboarding-20261211` to `main` -> (10) Deploy Production on Vercel -> (11) Smoke tests -> (12) RBAC & data integrity checks -> (13) Monitor logs/latency -> (14) Reopen operations (keep cron & historical backfill disabled until separately approved).
 - **Stop Conditions**: Any migration error, orphan/financial mismatch, or failed auth/RBAC smoke check halts rollout; rollback Vercel via instant rollback / `git revert` and restore DB from verified `pg_dump` if required.
 - **Final Recommendation**: **CONDITIONAL GO FOR CONTROLLED PRODUCTION RELEASE** — awaiting Docker Desktop startup for the maintenance-window `pg_dump`, stakeholder acceptance of cross-region `iad1` p95 latency (`sidebarSummary` `1,865 ms`, `studentSearch` `1,172 ms`), and explicit production execution approval.
+
+---
+
+## 16. Final Stakeholder Approval Gate — Fresh 2026-12-12 Backup, Isolated Restore & 6-Migration Rehearsal
+
+### 16.1 Fresh 2026-12-12 Production Database Backup & Isolated Restore (`PASS`)
+- **Docker Engine**: `29.10.1` running cleanly; all pre-existing containers/volumes untouched.
+- **Fresh Production Backup (`tgohtdzwehhjfahtgovq` via `aws-0-ap-southeast-2.pooler.supabase.com:5432`, `PGOPTIONS="-c statement_timeout=0"`)**:
+  - Archive: `E:\LMS-Database-Backups\2026-12-12\prod_tgohtdzwehhjfahtgovq_20261212_v3.dump` (`20,426,060` bytes, `PG_DUMP_EXIT=0`, `pg_restore --list` `1,147` entries).
+  - SHA-256: `4C3B678AB5CD0CCD3A99E09A443211ACA52B04CFC7FD3AAAA1D7C8A0CA261C29` (saved to `prod_tgohtdzwehhjfahtgovq_20261212_v3.dump.sha256`).
+  - December 11 backup (`84DE568CDC1318D49440CD7E474FC79BAE6F7B47BAE2E3C78F9511CF99932286`) preserved untouched.
+- **Isolated Supabase PostgreSQL 17.11.0.011 Restoration (`lms_restore_20261212` as `supabase_admin`)**:
+  - **`PG_RESTORE_EXIT=0`, `ERROR_LINES=0`**.
+  - Snapshot counts & financial totals matched 100%: `leads: 146`, `admissions: 147`, `students: 147`, `profiles: 13`, `fee_accounts: 147`, `payments: 204` (`Approved: ₹1,494,000`), `receipts: 136` (`₹1,480,000`), `expenses: 0`, `sap_systems: 14`, `sap_allocations: 294`, `onboarding_cases: 147`, `audit_logs: 874`, `auth_users: 13`, `storage_buckets: 8`, `storage_objects: 355`, `sum_original_fee: ₹4,788,000`, `sum_collected: ₹1,480,000`, `sum_outstanding: ₹2,916,000`, `functions: 25`, `rls_policies: 133`, `triggers: 18`.
+- **Supplementary Storage Binary Backup (`PASS`)**: `355 / 355` objects (`43,379,783` bytes, `0` failures) synced to `E:\LMS-Database-Backups\2026-12-12\storage\` with per-file SHA-256 manifest (`storage-manifest.json`); private buckets remain private.
+
+### 16.2 SAP Server Master & Financial Reconciliation (Tasks 5–6)
+- **SAP Server Master (`14` systems)**: Production `supabase_migrations.schema_migrations` confirms `20261208180000_sap_server_master_revised_config` (`version: 20261212071957`) was applied at `2026-12-12 07:19:57 UTC`, creating all `12` approved active systems (`41 FICO`, `42 FICO`, `6 FICO`, `08 MM`, `44 FICO`, `45 FICO`, `46 FICO`, `50 FICO`, `51 FICO`, `52 FICO`, `47 MM`, `48 ABAP`) and deactivating the `2` legacy systems (`DEV` / `ECC 44 FICO`, `S4H` / `S4 HANA 41 FICO`) with `0` null/broken `sap_server_allocations` (`294` valid references).
+- **Financial Reconciliation**:
+  - `original_fee: ₹4,788,000` - `discount: ₹397,000` = `₹4,391,000` vs `net_payable: ₹4,396,000` (`₹5,000` historical fee adjustment); `collected_amount: ₹1,480,000` + `outstanding_balance: ₹2,916,000` = `₹4,396,000` (`net_payable`).
+  - Existing `₹14,000` discrepancy (`Approved` payments `₹1,494,000` vs `Receipts` / `collected_amount` `₹1,480,000`) documented and preserved untouched.
+
+### 16.3 Six-Migration Rehearsal Against Restored Production Snapshot (`PASS`)
+All 6 migrations executed sequentially (`-v ON_ERROR_STOP=1`) against `lms_restore_20261212` with **`EXIT=0` on all 6**:
+1. `20261207_expenses_enterprise_remediation.sql` → `EXIT=0`
+2. `20261208_payment_rejection_resubmission.sql` → `EXIT=0`
+3. `20261208180000_sap_server_master_revised_config.sql` → `EXIT=0` (idempotent; `14` total / `12` active preserved)
+4. `20261208200000_user_multi_course_scope_mapping.sql` → `EXIT=0`
+5. `20261211000000_enterprise_onboarding_activities_and_notifications.sql` → `EXIT=0`
+6. `20261212000000_onboarding_and_student_search_indexes.sql` → `EXIT=0`
+- Post-migration reconciliation: `students: 147`, `sap_systems_total: 14`, `sap_systems_active: 12`, `sap_allocations: 294`, `onboarding_cases: 147`, `onboarding_activities_exists: true`, `payment_workflow_events_exists: true`, `sum_collected: ₹1,480,000`, `sum_outstanding: ₹2,916,000` (`0` drift).
+
+### 16.4 Final GO / NO-GO Recommendation
+- **GO FOR CONTROLLED PRODUCTION RELEASE** — All database backup, Storage binary backup, isolated restoration, 6-migration rehearsal, security, 9-role RBAC, and full regression (`189/189` files, `2,517/2,517` tests) gates are **PASS**. Held exclusively for explicit stakeholder authorization to:
+  1. Accept the cross-region (`iad1`) warm p95 latency exceptions (`sidebarSummary` `1,865 ms`, `studentSearch` `1,172 ms`; `0.148 ms` DB execution) or approve co-locating Production Vercel Functions to `syd1`.
+  2. Apply the 5 remaining pending production migrations (plus idempotent `20261208180000` verification) during the maintenance window.
+  3. Merge `release/enterprise-onboarding-20261211` (`861950c`) to `main` and deploy to Production.
