@@ -239,7 +239,20 @@ export function ServerManagementView({
   const visibleAllocations = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data.sapAllocations || []).filter((a: any) => {
+      if (activeFilter === 'training_servers' && a.customer_type === 'server_only') return false;
       if (activeFilter === 'pending' && a.status !== 'Pending Allocation') return false;
+      if (
+        activeFilter === 'pending_extension' &&
+        !(a.status === 'Pending Allocation' && (a.renewal_count > 0 || (a.applied_payment_ids?.length || 0) > 0))
+      ) {
+        return false;
+      }
+      if (
+        activeFilter === 'renewals' &&
+        !((a.renewal_count || 0) > 0 || (a.applied_payment_ids?.length || 0) > 0 || a.status === 'Active – Paid')
+      ) {
+        return false;
+      }
       if (
         activeFilter === 'active' &&
         (a.status === 'Pending Allocation' ||
@@ -379,8 +392,8 @@ export function ServerManagementView({
         />
       </div>
 
-      {/* Conditional view: Server-Only Customers vs Renewal History vs Server Allocations */}
-      {activeFilter === 'customers' ? (
+      {/* Conditional view: All/Server-Only Customers vs Renewal History vs Server Allocations */}
+      {activeFilter === 'customers' || activeFilter === 'all_customers' ? (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">

@@ -145,10 +145,12 @@ export function TrainingOnboardingView({
               className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
             >
               <option value="All">All Statuses</option>
+              <option value="new">New Onboarding</option>
               <option value="incomplete">Pending Onboarding</option>
-              <option value="completed">Completed</option>
+              <option value="in_progress">In Progress</option>
+              <option value="blocked">On Hold</option>
               <option value="overdue">Overdue</option>
-              <option value="blocked">Blocked</option>
+              <option value="completed">Completed</option>
             </select>
           )}
         </div>

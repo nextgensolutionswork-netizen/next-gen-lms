@@ -776,6 +776,8 @@ export function queryEnterpriseRegisterCases(
     if (params.status && params.status !== 'All') {
       if (params.status === 'incomplete') {
         if (c.status === 'completed') return false;
+      } else if (params.status === 'new') {
+        if (c.status !== 'pending' || (c.completion_percentage ?? 0) > 0) return false;
       } else if (params.status === 'overdue') {
         if (c.status === 'completed' || !c.due_date || c.due_date >= today) return false;
       } else if (c.status !== params.status) {

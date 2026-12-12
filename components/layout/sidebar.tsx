@@ -301,16 +301,22 @@ export function Sidebar({
             {openSection === 'onboarding' && (
               <div className="pl-7 pr-1 py-1 space-y-1">
                 <Link
-                  href="/onboarding?view=register&status=All"
-                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && (!currentStatus || currentStatus === 'All'))}
-                >
-                  <span>All Training Students</span>
-                </Link>
-                <Link
                   href="/onboarding?view=admissions"
                   className={linkClass(pathname === '/onboarding' && currentView === 'admissions')}
                 >
                   <span>Admissions Register</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=All"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && (!currentStatus || currentStatus === 'All'))}
+                >
+                  <span>All Students</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=new"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'new')}
+                >
+                  <span>New Onboarding</span>
                 </Link>
                 <Link
                   href="/onboarding?view=register&status=incomplete"
@@ -320,6 +326,29 @@ export function Sidebar({
                   {onboardingCounts !== null && (
                     <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
                       {onboardingCounts.pending}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=in_progress"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'in_progress')}
+                >
+                  <span>In Progress</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=blocked"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'blocked')}
+                >
+                  <span>On Hold</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=overdue"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'overdue')}
+                >
+                  <span>Overdue Onboarding</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
+                      {onboardingCounts.overdue}
                     </span>
                   )}
                 </Link>
@@ -335,25 +364,14 @@ export function Sidebar({
                 >
                   <span>Activity Tracker</span>
                 </Link>
-                <Link
-                  href="/onboarding?view=register&status=overdue"
-                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'overdue')}
-                >
-                  <span>Overdue Onboarding</span>
-                  {onboardingCounts !== null && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
-                      {onboardingCounts.overdue}
-                    </span>
-                  )}
-                </Link>
               </div>
             )}
 
-            {/* 3. SAP Server Management (Independent Workflow) */}
+            {/* 3. Server Access (Independent Workflow) */}
             <button
               type="button"
               onClick={toggleServerAccess}
-              title={collapsed ? 'SAP Server Management' : undefined}
+              title={collapsed ? 'Server Access' : undefined}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mt-1 ${
                 (pathname === '/onboarding' && (currentView === 'servers' || currentView === 'renewals')) || isActive('/academics/sap-servers')
                   ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
@@ -362,7 +380,7 @@ export function Sidebar({
             >
               <div className="flex items-center space-x-3 min-w-0">
                 <Server className="h-4 w-4 text-sky-400 shrink-0" />
-                <span className="truncate">SAP Server Management</span>
+                <span className="truncate">Server Access</span>
               </div>
               <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${serverAccessOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -372,7 +390,25 @@ export function Sidebar({
                   href="/onboarding?view=servers&filter=overview"
                   className={linkClass(pathname === '/onboarding' && currentView === 'servers' && (!currentFilter || currentFilter === 'overview'))}
                 >
-                  <span>Server Overview</span>
+                  <span>Server Dashboard</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=all_customers"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'all_customers')}
+                >
+                  <span>All Server Customers</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=customers"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'customers')}
+                >
+                  <span>Server-Only Customers</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=training_servers"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'training_servers')}
+                >
+                  <span>Training Student Servers</span>
                 </Link>
                 <Link
                   href="/onboarding?view=servers&filter=pending"
@@ -390,6 +426,18 @@ export function Sidebar({
                   className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'active')}
                 >
                   <span>Active Servers</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=pending_extension"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'pending_extension')}
+                >
+                  <span>Pending Server Extension</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=renewals"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'renewals')}
+                >
+                  <span>Server Renewals</span>
                 </Link>
                 <Link
                   href="/onboarding?view=servers&filter=expiring_30d"
@@ -414,12 +462,6 @@ export function Sidebar({
                   )}
                 </Link>
                 <Link
-                  href="/onboarding?view=servers&filter=customers"
-                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'customers')}
-                >
-                  <span>Server-Only Customers</span>
-                </Link>
-                <Link
                   href="/onboarding?view=servers&filter=history"
                   className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'history')}
                 >
@@ -435,8 +477,10 @@ export function Sidebar({
             )}
 
             {/* 4. Tasks & Reminders */}
-            <Link
-              href="/onboarding?view=tasks"
+            <button
+              type="button"
+              onClick={() => toggleSection('onboarding_tasks')}
+              title={collapsed ? 'Tasks & Reminders' : undefined}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mt-1 ${
                 pathname === '/onboarding' && currentView === 'tasks'
                   ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
@@ -445,9 +489,38 @@ export function Sidebar({
             >
               <div className="flex items-center space-x-3 min-w-0">
                 <Bell className="h-4 w-4 text-amber-400 shrink-0" />
-                <span className="truncate">Tasks & Reminders</span>
+                <span className="truncate">Tasks &amp; Reminders</span>
               </div>
-            </Link>
+              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${openSection === 'onboarding_tasks' ? 'rotate-180' : ''}`} />
+            </button>
+            {openSection === 'onboarding_tasks' && (
+              <div className="pl-7 pr-1 py-1 space-y-1">
+                <Link
+                  href="/onboarding?view=tasks&filter=today"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'tasks' && (!currentFilter || currentFilter === 'today'))}
+                >
+                  <span>Today&apos;s Tasks</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=tasks&filter=pending"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'tasks' && currentFilter === 'pending')}
+                >
+                  <span>Pending Tasks</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=tasks&filter=followups"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'tasks' && currentFilter === 'followups')}
+                >
+                  <span>Follow-ups</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=tasks&filter=overdue"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'tasks' && currentFilter === 'overdue')}
+                >
+                  <span>Overdue Tasks</span>
+                </Link>
+              </div>
+            )}
 
             {/* 5. Reports */}
             <button
@@ -469,10 +542,34 @@ export function Sidebar({
             {openSection === 'onboarding_reports' && (
               <div className="pl-7 pr-1 py-1 space-y-1">
                 <Link
-                  href="/onboarding?view=reports"
-                  className={linkClass(pathname === '/onboarding' && currentView === 'reports')}
+                  href="/onboarding?view=reports&filter=onboarding"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports' && (!currentFilter || currentFilter === 'onboarding'))}
                 >
-                  <span>Onboarding & Server Reports</span>
+                  <span>Student Onboarding Report</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=reports&filter=activities"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports' && currentFilter === 'activities')}
+                >
+                  <span>Activity-wise Report</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=reports&filter=servers"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports' && currentFilter === 'servers')}
+                >
+                  <span>Server Access Report</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=reports&filter=renewals"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports' && currentFilter === 'renewals')}
+                >
+                  <span>Server Renewal Report</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=reports&filter=performance"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports' && currentFilter === 'performance')}
+                >
+                  <span>Executive Performance Report</span>
                 </Link>
                 <Link
                   href="/onboarding?view=reconciliation"
