@@ -177,6 +177,11 @@ export function clearAuthCookie() {
   }
 }
 
+function hasServerAuthCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split('; ').some((c) => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+}
+
 export function getStoredUser(): UserProfile | null {
   try {
     let cookieStr = '';
@@ -280,9 +285,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 localStorage.setItem(AUTH_COOKIE_NAME, JSON.stringify(profile));
               }
             } else {
-              currentUserIdRef.current = null;
-              resetLeadCache(null); store.leads = []; setUser(null);
-              clearAuthCookie();
+              const cached = getStoredUser();
+              if (cached) {
+                syncManager.setRole(cached.role);
+                currentUserIdRef.current = cached.id;
+                resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                setRole(cached.role);
+              } else {
+                currentUserIdRef.current = null;
+                resetLeadCache(null); store.leads = []; setUser(null);
+                clearAuthCookie();
+              }
             }
           }
         } else {
@@ -343,24 +356,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setRole(profile.role);
                 setAuthCookie(profile);
               } else {
-                currentUserIdRef.current = null;
-                resetLeadCache(null); store.leads = []; setUser(null);
-                clearAuthCookie();
+                const cached = getStoredUser();
+                if (cached) {
+                  syncManager.setRole(cached.role);
+                  currentUserIdRef.current = cached.id;
+                  resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                  setRole(cached.role);
+                } else {
+                  currentUserIdRef.current = null;
+                  resetLeadCache(null); store.leads = []; setUser(null);
+                  clearAuthCookie();
+                }
               }
             }).catch((err) => {
               console.warn('[AuthProvider] Unable to load application profile:', err);
               if (isMounted) {
-                currentUserIdRef.current = null;
-                resetLeadCache(null); store.leads = []; setUser(null);
-                clearAuthCookie();
+                const cached = getStoredUser();
+                if (cached) {
+                  syncManager.setRole(cached.role);
+                  currentUserIdRef.current = cached.id;
+                  resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                  setRole(cached.role);
+                } else {
+                  currentUserIdRef.current = null;
+                  resetLeadCache(null); store.leads = []; setUser(null);
+                  clearAuthCookie();
+                }
               }
             });
           } else if (_event === 'SIGNED_OUT') {
             if (isMounted) {
-              currentUserIdRef.current = null;
-              resetLeadCache(null); store.leads = []; setUser(null);
-              setRole('super_admin');
-              clearAuthCookie();
+              // Preserve active server-managed lms_auth_session cookie if only Supabase's client token expired
+              const cached = hasServerAuthCookie() ? getStoredUser() : null;
+              if (cached) {
+                syncManager.setRole(cached.role);
+                currentUserIdRef.current = cached.id;
+                setUser(cached);
+                setRole(cached.role);
+              } else {
+                currentUserIdRef.current = null;
+                resetLeadCache(null); store.leads = []; setUser(null);
+                setRole('super_admin');
+                clearAuthCookie();
+              }
             }
           }
         });
