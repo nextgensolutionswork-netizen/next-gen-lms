@@ -372,8 +372,11 @@ export function canAccessOnboardingCase(
   }
 
   if (user.role === 'onboarding_team') {
-    // Assignment-scoped: only assigned cases
-    return Boolean(caseRecord.assigned_staff_id && caseRecord.assigned_staff_id === user.id);
+    if (user.institute_id && caseRecord.institute_id && user.institute_id !== caseRecord.institute_id) {
+      return false;
+    }
+    // Assignment-scoped when assigned to another staff member; unassigned institute queue remains accessible
+    return !caseRecord.assigned_staff_id || caseRecord.assigned_staff_id === user.id;
   }
 
   return false;

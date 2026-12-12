@@ -632,7 +632,8 @@ export function getServerRenewalRegister(
       .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0];
 
     const validTo = a.valid_to || '';
-    const expiryMs = validTo ? Date.parse(`${validTo}T00:00:00Z`) : NaN;
+    const isActivated = a.status !== 'Pending Allocation' && Boolean(validTo);
+    const expiryMs = isActivated ? Date.parse(`${validTo}T00:00:00Z`) : NaN;
     const remainingDays = Number.isFinite(expiryMs)
       ? Math.ceil((expiryMs - todayMs) / (1000 * 60 * 60 * 24))
       : 0;
@@ -688,10 +689,15 @@ export function getServerRenewalRegister(
 
   if (!filter || filter === 'all') return rows;
   return rows.filter((r) => {
-    if (filter === 'expiring_today') return r.current_expiry_date === today;
-    if (filter === 'expiring_7d') return r.remaining_days >= 0 && r.remaining_days <= 7;
-    if (filter === 'expiring_15d') return r.remaining_days >= 0 && r.remaining_days <= 15;
-    if (filter === 'expiring_30d') return r.remaining_days >= 0 && r.remaining_days <= 30;
+    const isTrackableActive =
+      Boolean(r.current_expiry_date) &&
+      r.renewal_status !== 'Renewal Pending Activation' &&
+      r.renewal_status !== 'Expired';
+    if (filter === 'expiring_today') return isTrackableActive && r.current_expiry_date === today;
+    if (filter === 'expiring_3d') return isTrackableActive && r.remaining_days >= 0 && r.remaining_days <= 3;
+    if (filter === 'expiring_7d') return isTrackableActive && r.remaining_days >= 0 && r.remaining_days <= 7;
+    if (filter === 'expiring_15d') return isTrackableActive && r.remaining_days >= 0 && r.remaining_days <= 15;
+    if (filter === 'expiring_30d') return isTrackableActive && r.remaining_days >= 0 && r.remaining_days <= 30;
     if (filter === 'expired') return r.renewal_status === 'Expired';
     if (filter === 'renewed_this_month') {
       return Boolean(r.renewal_date && r.renewal_date.startsWith(monthPrefix));
@@ -851,28 +857,45 @@ export function getEnterpriseDashboardData(actor: UserProfile, filters: Enterpri
     (c) => c.status !== 'completed' && Boolean(c.due_date && c.due_date < today)
   ).length;
 
+  const visibleAllocs = (store.sapAllocations || []).filter(
+    (a) =>
+      (actor.role === 'super_admin' || (a.tenant_id || 'default') === tenant) &&
+      canActorAccessInstitute(actor, a.institute_id)
+  );
+  const uniqueServerCustomers = new Set(
+    visibleAllocs.map((a: any) => a.customer_id || a.student_id || a.admission_number || a.id)
+  ).size;
+  const serverOnlyCustomers = new Set(
+    visibleAllocs
+      .filter((a: any) => a.customer_type === 'server_only')
+      .map((a: any) => a.customer_id || a.admission_number || a.id)
+  ).size;
+  const unassigned = visibleCases.filter((c) => c.status !== 'completed' && !c.assigned_staff_id).length;
+
   const renewalRows = getServerRenewalRegister(actor, 'all');
   const totalServerRenewals = renewalRows.reduce((sum, r) => sum + r.renewal_count, 0);
   const serverRenewalsThisMonth = renewalRows.filter(
     (r) => r.renewal_date && r.renewal_date.startsWith(currentMonthPrefix)
   ).length;
-  const pendingServerActivations = (store.sapAllocations || []).filter(
-    (a) =>
-      a.status === 'Pending Allocation' &&
-      (actor.role === 'super_admin' || (a.tenant_id || 'default') === tenant) &&
-      canActorAccessInstitute(actor, a.institute_id)
-  ).length;
-  const activeServers = (store.sapAllocations || []).filter(
+  const pendingServerActivations = visibleAllocs.filter((a) => a.status === 'Pending Allocation').length;
+  const activeServers = visibleAllocs.filter(
     (a) =>
       a.status !== 'Pending Allocation' &&
       isEffectiveActiveSapStatus(a.status) &&
-      (!a.valid_to || String(a.valid_to).slice(0, 10) >= today) &&
-      (actor.role === 'super_admin' || (a.tenant_id || 'default') === tenant) &&
-      canActorAccessInstitute(actor, a.institute_id)
+      (!a.valid_to || String(a.valid_to).slice(0, 10) >= today)
   ).length;
-  const upcomingServerRenewals = renewalRows.filter(
-    (r) => r.remaining_days >= 0 && r.remaining_days <= 30 && r.renewal_status !== 'Expired'
+  const trackableActiveRenewals = renewalRows.filter(
+    (r) =>
+      Boolean(r.current_expiry_date) &&
+      r.renewal_status !== 'Renewal Pending Activation' &&
+      r.renewal_status !== 'Expired'
+  );
+  const upcomingServerRenewals = trackableActiveRenewals.filter(
+    (r) => r.remaining_days >= 0 && r.remaining_days <= 30
   ).length;
+  const expiringToday = trackableActiveRenewals.filter((r) => r.current_expiry_date === today).length;
+  const expiringIn3Days = trackableActiveRenewals.filter((r) => r.remaining_days >= 0 && r.remaining_days <= 3).length;
+  const expiringIn7Days = trackableActiveRenewals.filter((r) => r.remaining_days >= 0 && r.remaining_days <= 7).length;
   const expiredServerAccess = renewalRows.filter((r) => r.renewal_status === 'Expired').length;
 
   const completionPercentage =
@@ -1100,13 +1123,20 @@ export function getEnterpriseDashboardData(actor: UserProfile, filters: Enterpri
       pending,
       inProgress,
       blocked,
+      unassigned,
       thisMonthPending,
       overdue,
+      uniqueServerCustomers,
+      totalServerSubscriptions: visibleAllocs.length,
+      serverOnlyCustomers,
       totalServerRenewals,
       serverRenewalsThisMonth,
       activeServers,
       pendingServerActivations,
       upcomingServerRenewals,
+      expiringToday,
+      expiringIn3Days,
+      expiringIn7Days,
       expiredServerAccess,
     },
     completionPercentage,

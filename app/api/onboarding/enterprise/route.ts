@@ -29,6 +29,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { isEffectiveActiveSapStatus } from '@/lib/utils/sap-server-status';
 import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
+import {
+  createOrGetServerCustomer,
+  createServerOnlyAllocation,
+  identifyServerCustomer,
+} from '@/lib/services/sap-server-customer-service';
 import type { EnterpriseOnboardingActivityKey, OnboardingActivityStatus, OnboardingCase, SapServerAllocation } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -116,6 +121,37 @@ const sendServerAccessDetailsSchema = z.object({
   resend: z.boolean().optional(),
 });
 
+const createServerCustomerSchema = z.object({
+  action: z.literal('create_server_customer'),
+  fullName: z.string().min(2).max(160),
+  mobile: z.string().min(7).max(24),
+  alternateMobile: z.string().max(24).optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  instituteId: z.string().optional(),
+  instituteName: z.string().optional(),
+  preferredModule: z.string().optional(),
+  notes: z.string().max(500).optional(),
+});
+
+const createServerOnlyAllocationSchema = z.object({
+  action: z.literal('create_server_only_allocation'),
+  customerId: z.string().optional(),
+  studentId: z.string().optional(),
+  fullName: z.string().min(2).max(160),
+  mobile: z.string().min(7).max(24),
+  alternateMobile: z.string().max(24).optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  instituteId: z.string().optional(),
+  instituteName: z.string().optional(),
+  systemId: z.string().min(1),
+  sapModule: z.string().optional(),
+  clientNumber: z.string().max(10).optional(),
+  validityMonths: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
+  paymentVerified: z.boolean().optional(),
+  paymentReference: z.string().max(120).optional(),
+  remarks: z.string().max(500).optional(),
+});
+
 const postSchema = z.discriminatedUnion('action', [
   updateActivitySchema,
   sendWelcomeSchema,
@@ -123,6 +159,8 @@ const postSchema = z.discriminatedUnion('action', [
   updateHistoricalVerificationSchema,
   bulkAssignHistoricalSchema,
   sendServerAccessDetailsSchema,
+  createServerCustomerSchema,
+  createServerOnlyAllocationSchema,
 ]);
 
 export async function GET(request: NextRequest) {
@@ -155,6 +193,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Forbidden: Unauthorized institute scope filter.' }, { status: 403 });
     }
 
+    if (viewParam === 'customers' && searchParams.has('q')) {
+      const matches = await identifyServerCustomer(user, searchParams.get('q') || '');
+      return NextResponse.json({ success: true, customers: matches });
+    }
+
     // TASK 4: Lightweight summaryOnly=1 path (bypasses paymentTransaction & full-store hydration)
     if (searchParams.get('summaryOnly') === '1' && isLiveSupabaseEnabled()) {
       const tenant = tenantId(user);
@@ -173,13 +216,18 @@ export async function GET(request: NextRequest) {
             .eq('tenant_id', tenant);
           let allocsQ = db
             .from('sap_server_allocations')
-            .select('id, status, valid_to, institute_id, tenant_id')
+            .select('id, status, valid_to, institute_id, tenant_id, student_id, customer_id, admission_number, renewal_count, activated_at')
+            .eq('tenant_id', tenant);
+          let renewalsQ = db
+            .from('sap_server_renewal_history')
+            .select('id, event_type, institute_id')
             .eq('tenant_id', tenant);
           if (instituteId && instituteId !== 'All') {
             casesQ = casesQ.eq('institute_id', instituteId);
             allocsQ = allocsQ.eq('institute_id', instituteId);
+            renewalsQ = renewalsQ.eq('institute_id', instituteId);
           }
-          const [casesRes, allocsRes] = await Promise.all([casesQ, allocsQ]);
+          const [casesRes, allocsRes, renewalsRes] = await Promise.all([casesQ, allocsQ, renewalsQ]);
           if (casesRes.error) throw new Error(casesRes.error.message);
           if (allocsRes.error) throw new Error(allocsRes.error.message);
 
@@ -192,22 +240,46 @@ export async function GET(request: NextRequest) {
           const blocked = visibleCases.filter((c: any) => c.status === 'blocked').length;
           const inProgress = visibleCases.filter((c: any) => c.status === 'in_progress').length;
           const pendingCount = visibleCases.filter((c: any) => c.status !== 'completed').length;
+          const unassigned = visibleCases.filter((c: any) => c.status !== 'completed' && !c.assigned_staff_id).length;
           const overdue = visibleCases.filter((c: any) => c.status !== 'completed' && c.due_date && c.due_date < todayStr).length;
           const thisMonthPending = visibleCases.filter(
             (c: any) => c.status !== 'completed' && String(c.admission_date || c.created_at || '').startsWith(currentMonth)
           ).length;
 
           const pendingServerActivations = visibleAllocs.filter((a: any) => a.status === 'Pending Allocation').length;
-          const activeServers = visibleAllocs.filter((a: any) => isEffectiveActiveSapStatus(a.status) && (!a.valid_to || a.valid_to >= todayStr)).length;
+          const activeServers = visibleAllocs.filter(
+            (a: any) =>
+              a.status !== 'Pending Allocation' &&
+              isEffectiveActiveSapStatus(a.status) &&
+              (!a.valid_to || a.valid_to >= todayStr)
+          ).length;
           const expiredServerAccess = visibleAllocs.filter(
-            (a: any) => a.status === 'Expired' || (isEffectiveActiveSapStatus(a.status) && a.valid_to && a.valid_to < todayStr)
+            (a: any) =>
+              a.status !== 'Pending Allocation' &&
+              (a.status === 'Expired' || (isEffectiveActiveSapStatus(a.status) && a.valid_to && a.valid_to < todayStr))
           ).length;
           const in30Days = new Date(`${todayStr}T00:00:00Z`);
           in30Days.setUTCDate(in30Days.getUTCDate() + 30);
           const in30Str = in30Days.toISOString().slice(0, 10);
           const upcomingServerRenewals = visibleAllocs.filter(
-            (a: any) => isEffectiveActiveSapStatus(a.status) && a.valid_to && a.valid_to >= todayStr && a.valid_to <= in30Str
+            (a: any) =>
+              a.status !== 'Pending Allocation' &&
+              isEffectiveActiveSapStatus(a.status) &&
+              a.valid_to &&
+              a.valid_to >= todayStr &&
+              a.valid_to <= in30Str
           ).length;
+          const renewalEventsCount = Array.isArray(renewalsRes?.data)
+            ? renewalsRes.data.filter(
+                (r: any) =>
+                  (r.event_type === 'renewal' || r.event_type === 'extension') &&
+                  canActorAccessInstitute(user, r.institute_id)
+              ).length
+            : 0;
+          const allocRenewalCount = visibleAllocs.reduce((sum: number, a: any) => sum + Number(a.renewal_count || 0), 0);
+          const uniqueServerCustomers = new Set(
+            visibleAllocs.map((a: any) => a.customer_id || a.student_id || a.admission_number || a.id)
+          ).size;
 
           const kpis = {
             total: visibleCases.length,
@@ -215,9 +287,12 @@ export async function GET(request: NextRequest) {
             pending: pendingCount,
             inProgress,
             blocked,
+            unassigned,
             overdue,
             thisMonthPending,
-            totalServerRenewals: visibleAllocs.length,
+            uniqueServerCustomers,
+            totalServerSubscriptions: visibleAllocs.length,
+            totalServerRenewals: Math.max(renewalEventsCount, allocRenewalCount),
             activeServers,
             pendingServerActivations,
             upcomingServerRenewals,
@@ -288,9 +363,9 @@ export async function GET(request: NextRequest) {
       const needAdmissions = !viewParam || viewParam === 'admissions' || viewParam === 'reconciliation';
       const needNotifications = !viewParam || viewParam === 'overview' || viewParam === 'admissions' || viewParam === 'activities';
 
-      const [sysRes, allocRes, casesRes, notifRes, batchRes, courseRes, instRes, profileRes, admRes, stuRes] = await Promise.all([
+      const [sysRes, allocRes, casesRes, notifRes, batchRes, courseRes, instRes, profileRes, admRes, stuRes, srvCustRes, srvHistRes] = await Promise.all([
         db.from('sap_server_systems').select('*').eq('is_active', true),
-        db.from('sap_server_allocations').select('id, tenant_id, institute_id, institute_name, student_id, enrollment_id, student_name, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, applied_payment_ids, provisioning_status, sap_provisioned_at, provisioning_reference, valid_from, valid_to, status, allocated_by, created_at, updated_at').eq('tenant_id', tenant).order('created_at', { ascending: false }),
+        db.from('sap_server_allocations').select('id, tenant_id, institute_id, institute_name, student_id, customer_id, customer_type, customer_mobile, customer_email, sap_module, validity_package, renewal_count, payment_verified, payment_amount, remarks, enrollment_id, student_name, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, applied_payment_ids, provisioning_status, sap_provisioned_at, provisioning_reference, valid_from, valid_to, status, allocated_by, created_at, updated_at').eq('tenant_id', tenant).order('created_at', { ascending: false }),
         db.from('onboarding_cases').select('*').eq('tenant_id', tenant).order('created_at', { ascending: false }),
         needNotifications ? db.from('onboarding_notifications').select('*').eq('tenant_id', tenant).order('created_at', { ascending: false }).limit(100) : Promise.resolve({ data: [], error: null }),
         db.from('batches').select('id, batch_name, course_id, start_time, training_mode'),
@@ -299,6 +374,8 @@ export async function GET(request: NextRequest) {
         db.from('profiles').select('id, full_name, role, is_active, institute_id, allowed_institutes, assigned_course_ids, tenant_id').eq('tenant_id', tenant),
         needAdmissions ? db.from('admissions').select('id, admission_number, admission_date, student_name, phone, email, course_id, training_mode, batch_id, institute_id, institute_name, counsellor_id, counsellor_name, status, tenant_id, created_at').eq('tenant_id', tenant).order('admission_date', { ascending: false }).order('id', { ascending: true }) : Promise.resolve({ data: null, error: null }),
         needAdmissions ? db.from('students').select('id, user_id, student_code, admission_id, admission_number, full_name, email, phone, course_id, batch_id, institute_id, institute_name, status, tenant_id, created_at').eq('tenant_id', tenant) : Promise.resolve({ data: null, error: null }),
+        db.from('sap_server_customers').select('*').eq('tenant_id', tenant).order('created_at', { ascending: false }),
+        db.from('sap_server_renewal_history').select('*').eq('tenant_id', tenant).order('created_at', { ascending: false }).limit(200),
       ]);
 
       if (casesRes.error) throw new Error(`Authoritative onboarding cases unavailable: ${casesRes.error.message}`);
@@ -398,6 +475,8 @@ export async function GET(request: NextRequest) {
         },
         sapSystems: (store.sapSystems || []).filter((s: any) => s.is_active !== false),
         sapAllocations: (store.sapAllocations || []).map((a) => ({ ...a, sap_password: '' })),
+        serverCustomers: Array.isArray(srvCustRes?.data) ? srvCustRes.data : [],
+        serverRenewalHistory: Array.isArray(srvHistRes?.data) ? srvHistRes.data : [],
         renewals,
         reconciliation,
         reconciliationSummary,
@@ -688,6 +767,16 @@ export async function POST(request: NextRequest) {
             ? { error: result.notification.last_error || 'Failed to deliver SAP access details.' }
             : {}),
         });
+      }
+
+      if (parsed.data.action === 'create_server_customer') {
+        const result = await createOrGetServerCustomer(user, parsed.data);
+        return NextResponse.json({ success: true, ...result });
+      }
+
+      if (parsed.data.action === 'create_server_only_allocation') {
+        const result = await createServerOnlyAllocation(user, parsed.data);
+        return NextResponse.json({ success: true, ...result });
       }
 
       const reminders = dispatchOnboardingAndServerReminders(user, {

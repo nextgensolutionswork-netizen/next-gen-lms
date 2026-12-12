@@ -266,12 +266,28 @@ export function Sidebar({
         {/* Student Onboarding Workspace (Onboarding Team, Admin, Super Admin) */}
         {isOnboarding && (
           <div className="space-y-1">
+            {/* 1. Dashboard */}
+            <Link
+              href="/onboarding?view=overview"
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mb-1 ${
+                pathname === '/onboarding' && (!currentView || currentView === 'overview')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <LayoutDashboard className="h-4 w-4 text-sky-400 shrink-0" />
+                <span className="truncate">Onboarding Dashboard</span>
+              </div>
+            </Link>
+
+            {/* 2. Student Onboarding (Training Workflow) */}
             <button
               type="button"
               onClick={() => toggleSection('onboarding')}
               title={collapsed ? 'Student Onboarding' : undefined}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors ${
-                isActive('/onboarding') || isActive('/academics/sap-servers')
+                pathname === '/onboarding' && ['register', 'admissions', 'activities'].includes(currentView)
                   ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
                   : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
@@ -285,16 +301,10 @@ export function Sidebar({
             {openSection === 'onboarding' && (
               <div className="pl-7 pr-1 py-1 space-y-1">
                 <Link
-                  href="/onboarding?view=overview"
-                  className={linkClass(pathname === '/onboarding' && (!currentView || currentView === 'overview'))}
-                >
-                  <span>Overview</span>
-                </Link>
-                <Link
                   href="/onboarding?view=register&status=All"
                   className={linkClass(pathname === '/onboarding' && currentView === 'register' && (!currentStatus || currentStatus === 'All'))}
                 >
-                  <span>All Students</span>
+                  <span>All Training Students</span>
                 </Link>
                 <Link
                   href="/onboarding?view=admissions"
@@ -336,91 +346,119 @@ export function Sidebar({
                     </span>
                   )}
                 </Link>
-
-                {/* Nested Expandable Server Access Submenu */}
-                <div className="pt-1 mt-1 border-t border-slate-800/80">
-                  <button
-                    type="button"
-                    onClick={toggleServerAccess}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-white hover:bg-slate-800"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Server className="h-3.5 w-3.5 text-sky-400" />
-                      <span>Server Access</span>
-                    </span>
-                    <ChevronDown className={`h-3 w-3 transition-transform ${serverAccessOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {serverAccessOpen && (
-                    <div className="pl-3 mt-1 space-y-1">
-                      <Link
-                        href="/academics/sap-servers?status=All"
-                        className={linkClass(pathname === '/academics/sap-servers' && (!currentStatus || currentStatus === 'All'))}
-                      >
-                        <span>Server Overview</span>
-                      </Link>
-                      <Link
-                        href="/academics/sap-servers?status=Pending%20Allocation"
-                        className={linkClass(pathname === '/academics/sap-servers' && currentStatus === 'Pending Allocation')}
-                      >
-                        <span>Pending Activation</span>
-                        {onboardingCounts !== null && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
-                            {onboardingCounts.pendingServerActivations}
-                          </span>
-                        )}
-                      </Link>
-                      <Link
-                        href="/academics/sap-servers?status=Active"
-                        className={linkClass(pathname === '/academics/sap-servers' && currentStatus === 'Active')}
-                      >
-                        <span>Active Servers</span>
-                      </Link>
-                      <Link
-                        href="/onboarding?view=renewals"
-                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && !currentFilter)}
-                      >
-                        <span>Server Renewals</span>
-                      </Link>
-                      <Link
-                        href="/onboarding?view=renewals&filter=expiring_30d"
-                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'expiring_30d')}
-                      >
-                        <span>Upcoming Renewals</span>
-                        {onboardingCounts !== null && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-semibold">
-                            {onboardingCounts.upcomingServerRenewals}
-                          </span>
-                        )}
-                      </Link>
-                      <Link
-                        href="/onboarding?view=renewals&filter=expired"
-                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'expired')}
-                      >
-                        <span>Expired Servers</span>
-                        {onboardingCounts !== null && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
-                            {onboardingCounts.expiredServerAccess}
-                          </span>
-                        )}
-                      </Link>
-                      <Link
-                        href="/onboarding?view=renewals&filter=renewed_this_month"
-                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'renewed_this_month')}
-                      >
-                        <span>Renewal History</span>
-                      </Link>
-                    </div>
-                  )}
-                </div>
               </div>
             )}
 
-            {/* Reports Submenu */}
+            {/* 3. SAP Server Management (Independent Workflow) */}
+            <button
+              type="button"
+              onClick={toggleServerAccess}
+              title={collapsed ? 'SAP Server Management' : undefined}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mt-1 ${
+                (pathname === '/onboarding' && (currentView === 'servers' || currentView === 'renewals')) || isActive('/academics/sap-servers')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <Server className="h-4 w-4 text-sky-400 shrink-0" />
+                <span className="truncate">SAP Server Management</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${serverAccessOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {serverAccessOpen && (
+              <div className="pl-7 pr-1 py-1 space-y-1">
+                <Link
+                  href="/onboarding?view=servers&filter=overview"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && (!currentFilter || currentFilter === 'overview'))}
+                >
+                  <span>Server Overview</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=pending"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'pending')}
+                >
+                  <span>Pending Activation</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                      {onboardingCounts.pendingServerActivations}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=active"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'active')}
+                >
+                  <span>Active Servers</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=expiring_30d"
+                  className={linkClass(pathname === '/onboarding' && ((currentView === 'servers' && currentFilter === 'expiring_30d') || (currentView === 'renewals' && currentFilter === 'expiring_30d')))}
+                >
+                  <span>Upcoming Renewals</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-semibold">
+                      {onboardingCounts.upcomingServerRenewals}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=expired"
+                  className={linkClass(pathname === '/onboarding' && ((currentView === 'servers' && currentFilter === 'expired') || (currentView === 'renewals' && currentFilter === 'expired')))}
+                >
+                  <span>Expired Servers</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
+                      {onboardingCounts.expiredServerAccess}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=customers"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'customers')}
+                >
+                  <span>Server-Only Customers</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=servers&filter=history"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'servers' && currentFilter === 'history')}
+                >
+                  <span>Renewal History</span>
+                </Link>
+                <Link
+                  href="/academics/sap-servers?status=All"
+                  className={linkClass(pathname === '/academics/sap-servers')}
+                >
+                  <span>SAP Systems Catalog</span>
+                </Link>
+              </div>
+            )}
+
+            {/* 4. Tasks & Reminders */}
+            <Link
+              href="/onboarding?view=tasks"
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mt-1 ${
+                pathname === '/onboarding' && currentView === 'tasks'
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <Bell className="h-4 w-4 text-amber-400 shrink-0" />
+                <span className="truncate">Tasks & Reminders</span>
+              </div>
+            </Link>
+
+            {/* 5. Reports */}
             <button
               type="button"
               onClick={() => toggleSection('onboarding_reports')}
               title={collapsed ? 'Reports' : undefined}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors mt-1 ${
+                pathname === '/onboarding' && (currentView === 'reports' || currentView === 'reconciliation')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
             >
               <div className="flex items-center space-x-3 min-w-0">
                 <BarChart3 className="h-4 w-4 text-indigo-400 shrink-0" />
@@ -431,22 +469,16 @@ export function Sidebar({
             {openSection === 'onboarding_reports' && (
               <div className="pl-7 pr-1 py-1 space-y-1">
                 <Link
+                  href="/onboarding?view=reports"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reports')}
+                >
+                  <span>Onboarding & Server Reports</span>
+                </Link>
+                <Link
                   href="/onboarding?view=reconciliation"
                   className={linkClass(pathname === '/onboarding' && currentView === 'reconciliation')}
                 >
-                  <span>Onboarding Reports</span>
-                </Link>
-                <Link
-                  href="/academics/sap-servers?status=All"
-                  className={linkClass(pathname === '/academics/sap-servers')}
-                >
-                  <span>Server Access Reports</span>
-                </Link>
-                <Link
-                  href="/onboarding?view=renewals"
-                  className={linkClass(pathname === '/onboarding' && currentView === 'renewals')}
-                >
-                  <span>Renewal Reports</span>
+                  <span>Historical Reconciliation</span>
                 </Link>
               </div>
             )}
