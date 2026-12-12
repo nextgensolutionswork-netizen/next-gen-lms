@@ -268,6 +268,7 @@ export interface CreateAdmissionInput {
   fee_due_date?: string;
   course_fee: number;
   discount: number;
+  charges?: number;
   discount_reason?: string;
   payment_plan: 'Full Payment' | '2 Installments' | '3 Installments' | 'Custom';
   counsellor_id?: string;
@@ -444,7 +445,9 @@ export async function createAdmissionWorkflow(
     if (!altValidation.isValid) {
       throw new Error(altValidation.error || 'Please enter a valid alternate mobile number.');
     }
-    normalizedAltPhone = altValidation.normalized || input.alternate_phone.trim();
+    normalizedAltPhone =
+      altValidation.e164 ||
+      (altValidation.normalized ? altValidation.normalized.replace(/\s+/g, '') : input.alternate_phone.trim());
   }
 
   // Validate Course
@@ -599,6 +602,50 @@ export async function createAdmissionWorkflow(
     }
     batch.current_enrolled = (batch.current_enrolled || 0) + 1;
     batch.updated_at = new Date().toISOString();
+
+    if (isLiveSupabaseEnabled() && batch.id && batch.course_id) {
+      try {
+        const supabase = createAdminClient();
+        const { data: existingBatchRow } = await supabase
+          .from('batches')
+          .select('id')
+          .eq('id', batch.id)
+          .maybeSingle();
+
+        if (!existingBatchRow) {
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          const trainerId =
+            batch.trainer_id && uuidRegex.test(batch.trainer_id)
+              ? batch.trainer_id
+              : performingUser.id;
+          const { error: upsertBatchError } = await supabase.from('batches').upsert(
+            {
+              id: batch.id,
+              batch_code: batch.batch_code || `BATCH-${batch.id.slice(0, 8)}`,
+              batch_name: batch.batch_name || `${course.course_name} Batch`,
+              course_id: batch.course_id,
+              trainer_id: trainerId,
+              training_mode: batch.training_mode || 'Online',
+              start_date: batch.start_date || input.admission_date,
+              end_date: batch.end_date || input.admission_date,
+              start_time: batch.start_time || '09:00:00',
+              end_time: batch.end_time || '11:00:00',
+              days: Array.isArray(batch.days) ? batch.days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+              maximum_capacity: batch.maximum_capacity ?? 25,
+              status: batch.status || 'Active',
+              created_at: batch.created_at || new Date().toISOString(),
+              updated_at: batch.updated_at,
+            },
+            { onConflict: 'id' }
+          );
+          if (upsertBatchError) {
+            console.warn('[admission-service] Failed to sync batch to Supabase:', upsertBatchError.message);
+          }
+        }
+      } catch (batchSyncErr) {
+        console.warn('[admission-service] Batch sync error:', batchSyncErr);
+      }
+    }
   }
   const trainer = store.users.find((u) => u.id === (input.trainer_id || batch?.trainer_id));
   const fallbackCounsellor = store.users.find((u) => u.role === 'counsellor' && u.is_active && tenantId(u) === admissionTenant);
@@ -843,7 +890,7 @@ export async function createAdmissionWorkflow(
     discount_reason: input.discount_reason || 'Admission Discount',
     discount_approval_level: discountPct > 10 ? 'Management' : 'Accountant',
     tax_gst_amount: taxGstAmount,
-    additional_charges: 0,
+    additional_charges: Number(input.charges || 0),
     final_payable: net_payable,
     paid_amount: 0,
     outstanding_amount: net_payable,
@@ -918,11 +965,14 @@ export async function createAdmissionWorkflow(
   // 5e. Process Initial Admission Payment / Downpayment (if provided)
   let initialPayment: StudentPaymentRecord | undefined;
   if (input.initial_payment_amount && input.initial_payment_amount > 0) {
+    const chargesValue = Number(input.charges || 0);
+    const chargeNote = chargesValue > 0 ? `Transaction Charges: ₹${chargesValue.toLocaleString('en-IN')}` : '';
+    const combinedNotes = [input.initial_payment_notes?.trim(), chargeNote].filter(Boolean).join(' | ') || undefined;
     initialPayment = feeWorkflowService.recordPayment({
       fee_id: newStudentFee.id, student_id: newStudent.id, enrollment_id: newAdmission.id,
       amount_paid: input.initial_payment_amount, payment_mode: input.payment_mode || 'UPI',
       payment_date: input.payment_date || actualPaymentDate(), transaction_reference: input.transaction_reference,
-      payment_proof_url: input.payment_proof_url, notes: input.initial_payment_notes,
+      payment_proof_url: input.payment_proof_url, notes: combinedNotes,
       our_bank_profile_id: input.our_bank_profile_id,
       our_bank_name: input.our_bank_name,
       our_bank_account_name: input.our_bank_account_name,

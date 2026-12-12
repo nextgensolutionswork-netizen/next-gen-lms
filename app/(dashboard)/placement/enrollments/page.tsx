@@ -3,6 +3,7 @@
 import { getRoleLabel } from '@/lib/utils/role-labels';
 import * as React from 'react';
 import Link from 'next/link';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import {
   Briefcase,
   Search,
@@ -1602,24 +1603,14 @@ export default function PlacementEnrollmentsPage() {
           )}
 
           {/* Student Selector */}
-          <div>
-            <label className="block text-slate-700 font-semibold mb-1">
-              Select Student Candidate <span className="text-red-500">*</span>
-            </label>
-            <select
-              value={candidateStudentId}
-              onChange={(e) => setCandidateStudentId(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-              required
-            >
-              <option value="">-- Choose a Student --</option>
-              {(store.students || []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name} ({s.student_code || s.id}) · {s.course_name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <StudentSearchSelect
+            label="Select Student Candidate *"
+            students={store.students || []}
+            selectedId={candidateStudentId}
+            onChange={(id) => setCandidateStudentId(id)}
+            placeholder="-- Choose a Student --"
+            required
+          />
 
           {/* Live Automated Pre-requisite Audit Card */}
           {candidateAuditResult && (

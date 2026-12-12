@@ -326,6 +326,11 @@ export function filterAndPaginateApprovalPayments(
         (p.student_code || '').toLowerCase().includes(globalQ) ||
         (p.student_phone || '').toLowerCase().includes(globalQ) ||
         (p.effective_account_holder || '').toLowerCase().includes(globalQ) ||
+        (p.our_bank_name || '').toLowerCase().includes(globalQ) ||
+        (p.our_bank_account_name || '').toLowerCase().includes(globalQ) ||
+        (p.our_bank_account_id || '').toLowerCase().includes(globalQ) ||
+        (p.receipt_number || '').toLowerCase().includes(globalQ) ||
+        (p.fee_category || '').toLowerCase().includes(globalQ) ||
         (p.counsellor_name || '').toLowerCase().includes(globalQ) ||
         (p.transaction_reference || '').toLowerCase().includes(globalQ) ||
         (p.bank_upi_reference || '').toLowerCase().includes(globalQ);

@@ -339,8 +339,9 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const counsellorGet = await sapAllocationsGet(await makeAuthedRequest('counsellor', 'GET', undefined, roleOverride('counsellor')));
       expect(counsellorGet.status).toBe(403);
 
-      // 2. Trainer, Onboarding Team, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate)
-      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
+      // 2. Trainer, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate);
+      // Onboarding Team IS authorized for Allocate & Activate per approved policy
+      for (const deniedRole of ['trainer', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -356,6 +357,33 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         );
         expect(res.status).toBe(403);
       }
+
+      // 2b. Onboarding Team CAN Allocate & Activate an eligible pending allocation
+      const onbPendingAlloc = {
+        ...store.sapAllocations.find((a) => a.id === 'alloc-rbac-pend')!,
+        id: 'alloc-rbac-onb-pend',
+        student_id: 'stu-rbac-onb',
+        enrollment_id: 'enr-rbac-onb',
+      };
+      store.sapAllocations.push(onbPendingAlloc);
+      const onbActivate = await sapAllocationsPost(
+        await makeAuthedPost(
+          'onboarding_team',
+          {
+            action: 'confirm_provisioning',
+            allocationId: 'alloc-rbac-onb-pend',
+            sap_provisioned_confirmed: true,
+            provisioning_reference: 'SU01-ONB-001',
+            activation_date: '2026-12-03',
+            sap_user_id: 'SAPONB01',
+            sap_password: 'InitPass#99',
+          },
+          roleOverride('onboarding_team')
+        )
+      );
+      expect(onbActivate.status).toBe(200);
+      const onbActJson = await onbActivate.json();
+      expect(onbActJson.allocation.status).toBe('Active – Complimentary');
 
       // 3. Academic Support (support) CAN Allocate & Activate
       const supportActivate = await sapAllocationsPost(

@@ -12,6 +12,7 @@ import {
 } from '@/lib/services/payment-entry-rules';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
@@ -269,6 +270,7 @@ export default function FeeApprovalsPage() {
   const [recordPaymentModalOpen, setRecordPaymentModalOpen] = React.useState(false);
   const [recFeeId, setRecFeeId] = React.useState<string>('');
   const [recAmount, setRecAmount] = React.useState<number>(15000);
+  const [recCharges, setRecCharges] = React.useState<number | ''>('');
   const [recMode, setRecMode] = React.useState<PaymentMethod>('UPI');
   const [recDate, setRecDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
   const [recTxnRef, setRecTxnRef] = React.useState<string>('');
@@ -435,9 +437,14 @@ export default function FeeApprovalsPage() {
       approvalsAbortRef.current?.abort();
       const controller = new AbortController();
       approvalsAbortRef.current = controller;
-      fetchFilteredPaymentsPayload(controller.signal)
+      void Promise.resolve()
+        .then(() => {
+          if (controller.signal.aborted) return null;
+          setIsFilteringPayments(true);
+          return fetchFilteredPaymentsPayload(controller.signal);
+        })
         .then((data) => {
-          if (!controller.signal.aborted) {
+          if (data && !controller.signal.aborted) {
             applyFilteredPaymentsPayload(data);
           }
         })
@@ -541,10 +548,12 @@ export default function FeeApprovalsPage() {
         const q = searchQuery.toLowerCase();
         const matchesName = fee.student_name?.toLowerCase().includes(q);
         const matchesCode = fee.student_code?.toLowerCase().includes(q);
+        const matchesAdmission = fee.admission_number?.toLowerCase().includes(q);
+        const matchesUniqueId = (fee as any).student_unique_id?.toLowerCase().includes(q);
         const matchesCourse = courseLabel(fee).toLowerCase().includes(q);
         const matchesCategory = fee.fee_category?.toLowerCase().includes(q);
         const matchesCounsellor = fee.counsellor_name?.toLowerCase().includes(q);
-        if (!matchesName && !matchesCode && !matchesCourse && !matchesCategory && !matchesCounsellor) {
+        if (!matchesName && !matchesCode && !matchesAdmission && !matchesUniqueId && !matchesCourse && !matchesCategory && !matchesCounsellor) {
           return false;
         }
       }
@@ -1031,6 +1040,7 @@ export default function FeeApprovalsPage() {
         {
           fee_id: recFeeId,
           amount_paid: recAmount,
+          charges: typeof recCharges === 'number' && recCharges > 0 ? recCharges : undefined,
           payment_mode: recMode,
           payment_date: recDate,
           transaction_reference: recTxnRef,
@@ -1508,6 +1518,7 @@ export default function FeeApprovalsPage() {
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
       {isLoading ? (
         <div className="space-y-4 animate-pulse">
+          <span className="sr-only">Loading authoritative fee proposals and payment approvals...</span>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <Card key={i} className="p-4 space-y-2">
@@ -2995,30 +3006,25 @@ export default function FeeApprovalsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* Student Select */}
             <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Select Student <span className="text-rose-500">*</span>
-              </label>
               {isResubmitting && selectedFee ? (
-                <div className="p-2 border border-slate-200 bg-slate-100 rounded-lg text-slate-800 font-medium">
-                  {selectedFee.student_name} ({selectedFee.student_code} - {courseLabel(selectedFee)})
-                  <span className="text-[10px] text-slate-500 block">Student locked during correction resubmission</span>
-                </div>
+                <>
+                  <label className="block text-slate-700 font-medium mb-1">
+                    Select Student <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="p-2 border border-slate-200 bg-slate-100 rounded-lg text-slate-800 font-medium">
+                    {selectedFee.student_name} ({selectedFee.student_code} - {courseLabel(selectedFee)})
+                    <span className="text-[10px] text-slate-500 block">Student locked during correction resubmission</span>
+                  </div>
+                </>
               ) : (
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-[#0A6ED1] focus:outline-none"
-                >
-                  {store.students.length === 0 ? (
-                    <option value="">No enrolled students available</option>
-                  ) : (
-                    store.students.map((stu) => (
-                      <option key={stu.id} value={stu.id}>
-                        {stu.full_name} ({stu.student_code} - {stu.course_name})
-                      </option>
-                    ))
-                  )}
-                </select>
+                <StudentSearchSelect
+                  label="Select Student *"
+                  students={store.students}
+                  selectedId={selectedStudentId}
+                  onChange={(id) => setSelectedStudentId(id)}
+                  placeholder={store.students.length === 0 ? 'No enrolled students available' : '-- Select Enrolled Student --'}
+                  required
+                />
               )}
             </div>
 
@@ -4142,7 +4148,18 @@ export default function FeeApprovalsPage() {
               <label className="block text-slate-700 font-medium mb-1">Payment Mode</label>
               <select
                 value={recMode}
-                onChange={(e) => setRecMode(e.target.value as PaymentMethod)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as PaymentMethod;
+                  const prevMode = recMode;
+                  setRecMode(nextMode);
+                  if (nextMode === 'Credit Card') {
+                    if (recAmount > 0 && recCharges === '') {
+                      setRecCharges(Number((recAmount * 0.02).toFixed(2)));
+                    }
+                  } else if (prevMode === 'Credit Card') {
+                    setRecCharges('');
+                  }
+                }}
                 className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
               >
                 <option value="UPI">UPI / QR Code</option>
@@ -4153,6 +4170,27 @@ export default function FeeApprovalsPage() {
                 <option value="Cash">Cash Receipt</option>
                 <option value="Cheque">Cheque Deposit</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-medium mb-1">Charges (₹) (Optional)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={recCharges}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRecCharges(val === '' ? '' : Math.max(0, Number(val)));
+                }}
+                placeholder="0"
+                className="w-full text-xs p-2 border border-slate-300 rounded-lg"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {recMode === 'Credit Card'
+                  ? '2% credit card transaction fee'
+                  : 'Optional transaction / processing fee'}
+              </p>
             </div>
 
             <div>

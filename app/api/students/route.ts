@@ -10,6 +10,9 @@ import {
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { tenantId } from '@/lib/auth/tenant';
 import type { Student } from '@/types';
 
 export const runtime = 'nodejs';
@@ -38,6 +41,102 @@ export async function GET(request: NextRequest) {
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
     const scope = await resolveStudentScope(actor, teamMembers);
+
+    // Fast DB-native search & pagination path for lean directory queries in live Supabase mode
+    if (
+      isLiveSupabaseEnabled() &&
+      lean &&
+      actor.role !== 'counsellor' &&
+      actor.role !== 'counsellor_lead'
+    ) {
+      const db = createAdminClient();
+      const tenant = tenantId(actor);
+      const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam || searchParams.get('limit')) || 25));
+      const page = Math.max(1, Number(pageParam) || 1);
+      const startIndex = (page - 1) * pageSize;
+
+      let query = db
+        .from('students')
+        .select(
+          'id, user_id, student_code, student_unique_id, admission_id, admission_number, full_name, email, phone, alternate_phone, course_id, batch_id, institute_id, institute_name, status, tenant_id, created_at',
+          { count: 'exact' }
+        )
+        .eq('tenant_id', tenant);
+
+      const hasTenantWideAccess =
+        actor.role === 'super_admin' || (actor.role === 'admin' && actor.tenant_wide_access === true);
+      const allowedInstitutes = Array.from(
+        new Set(
+          [actor.institute_id, ...(actor.allowed_institutes || [])].filter(
+            (v): v is string => Boolean(v && v.trim())
+          )
+        )
+      );
+
+      if (actor.role === 'student') {
+        query = query.eq('user_id', actor.id);
+      } else if (!hasTenantWideAccess) {
+        if (allowedInstitutes.length === 0) {
+          return NextResponse.json(
+            { success: true, count: 0, students: [], pagination: { page: 1, pageSize, totalItems: 0, totalPages: 1 } },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+        query = query.in('institute_id', allowedInstitutes);
+      }
+
+      if (scope.onboardingStudentIds && scope.onboardingStudentIds.size > 0) {
+        query = query.in('id', Array.from(scope.onboardingStudentIds));
+      }
+
+      if ((actor.role === 'trainer' || actor.role === 'consultant') && Array.isArray(actor.assigned_course_ids)) {
+        if (actor.assigned_course_ids.length === 0) {
+          return NextResponse.json(
+            { success: true, count: 0, students: [], pagination: { page: 1, pageSize, totalItems: 0, totalPages: 1 } },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+        query = query.in('course_id', actor.assigned_course_ids);
+      }
+
+      if (courseId && courseId !== 'All') query = query.eq('course_id', courseId);
+      if (batchId && batchId !== 'All') query = query.eq('batch_id', batchId);
+      if (status && status !== 'All') query = query.eq('status', status);
+      if (instituteId && instituteId !== 'All') query = query.eq('institute_id', instituteId);
+      if (search) {
+        const safeQ = search.replace(/[%_,()]/g, '').trim();
+        if (safeQ) {
+          query = query.or(
+            `full_name.ilike.%${safeQ}%,student_code.ilike.%${safeQ}%,student_unique_id.ilike.%${safeQ}%,admission_number.ilike.%${safeQ}%,email.ilike.%${safeQ}%,phone.ilike.%${safeQ}%`
+          );
+        }
+      }
+
+      const { data: dbStudents, count, error: dbErr } = await query
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(startIndex, startIndex + pageSize - 1);
+
+      if (dbErr) {
+        throw new Error(`Student search database query failed: ${dbErr.message}`);
+      }
+
+      const totalItems = count ?? (dbStudents?.length || 0);
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      return NextResponse.json(
+        {
+          success: true,
+          count: totalItems,
+          students: dbStudents || [],
+          pagination: { page, pageSize, totalItems, totalPages },
+        },
+        {
+          headers: {
+            'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+          },
+        }
+      );
+    }
 
     const data = await paymentTransaction(actor, async () => {
       // 1. Reconcile admissions to students idempotently
@@ -78,15 +177,23 @@ export async function GET(request: NextRequest) {
         students = students.filter((s) => s.institute_id === instituteId);
       }
       if (search) {
-        students = students.filter(
-          (s) =>
+        students = students.filter((s) => {
+          const course = coursesById.get(s.course_id);
+          return (
             s.full_name?.toLowerCase().includes(search) ||
+            s.id?.toLowerCase().includes(search) ||
             s.student_code?.toLowerCase().includes(search) ||
             s.student_unique_id?.toLowerCase().includes(search) ||
             s.admission_number?.toLowerCase().includes(search) ||
+            s.admission_id?.toLowerCase().includes(search) ||
+            s.course_name?.toLowerCase().includes(search) ||
+            course?.course_name?.toLowerCase().includes(search) ||
+            course?.course_code?.toLowerCase().includes(search) ||
             s.email?.toLowerCase().includes(search) ||
-            (s.phone != null && String(s.phone).toLowerCase().includes(search))
-        );
+            (s.phone != null && String(s.phone).toLowerCase().includes(search)) ||
+            (s.alternate_phone != null && String(s.alternate_phone).toLowerCase().includes(search))
+          );
+        });
       }
 
       const totalItems = students.length;

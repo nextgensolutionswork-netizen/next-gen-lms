@@ -19,10 +19,10 @@ import {
 import { detectSapModuleFromSystemName, inferSapServerType } from '@/lib/utils/sap-server-catalog';
 import { resolveAuthoritativeServerFeeAmount } from '@/lib/services/sap-pricing-service';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { tenantId } from '@/lib/auth/tenant';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
-import type { SapServerAllocation, Student, StudentFee, StudentPaymentRecord } from '@/types';
+import type { Payment, SapServerAllocation, Student, StudentFee, StudentPaymentRecord } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -60,7 +60,22 @@ const resetPasswordSchema = z.object({
   sap_password: z.string().trim().min(6).max(100).optional(),
 });
 
-const postSchema = z.discriminatedUnion('action', [confirmSchema, revealSchema, renewSchema, resetPasswordSchema]);
+const requestPaymentSchema = z.object({
+  action: z.literal('request_server_payment'),
+  studentId: z.string().min(1),
+  serverType: z.enum(['SAP_ECC', 'SAP_S4HANA']),
+  validMonths: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
+  systemId: z.string().optional(),
+  remarks: z.string().max(500).optional(),
+});
+
+const postSchema = z.discriminatedUnion('action', [
+  confirmSchema,
+  revealSchema,
+  renewSchema,
+  resetPasswordSchema,
+  requestPaymentSchema,
+]);
 
 function sanitizeAllocationListRow(alloc: SapServerAllocation): SapServerAllocation {
   return {
@@ -142,8 +157,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    let allocations: SapServerAllocation[] = [...(store.sapAllocations || [])];
-    let students: Student[] = [...(store.students || [])];
+    let allocations: SapServerAllocation[] =
+      isLiveSupabaseEnabled() || isProductionEnvironment() ? [] : [...(store.sapAllocations || [])];
+    let students: Student[] =
+      isLiveSupabaseEnabled() || isProductionEnvironment() ? [] : [...(store.students || [])];
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
@@ -686,9 +703,144 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
+    if (parsed.data.action === 'request_server_payment') {
+      if (!['super_admin', 'admin', 'support', 'onboarding_team'].includes(actor.role)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Role is not permitted to initiate SAP server payment requests.' },
+          { status: 403 }
+        );
+      }
+
+      const { studentId, serverType, validMonths, systemId, remarks } = parsed.data;
+      const pricingAmount = await resolveAuthoritativeServerFeeAmount(tenantId(actor), serverType, validMonths);
+      if (!pricingAmount || pricingAmount <= 0) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid SAP server package pricing.' },
+          { status: 400 }
+        );
+      }
+
+      let studentRecord: Student | undefined;
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const { data: stu } = await db.from('students').select('*').eq('id', studentId).maybeSingle();
+        studentRecord = (stu || undefined) as Student | undefined;
+      } else {
+        studentRecord = (store.students || []).find((s) => s.id === studentId);
+      }
+
+      if (!studentRecord) {
+        return NextResponse.json({ success: false, error: 'Student not found.' }, { status: 404 });
+      }
+      if (!canActorAccessSapAllocation(actor, { tenant_id: studentRecord.tenant_id, institute_id: studentRecord.institute_id } as SapServerAllocation, studentRecord)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cross-tenant or cross-institute SAP payment request denied.' },
+          { status: 403 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const paymentId = crypto.randomUUID();
+      const notes = remarks?.trim() || `${getSapServerTypeLabel(serverType)} (${validMonths} Month${validMonths > 1 ? 's' : ''}) server payment request`;
+      const paymentRecord: Payment = {
+        id: paymentId,
+        tenant_id: studentRecord.tenant_id || tenantId(actor),
+        institute_id: studentRecord.institute_id || 'inst-myerp-hub',
+        institute_name: studentRecord.institute_name || 'Next-Gen ERP Solutions',
+        fee_account_id: '',
+        receipt_number: '',
+        student_id: studentRecord.id,
+        student_name: studentRecord.full_name,
+        course_id: studentRecord.course_id || '',
+        course_name: studentRecord.course_name || '',
+        amount: pricingAmount,
+        payment_mode: 'Bank Transfer',
+        payment_date: nowIso.slice(0, 10),
+        fee_category: 'server_fee',
+        server_type: serverType,
+        status: 'Pending',
+        notes,
+        collected_by: actor.id,
+        collected_by_name: actor.full_name || actor.email || 'Staff',
+        created_at: nowIso,
+      };
+
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const { data: feeAcc } = await db
+          .from('student_fee_accounts')
+          .select('id')
+          .eq('student_id', studentRecord.id)
+          .maybeSingle();
+        if (!feeAcc?.id) {
+          return NextResponse.json(
+            { success: false, error: 'Student fee account not found for server payment request.' },
+            { status: 400 }
+          );
+        }
+        const { error: payErr } = await db.from('payments').insert({
+          id: paymentId,
+          receipt_number: `PENDING-${paymentId.slice(0, 8).toUpperCase()}`,
+          fee_account_id: feeAcc.id,
+          tenant_id: paymentRecord.tenant_id,
+          institute_id: paymentRecord.institute_id,
+          institute_name: paymentRecord.institute_name,
+          student_id: paymentRecord.student_id,
+          amount: paymentRecord.amount,
+          payment_mode: paymentRecord.payment_mode,
+          payment_date: paymentRecord.payment_date,
+          payment_category: 'server_fee',
+          fee_category: 'server_fee',
+          server_type: serverType,
+          server_validity_months: validMonths,
+          status: 'Pending',
+          verification_status: 'Pending Approval',
+          remarks: notes,
+          collected_by: actor.id,
+          created_at: nowIso,
+        });
+        if (payErr) {
+          return NextResponse.json(
+            { success: false, error: `Failed to create server payment request: ${payErr.message}` },
+            { status: 500 }
+          );
+        }
+      } else {
+        store.payments.unshift(paymentRecord);
+        store.persist();
+      }
+
+      await recordAuditLog({
+        user_id: actor.id,
+        user_name: actor.full_name || actor.email || 'Onboarding Staff',
+        user_role: actor.role,
+        action: 'SAP_PAYMENT_REQUESTED',
+        module: 'ACADEMICS',
+        record_id: paymentId,
+        tenant_id: paymentRecord.tenant_id || 'default',
+        new_value: {
+          student_id: studentRecord.id,
+          server_type: serverType,
+          valid_months: validMonths,
+          amount: pricingAmount,
+          system_id: systemId || null,
+          status: 'Pending Approval',
+        },
+      });
+
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only authorized SAP administrators or Academic Support can confirm SAP provisioning.' },
+        {
+          success: true,
+          payment: paymentRecord,
+          message: `Server payment request of ₹${pricingAmount.toLocaleString('en-IN')} submitted for Accountant verification.`,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    if (!['super_admin', 'admin', 'support', 'onboarding_team'].includes(actor.role)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only authorized SAP administrators, Academic Support, or Onboarding Team can confirm SAP provisioning.' },
         { status: 403 }
       );
     }
@@ -778,6 +930,19 @@ export async function POST(request: NextRequest) {
       }
 
       const prevLocal = (store.sapAllocations || []).find((a) => a.id === allocationId);
+      if (prevLocal && !prevLocal.is_complimentary) {
+        const hasAppliedPayment = Array.isArray(prevLocal.applied_payment_ids) && prevLocal.applied_payment_ids.length > 0;
+        if (!hasAppliedPayment) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Forbidden: Paid SAP server activation requires a verified, accountant-approved Server Fee payment.',
+              correlationId,
+            },
+            { status: 403, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+      }
       const prevSnapshot = prevLocal
         ? {
             system_id: prevLocal.system_id,
@@ -929,6 +1094,9 @@ export async function POST(request: NextRequest) {
           tenantId: updated.tenant_id || 'default',
           instituteId: updated.institute_id || null,
           newValue: {
+            allocation_id: updated.id,
+            student_id: updated.student_id,
+            admission_id: (updated as any).admission_id || updated.enrollment_id || null,
             system_id: updated.system_id,
             system_name: updated.system_name,
             server_type: updated.server_type || null,
@@ -936,11 +1104,17 @@ export async function POST(request: NextRequest) {
             client_number: updated.client_number,
             sap_user_id: updated.sap_user_id,
             provisioning_reference: updated.provisioning_reference || null,
-            institute_id: updated.institute_id || null,
+            previous_status: prevSnapshot?.status || 'Pending Allocation',
+            new_status: updated.status,
             status: updated.status,
             provisioning_status: updated.provisioning_status,
+            activated_by: actor.id,
+            activated_by_role: actor.role,
+            activated_at: updated.activated_at || updated.updated_at,
             valid_from: updated.valid_from,
             valid_to: updated.valid_to,
+            tenant_id: updated.tenant_id || 'default',
+            institute_id: updated.institute_id || null,
             complimentary_consumed: updated.complimentary_consumed,
           },
         });

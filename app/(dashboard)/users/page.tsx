@@ -86,6 +86,8 @@ export default function UsersPage() {
   const [editRole, setEditRole] = React.useState<UserRole>('trainer');
   const [editCourseIds, setEditCourseIds] = React.useState<string[]>([]);
   const [editCourseScopeError, setEditCourseScopeError] = React.useState<string | null>(null);
+  const [editError, setEditError] = React.useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = React.useState(false);
 
   // Password Reset & Link Dispatch state
   const [isResetModal, setIsResetModal] = React.useState(false);
@@ -255,23 +257,26 @@ export default function UsersPage() {
     setEditRole(u.role);
     setEditCourseIds(Array.isArray(u.assigned_course_ids) ? u.assigned_course_ids : []);
     setEditCourseScopeError(null);
+    setEditError(null);
+    setIsSavingEdit(false);
     setIsEditModal(true);
   };
 
   const handleEditSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUser) return;
+    if (!editingUser || isSavingEdit) return;
     setActionError(null);
+    setEditError(null);
 
     // Target Super Admin defense
     if (currentRole !== 'super_admin' && editingUser.role === 'super_admin') {
-      setActionError('Access Denied: Administrators cannot modify Super Administrator accounts.');
+      setEditError('Access Denied: Administrators cannot modify Super Administrator accounts.');
       return;
     }
 
     // Privilege escalation defense: non-super_admin cannot elevate to super_admin
     if (currentRole !== 'super_admin' && editRole === 'super_admin') {
-      setActionError('Privilege Escalation Blocked: Only Super Administrators can grant the Super Admin role.');
+      setEditError('Privilege Escalation Blocked: Only Super Administrators can grant the Super Admin role.');
       return;
     }
 
@@ -280,7 +285,7 @@ export default function UsersPage() {
       (editingUser.id === currentUser?.id || editingUser.email.toLowerCase() === currentUser?.email?.toLowerCase()) &&
       editRole !== editingUser.role
     ) {
-      setActionError('Self-Demotion Blocked: You cannot modify administrator rights on your own active account.');
+      setEditError('Self-Demotion Blocked: You cannot modify administrator rights on your own active account.');
       return;
     }
 
@@ -308,9 +313,11 @@ export default function UsersPage() {
     }
     setEditCourseScopeError(null);
 
+    setIsSavingEdit(true);
     try {
       const res = await fetch('/api/users', {
         method: 'PATCH',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: editingUser.id,
@@ -321,7 +328,11 @@ export default function UsersPage() {
           assigned_course_ids: isCourseRestrictedRole(editRole) ? editCourseIds : [],
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setEditError('Your session has expired or is unauthenticated. Please sign in again to save your changes.');
+        return;
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to update user.');
       }
@@ -329,11 +340,14 @@ export default function UsersPage() {
         const idx = store.users.findIndex((u) => u.id === data.user.id);
         if (idx !== -1) store.users[idx] = data.user;
       }
-      refreshList();
+      await refreshList();
       setIsEditModal(false);
       setEditingUser(null);
+      setEditError(null);
     } catch (err: any) {
-      setActionError(err.message || 'Failed to update user profile.');
+      setEditError(err.message || 'Failed to update user profile.');
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -824,11 +838,19 @@ export default function UsersPage() {
       {/* Edit User Modal */}
       <Modal
         isOpen={isEditModal}
-        onClose={() => setIsEditModal(false)}
+        onClose={() => {
+          if (!isSavingEdit) setIsEditModal(false);
+        }}
         title="Edit User Profile & RBAC Role"
         description="Update administrative roles and course scoping assignments."
       >
         <form onSubmit={handleEditSave} className="space-y-4 text-xs">
+          {editError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg font-medium flex items-start space-x-2">
+              <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
+              <span>{editError}</span>
+            </div>
+          )}
           <Input
             label="Full Name *"
             value={editName}
@@ -893,6 +915,18 @@ export default function UsersPage() {
             )}
           </div>
 
+          {editRole === 'onboarding_team' && (
+            <div className="p-3 rounded-lg border border-teal-200 bg-teal-50/50 text-[11px] space-y-1.5">
+              <div className="font-bold text-teal-900">Onboarding Team RBAC Boundary (Institute-Scoped)</div>
+              <div className="text-emerald-800">
+                <strong>Operational:</strong> Manage 7 onboarding activities, assign batches, send/retry welcome kits, manage Drive/LMS access, allocate &amp; activate eligible SAP servers, process verified renewals, assign consultants, confirm WhatsApp membership, complete onboarding.
+              </div>
+              <div className="text-rose-800">
+                <strong>Restricted (Hard-Blocked):</strong> Payment approvals, fee/receipt edits, course/SAP pricing, SAP Server Master admin, role/user management, cross-institute access, deleting student or audit records.
+              </div>
+            </div>
+          )}
+
           {isCourseRestrictedRole(editRole) && (
             <CourseMultiSelect
               label="Assign Course Scope(s) *"
@@ -908,11 +942,11 @@ export default function UsersPage() {
           )}
 
           <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
-            <Button type="button" variant="outline" size="sm" onClick={() => setIsEditModal(false)}>
+            <Button type="button" variant="outline" size="sm" disabled={isSavingEdit} onClick={() => setIsEditModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="sap" size="sm">
-              Save Changes
+            <Button type="submit" variant="sap" size="sm" disabled={isSavingEdit}>
+              {isSavingEdit ? 'Saving Changes...' : 'Save Changes'}
             </Button>
           </div>
         </form>

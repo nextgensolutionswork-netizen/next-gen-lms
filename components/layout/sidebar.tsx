@@ -27,6 +27,8 @@ import {
   CreditCard,
   Receipt,
   Wallet,
+  Server,
+  BarChart3,
 } from 'lucide-react';
 import { UserRole } from '@/types';
 
@@ -48,15 +50,93 @@ export function Sidebar({
   collapsed = false,
 }: SidebarProps) {
   const pathname = usePathname();
-  const [openSection, setOpenSection] = React.useState<string | null>('academics');
+  const [searchQuery, setSearchQuery] = React.useState('');
+
+  React.useEffect(() => {
+    const syncSearch = () => {
+      if (typeof window !== 'undefined') {
+        setSearchQuery(window.location.search || '');
+      }
+    };
+    const timer = setTimeout(syncSearch, 0);
+    window.addEventListener('popstate', syncSearch);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('popstate', syncSearch);
+    };
+  }, [pathname]);
+
+  const searchParams = React.useMemo(() => new URLSearchParams(searchQuery), [searchQuery]);
+  const [openSection, setOpenSection] = React.useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return window.localStorage.getItem('lms_sidebar_section') || 'onboarding';
+      } catch {
+        return 'onboarding';
+      }
+    }
+    return 'onboarding';
+  });
+  const [serverAccessOpen, setServerAccessOpen] = React.useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return window.localStorage.getItem('lms_sidebar_server_access') === '1';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+  const [onboardingCounts, setOnboardingCounts] = React.useState<{
+    pending: number;
+    overdue: number;
+    pendingServerActivations: number;
+    upcomingServerRenewals: number;
+    expiredServerAccess: number;
+  } | null>(null);
 
   const toggleSection = (section: string) => {
-    setOpenSection(openSection === section ? null : section);
+    setOpenSection((prev) => {
+      const next = prev === section ? null : section;
+      if (typeof window !== 'undefined') {
+        try {
+          if (next) window.localStorage.setItem('lms_sidebar_section', next);
+          else window.localStorage.removeItem('lms_sidebar_section');
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return next;
+    });
   };
+
+  const toggleServerAccess = () => {
+    setServerAccessOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('lms_sidebar_server_access', next ? '1' : '0');
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return next;
+    });
+  };
+
+  const currentView = searchParams?.get('view') || 'overview';
+  const currentStatus = searchParams?.get('status') || '';
+  const currentFilter = searchParams?.get('filter') || '';
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      if (pathname.startsWith('/crm')) setOpenSection('crm');
+      if (pathname.startsWith('/onboarding')) {
+        setOpenSection('onboarding');
+        if (currentView === 'renewals') setServerAccessOpen(true);
+      } else if (pathname.startsWith('/academics/sap-servers')) {
+        setOpenSection('onboarding');
+        setServerAccessOpen(true);
+      } else if (pathname.startsWith('/crm')) setOpenSection('crm');
       else if (pathname.startsWith('/admissions') || pathname.startsWith('/students')) setOpenSection('admissions');
       else if (pathname.startsWith('/finance')) setOpenSection('finance');
       else if (pathname.startsWith('/academics') || pathname.startsWith('/batches') || pathname.startsWith('/courses')) setOpenSection('academics');
@@ -64,7 +144,7 @@ export function Sidebar({
       else if (pathname.startsWith('/portal')) setOpenSection('portal');
     }, 0);
     return () => clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, currentView]);
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
 
@@ -83,6 +163,44 @@ export function Sidebar({
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
+
+  React.useEffect(() => {
+    if (!isOnboarding) return;
+    let active = true;
+    const loadCounts = async () => {
+      try {
+        const res = await fetch('/api/onboarding/enterprise?summaryOnly=1', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.success && json.kpis) {
+          setOnboardingCounts({
+            pending: json.kpis.pending,
+            overdue: json.kpis.overdue,
+            pendingServerActivations: json.kpis.pendingServerActivations,
+            upcomingServerRenewals: json.kpis.upcomingServerRenewals,
+            expiredServerAccess: json.kpis.expiredServerAccess,
+          });
+        }
+      } catch {
+        // leave null on error so stale/zero counts are never fabricated
+      }
+    };
+    void loadCounts();
+    const onUpdated = () => void loadCounts();
+    window.addEventListener('lms:onboarding-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('lms:onboarding-updated', onUpdated);
+    };
+  }, [isOnboarding]);
+
+  const linkClass = (active: boolean) =>
+    `flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+      active ? 'bg-slate-800 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+    }`;
 
   return (
     <aside className={`w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-screen sticky top-0 ${className}`}>
@@ -147,22 +265,192 @@ export function Sidebar({
 
         {/* Student Onboarding Workspace (Onboarding Team, Admin, Super Admin) */}
         {isOnboarding && (
-          <Link
-            href="/onboarding"
-            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-              isActive('/onboarding')
-                ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <UserCheck className="h-4 w-4 text-teal-400" />
-            <div className="flex-1 flex items-center justify-between">
-              <span>Student Onboarding</span>
-              <span className="text-[10px] bg-teal-950 text-teal-300 px-1.5 py-0.5 rounded border border-teal-800 font-semibold">
-                Operations
-              </span>
-            </div>
-          </Link>
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => toggleSection('onboarding')}
+              title={collapsed ? 'Student Onboarding' : undefined}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors ${
+                isActive('/onboarding') || isActive('/academics/sap-servers')
+                  ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <UserCheck className="h-4 w-4 text-teal-400 shrink-0" />
+                <span className="truncate">Student Onboarding</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${openSection === 'onboarding' ? 'rotate-180' : ''}`} />
+            </button>
+            {openSection === 'onboarding' && (
+              <div className="pl-7 pr-1 py-1 space-y-1">
+                <Link
+                  href="/onboarding?view=overview"
+                  className={linkClass(pathname === '/onboarding' && (!currentView || currentView === 'overview'))}
+                >
+                  <span>Overview</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=All"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && (!currentStatus || currentStatus === 'All'))}
+                >
+                  <span>All Students</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=admissions"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'admissions')}
+                >
+                  <span>Admissions Register</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=incomplete"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && (currentStatus === 'incomplete' || currentStatus === 'pending'))}
+                >
+                  <span>Pending Onboarding</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                      {onboardingCounts.pending}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=completed"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'completed')}
+                >
+                  <span>Completed Onboarding</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=activities"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'activities')}
+                >
+                  <span>Activity Tracker</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=register&status=overdue"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'register' && currentStatus === 'overdue')}
+                >
+                  <span>Overdue Onboarding</span>
+                  {onboardingCounts !== null && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
+                      {onboardingCounts.overdue}
+                    </span>
+                  )}
+                </Link>
+
+                {/* Nested Expandable Server Access Submenu */}
+                <div className="pt-1 mt-1 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={toggleServerAccess}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-white hover:bg-slate-800"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Server className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Server Access</span>
+                    </span>
+                    <ChevronDown className={`h-3 w-3 transition-transform ${serverAccessOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {serverAccessOpen && (
+                    <div className="pl-3 mt-1 space-y-1">
+                      <Link
+                        href="/academics/sap-servers?status=All"
+                        className={linkClass(pathname === '/academics/sap-servers' && (!currentStatus || currentStatus === 'All'))}
+                      >
+                        <span>Server Overview</span>
+                      </Link>
+                      <Link
+                        href="/academics/sap-servers?status=Pending%20Allocation"
+                        className={linkClass(pathname === '/academics/sap-servers' && currentStatus === 'Pending Allocation')}
+                      >
+                        <span>Pending Activation</span>
+                        {onboardingCounts !== null && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                            {onboardingCounts.pendingServerActivations}
+                          </span>
+                        )}
+                      </Link>
+                      <Link
+                        href="/academics/sap-servers?status=Active"
+                        className={linkClass(pathname === '/academics/sap-servers' && currentStatus === 'Active')}
+                      >
+                        <span>Active Servers</span>
+                      </Link>
+                      <Link
+                        href="/onboarding?view=renewals"
+                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && !currentFilter)}
+                      >
+                        <span>Server Renewals</span>
+                      </Link>
+                      <Link
+                        href="/onboarding?view=renewals&filter=expiring_30d"
+                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'expiring_30d')}
+                      >
+                        <span>Upcoming Renewals</span>
+                        {onboardingCounts !== null && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-semibold">
+                            {onboardingCounts.upcomingServerRenewals}
+                          </span>
+                        )}
+                      </Link>
+                      <Link
+                        href="/onboarding?view=renewals&filter=expired"
+                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'expired')}
+                      >
+                        <span>Expired Servers</span>
+                        {onboardingCounts !== null && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
+                            {onboardingCounts.expiredServerAccess}
+                          </span>
+                        )}
+                      </Link>
+                      <Link
+                        href="/onboarding?view=renewals&filter=renewed_this_month"
+                        className={linkClass(pathname === '/onboarding' && currentView === 'renewals' && currentFilter === 'renewed_this_month')}
+                      >
+                        <span>Renewal History</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Reports Submenu */}
+            <button
+              type="button"
+              onClick={() => toggleSection('onboarding_reports')}
+              title={collapsed ? 'Reports' : undefined}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            >
+              <div className="flex items-center space-x-3 min-w-0">
+                <BarChart3 className="h-4 w-4 text-indigo-400 shrink-0" />
+                <span className="truncate">Reports</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${openSection === 'onboarding_reports' ? 'rotate-180' : ''}`} />
+            </button>
+            {openSection === 'onboarding_reports' && (
+              <div className="pl-7 pr-1 py-1 space-y-1">
+                <Link
+                  href="/onboarding?view=reconciliation"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'reconciliation')}
+                >
+                  <span>Onboarding Reports</span>
+                </Link>
+                <Link
+                  href="/academics/sap-servers?status=All"
+                  className={linkClass(pathname === '/academics/sap-servers')}
+                >
+                  <span>Server Access Reports</span>
+                </Link>
+                <Link
+                  href="/onboarding?view=renewals"
+                  className={linkClass(pathname === '/onboarding' && currentView === 'renewals')}
+                >
+                  <span>Renewal Reports</span>
+                </Link>
+              </div>
+            )}
+          </div>
         )}
 
         {/* CRM Module (Sales, Admin, Super Admin) */}

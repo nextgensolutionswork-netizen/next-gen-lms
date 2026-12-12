@@ -21,6 +21,7 @@ import { usePagination } from '@/lib/hooks/use-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { StudentSearchSelect } from '@/components/ui/student-search-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { store } from '@/lib/services/data-store';
 import { Certificate } from '@/types';
@@ -431,31 +432,22 @@ export default function CertificatesPage() {
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Select Student *
-            </label>
-            <select
-              value={studentId}
-              onChange={(e) => {
-                const sid = e.target.value;
-                setStudentId(sid);
-                const s = (store.students || []).find((st) => st.id === sid);
-                if (s?.course_id) {
-                  setCourseId(s.course_id);
-                }
-              }}
-              disabled={(store.students || []).length === 0}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-[#0A6ED1] disabled:bg-slate-100 disabled:text-slate-400"
-            >
-              <option value="">-- Select Enrolled Student ({(store.students || []).length} available) --</option>
-              {(store.students || []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name} ({s.student_code || s.admission_number || s.id} — Progress: {s.course_progress ?? 0}% | Att: {s.attendance_percentage ?? 0}%)
-                </option>
-              ))}
-            </select>
-          </div>
+          <StudentSearchSelect
+            label="Select Student *"
+            students={store.students || []}
+            selectedId={studentId}
+            onChange={(sid, selectedStu) => {
+              setStudentId(sid);
+              const s = selectedStu || (store.students || []).find((st) => st.id === sid);
+              if (s?.course_id) {
+                setCourseId(s.course_id);
+              }
+            }}
+            placeholder={`-- Select Enrolled Student (${(store.students || []).length} available) --`}
+            disabled={(store.students || []).length === 0}
+            formatMeta={(s) => `Progress: ${s.course_progress ?? 0}% | Att: ${s.attendance_percentage ?? 0}%`}
+            required
+          />
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
