@@ -15,13 +15,17 @@ import {
   uploadStudentDocument,
   verifyStudentDocument,
   completeOnboardingWorkflow,
+  normalizeOnboardingChecklist,
+  persistOnboardingCaseToSupabase,
 } from '@/lib/services/onboarding-service';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { canAccessOnboardingCase, canAssignOnboardingStaff } from '@/lib/auth/rbac';
 import { OnboardingChecklistKey } from '@/types';
 import { store } from '@/lib/services/data-store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 /**
  * GET /api/onboarding/cases/[id]
@@ -78,7 +82,7 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      case: caseRecord,
+      case: { ...caseRecord, checklist: normalizeOnboardingChecklist(caseRecord.checklist) },
       documents: caseRecord.documents || [],
       auditEvents,
     });
@@ -98,6 +102,14 @@ export async function GET(
  * Executes onboarding workflow transitions, checklist updates, orientation scheduling,
  * LMS provisioning, document verification, and academic handover.
  */
+async function persistUpdatedCase(caseRecord: any): Promise<void> {
+  if (isLiveSupabaseEnabled()) {
+    await persistOnboardingCaseToSupabase(caseRecord);
+  } else {
+    store.persistSync();
+  }
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -186,6 +198,7 @@ export async function PATCH(
           notes,
           user
         );
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Checklist item "${itemKey}" updated.`,
@@ -208,6 +221,7 @@ export async function PATCH(
           );
         }
         const updated = await assignOnboardingStaff(caseId, staffId, user);
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Case successfully assigned to ${updated.assigned_staff_name}.`,
@@ -224,6 +238,7 @@ export async function PATCH(
           );
         }
         const updated = await setCaseBlocked(caseId, reason.trim(), user);
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Case placed on hold: "${reason}".`,
@@ -233,6 +248,7 @@ export async function PATCH(
 
       case 'unblock_case': {
         const updated = await unblockCase(caseId, user);
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: 'Case successfully unblocked and resumed.',
@@ -242,6 +258,7 @@ export async function PATCH(
 
       case 'provision_lms': {
         const result = await provisionStudentLmsAccount(caseId, user);
+        await persistUpdatedCase(result.caseRecord);
         return NextResponse.json({
           success: result.success,
           message: result.message,
@@ -264,6 +281,7 @@ export async function PATCH(
           orientationNotes,
           user
         );
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Orientation scheduled for ${orientationDate} via ${orientationMode}.`,
@@ -277,6 +295,7 @@ export async function PATCH(
           orientationDate,
           orientationMode,
         });
+        await persistUpdatedCase(result.caseRecord);
         return NextResponse.json({
           success: result.success,
           message: result.message,
@@ -287,6 +306,7 @@ export async function PATCH(
       case 'confirm_portal_access': {
         const { notes } = body;
         const updated = await confirmStudentPortalAccess(caseId, notes, user);
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: 'Student portal access and first class attendance confirmed.',
@@ -307,6 +327,7 @@ export async function PATCH(
           { name, doc_type, file_url },
           user
         );
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Document "${name}" uploaded successfully.`,
@@ -329,6 +350,7 @@ export async function PATCH(
           rejectionReason,
           user
         );
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Document marked as ${status}.`,
@@ -338,6 +360,7 @@ export async function PATCH(
 
       case 'complete_workflow': {
         const updated = await completeOnboardingWorkflow(caseId, user);
+        await persistUpdatedCase(updated);
         return NextResponse.json({
           success: true,
           message: `Onboarding completed and student handed over to Academic Operations.`,
@@ -354,7 +377,7 @@ export async function PATCH(
           { status: 400 }
         );
     }
-    }, request.method === 'GET');
+    }, true);
   } catch (error: any) {
     console.error(`[API /api/onboarding/cases/[id]] PATCH error:`, error);
     return NextResponse.json(

@@ -3,9 +3,27 @@ import type { OnboardingStaffPerformance, UserProfile } from '@/types';
 import { store } from './data-store';
 
 async function call(path: string, body?: unknown, method = 'PATCH') {
-  const response = await fetch(`/api/onboarding${path}`, { method: body ? method : 'GET', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
-  const data = await response.json();
-  if (!response.ok || !data.success) throw new Error(data.error || 'Onboarding request failed.');
+  const response = await fetch(`/api/onboarding${path}`, {
+    method: body ? method : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+    credentials: 'same-origin',
+  });
+  const rawText = await response.text();
+  let data: any = null;
+  try {
+    data = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok || !data?.success) {
+    const fallbackText =
+      rawText && !rawText.trim().startsWith('<') ? rawText.trim().slice(0, 180) : '';
+    throw new Error(
+      data?.error || fallbackText || `Onboarding request failed (HTTP ${response.status}).`
+    );
+  }
   if (data.case) store.onboardingCases = [data.case, ...store.onboardingCases.filter((c) => c.id !== data.case.id)];
   return data;
 }

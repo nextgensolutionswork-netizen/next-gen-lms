@@ -240,7 +240,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
       const hydrateFromRemote = async () => {
         try {
           const shouldHydrateNormalized = isLiveSupabaseEnabled() || isProductionEnvironment();
-          const [state, roster, admsRes, studsRes, paysRes, rcptsRes] = await Promise.all([
+          const [state, roster, admsRes, studsRes, paysRes, rcptsRes, onbRes] = await Promise.all([
             db.from('fee_workflow_state').select('revision, snapshot').eq('tenant_id', tenant).maybeSingle(),
             tenant === 'default'
               ? db.from('profiles').select('*').or('tenant_id.eq.default,tenant_id.is.null')
@@ -256,6 +256,9 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
               ? db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant)
+              : Promise.resolve({ data: null, error: null }),
+            shouldHydrateNormalized
+              ? db.from('onboarding_cases').select('*')
               : Promise.resolve({ data: null, error: null }),
           ]);
           const { data, error } = state;
@@ -433,6 +436,27 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               store.feeAccounts = store.feeAccounts.filter((fa) => tenantId(fa) !== tenant || validStudentIds.has(fa.student_id));
               store.studentFees = store.studentFees.filter((sf) => tenantId(sf) !== tenant || validStudentIds.has(sf.student_id));
               store.studentPayments = store.studentPayments.filter((sp) => tenantId(sp) !== tenant || validStudentIds.has(sp.student_id));
+
+              if (!onbRes.error && Array.isArray(onbRes.data)) {
+                const liveOnbById = new Map<string, any>(onbRes.data.map((r: any) => [r.id, r]));
+                const existingOnbIds = new Set<string>();
+                store.onboardingCases = (store.onboardingCases || []).map((c) => {
+                  existingOnbIds.add(c.id);
+                  const row = liveOnbById.get(c.id);
+                  if (!row) return c;
+                  const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+                  const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
+                  if (rowUpdated >= curUpdated) {
+                    return { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant };
+                  }
+                  return c;
+                });
+                for (const row of onbRes.data as any[]) {
+                  if (!existingOnbIds.has(row.id) && validStudentIds.has(row.student_id)) {
+                    store.onboardingCases.push({ ...row, tenant_id: row.tenant_id || tenant });
+                  }
+                }
+              }
             }
           } else {
             const tables = { users: 'profiles', students: 'students', admissions: 'admissions', feeAccounts: 'student_fee_accounts', installments: 'installments', payments: 'payments', receipts: 'receipts', onboardingCases: 'onboarding_cases' } as const;

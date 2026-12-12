@@ -25,7 +25,60 @@ import {
 } from './notification-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function persistOnboardingCaseToSupabase(caseRecord: OnboardingCase): Promise<void> {
+  if (!isLiveSupabaseEnabled() || !caseRecord?.id || !UUID_RE.test(caseRecord.id)) {
+    return;
+  }
+  const db = createAdminClient();
+  const payload = {
+    id: caseRecord.id,
+    case_number: caseRecord.case_number,
+    admission_id: caseRecord.admission_id,
+    admission_number: caseRecord.admission_number,
+    student_id: caseRecord.student_id,
+    student_name: caseRecord.student_name,
+    student_email: caseRecord.student_email,
+    student_phone: caseRecord.student_phone,
+    course_id: caseRecord.course_id && UUID_RE.test(caseRecord.course_id) ? caseRecord.course_id : null,
+    course_name: caseRecord.course_name || 'SAP Course',
+    batch_id: caseRecord.batch_id && UUID_RE.test(caseRecord.batch_id) ? caseRecord.batch_id : null,
+    batch_name: caseRecord.batch_name || null,
+    trainer_id: caseRecord.trainer_id && UUID_RE.test(caseRecord.trainer_id) ? caseRecord.trainer_id : null,
+    trainer_name: caseRecord.trainer_name || null,
+    assigned_staff_id:
+      caseRecord.assigned_staff_id && UUID_RE.test(caseRecord.assigned_staff_id)
+        ? caseRecord.assigned_staff_id
+        : null,
+    assigned_staff_name: caseRecord.assigned_staff_name || null,
+    assigned_at: caseRecord.assigned_at || null,
+    status: caseRecord.status,
+    blocked_reason: caseRecord.blocked_reason || null,
+    checklist: caseRecord.checklist || {},
+    documents: caseRecord.documents || [],
+    orientation_date: caseRecord.orientation_date ? String(caseRecord.orientation_date).slice(0, 10) : null,
+    orientation_mode: caseRecord.orientation_mode || null,
+    lms_account_created: Boolean(caseRecord.lms_account_created),
+    lms_account_activated_at: caseRecord.lms_account_activated_at || null,
+    portal_access_confirmed: Boolean(caseRecord.portal_access_confirmed),
+    academic_handover_confirmed: Boolean(caseRecord.academic_handover_confirmed),
+    completed_at: caseRecord.completed_at || null,
+    completed_by: caseRecord.completed_by || null,
+    notes: caseRecord.notes || null,
+    due_date: caseRecord.due_date ? String(caseRecord.due_date).slice(0, 10) : null,
+    created_at: caseRecord.created_at || new Date().toISOString(),
+    updated_at: caseRecord.updated_at || new Date().toISOString(),
+  };
+
+  const { error } = await db.from('onboarding_cases').upsert(payload, { onConflict: 'id' });
+  if (error) {
+    throw new Error(`Failed to persist onboarding case: ${error.message}`);
+  }
+}
 
 export interface OnboardingFilters {
   search?: string;
