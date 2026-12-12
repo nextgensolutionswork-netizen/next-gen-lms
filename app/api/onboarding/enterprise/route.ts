@@ -10,15 +10,19 @@ import {
   getHistoricalStudentReconciliationReport,
   getHistoricalStudentReconciliationSummary,
   getServerRenewalRegister,
+  hydrateAuthoritativeSapAndOnboarding,
   hydrateEnterpriseOnboardingCase,
+  queryEnterpriseAdmissionsRegister,
   queryEnterpriseRegisterCases,
   sendEnterpriseWelcomeKit,
+  sendSapAccessDetailsNotification,
   suggestWhatsAppBatchGroup,
   updateEnterpriseActivity,
   updateHistoricalVerification,
 } from '@/lib/services/onboarding-enterprise-service';
 import { store } from '@/lib/services/data-store';
 import { canAccessCourse, canAccessOnboardingCase, canActorAccessInstitute } from '@/lib/auth/rbac';
+import { tenantId } from '@/lib/auth/tenant';
 import { filterBatchesByCourseAndInstitute } from '@/lib/utils/batch-slots';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import type { EnterpriseOnboardingActivityKey, OnboardingActivityStatus } from '@/types';
@@ -98,12 +102,19 @@ const bulkAssignHistoricalSchema = z.object({
   reason: z.string().max(500).optional(),
 });
 
+const sendServerAccessDetailsSchema = z.object({
+  action: z.literal('send_server_access_details'),
+  allocationId: z.string().min(1),
+  resend: z.boolean().optional(),
+});
+
 const postSchema = z.discriminatedUnion('action', [
   updateActivitySchema,
   sendWelcomeSchema,
   dispatchRemindersSchema,
   updateHistoricalVerificationSchema,
   bulkAssignHistoricalSchema,
+  sendServerAccessDetailsSchema,
 ]);
 
 export async function GET(request: NextRequest) {
@@ -122,6 +133,7 @@ export async function GET(request: NextRequest) {
     return await paymentTransaction(
       user,
       async () => {
+        await hydrateAuthoritativeSapAndOnboarding(tenantId(user));
         if (caseId) {
           const raw = store.onboardingCases.find((c) => c.id === caseId);
           if (!raw) {
@@ -230,6 +242,16 @@ export async function GET(request: NextRequest) {
           sortBy: (searchParams.get('sortBy') as any) || 'oldest_pending',
         });
         const renewals = getServerRenewalRegister(user, renewalFilter);
+        const admissionsRegister = queryEnterpriseAdmissionsRegister(user, {
+          page: Number(searchParams.get('admissionsPage') || 1),
+          pageSize: Number(searchParams.get('admissionsPageSize') || 25),
+          search: searchParams.get('admissionsSearch') || searchParams.get('search') || undefined,
+          instituteId,
+          courseId,
+          trainingType: searchParams.get('trainingType') || undefined,
+          batchId: searchParams.get('batchId') || undefined,
+          serverStatus: searchParams.get('serverStatus') || undefined,
+        });
         const reconciliation = getHistoricalStudentReconciliationReport(user);
         const reconciliationSummary = getHistoricalStudentReconciliationSummary(user);
         const historicalReconciliation = getHistoricalStudentReconciliationRegister(user);
@@ -239,6 +261,15 @@ export async function GET(request: NextRequest) {
           success: true,
           ...dashboard,
           registerPagination,
+          admissionsRegister: admissionsRegister.items,
+          admissionsPagination: {
+            total: admissionsRegister.total,
+            page: admissionsRegister.page,
+            pageSize: admissionsRegister.pageSize,
+            totalPages: admissionsRegister.totalPages,
+          },
+          sapSystems: (store.sapSystems || []).filter((s: any) => s.is_active !== false),
+          sapAllocations: (store.sapAllocations || []).map((a) => ({ ...a, sap_password: '' })),
           renewals,
           reconciliation,
           reconciliationSummary,
@@ -306,6 +337,7 @@ export async function POST(request: NextRequest) {
     }
 
     return await paymentTransaction(user, async () => {
+      await hydrateAuthoritativeSapAndOnboarding(tenantId(user));
       if (parsed.data.action === 'update_activity') {
         const updated = await updateEnterpriseActivity(
           parsed.data.caseId,
@@ -340,6 +372,21 @@ export async function POST(request: NextRequest) {
       if (parsed.data.action === 'bulk_assign_historical') {
         const result = await bulkAssignHistoricalOnboarding(parsed.data, user);
         return NextResponse.json({ success: true, ...result });
+      }
+
+      if (parsed.data.action === 'send_server_access_details') {
+        const result = await sendSapAccessDetailsNotification({
+          actor: user,
+          allocationId: parsed.data.allocationId,
+          resend: parsed.data.resend,
+        });
+        return NextResponse.json({
+          success: result.notification.status !== 'failed',
+          ...result,
+          ...(result.notification.status === 'failed'
+            ? { error: result.notification.last_error || 'Failed to deliver SAP access details.' }
+            : {}),
+        });
       }
 
       const reminders = dispatchOnboardingAndServerReminders(user, {

@@ -1809,3 +1809,361 @@ export async function bulkAssignHistoricalOnboarding(
 
   return { updatedCount };
 }
+
+export async function hydrateAuthoritativeSapAndOnboarding(tenant: string): Promise<void> {
+  const { isLiveSupabaseEnabled } = await import('@/lib/supabase/db');
+  if (!isLiveSupabaseEnabled()) return;
+
+  const { createAdminClient } = await import('@/lib/supabase/admin');
+  const db = createAdminClient();
+
+  const [sysRes, allocRes, casesRes, notifRes, batchRes, courseRes, instRes] = await Promise.all([
+    db.from('sap_server_systems').select('*'),
+    db.from('sap_server_allocations').select('*').order('created_at', { ascending: false }),
+    db.from('onboarding_cases').select('*').order('created_at', { ascending: false }),
+    db.from('onboarding_notifications').select('*').order('created_at', { ascending: false }).limit(300),
+    db.from('batches').select('*'),
+    db.from('courses').select('*'),
+    db.from('institutes').select('*'),
+  ]);
+
+  if (sysRes.error) {
+    throw new Error(`Authoritative SAP systems unavailable: ${sysRes.error.message}`);
+  }
+  if (allocRes.error) {
+    throw new Error(`Authoritative SAP allocations unavailable: ${allocRes.error.message}`);
+  }
+  if (casesRes.error) {
+    throw new Error(`Authoritative onboarding cases unavailable: ${casesRes.error.message}`);
+  }
+
+  const matchesTenant = (row: { tenant_id?: string | null }) =>
+    !row?.tenant_id || row.tenant_id === tenant || tenant === 'default';
+
+  if (Array.isArray(sysRes.data)) {
+    store.sapSystems = sysRes.data.filter(matchesTenant) as any;
+  }
+  if (Array.isArray(allocRes.data)) {
+    store.sapAllocations = allocRes.data
+      .filter(matchesTenant)
+      .map((a: any) => ({ ...a, sap_password: '' })) as SapServerAllocation[];
+  }
+  if (Array.isArray(casesRes.data)) {
+    store.onboardingCases = casesRes.data.filter(matchesTenant) as OnboardingCase[];
+  }
+  if (!notifRes.error && Array.isArray(notifRes.data)) {
+    store.onboardingNotifications = notifRes.data.filter(matchesTenant) as OnboardingNotificationRecord[];
+  }
+  if (!batchRes.error && Array.isArray(batchRes.data)) {
+    store.batches = batchRes.data.filter(matchesTenant) as Batch[];
+  }
+  if (!courseRes.error && Array.isArray(courseRes.data)) {
+    store.courses = courseRes.data.filter(matchesTenant) as Course[];
+  }
+  if (!instRes.error && Array.isArray(instRes.data)) {
+    store.institutes = instRes.data.filter(matchesTenant) as any;
+  }
+}
+
+export interface AdmissionsRegisterRow {
+  admission_id: string;
+  admission_number: string;
+  admission_date: string;
+  student_id: string;
+  student_name: string;
+  lms_id: string;
+  mobile: string;
+  email: string;
+  institute_id: string;
+  institute_name: string;
+  course_id: string;
+  course_name: string;
+  training_type: string;
+  batch_id: string;
+  batch_name: string;
+  case_id: string | null;
+  sap_ecc_status: string;
+  sap_ecc_allocation_id: string | null;
+  sap_ecc_notification_status: string;
+  sap_s4_status: string;
+  sap_s4_allocation_id: string | null;
+  sap_s4_notification_status: string;
+}
+
+export function queryEnterpriseAdmissionsRegister(
+  actor: UserProfile,
+  filters: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    instituteId?: string;
+    courseId?: string;
+    trainingType?: string;
+    batchId?: string;
+    serverStatus?: string;
+  } = {}
+): {
+  items: AdmissionsRegisterRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+} {
+  const tenant = tenantId(actor);
+  const studentsById = new Map((store.students || []).map((s) => [s.id, s]));
+  const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
+  const batchesById = new Map((store.batches || []).map((b) => [b.id, b]));
+  const casesByStudentId = new Map((store.onboardingCases || []).map((c) => [c.student_id, c]));
+
+  const latestNotifForAlloc = (allocId: string | null): string => {
+    if (!allocId) return 'not_sent';
+    const match = (store.onboardingNotifications || []).find(
+      (n) => n.notification_type === 'sap_access_details' && (n.dedupe_key || '').includes(allocId)
+    );
+    return match?.status || 'not_sent';
+  };
+
+  let rows: AdmissionsRegisterRow[] = (store.admissions || [])
+    .filter((adm) => {
+      if ((adm.tenant_id || 'default') !== tenant && tenant !== 'default') return false;
+      if (!canActorAccessInstitute(actor, adm.institute_id)) return false;
+      const stu = studentsById.get(adm.student_id || '');
+      if (actor.role === 'trainer' || actor.role === 'consultant') {
+        if (!canAccessCourse(actor, adm.course_id || stu?.course_id || '')) return false;
+      }
+      return true;
+    })
+    .map((adm) => {
+      const stu = studentsById.get(adm.student_id || '') || (store.students || []).find((s) => s.admission_id === adm.id);
+      const studentId = stu?.id || adm.student_id || '';
+      const course = coursesById.get(adm.course_id || stu?.course_id || '');
+      const batch = batchesById.get(stu?.batch_id || adm.batch_id || '');
+      const obCase = casesByStudentId.get(studentId);
+      const allocs = (store.sapAllocations || []).filter((a) => a.student_id === studentId);
+      const eccAlloc = allocs.find(
+        (a) => a.server_type === 'SAP_ECC' || /ecc/i.test(a.system_name || '') || /^E\d/i.test(a.sid || '')
+      );
+      const s4Alloc = allocs.find(
+        (a) => a.server_type === 'SAP_S4HANA' || /s\/?4/i.test(a.system_name || '') || /^S\d/i.test(a.sid || '')
+      );
+      const trainingType =
+        (adm as any).training_mode ||
+        (stu as any)?.training_mode ||
+        (course && isPersonalTrainingCourse(course) ? 'Personal Training' : 'Normal Training');
+
+      return {
+        admission_id: adm.id,
+        admission_number: adm.admission_number || obCase?.admission_number || '',
+        admission_date: (adm.admission_date || adm.created_at || '').slice(0, 10),
+        student_id: studentId,
+        student_name: stu?.full_name || adm.student_name || 'Student',
+        lms_id: stu?.student_code || obCase?.lms_id || '',
+        mobile: stu?.phone || (adm as any).mobile || (adm as any).phone || '',
+        email: stu?.email || adm.email || '',
+        institute_id: adm.institute_id || stu?.institute_id || 'inst-myerp-hub',
+        institute_name: adm.institute_name || stu?.institute_name || 'Next-Gen ERP Solutions',
+        course_id: adm.course_id || stu?.course_id || '',
+        course_name: adm.course_name || stu?.course_name || course?.course_name || '',
+        training_type: trainingType,
+        batch_id: batch?.id || stu?.batch_id || adm.batch_id || '',
+        batch_name: batch?.batch_name || stu?.batch_name || adm.batch_name || 'Unassigned',
+        case_id: obCase?.id || null,
+        sap_ecc_status: eccAlloc?.status || 'Not Allocated',
+        sap_ecc_allocation_id: eccAlloc?.id || null,
+        sap_ecc_notification_status: latestNotifForAlloc(eccAlloc?.id || null),
+        sap_s4_status: s4Alloc?.status || 'Not Allocated',
+        sap_s4_allocation_id: s4Alloc?.id || null,
+        sap_s4_notification_status: latestNotifForAlloc(s4Alloc?.id || null),
+      };
+    });
+
+  if (filters.instituteId && filters.instituteId !== 'All') {
+    rows = rows.filter((r) => r.institute_id === filters.instituteId);
+  }
+  if (filters.courseId && filters.courseId !== 'All') {
+    rows = rows.filter((r) => r.course_id === filters.courseId);
+  }
+  if (filters.trainingType && filters.trainingType !== 'All') {
+    rows = rows.filter((r) => r.training_type.toLowerCase().includes(filters.trainingType!.toLowerCase()));
+  }
+  if (filters.batchId && filters.batchId !== 'All') {
+    rows = rows.filter((r) => r.batch_id === filters.batchId);
+  }
+  if (filters.serverStatus && filters.serverStatus !== 'All') {
+    const target = filters.serverStatus.toLowerCase();
+    rows = rows.filter(
+      (r) =>
+        r.sap_ecc_status.toLowerCase() === target ||
+        r.sap_s4_status.toLowerCase() === target
+    );
+  }
+  if (filters.search?.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    rows = rows.filter(
+      (r) =>
+        r.student_name.toLowerCase().includes(q) ||
+        r.lms_id.toLowerCase().includes(q) ||
+        r.admission_number.toLowerCase().includes(q) ||
+        r.mobile.toLowerCase().includes(q) ||
+        r.email.toLowerCase().includes(q) ||
+        r.course_name.toLowerCase().includes(q)
+    );
+  }
+
+  rows.sort((a, b) => {
+    const dateCmp = (b.admission_date || '').localeCompare(a.admission_date || '');
+    return dateCmp !== 0 ? dateCmp : a.admission_id.localeCompare(b.admission_id);
+  });
+
+  const pageSize = [25, 50, 100].includes(Number(filters.pageSize)) ? Number(filters.pageSize) : 25;
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Number(filters.page) || 1), totalPages);
+  const start = (page - 1) * pageSize;
+
+  return {
+    items: rows.slice(start, start + pageSize),
+    total,
+    page,
+    pageSize,
+    totalPages,
+  };
+}
+
+export async function sendSapAccessDetailsNotification(input: {
+  actor: UserProfile;
+  allocationId: string;
+  resend?: boolean;
+}): Promise<{
+  notification: OnboardingNotificationRecord;
+  duplicatePrevented: boolean;
+}> {
+  const { actor, allocationId, resend } = input;
+  const alloc = (store.sapAllocations || []).find((a) => a.id === allocationId);
+  if (!alloc) {
+    throw new Error('SAP server allocation not found.');
+  }
+  if (!canActorAccessInstitute(actor, alloc.institute_id)) {
+    throw new Error('Forbidden: Cross-institute notification access denied.');
+  }
+  if (!isEffectiveActiveSapStatus(alloc.status)) {
+    throw new Error('SAP server access must be active before sending access details.');
+  }
+
+  const student = (store.students || []).find((s) => s.id === alloc.student_id);
+  const recipient = student?.email || '';
+  if (!recipient) {
+    throw new Error('Student email address is unavailable for notification delivery.');
+  }
+
+  const obCase = (store.onboardingCases || []).find((c) => c.student_id === alloc.student_id);
+  const system = (store.sapSystems || []).find((s) => s.id === alloc.system_id);
+  const baseDedupeKey = `sap_access:${alloc.id}`;
+  const existing = (store.onboardingNotifications || []).find(
+    (n) => n.notification_type === 'sap_access_details' && (n.dedupe_key === baseDedupeKey || (n.dedupe_key || '').startsWith(`${baseDedupeKey}:`))
+  );
+
+  if (existing && !resend && (existing.status === 'sent' || existing.status === 'delivered' || existing.status === 'queued')) {
+    return { notification: existing, duplicatePrevented: true };
+  }
+
+  const nowIso = new Date().toISOString();
+  const dedupeKey = resend ? `${baseDedupeKey}:resend:${Date.now()}` : baseDedupeKey;
+  const serverTypeLabel = alloc.server_type === 'SAP_ECC' ? 'SAP ECC' : 'SAP S/4HANA';
+  const subject = `Your ${serverTypeLabel} Server Access Details — ${alloc.system_name || system?.system_name || 'SAP Lab'}`;
+
+  // Never include permanent passwords in ordinary email
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b;">
+      <h2>SAP Server Access Activated</h2>
+      <p>Dear ${alloc.student_name || student?.full_name || 'Student'},</p>
+      <p>Your <strong>${serverTypeLabel}</strong> server access has been activated. Connection details:</p>
+      <ul>
+        <li><strong>Server Type:</strong> ${serverTypeLabel}</li>
+        <li><strong>Description:</strong> ${system?.description || alloc.system_name || 'SAP Practice Server'}</li>
+        <li><strong>Application Server:</strong> ${alloc.server_host || system?.server_host || 'Configured on Portal'}</li>
+        <li><strong>Instance Number:</strong> ${alloc.instance_number || system?.instance_number || '00'}</li>
+        <li><strong>System ID (SID):</strong> ${alloc.sid || system?.sid || ''}</li>
+        <li><strong>Client:</strong> ${alloc.client_number || system?.default_client || ''}</li>
+        <li><strong>SAP Username:</strong> ${alloc.sap_user_id}</li>
+        <li><strong>Activation Date:</strong> ${alloc.valid_from || (alloc.activated_at || nowIso).slice(0, 10)}</li>
+        <li><strong>Expiry Date:</strong> ${alloc.valid_to || 'N/A'}</li>
+      </ul>
+      <p><strong>Credential Security Notice:</strong> For your security, passwords are never sent via ordinary email. Please sign in to your Student Portal &rarr; SAP Lab Access page to retrieve your credentials securely.</p>
+    </div>
+  `;
+
+  const emailRes = await sendResendEmail({ to: recipient, subject, html });
+  const status: OnboardingNotificationRecord['status'] = emailRes.success
+    ? emailRes.simulated
+      ? 'sent'
+      : 'sent'
+    : 'failed';
+
+  const notif: OnboardingNotificationRecord = {
+    id: `notif-sap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    tenant_id: alloc.tenant_id || tenantId(actor),
+    institute_id: alloc.institute_id || 'inst-myerp-hub',
+    case_id: obCase?.id || alloc.student_id,
+    student_id: alloc.student_id,
+    notification_type: 'sap_access_details',
+    channel: 'email',
+    recipient,
+    subject,
+    status,
+    retry_count: existing ? (existing.retry_count || 0) + 1 : 0,
+    last_error: emailRes.success ? undefined : emailRes.error || 'Email delivery failed',
+    dedupe_key: dedupeKey,
+    sent_at: emailRes.success ? nowIso : undefined,
+    created_by: actor.id,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  store.onboardingNotifications.unshift(notif);
+  store.persistSync();
+
+  const { isLiveSupabaseEnabled } = await import('@/lib/supabase/db');
+  if (isLiveSupabaseEnabled() && obCase?.id) {
+    const { createAdminClient } = await import('@/lib/supabase/admin');
+    const db = createAdminClient();
+    await db.from('onboarding_notifications').insert({
+      tenant_id: notif.tenant_id,
+      institute_id: notif.institute_id,
+      case_id: obCase.id,
+      student_id: notif.student_id,
+      notification_type: notif.notification_type,
+      channel: notif.channel,
+      recipient: notif.recipient,
+      subject: notif.subject,
+      status: notif.status,
+      retry_count: notif.retry_count,
+      last_error: notif.last_error || null,
+      dedupe_key: notif.dedupe_key,
+      sent_at: notif.sent_at || null,
+      created_by: actor.id,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+  }
+
+  await recordAuditLog({
+    user_id: actor.id,
+    user_name: actor.full_name || actor.email || 'Onboarding Staff',
+    user_role: actor.role,
+    tenant_id: notif.tenant_id,
+    action: emailRes.success ? 'SAP_ACCESS_DETAILS_SENT' : 'SAP_ACCESS_DETAILS_FAILED',
+    module: 'ONBOARDING',
+    record_id: alloc.id,
+    new_value: {
+      allocation_id: alloc.id,
+      student_id: alloc.student_id,
+      recipient,
+      sap_user_id: alloc.sap_user_id,
+      status: notif.status,
+      resend: Boolean(resend),
+    },
+  });
+
+  return { notification: notif, duplicatePrevented: false };
+}
