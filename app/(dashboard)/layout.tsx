@@ -6,7 +6,7 @@ import { Header } from '@/components/layout/header';
 
 import { useAuth } from '@/components/providers/auth-provider';
 import { usePathname } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 export default function DashboardLayout({
   children,
@@ -112,6 +112,17 @@ export default function DashboardLayout({
         <Sidebar currentRole={role} currentUserName={userName} className="w-full h-dvh" />
       </dialog>
       <div className="flex-1 flex flex-col min-w-0">
+        {sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={handleToggleSidebar}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            className="hidden lg:flex fixed top-3 left-3 z-40 p-2 rounded-lg bg-slate-900 text-white shadow-md hover:bg-slate-800 transition-colors print:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        )}
         <Header
           currentRole={role}
           currentUserName={userName}

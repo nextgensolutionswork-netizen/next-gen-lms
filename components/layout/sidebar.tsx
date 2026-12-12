@@ -27,8 +27,11 @@ import {
   CreditCard,
   Receipt,
   Wallet,
+  LogOut,
 } from 'lucide-react';
 import { UserRole } from '@/types';
+import { useAuth } from '@/components/providers/auth-provider';
+import { NotificationBell } from '@/components/layout/notification-bell';
 
 interface SidebarProps {
   currentRole: UserRole;
@@ -47,6 +50,7 @@ export function Sidebar({
   onToggleCollapse,
   collapsed = false,
 }: SidebarProps) {
+  const { logout } = useAuth();
   const pathname = usePathname();
   const [openSection, setOpenSection] = React.useState<string | null>('academics');
 
@@ -575,24 +579,36 @@ export function Sidebar({
         )}
       </nav>
 
-      {/* User Footer Profile */}
-      <div className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-center space-x-3">
+      {/* User Footer Profile + Notifications & Sign Out */}
+      <div className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-center gap-2.5">
         {avatar ? (
           <Image
             width={32}
             height={32}
             src={avatar}
             alt={currentUserName}
-            className="h-8 w-8 rounded-full object-cover border border-slate-700"
+            className="h-8 w-8 rounded-full object-cover border border-slate-700 shrink-0"
           />
         ) : (
-          <div className="h-8 w-8 rounded-full bg-slate-700 flex items-center justify-center font-bold text-white text-xs border border-slate-600">
+          <div className="h-8 w-8 rounded-full bg-slate-700 flex items-center justify-center font-bold text-white text-xs border border-slate-600 shrink-0">
             {currentUserName.charAt(0)}
           </div>
         )}
-        <div className="overflow-hidden flex-1">
+        <div className="overflow-hidden flex-1 min-w-0">
           <p className="text-xs font-semibold text-white truncate">{currentUserName}</p>
           <p className="text-[10px] text-slate-400 capitalize truncate">{getRoleLabel(currentRole)}</p>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <NotificationBell placement="sidebar" />
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-950/70 hover:text-rose-400 transition-colors"
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </aside>
