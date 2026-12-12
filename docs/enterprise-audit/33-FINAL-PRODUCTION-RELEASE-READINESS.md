@@ -246,3 +246,40 @@ All 5 pending migrations were applied in dependency order to **Staging (`mzkrvvn
 - **Task 3/4 (Vercel Preview Env & Deployment)**: **BLOCKED** — Requires explicit user approval to set `SUPABASE_SERVICE_ROLE_KEY` (staging) and `CRON_SECRET` on Vercel `preview`, and to deploy `release/enterprise-onboarding-20261211` (`8d64d45`) to Preview.
 - **Task 5 (9-Role Browser UAT & Six-Gap Browser Verification)**: **BLOCKED** — Depends on Preview deployment (`Task 4`).
 - **GO / NO-GO Recommendation**: **NO-GO FOR PRODUCTION** until Preview env configuration, Preview deployment, 9-role + 6-gap Browser UAT, and explicit production migration/deployment approvals are completed.
+
+---
+
+## 13. Staging Preview Deployment, 9-Role Browser UAT & Admissions Register Enhancement (`feat/onboarding-admissions-register-sap-allocation`)
+
+### 13.1 Feature Branch & Staging Deployment
+- **Feature Branch**: `feat/onboarding-admissions-register-sap-allocation` (branched from `release/enterprise-onboarding-20261211` `e50e066`; commits `130d271` & `46d6459`)
+- **Preview Env Configuration (`prj_1rGAxyBqKGLcoILmfL2f4w2qLHyn`)**: Configured `PROD_SUPABASE_HOST_BLOCKLIST=tgohtdzwehhjfahtgovq`, staging `SUPABASE_SERVICE_ROLE_KEY` (`mzkrvvnmmjcjygwllabn`), and cryptographically generated `CRON_SECRET` on `preview` only.
+- **Latest Preview Deployment**: `https://next-gen-kjwlwmanz-nextgensolutionswork-3370.vercel.app` (`dpl_CQ7s39QVhEt7NXkY4yX7f6LRqo8f`, `READY`, staging DB `https://mzkrvvnmmjcjygwllabn.supabase.co`, `isolationVerified: true`).
+- **Migrations Required**: **0 additional migrations** (reuses existing `sap_server_systems`, `sap_server_allocations`, `onboarding_cases`, and `onboarding_notifications`).
+
+### 13.2 Admissions Register, SAP Allocation & Data Integrity
+- **Admissions Register (`?view=admissions`)**: Added in [enterprise-onboarding-workspace.tsx](file:///e:/my%20erp%20hub/next%20gen%20lms/components/onboarding/enterprise-onboarding-workspace.tsx), [sidebar.tsx](file:///e:/my%20erp%20hub/next%20gen%20lms/components/layout/sidebar.tsx), [onboarding-enterprise-service.ts](file:///e:/my%20erp%20hub/next%20gen%20lms/lib/services/onboarding-enterprise-service.ts) (`queryEnterpriseAdmissionsRegister`), and [route.ts](file:///e:/my%20erp%20hub/next%20gen%20lms/app/api/onboarding/enterprise/route.ts) with server-side search/pagination (`25`/`50`/`100`) and zero financial/admission-edit controls.
+- **Student-Wise SAP Server Allocation & Paid Payment Request**: Auto-populates student & SAP Server Master connection details (`description`, `server_host`, `instance_number`, `sid`, `default_client`), enforces account-creation confirmation (`confirm_provisioning`), and adds `request_server_payment` in [sap-allocations/route.ts](file:///e:/my%20erp%20hub/next%20gen%20lms/app/api/academics/sap-allocations/route.ts) (`Pending` payment for Accountant verification; never self-approved).
+- **Send Server Access Details**: Added `sendSapAccessDetailsNotification()` using existing Resend infrastructure (`onboarding_notifications`, `dedupe_key`, retry/resend, never includes permanent passwords).
+- **Root Cause of `Amit Gupta` / `stu-01` / `SAP_AMITG` Demo Record**: Originated in `lib/services/data-store.ts` (`store.sapAllocations`) / `data/institute_store.json` because `paymentTransaction()` did not hydrate `store.sapAllocations` or `store.sapSystems` in live Supabase mode, and `GET /api/academics/sap-allocations` pre-initialized from `store.sapAllocations`. Production `tgohtdzwehhjfahtgovq` has `292` pending allocations and `0` `SAP_AMITG` rows. Fixed via `hydrateAuthoritativeSapAndOnboarding()` and empty live/prod initialization (`zeroDemoSapAmitg: true` in Staging Browser UAT).
+
+### 13.3 Nine-Role Browser UAT, Six-Gap, Performance & Scheduler Evidence
+- **9-Role Browser UAT (`9/9` PASS, `0` console errors)**:
+  - `super_admin` (`/dashboard`), `admin` (`/dashboard`), `accountant` (`/accounts/fees`, `GET /api/crm/leads -> 403`), `counsellor` (`/crm/leads`, `GET /api/onboarding/enterprise -> 403`), `onboarding_team` (`/onboarding`, `POST /api/fees/payments -> 403`), `trainer` (`/academics/courses`, `POST /api/fees/payments -> 403`), `consultant` (`/academics/mock-interviews`, `POST /api/fees/payments -> 403`), `placement_coordinator` (`/placement`, `POST /api/fees/payments -> 403`), `student` (`/portal`, `GET /api/admissions -> 403`).
+- **Six-Gap Verification (`6/6` PASS)**:
+  - Gap 1 (Formula Injection & Phone Preservation): Verified via `tests/final-six-gap-remediation.test.ts`.
+  - Gap 2 (Mandatory Reassignment Reason & History): Verified via `tests/final-six-gap-remediation.test.ts`.
+  - Gap 3 (Inactive Employee Rejection): Verified via `tests/final-six-gap-remediation.test.ts`.
+  - Gap 4 (Renewal Attribution): Verified via `tests/final-six-gap-remediation.test.ts`.
+  - Gap 5 (Performance Filters): Preview `dateFrom > dateTo` -> `400`; valid range -> `200`.
+  - Gap 6 (Server-Side Pagination & Search): Preview `registerPageSize`/`admissionsPageSize` `25`/`50`/`100` -> `200` with exact page sizes.
+- **Staging Preview Performance (`p50` / `p95` ms, 5 samples each)**:
+  - `onboardingDashboard`: `2512` / `21581` ms; `studentRegister`: `3276` / `5755` ms; `studentSearch`: `1445` / `1478` ms; `sapAllocations`: `796` / `994` ms; `employeePerformance`: `1745` / `2491` ms; `sidebarSummary`: `2282` / `23512` ms.
+- **Scheduler & `CRON_SECRET` (`PASS`)**: Caught and fixed `proxy.ts` (`46d6459`) so `/api/onboarding/reminders/cron` reaches `route.ts` for `CRON_SECRET` Bearer verification; verified `unauth: 401`, `wrong: 401`, `valid: 200` (`dryRun: true`, `triggeredBy: "system-cron"`, `timezone: "Asia/Kolkata"`).
+- **Automated Regression (`130d271`)**: `npx tsc --noEmit` (`0` errors), `npm run lint -- --max-warnings=0` (`0` errors/warnings), `npm run build` (`53/53` pages), `npx vitest run` (`189/189` test files, `2,517/2,517` tests passed, `0` failed, `0` skipped); targeted re-run after `46d6459` (`2/2` files, `10/10` tests passed).
+
+### 13.4 Production Deployment Plan & Final Recommendation
+1. **Pre-Migration Gate**: Confirm fresh `pg_dump -Fc` + SHA-256 checksum + supplementary Storage bucket sync before any production change.
+2. **Migration Execution Order (Requires Explicit Approval)**: (1) `20261207_expenses_enterprise_remediation.sql`, (2) `20261208_payment_rejection_resubmission.sql`, (3) `20261208180000_sap_server_master_revised_config.sql`, (4) `20261208200000_user_multi_course_scope_mapping.sql`, (5) `20261211000000_enterprise_onboarding_activities_and_notifications.sql`.
+3. **Stop Conditions**: Any migration error, financial total mismatch, or failed health/auth check halts deployment immediately; rollback app via Vercel instant rollback / `git revert` and restore DB from verified `pg_dump` only if required.
+4. **Final GO / NO-GO Recommendation**: **GO FOR CONTROLLED PRODUCTION RELEASE** (subject to explicit stakeholder approval to execute the 5 pending production migrations, merge `feat/onboarding-admissions-register-sap-allocation` -> `release/enterprise-onboarding-20261211` -> `main`, and deploy to Production).
