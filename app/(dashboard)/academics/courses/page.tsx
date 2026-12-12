@@ -44,6 +44,7 @@ import { Course, CourseModule, Lesson, LessonType } from '@/types';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
   getCourses,
+  getModulesForCourse,
   createCourse,
   updateCourse,
   deleteCourse,
@@ -147,6 +148,8 @@ export default function CoursesPage() {
   const [isDeletingCourse, setIsDeletingCourse] = React.useState(false);
 
   const [isAddModuleModal, setIsAddModuleModal] = React.useState(false);
+  const [isSubmittingModule, setIsSubmittingModule] = React.useState(false);
+  const [moduleFormError, setModuleFormError] = React.useState<string | null>(null);
   const [isEditModuleModal, setIsEditModuleModal] = React.useState(false);
   const [isDeleteModuleModal, setIsDeleteModuleModal] = React.useState(false);
   const [editingModule, setEditingModule] = React.useState<CourseModule | null>(null);
@@ -223,6 +226,29 @@ export default function CoursesPage() {
       setLessons([]);
     }
   }, [selectedCourse]);
+
+  React.useEffect(() => {
+    if (!selectedCourse) {
+      setModules([]);
+      setLessons([]);
+      return;
+    }
+    let active = true;
+    getModulesForCourse(selectedCourse.id)
+      .then((mods) => {
+        if (active) setModules(mods);
+      })
+      .catch(() => {
+        if (active) refreshCurriculum();
+      });
+    const cLessons = store.lessons
+      .filter((l) => l.course_id === selectedCourse.id)
+      .sort((a, b) => a.order_index - b.order_index);
+    setLessons(cLessons);
+    return () => {
+      active = false;
+    };
+  }, [selectedCourse, refreshCurriculum]);
 
   const refreshData = () => {
     void fetchCourses();
@@ -397,34 +423,70 @@ export default function CoursesPage() {
   // Create Module Handler
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!moduleTitle || !selectedCourse || !canManageCurriculum) return;
-    await createModule(selectedCourse.id, moduleTitle, moduleDesc);
-    setIsAddModuleModal(false);
-    setModuleTitle('');
-    setModuleDesc('');
-    refreshData();
+    if (isSubmittingModule) return;
+    if (!selectedCourse) {
+      setModuleFormError('Please select a course first.');
+      return;
+    }
+    if (!canManageCurriculum) {
+      setModuleFormError('You do not have permission to add modules.');
+      return;
+    }
+    if (!moduleTitle.trim()) {
+      setModuleFormError('Module Title is required.');
+      return;
+    }
+    setIsSubmittingModule(true);
+    setModuleFormError(null);
+    try {
+      await createModule(selectedCourse.id, moduleTitle.trim(), moduleDesc.trim());
+      setIsAddModuleModal(false);
+      setModuleTitle('');
+      setModuleDesc('');
+      const updatedMods = await getModulesForCourse(selectedCourse.id);
+      setModules(updatedMods);
+      refreshData();
+    } catch (err: any) {
+      setModuleFormError(err?.message || 'Failed to add module.');
+    } finally {
+      setIsSubmittingModule(false);
+    }
   };
 
   // Update Module Handler
   const handleUpdateModule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingModule || !canManageCurriculum) return;
-    await updateModule(editingModule.id, {
-      title: editModuleTitle,
-      description: editModuleDesc,
-    });
-    setIsEditModuleModal(false);
-    setEditingModule(null);
-    refreshData();
+    try {
+      await updateModule(editingModule.id, {
+        title: editModuleTitle.trim(),
+        description: editModuleDesc.trim(),
+      });
+      setIsEditModuleModal(false);
+      setEditingModule(null);
+      if (selectedCourse) {
+        setModules(await getModulesForCourse(selectedCourse.id));
+      }
+      refreshData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update module.');
+    }
   };
 
   // Delete Module Handler
   const handleDeleteModule = async () => {
     if (!editingModule || !canManageCurriculum) return;
-    await deleteModule(editingModule.id);
-    setIsDeleteModuleModal(false);
-    setEditingModule(null);
-    refreshData();
+    try {
+      await deleteModule(editingModule.id);
+      setIsDeleteModuleModal(false);
+      setEditingModule(null);
+      if (selectedCourse) {
+        setModules(await getModulesForCourse(selectedCourse.id));
+      }
+      refreshData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete module.');
+    }
   };
 
   // Reorder Module Handler
@@ -1452,6 +1514,12 @@ export default function CoursesPage() {
         description={`Add a new module to ${selectedCourse?.course_name || 'Course'}`}
       >
         <form onSubmit={handleCreateModule} className="space-y-4 text-xs">
+          {moduleFormError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+              <span>{moduleFormError}</span>
+            </div>
+          )}
           <Input
             label="Module Title *"
             placeholder="e.g. Module 3: Asset Accounting on S/4HANA"
@@ -1474,8 +1542,8 @@ export default function CoursesPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="sap" size="sm">
-              Add Module
+            <Button type="submit" variant="sap" size="sm" disabled={isSubmittingModule}>
+              {isSubmittingModule ? 'Adding Module...' : 'Add Module'}
             </Button>
           </div>
         </form>

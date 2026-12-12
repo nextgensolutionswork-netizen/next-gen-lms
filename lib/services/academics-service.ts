@@ -454,12 +454,54 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
 }
 
 export async function getModulesForCourse(courseId: string): Promise<CourseModule[]> {
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch(
+        `/api/academics/modules?course_id=${encodeURIComponent(courseId)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        if (json?.success && Array.isArray(json.modules)) {
+          store.modules = [
+            ...store.modules.filter((m) => !matchesCourseId(m.course_id, courseId)),
+            ...json.modules,
+          ];
+          return json.modules;
+        }
+      }
+    } catch {
+      // Fall back to store
+    }
+  }
+
   return store.modules
-    .filter((m) => m.course_id === courseId)
+    .filter((m) => matchesCourseId(m.course_id, courseId))
     .sort((a, b) => a.order_index - b.order_index);
 }
 
 export async function createModule(courseId: string, title: string, description?: string): Promise<CourseModule> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/academics/modules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ course_id: courseId, title, description }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success || !json.module) {
+      throw new Error(json?.error || `Failed to create module (HTTP ${res.status}).`);
+    }
+    const saved = json.module as CourseModule;
+    store.modules = [...store.modules.filter((m) => m.id !== saved.id), saved];
+    const course = store.courses.find((c) => matchesCourseId(c.id, courseId));
+    if (course) {
+      course.modules_count = (course.modules_count || 0) + 1;
+    }
+    store.persist();
+    return saved;
+  }
+
   const existing = store.modules.filter((m) => m.course_id === courseId);
   const newModule: CourseModule = {
     id: `mod-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -484,6 +526,23 @@ export async function updateModule(
   moduleId: string,
   data: { title?: string; description?: string }
 ): Promise<CourseModule> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/academics/modules', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ id: moduleId, ...data }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success || !json.module) {
+      throw new Error(json?.error || `Failed to update module (HTTP ${res.status}).`);
+    }
+    const updated = json.module as CourseModule;
+    store.modules = store.modules.map((m) => (m.id === moduleId ? updated : m));
+    store.persist();
+    return updated;
+  }
+
   const mod = store.modules.find((m) => m.id === moduleId);
   if (!mod) throw new Error(`Module not found: ${moduleId}`);
 
@@ -495,6 +554,17 @@ export async function updateModule(
 }
 
 export async function deleteModule(moduleId: string): Promise<boolean> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch(`/api/academics/modules?id=${encodeURIComponent(moduleId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || `Failed to delete module (HTTP ${res.status}).`);
+    }
+  }
+
   const index = store.modules.findIndex((m) => m.id === moduleId);
   if (index === -1) return false;
 
@@ -513,6 +583,19 @@ export async function deleteModule(moduleId: string): Promise<boolean> {
 }
 
 export async function reorderModules(courseId: string, moduleIds: string[]): Promise<CourseModule[]> {
+  if (typeof window !== 'undefined') {
+    const res = await fetch('/api/academics/modules', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ course_id: courseId, module_ids: moduleIds }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || `Failed to reorder modules (HTTP ${res.status}).`);
+    }
+  }
+
   moduleIds.forEach((id, index) => {
     const mod = store.modules.find((m) => m.id === id && m.course_id === courseId);
     if (mod) {
