@@ -10,6 +10,7 @@ import { formatInstituteLabel } from '@/lib/constants/institutes';
 import { idempotencyService } from './idempotency-service';
 import { concurrencyGuard, RecordConflictError } from './concurrency-guard';
 import { emitSyncEvent } from './sync-events';
+import { resolveValidatedConsultant } from './consultant-service';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -380,6 +381,7 @@ export async function createLead(
     idempotency_key?: string;
     external_lead_id?: string;
     require_institute?: boolean;
+    require_consultant?: boolean;
   },
   actor?: UserProfile
 ): Promise<Lead> {
@@ -428,6 +430,37 @@ export async function createLead(
       data = { ...data, counsellor_id: actor.id };
     }
     await validateLeadAssignment(data.counsellor_id, actor);
+    if ((data as any).require_consultant && (!data.consultant_id || !String(data.consultant_id).trim())) {
+      throw new Error('Assigned consultant is required.');
+    }
+    if (data.consultant_id && String(data.consultant_id).trim()) {
+      const requestedConsultantId = String(data.consultant_id).trim();
+      if (!(store.users || []).some((u) => u.id === requestedConsultantId) && isLiveSupabaseEnabled()) {
+        const { data: consultantProfile } = await createAdminClient()
+          .from('profiles')
+          .select('*')
+          .eq('id', requestedConsultantId)
+          .maybeSingle();
+        if (consultantProfile?.id) {
+          store.users.push({
+            ...consultantProfile,
+            tenant_id: consultantProfile.tenant_id || actor.tenant_id || 'default',
+            assigned_course_ids: consultantProfile.assigned_course_ids || [],
+            allowed_institutes: consultantProfile.allowed_institutes || [],
+          } as UserProfile);
+        }
+      }
+      const validatedConsultant = resolveValidatedConsultant(requestedConsultantId, store.users || [], {
+        tenant: actor.tenant_id || 'default',
+        instituteId: data.institute_id ?? null,
+        courseId: data.interested_course_id ?? null,
+      });
+      data = {
+        ...data,
+        consultant_id: validatedConsultant?.id ?? requestedConsultantId,
+        consultant_name: validatedConsultant?.full_name ?? data.consultant_name ?? null,
+      };
+    }
     data = { ...data, created_by: actor.id, tenant_id: actor.tenant_id };
   }
   // 1. Mobile number validation based on country code
@@ -619,6 +652,8 @@ export async function createLead(
       interested_course_id: course?.id ?? (payload.interested_course_id || undefined),
       interested_course_name: course?.course_name,
       counsellor_name: counsellor?.full_name,
+      consultant_id: payload.consultant_id ?? null,
+      consultant_name: payload.consultant_name ?? null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -649,6 +684,8 @@ export async function createLead(
           institute_id: newLead.institute_id ?? null,
           institute_name: newLead.institute_name ?? null,
           counsellor_id: isUUID(newLead.counsellor_id) ? newLead.counsellor_id : null,
+          consultant_id: isUUID(newLead.consultant_id) ? newLead.consultant_id : null,
+          consultant_name: newLead.consultant_name || null,
           demo_preference: newLead.demo_preference,
           demo_date: newLead.demo_date,
           follow_up_date: newLead.follow_up_date,
@@ -663,6 +700,14 @@ export async function createLead(
 
         const { error } = await supabase.from('leads').insert(insertPayload);
         if (!error) break;
+        if (
+          (error.code === '42703' || error.code === 'PGRST204') &&
+          /consultant_id|consultant_name/i.test(error.message || '')
+        ) {
+          const { consultant_id: _cid, consultant_name: _cname, ...fallbackPayload } = insertPayload;
+          const { error: retryErr } = await supabase.from('leads').insert(fallbackPayload);
+          if (!retryErr) break;
+        }
         if (error.code === '23505' && error.message.includes('leads_lead_code_key') && attempt < 2) {
           newLead.lead_code = `LD-${new Date().getFullYear()}-${globalThis.crypto.randomUUID()}`;
           continue;

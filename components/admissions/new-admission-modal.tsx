@@ -101,8 +101,8 @@ function NewAdmissionModalInner({
   const [authoritativeCounsellors, setAuthoritativeCounsellors] = React.useState<
     EligibleCounsellorOption[]
   >([]);
-  const [consultantId, setConsultantId] = React.useState('');
-  const [consultantName, setConsultantName] = React.useState('');
+  const [consultantId, setConsultantId] = React.useState(initialLead?.consultant_id || '');
+  const [consultantName, setConsultantName] = React.useState(initialLead?.consultant_name || '');
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [consultantsLoading, setConsultantsLoading] = React.useState(true);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);

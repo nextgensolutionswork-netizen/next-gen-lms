@@ -162,6 +162,8 @@ export interface Lead {
   campaign?: string;
   counsellor_id?: string;
   counsellor_name?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   demo_preference?: boolean;
   demo_date?: string;
   follow_up_date?: string;
@@ -1617,6 +1619,8 @@ export interface StudentPaymentRecord {
   student_phone?: string;
   counsellor_id?: string;
   counsellor_name?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   payment_category?: 'COURSE_FEE' | 'SERVER_FEE' | 'REJOINING_FEE';
   fee_category: string;
   server_type?: 'SAP_ECC' | 'SAP_S4HANA';

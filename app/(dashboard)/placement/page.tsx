@@ -125,22 +125,31 @@ export default function PlacementPage() {
     setIsLoading(true);
     setFetchError(null);
     try {
-      const [jobList, appList, profileList, enrRes] = await Promise.all([
-        getJobOpenings(),
-        getJobApplications(),
-        getPlacementProfiles(),
-        fetch('/api/placement/enrollments', { credentials: 'same-origin' }).catch(() => null),
-      ]);
-      setJobs(jobList);
-      setApplications(appList);
-      setProfiles(profileList);
-      if (enrRes && enrRes.ok) {
-        const enrData = await enrRes.json().catch(() => ({}));
-        const list = Array.isArray(enrData.enrollments) ? enrData.enrollments : [];
-        setEnrollmentsCount(list.length);
-      } else {
-        setEnrollmentsCount(0);
-      }
+      const jobsPromise = getJobOpenings().then((jobList) => {
+        setJobs(jobList);
+        return jobList;
+      });
+      const appsPromise = getJobApplications()
+        .then((appList) => setApplications(appList))
+        .catch(() => null);
+      const profilesPromise = getPlacementProfiles()
+        .then((profileList) => setProfiles(profileList))
+        .catch(() => null);
+      const enrPromise = fetch('/api/placement/enrollments', { credentials: 'same-origin' })
+        .then(async (enrRes) => {
+          if (enrRes && enrRes.ok) {
+            const enrData = await enrRes.json().catch(() => ({}));
+            const list = Array.isArray(enrData.enrollments) ? enrData.enrollments : [];
+            setEnrollmentsCount(list.length);
+          } else {
+            setEnrollmentsCount(0);
+          }
+        })
+        .catch(() => setEnrollmentsCount(0));
+
+      await jobsPromise;
+      setIsLoading(false);
+      await Promise.all([appsPromise, profilesPromise, enrPromise]);
     } catch (err: any) {
       console.error('Error fetching placement data:', err);
       setFetchError(err.message || 'Failed to load corporate hiring drives and applicant records.');

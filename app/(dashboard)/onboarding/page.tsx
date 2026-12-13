@@ -171,12 +171,25 @@ export default function OnboardingPage() {
       if (courseFilter && courseFilter !== 'all') params.set('courseId', courseFilter);
       if (staffFilter && staffFilter !== 'all') params.set('staffId', staffFilter);
 
-      const [res, analyticsBundle] = await Promise.all([
-        fetch(`/api/onboarding/cases?${params.toString()}`, {
-          credentials: 'same-origin',
-        }),
-        getOnboardingAnalyticsBundle().catch(() => null),
-      ]);
+      // Load secondary analytics independently so the main cases table renders as soon as /cases returns
+      void getOnboardingAnalyticsBundle()
+        .then((analyticsBundle) => {
+          if (!analyticsBundle) return;
+          const staffList = analyticsBundle.eligibleStaff;
+          setEligibleStaff(staffList);
+          if (staffList.length > 0) {
+            setSelectedStaffId((current) => current || staffList[0].id);
+          }
+          if (isAdmin) {
+            setStaffPerformance(analyticsBundle.staffPerformance);
+            setUnbackfilledCount(analyticsBundle.unbackfilledCount);
+          }
+        })
+        .catch(() => null);
+
+      const res = await fetch(`/api/onboarding/cases?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.error || `Failed to load onboarding cases (HTTP ${res.status}).`);
@@ -185,18 +198,6 @@ export default function OnboardingPage() {
       setCases(Array.isArray(data.cases) ? data.cases : []);
       if (data.kpis) {
         setKpis(data.kpis);
-      }
-
-      if (analyticsBundle) {
-        const staffList = analyticsBundle.eligibleStaff;
-        setEligibleStaff(staffList);
-        if (staffList.length > 0) {
-          setSelectedStaffId((current) => current || staffList[0].id);
-        }
-        if (isAdmin) {
-          setStaffPerformance(analyticsBundle.staffPerformance);
-          setUnbackfilledCount(analyticsBundle.unbackfilledCount);
-        }
       }
     } catch (err: any) {
       setPageErrorMsg(err?.message || 'Failed to load onboarding cases from database.');

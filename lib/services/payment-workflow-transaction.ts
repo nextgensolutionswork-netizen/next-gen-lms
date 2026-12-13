@@ -8,7 +8,7 @@ import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot, WorkflowSnapshot
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
-const READ_HYDRATION_TTL_MS = 10_000;
+const READ_HYDRATION_TTL_MS = 60_000;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
 const timedOutTenants = new Set<string>();

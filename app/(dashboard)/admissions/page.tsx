@@ -270,10 +270,8 @@ export default function AdmissionsPage() {
     setIsFetching(true);
 
     try {
-      const [fetchedList] = await Promise.all([
-        getAdmissions(user),
-        paymentWorkflowClient.refresh().catch(() => null),
-      ]);
+      void paymentWorkflowClient.refresh().catch(() => null);
+      const fetchedList = await getAdmissions(user);
       let list = fetchedList;
       if (user.role === 'counsellor') {
         const canonicalId = resolveCanonicalCounsellorId(user.id) || user.id;

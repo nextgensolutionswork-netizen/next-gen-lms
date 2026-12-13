@@ -89,52 +89,65 @@ export default function ModuleMockInterviewsPage() {
     records: ModuleMockInterview[];
   } | null>(null);
 
-  const fetchInterviewPayload = React.useCallback(async () => {
-    const [intRes, loadedCourses, loadedStudents] = await Promise.all([
-      fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
-      getCourses().catch(() => store.courses || []),
-      getStudents().catch(() => store.students || []),
-    ]);
-    return { intRes, loadedCourses, loadedStudents };
-  }, []);
-
   const loadInterviews = React.useCallback(async () => {
     try {
       setRefreshing(true);
-      const { intRes, loadedCourses, loadedStudents } = await fetchInterviewPayload();
+      const coursesPromise = getCourses()
+        .then((loadedCourses) => setCourses(loadedCourses))
+        .catch(() => setCourses(store.courses || []));
+      const studentsPromise = getStudents()
+        .then((loadedStudents) => setAllStudents(loadedStudents))
+        .catch(() => setAllStudents(store.students || []));
+
+      const intRes = await fetch('/api/academics/mock-interviews', { cache: 'no-store' })
+        .then((r) => r.json())
+        .catch(() => null);
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
-      setCourses(loadedCourses);
       setAllModules(
         Array.isArray(intRes?.modules) && intRes.modules.length > 0
           ? intRes.modules
           : [...(store.modules || [])]
       );
-      setAllStudents(loadedStudents);
+      setLoading(false);
+      await Promise.all([coursesPromise, studentsPromise]);
     } catch (err) {
       console.error('Failed to load mock interviews:', err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [fetchInterviewPayload]);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
-    fetchInterviewPayload()
-      .then(({ intRes, loadedCourses, loadedStudents }) => {
+    void getCourses()
+      .then((loadedCourses) => {
+        if (active) setCourses(loadedCourses);
+      })
+      .catch(() => {
+        if (active) setCourses(store.courses || []);
+      });
+    void getStudents()
+      .then((loadedStudents) => {
+        if (active) setAllStudents(loadedStudents);
+      })
+      .catch(() => {
+        if (active) setAllStudents(store.students || []);
+      });
+    fetch('/api/academics/mock-interviews', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((intRes) => {
         if (!active) return;
         if (intRes?.success && Array.isArray(intRes.interviews)) {
           setInterviews(intRes.interviews);
         }
-        setCourses(loadedCourses);
         setAllModules(
           Array.isArray(intRes?.modules) && intRes.modules.length > 0
             ? intRes.modules
             : [...(store.modules || [])]
         );
-        setAllStudents(loadedStudents);
       })
       .catch((err) => {
         console.error('Failed to load mock interviews:', err);
@@ -145,7 +158,7 @@ export default function ModuleMockInterviewsPage() {
     return () => {
       active = false;
     };
-  }, [fetchInterviewPayload]);
+  }, []);
 
   const filteredModules = React.useMemo(() => {
     if (!selectedCourseId) return allModules;

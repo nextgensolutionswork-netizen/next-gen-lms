@@ -194,10 +194,27 @@ export default function SapServersPage() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [sysResult, allocRes, stuRes] = await Promise.all([
+      if (!isStudent) {
+        void fetch('/api/students', { credentials: 'same-origin' })
+          .then(async (stuRes) => {
+            if (!stuRes.ok) return;
+            const stuData = await stuRes.json().catch(() => ({}));
+            const list = Array.isArray(stuData.students)
+              ? stuData.students
+              : Array.isArray(stuData.data)
+              ? stuData.data
+              : [];
+            setEligibleStudents(list);
+            if (list.length > 0) {
+              setSelectedStudentId((prev) => prev || list[0].id);
+            }
+          })
+          .catch(() => null);
+      }
+
+      const [sysResult, allocRes] = await Promise.all([
         getSapSystems(),
         fetch('/api/academics/sap-allocations', { credentials: 'same-origin' }),
-        isStudent ? Promise.resolve(null) : fetch('/api/students', { credentials: 'same-origin' }),
       ]);
 
       setSystems(sysResult);
@@ -215,21 +232,6 @@ export default function SapServersPage() {
         throw new Error(allocData.error || 'Invalid SAP allocations response.');
       }
       setAllocations(allocData.allocations);
-
-      if (stuRes) {
-        if (stuRes.ok) {
-          const stuData = await stuRes.json().catch(() => ({}));
-          const list = Array.isArray(stuData.students)
-            ? stuData.students
-            : Array.isArray(stuData.data)
-            ? stuData.data
-            : [];
-          setEligibleStudents(list);
-          if (list.length > 0) {
-            setSelectedStudentId((prev) => prev || list[0].id);
-          }
-        }
-      }
     } catch (err: any) {
       setLoadError(err?.message || 'Failed to load authoritative SAP server data.');
     } finally {
