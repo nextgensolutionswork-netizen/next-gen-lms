@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { verifyAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
+import { resolveSupabaseKey } from '@/lib/supabase/client';
 
 export async function proxy(request: NextRequest) {
   // 0. Security Guard: Detect and strip any credentials/passwords transmitted in URL query parameters
@@ -50,41 +51,46 @@ export async function proxy(request: NextRequest) {
     return redirectRes;
   }
 
-  // 3. Initialize Supabase SSR client for cookie and session verification
+  // 3. Prepare Supabase SSR client factory (lazy, using environment-safe key resolution)
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://mock-sap-lms.supabase.co';
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'mock-key';
+  const supabaseAnonKey = resolveSupabaseKey(
+    supabaseUrl,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
   const isSupabaseLive = Boolean(supabaseUrl && !supabaseUrl.includes('mock-sap-lms'));
 
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
+  const createProxySupabaseClient = (apiKey: string) =>
+    createServerClient(supabaseUrl, apiKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet: Array<{ name: string; value: string; options?: CookieOptions }>) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = NextResponse.next({
+            request: {
+              headers: request.headers,
+            },
+          });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options)
+          );
+        },
+        // Backward-compatibility fallbacks
+        get(name: string) {
+          return request.cookies.get(name)?.value;
+        },
+        set(name: string, value: string, options: CookieOptions) {
+          request.cookies.set({ name, value, ...options });
+          response.cookies.set({ name, value, ...options });
+        },
+        remove(name: string, options: CookieOptions) {
+          request.cookies.set({ name, value: '', ...options });
+          response.cookies.set({ name, value: '', ...options });
+        },
       },
-      setAll(cookiesToSet: Array<{ name: string; value: string; options?: CookieOptions }>) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
-        });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-      // Backward-compatibility fallbacks
-      get(name: string) {
-        return request.cookies.get(name)?.value;
-      },
-      set(name: string, value: string, options: CookieOptions) {
-        request.cookies.set({ name, value, ...options });
-        response.cookies.set({ name, value, ...options });
-      },
-      remove(name: string, options: CookieOptions) {
-        request.cookies.set({ name, value: '', ...options });
-        response.cookies.set({ name, value: '', ...options });
-      },
-    },
-  });
+    });
 
   let userEmail: string | null = null;
   let userRole: string | null = null;
@@ -165,7 +171,20 @@ export async function proxy(request: NextRequest) {
   const isLmsGatedApi = pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance');
   if (!userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
     try {
-      const { data: { user }, error } = await supabase.auth.getUser();
+      let supabase = createProxySupabaseClient(supabaseAnonKey);
+      let { data: { user }, error } = await supabase.auth.getUser();
+      const fallbackAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (
+        error &&
+        /invalid api key/i.test(error.message || '') &&
+        fallbackAnonKey &&
+        fallbackAnonKey !== supabaseAnonKey
+      ) {
+        supabase = createProxySupabaseClient(fallbackAnonKey);
+        const retry = await supabase.auth.getUser();
+        user = retry.data.user;
+        error = retry.error;
+      }
       if (!error && user) {
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
@@ -194,6 +213,7 @@ export async function proxy(request: NextRequest) {
   const isAuthenticated = Boolean(isActiveUser && (userEmail || userId));
 
   if (isSupabaseLive && isAuthenticated && userRole === 'student' && (pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance'))) {
+    const supabase = createProxySupabaseClient(supabaseAnonKey);
     // The own_lms_access SELECT policy authorizes this lookup using the verified
     // student's session. Never elevate an LMS-access check to service_role.
     const { data: access, error: accessError } = await supabase.from('student_lms_access').select('enabled').eq('user_id', userId).maybeSingle();

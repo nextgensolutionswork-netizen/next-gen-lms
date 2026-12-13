@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveSupabaseKey } from '@/lib/supabase/client';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, verifyAuthCookieSignature } from '@/lib/security/auth-cookie';
@@ -92,7 +93,13 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
 
   // 2. Fallback / Bearer token: Verify via Supabase Auth
   if (!user && isLiveSupabaseEnabled()) {
-    const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!, {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const supabaseKey = resolveSupabaseKey(
+      supabaseUrl,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    );
+    const client = createServerClient(supabaseUrl, supabaseKey, {
       cookies: { getAll: () => request.cookies.getAll(), setAll: () => {} },
     });
     const { data, error } = await client.auth.getUser(bearerToken);

@@ -13,7 +13,6 @@ import { useRouter } from 'next/navigation';
 import {
   UserCheck,
   Search,
-  Plus,
   Phone,
   Mail,
   Calendar,
@@ -165,13 +164,6 @@ export default function AdmissionsPage() {
     role === 'counsellor_lead' ||
     role === 'counsellor' ||
     role === 'onboarding_team';
-
-  const canCreateAdmission =
-    hasPermission('admissions:write') ||
-    role === 'admin' ||
-    role === 'super_admin' ||
-    role === 'counsellor_lead' ||
-    role === 'counsellor';
 
   const canAssignCounsellor =
     role === 'super_admin' || role === 'admin' || role === 'counsellor_lead';
@@ -480,12 +472,6 @@ export default function AdmissionsPage() {
               <span>Export CSV</span>
             </Button>
           )}
-          {canCreateAdmission && (
-            <Button variant="sap" size="sm" onClick={() => setIsNewModalOpen(true)} className="flex items-center space-x-1 text-xs">
-              <Plus className="h-4 w-4" />
-              <span>New Admission</span>
-            </Button>
-          )}
           </>
           )}
         </div>
@@ -679,20 +665,8 @@ export default function AdmissionsPage() {
                       <p className="text-[11px] text-slate-400 mt-0.5">
                         {role === 'counsellor'
                           ? 'No admissions are currently assigned to your counsellor scope.'
-                          : 'New admission records will appear here once they are created.'}
+                          : 'Converted admissions from CRM Leads will appear here.'}
                       </p>
-                      {canCreateAdmission && (
-                        <Button
-                          type="button"
-                          variant="sap"
-                          size="sm"
-                          className="mt-3 text-xs inline-flex items-center space-x-1"
-                          onClick={() => setIsNewModalOpen(true)}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>New Admission</span>
-                        </Button>
-                      )}
                     </td>
                   </tr>
                 ) : (
@@ -978,7 +952,7 @@ export default function AdmissionsPage() {
       </Card>
 
       <NewAdmissionModal
-        isOpen={isNewModalOpen}
+        isOpen={isNewModalOpen && Boolean(urlConvertLead)}
         onClose={() => {
           setIsNewModalOpen(false);
           setUrlConvertLead(null);
