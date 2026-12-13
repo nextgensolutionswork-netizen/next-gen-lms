@@ -714,7 +714,7 @@ function NewAdmissionModalInner({
     }
     setPaymentProofError('');
 
-    if (!consultantId || !consultantId.trim()) {
+    if (isPtCourse && (!consultantId || !consultantId.trim())) {
       setConsultantError('Please select an assigned consultant.');
       setIsSubmitting(false);
       return;
@@ -752,9 +752,9 @@ function NewAdmissionModalInner({
         counsellor_id: counsellorId,
         counsellor_name:
           counsellorName || counsellorMap.get(counsellorId)?.full_name || user.full_name,
-        consultant_id: consultantId || undefined,
-        consultant_name: consultantName || undefined,
-        require_consultant: true,
+        consultant_id: isPtCourse ? consultantId || undefined : undefined,
+        consultant_name: isPtCourse ? consultantName || undefined : undefined,
+        require_consultant: isPtCourse,
         lead_id: convertedLeadId,
         collect_initial_payment: collectInitialPayment,
         initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
@@ -1144,49 +1144,51 @@ function NewAdmissionModalInner({
                 </select>
               </div>
 
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="admission-assigned-consultant"
-                  className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1"
-                >
-                  Assigned Consultant *
-                </label>
-                <select
-                  id="admission-assigned-consultant"
-                  value={consultantId}
-                  required
-                  disabled={consultantsLoading || Boolean(consultantsError)}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    const selected = consultants.find((c) => c.id === nextId);
-                    setConsultantId(nextId);
-                    setConsultantName(selected?.full_name || '');
-                    if (consultantError) setConsultantError('');
-                  }}
-                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100"
-                >
-                  <option value="">
-                    {consultantsLoading
-                      ? 'Loading consultants...'
-                      : consultantsError
-                      ? 'Unable to load consultants'
-                      : consultants.length === 0
-                      ? 'No active consultants'
-                      : 'Select Consultant *'}
-                  </option>
-                  {consultants.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.full_name}
+              {isPtCourse && (
+                <div className="md:col-span-2">
+                  <label
+                    htmlFor="admission-assigned-consultant"
+                    className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1"
+                  >
+                    Assigned Consultant *
+                  </label>
+                  <select
+                    id="admission-assigned-consultant"
+                    value={consultantId}
+                    required={isPtCourse}
+                    disabled={consultantsLoading || Boolean(consultantsError)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const selected = consultants.find((c) => c.id === nextId);
+                      setConsultantId(nextId);
+                      setConsultantName(selected?.full_name || '');
+                      if (consultantError) setConsultantError('');
+                    }}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 disabled:bg-slate-100"
+                  >
+                    <option value="">
+                      {consultantsLoading
+                        ? 'Loading consultants...'
+                        : consultantsError
+                        ? 'Unable to load consultants'
+                        : consultants.length === 0
+                        ? 'No active consultants'
+                        : 'Select Consultant *'}
                     </option>
-                  ))}
-                </select>
-                {consultantError && (
-                  <p className="mt-1 text-[10px] text-rose-600">{consultantError}</p>
-                )}
-                {consultantsError && (
-                  <p className="mt-1 text-[10px] text-rose-600">{consultantsError}</p>
-                )}
-              </div>
+                    {consultants.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name}
+                      </option>
+                    ))}
+                  </select>
+                  {consultantError && (
+                    <p className="mt-1 text-[10px] text-rose-600">{consultantError}</p>
+                  )}
+                  {consultantsError && (
+                    <p className="mt-1 text-[10px] text-rose-600">{consultantsError}</p>
+                  )}
+                </div>
+              )}
 
               <div className="md:col-span-3">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">

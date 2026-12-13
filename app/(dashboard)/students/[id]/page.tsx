@@ -366,7 +366,8 @@ export default function StudentDetailsPage() {
     role === 'accountant' ||
     role === 'admin' ||
     role === 'super_admin' ||
-    role === 'counsellor';
+    role === 'counsellor' ||
+    role === 'counsellor_lead';
   const canManageHardBalance =
     role === 'super_admin' ||
     role === 'admin' ||
@@ -385,6 +386,7 @@ export default function StudentDetailsPage() {
     role === 'admin' ||
     role === 'super_admin' ||
     role === 'counsellor' ||
+    role === 'counsellor_lead' ||
     (role as string) === 'operations';
 
   const openEditProfileModal = () => {
@@ -1215,9 +1217,9 @@ export default function StudentDetailsPage() {
         modules={dashboardModules}
         mockInterviews={dashboardMocks}
         mode="staff"
-        canEditStudentFields={['super_admin', 'admin', 'consultant', 'student'].includes(role || '')}
-        canEditConsultantFields={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
-        canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        canEditStudentFields={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'student'].includes(role || '')}
+        canEditConsultantFields={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'trainer', 'placement_coordinator'].includes(role || '')}
+        canEvaluateMocks={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'trainer', 'placement_coordinator'].includes(role || '')}
       />
 
       {Boolean(0) && (
@@ -2101,7 +2103,7 @@ export default function StudentDetailsPage() {
           studentName={student.full_name}
           courseId={student.course_id}
           batchId={student.batch_id}
-          canEvaluate={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+          canEvaluate={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'trainer', 'placement_coordinator'].includes(role || '')}
         />
       )}
 
@@ -2112,7 +2114,7 @@ export default function StudentDetailsPage() {
           courseId={student.course_id}
           courseName={course?.course_name}
           instituteId={student.institute_id}
-          canEdit={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+          canEdit={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'trainer', 'placement_coordinator'].includes(role || '')}
         />
       )}
 

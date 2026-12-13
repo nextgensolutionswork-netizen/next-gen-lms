@@ -29,6 +29,8 @@ const WRITE_ROLES = [
   'super_admin',
   'admin',
   'consultant',
+  'counsellor',
+  'counsellor_lead',
   'trainer',
   'placement_coordinator',
   'student',
