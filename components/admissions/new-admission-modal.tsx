@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { FileUpload } from '@/components/ui/file-upload';
+import { useToast } from '@/components/ui/toast';
 import { Modal } from '@/components/ui/modal';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
@@ -96,6 +97,7 @@ function NewAdmissionModalInner({
   onSuccess,
 }: NewAdmissionModalProps) {
   const { user, role } = useAuth();
+  const toast = useToast();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const [authoritativeCounsellors, setAuthoritativeCounsellors] = React.useState<
@@ -624,7 +626,7 @@ function NewAdmissionModalInner({
       const lead = store.leads.find((l) => l.id === convertedLeadId);
       if (lead && isLeadConverted(lead, store.admissions)) {
         alert(
-          `Lead ${lead.lead_code || lead.full_name} has already been converted to an admission.`
+          `Lead ${lead.full_name} has already been converted to an admission.`
         );
         onClose();
         setConvertedLeadId(undefined);
@@ -759,6 +761,7 @@ function NewAdmissionModalInner({
             : undefined,
       });
 
+      toast.success('Admission created successfully', result.admission?.student_name || name.trim());
       onClose();
       setAdmissionSuccessModal({
         admission: result.admission,
@@ -798,6 +801,7 @@ function NewAdmissionModalInner({
       setConvertedLeadId(undefined);
       await onSuccess?.(result);
     } catch (err: any) {
+      toast.error('Error creating admission', err.message || 'Unknown error');
       alert('Error creating admission: ' + (err.message || 'Unknown error'));
     } finally {
       setIsSubmitting(false);

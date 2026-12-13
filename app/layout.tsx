@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { RouteProgressBar } from '@/components/ui/route-progress-bar';
+import { ToastProvider } from '@/components/ui/toast';
 
 export const metadata: Metadata = {
   title: 'Next-Gen ERP LMS | Enterprise Training & Institute Management',
@@ -18,7 +19,9 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning className="bg-slate-50">
       <body className="min-h-screen bg-slate-50 font-sans antialiased text-foreground">
         <RouteProgressBar />
-        <AuthProvider>{children}</AuthProvider>
+        <ToastProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </ToastProvider>
       </body>
     </html>
   );

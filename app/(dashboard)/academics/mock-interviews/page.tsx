@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { store } from '@/lib/services/data-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
@@ -50,6 +51,7 @@ const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | '
 
 export default function ModuleMockInterviewsPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const [interviews, setInterviews] = React.useState<ModuleMockInterview[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
@@ -325,13 +327,18 @@ export default function ModuleMockInterviewsPage() {
       });
       const data = await res.json();
       if (!res.ok || !data?.success) {
-        setFormError(data?.error || 'Failed to save mock interview result.');
+        const msg = data?.error || 'Failed to save mock interview result.';
+        setFormError(msg);
+        toast.error('Error saving mock interview', msg);
         return;
       }
+      toast.success('Mock interview evaluation saved', `${evalTarget.student.full_name} — ${evalStatus}`);
       setEvalModalOpen(false);
       await loadInterviews();
     } catch (err: any) {
-      setFormError(err?.message || 'Unexpected error saving mock interview.');
+      const msg = err?.message || 'Unexpected error saving mock interview.';
+      setFormError(msg);
+      toast.error('Error saving mock interview', msg);
     } finally {
       setSubmitting(false);
     }

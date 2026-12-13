@@ -30,6 +30,7 @@ import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { BulkImportModal } from '@/components/bulk-import-modal';
 import { NewAdmissionModal } from '@/components/admissions/new-admission-modal';
@@ -107,7 +108,8 @@ function getDefaultFollowUpDate(): string {
 
 export default function LeadsPage() {
   const router = useRouter();
-  const { user, role, hasPermission } = useAuth();
+  const { user, role, hasPermission, isLoading: isAuthLoading } = useAuth();
+  const toast = useToast();
   const [leadSnapshot, setLeadSnapshot] = React.useState<{ owner?: string; rows: Lead[] }>({ rows: [] });
   const leads = React.useMemo(
     () => (leadSnapshot.owner === user?.id ? leadSnapshot.rows : []),
@@ -143,6 +145,7 @@ export default function LeadsPage() {
     }
     resetPage();
   }, [
+    isAuthLoading,
     debouncedSearch,
     selectedStage,
     selectedTrainingMode,
@@ -381,7 +384,7 @@ export default function LeadsPage() {
       try {
         const list = await fetchAuthoritativeConsultants({
           courseId: courseId || null,
-          instituteId: instituteId || user?.institute_id || null,
+          instituteId: instituteId || null,
         });
         if (!active) return;
         setConsultants(list);
@@ -404,7 +407,7 @@ export default function LeadsPage() {
     return () => {
       active = false;
     };
-  }, [user?.id, user?.institute_id, instituteId, courseId]);
+  }, [user?.id, instituteId, courseId]);
   const [currentStatus, setCurrentStatus] = React.useState<LeadCurrentStatus>('Working Professional');
   const [trainingPref, setTrainingPref] = React.useState<'Online' | 'Offline'>('Online');
   const [source, setSource] = React.useState<LeadSource>('Website');
@@ -617,6 +620,9 @@ export default function LeadsPage() {
   }, [activeInstitutes, courses]);
 
   const refreshLeads = React.useCallback(async () => {
+    if (isAuthLoading || !user?.id) {
+      return;
+    }
     setIsLoading(true);
     try {
       const fetched = await getLeads({
@@ -648,6 +654,7 @@ export default function LeadsPage() {
       setInitialLoaded(true);
     }
   }, [
+    isAuthLoading,
     debouncedSearch,
     selectedStage,
     selectedTrainingMode,
@@ -718,26 +725,61 @@ export default function LeadsPage() {
     onSync: refreshAdmissions,
   });
 
+  const dupCheckTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const checkTenantDuplicatePhone = React.useCallback(
+    (dialCode: string, numberVal: string) => {
+      if (dupCheckTimerRef.current) clearTimeout(dupCheckTimerRef.current);
+      const localDup = findDuplicateLeadByPhone(leads, numberVal, dialCode);
+      if (localDup) {
+        setPhoneDuplicateWarning(
+          `Existing lead found with this number: ${localDup.full_name} (${localDup.stage})`
+        );
+        return;
+      }
+      setPhoneDuplicateWarning('');
+      dupCheckTimerRef.current = setTimeout(async () => {
+        try {
+          const qs = new URLSearchParams({
+            phone: numberVal,
+            country_code: dialCode,
+          });
+          const res = await fetch(`/api/crm/leads/check-duplicate?${qs.toString()}`, {
+            credentials: 'same-origin',
+          });
+          const data = await res.json();
+          if (data?.success && data.exists && data.duplicate) {
+            const d = data.duplicate;
+            const ownerSuffix = d.counsellor_name ? ` · Owner: ${d.counsellor_name}` : '';
+            setPhoneDuplicateWarning(
+              `Existing lead found with this number: ${d.full_name} (${d.stage})${ownerSuffix}`
+            );
+          }
+        } catch {
+          // Ignore transient lookup errors; server submit enforces rejectOnDuplicate
+        }
+      }, 300);
+    },
+    [leads]
+  );
+
   // Phone input handler for Create Lead
   const handlePhoneChange = (val: string) => {
     setPhone(val);
     if (!val.trim()) {
+      if (dupCheckTimerRef.current) clearTimeout(dupCheckTimerRef.current);
       setPhoneError('');
       setPhoneDuplicateWarning('');
       return;
     }
     const res = validatePhoneNumber(countryCode, val, 'Mobile number');
     if (!res.isValid) {
+      if (dupCheckTimerRef.current) clearTimeout(dupCheckTimerRef.current);
       setPhoneError(res.error || 'Invalid mobile number');
       setPhoneDuplicateWarning('');
     } else {
       setPhoneError('');
-      const dup = findDuplicateLeadByPhone(leads, val, countryCode);
-      if (dup) {
-        setPhoneDuplicateWarning(`Existing lead found with this number: ${dup.lead_code} - ${dup.full_name} (${dup.stage})`);
-      } else {
-        setPhoneDuplicateWarning('');
-      }
+      checkTenantDuplicatePhone(countryCode, val);
     }
   };
 
@@ -747,8 +789,10 @@ export default function LeadsPage() {
       const res = validatePhoneNumber(code, phone, 'Mobile number');
       setPhoneError(res.isValid ? '' : (res.error || ''));
       if (res.isValid) {
-        const dup = findDuplicateLeadByPhone(leads, phone, code);
-        setPhoneDuplicateWarning(dup ? `Existing lead found: ${dup.lead_code} - ${dup.full_name} (${dup.stage})` : '');
+        checkTenantDuplicatePhone(code, phone);
+      } else {
+        if (dupCheckTimerRef.current) clearTimeout(dupCheckTimerRef.current);
+        setPhoneDuplicateWarning('');
       }
     }
   };
@@ -834,7 +878,7 @@ export default function LeadsPage() {
 
     setIsSubmittingLead(true);
     try {
-      await createLead({
+      const createdLead = await createLead({
         full_name: fullName.trim(),
         country_code: countryCode,
         phone: phone.trim(),
@@ -856,9 +900,16 @@ export default function LeadsPage() {
         consultant_id: consultantId,
         consultant_name: consultantName || consultants.find((c) => c.id === consultantId)?.full_name || '',
         require_consultant: true,
+        rejectOnDuplicate: true,
         notes: notes.trim(),
         stage: 'New',
       });
+      if ((createdLead as any)?.is_duplicate_prevented) {
+        setAddLeadError(
+          `A lead with this mobile number already exists: ${createdLead.full_name}.`
+        );
+        return;
+      }
 
       setIsAddModalOpen(false);
       setInstituteId('');
@@ -880,9 +931,12 @@ export default function LeadsPage() {
       setConsultantError('');
       setDob('');
       setAddress('');
+      toast.success('Lead created successfully', createdLead.full_name);
       void refreshLeads();
     } catch (err: any) {
-      setAddLeadError(err?.message || 'Failed to create lead. Please review your details and try again.');
+      const errMsg = err?.message || 'Failed to create lead. Please review your details and try again.';
+      setAddLeadError(errMsg);
+      toast.error('Error saving lead', errMsg);
     } finally {
       setIsSubmittingLead(false);
     }
@@ -906,20 +960,25 @@ export default function LeadsPage() {
       : null;
 
     const actorId = user.id;
-    await updateLeadStage(selectedLead.id, nextStage, updateNotes, actorId, scheduledDate);
+    try {
+      await updateLeadStage(selectedLead.id, nextStage, updateNotes, actorId, scheduledDate);
 
-    if (nextStage === 'Demo Scheduled') {
-      const l = (cachedLeads(user?.id) || []).find((lead) => lead.id === selectedLead.id);
-      if (l) {
-        l.demo_date = scheduledDate || undefined;
-        l.demo_preference = true;
-        store.persist();
+      if (nextStage === 'Demo Scheduled') {
+        const l = (cachedLeads(user?.id) || []).find((lead) => lead.id === selectedLead.id);
+        if (l) {
+          l.demo_date = scheduledDate || undefined;
+          l.demo_preference = true;
+          store.persist();
+        }
       }
-    }
 
-    setUpdateNotes('');
-    setSelectedLead(null);
-    refreshLeads();
+      toast.success('Lead stage updated', `${selectedLead.full_name} moved to ${nextStage}`);
+      setUpdateNotes('');
+      setSelectedLead(null);
+      refreshLeads();
+    } catch (err: any) {
+      toast.error('Error updating lead stage', err?.message || 'Unable to update stage.');
+    }
   };
 
   const handleSaveLeadDetails = async () => {
@@ -995,10 +1054,13 @@ export default function LeadsPage() {
         rows: prev.rows.map((r) => (r.id === updatedLead.id ? updatedLead : r)),
       }));
 
+      toast.success('Lead updated successfully', updatedLead.full_name);
       setSelectedLead(null);
       void refreshLeads();
     } catch (err: any) {
-      setSaveDetailsError(err?.message || 'Failed to update lead details');
+      const errMsg = err?.message || 'Failed to update lead details';
+      setSaveDetailsError(errMsg);
+      toast.error('Error updating lead', errMsg);
     } finally {
       setIsSavingDetails(false);
     }
@@ -1063,9 +1125,9 @@ export default function LeadsPage() {
       const count = await bulkAssignLeads(selectedLeadIds, bulkCounsellorId, user.id);
       setSelectedLeadIds([]);
       refreshLeads();
-      alert(`Successfully assigned ${count} lead(s).`);
+      toast.success('Leads assigned', `Successfully assigned ${count} lead(s).`);
     } catch (err: any) {
-      alert('Error assigning leads: ' + (err.message || 'Unknown error'));
+      toast.error('Error assigning leads', err.message || 'Unknown error');
     } finally {
       setIsBulkProcessing(false);
     }
@@ -1088,9 +1150,9 @@ export default function LeadsPage() {
       );
       setSelectedLeadIds([]);
       refreshLeads();
-      alert(`Successfully updated stage for ${count} lead(s).`);
+      toast.success('Lead stages updated', `Successfully updated stage for ${count} lead(s).`);
     } catch (err: any) {
-      alert('Error updating lead stages: ' + (err.message || 'Unknown error'));
+      toast.error('Error updating lead stages', err.message || 'Unknown error');
     } finally {
       setIsBulkProcessing(false);
     }
@@ -1702,7 +1764,7 @@ export default function LeadsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {isLoading ? (
+                {isLoading || isAuthLoading || leadSnapshot.owner !== user?.id ? (
                   <TableSkeleton columns={9} rows={6} />
                 ) : leads.length === 0 ? (
                   <tr>

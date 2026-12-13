@@ -543,7 +543,7 @@ export async function createLead(
 
     if (duplicate && data.rejectOnDuplicate) {
       throw new Error(
-        `A lead with this mobile number already exists: ${duplicate.lead_code} (${duplicate.full_name}).`
+        `A lead with this mobile number already exists: ${duplicate.full_name}.`
       );
     }
 
@@ -846,7 +846,7 @@ export async function updateLeadDetails(
     );
     if (duplicate && updates.rejectOnDuplicate) {
       throw new Error(
-        `A lead with this mobile number already exists: ${duplicate.lead_code} (${duplicate.full_name}).`
+        `A lead with this mobile number already exists: ${duplicate.full_name}.`
       );
     }
   }

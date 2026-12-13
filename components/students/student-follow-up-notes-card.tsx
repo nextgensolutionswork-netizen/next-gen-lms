@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
 import { getRoleLabel } from '@/lib/utils/role-labels';
 import type { StudentFollowUpNote } from '@/types';
@@ -23,6 +24,7 @@ const CHANNELS: Array<NonNullable<StudentFollowUpNote['channel']>> = [
 ];
 
 export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCardProps) {
+  const toast = useToast();
   const [notes, setNotes] = React.useState<StudentFollowUpNote[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
@@ -80,8 +82,11 @@ export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCard
       setNotes((prev) => [data.note, ...prev]);
       setNoteText('');
       setNextDate('');
+      toast.success('Follow-up note saved');
     } catch (err: any) {
-      setError(err?.message || 'Unable to save follow-up note.');
+      const msg = err?.message || 'Unable to save follow-up note.';
+      setError(msg);
+      toast.error('Error saving follow-up note', msg);
     } finally {
       setSubmitting(false);
     }

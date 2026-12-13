@@ -334,18 +334,47 @@ export async function resolveConsultantStudentIds(actor: UserProfile): Promise<S
         .eq('consultant_id', actor.id);
 
       if (!error && Array.isArray(data)) {
-        for (const row of data) {
-          if (row?.student_id) ids.add(String(row.student_id));
+        const assignedIds = data
+          .map((row) => (row?.student_id ? String(row.student_id) : ''))
+          .filter(Boolean);
+        if (assignedIds.length === 0) return ids;
+
+        const { data: onbRows, error: onbErr } = await db
+          .from('onboarding_cases')
+          .select('student_id, status')
+          .in('student_id', assignedIds);
+
+        if (!onbErr && Array.isArray(onbRows)) {
+          const completedIds = new Set(
+            onbRows
+              .filter((r: any) => String(r?.status || '').toLowerCase() === 'completed' && r?.student_id)
+              .map((r: any) => String(r.student_id))
+          );
+          for (const sid of assignedIds) {
+            if (completedIds.has(sid)) {
+              ids.add(sid);
+            }
+          }
+          return ids;
         }
-        return ids;
       }
     } catch (err) {
       console.warn('[admission-access] Consultant student scope query failed, falling back to local store:', err);
     }
   }
 
+  const completedLocalIds = new Set(
+    (store.onboardingCases || [])
+      .filter((oc) => String(oc.status || '').toLowerCase() === 'completed' && oc.student_id)
+      .map((oc) => String(oc.student_id))
+  );
+
   for (const profile of store.studentDashboardProfiles || []) {
-    if (profile.consultant_id === actor.id && profile.student_id) {
+    if (
+      profile.consultant_id === actor.id &&
+      profile.student_id &&
+      completedLocalIds.has(String(profile.student_id))
+    ) {
       ids.add(profile.student_id);
     }
   }
