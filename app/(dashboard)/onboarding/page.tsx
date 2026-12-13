@@ -76,9 +76,11 @@ import { formatINR, formatDate } from '@/lib/utils/formatters';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePagination } from '@/lib/hooks/use-pagination';
+import { useToast } from '@/components/ui/toast';
 
 export default function OnboardingPage() {
   const { user, role } = useAuth();
+  const toast = useToast();
 
   // State
   const [cases, setCases] = React.useState<OnboardingCase[]>([]);
@@ -299,14 +301,25 @@ export default function OnboardingPage() {
       );
       setSelectedCase({ ...updated });
       setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...updated } : c)));
-      setActionSuccessMsg(
-        `✓ "${updated.checklist[itemKey]?.title || itemKey}" marked as ${nextCompleted ? 'Completed' : 'Pending'}.`
+      const idx = store.onboardingCases.findIndex((c) => c.id === updated.id);
+      if (idx >= 0) store.onboardingCases[idx] = { ...updated };
+      else store.onboardingCases.unshift({ ...updated });
+      const msg = `✓ "${updated.checklist[itemKey]?.title || itemKey}" marked as ${nextCompleted ? 'Completed' : 'Pending'}.`;
+      setActionSuccessMsg(msg);
+      toast.success(
+        `${updated.checklist[itemKey]?.title || 'Checklist item'} updated`,
+        nextCompleted ? 'Marked as Completed' : 'Marked as Pending'
       );
-      void refreshCurrentCase(updated.id);
+      void getOnboardingAuditLogs(updated.id, currentUserProfile)
+        .then(setCaseAuditLogs)
+        .catch(() => {});
+      void loadData();
     } catch (err: any) {
       setSelectedCase(prevCase);
       setCases((prev) => prev.map((c) => (c.id === prevCase.id ? prevCase : c)));
-      setActionErrorMsg(err?.message || 'Failed to update checklist item');
+      const errMsg = err?.message || 'Failed to update checklist item';
+      setActionErrorMsg(errMsg);
+      toast.error('Error updating checklist', errMsg);
     } finally {
       setTogglingChecklistKeys((prev) => {
         const next = { ...prev };
@@ -487,12 +500,18 @@ export default function OnboardingPage() {
     setActionErrorMsg(null);
     try {
       const updated = await completeOnboardingWorkflow(selectedCase.id, currentUserProfile);
-      await refreshCurrentCase(updated.id);
-      setActionSuccessMsg(
-        `✓ Congratulations! Onboarding for ${updated.student_name} is fully completed and handed over to Academic Operations.`
-      );
+      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...updated } : c)));
+      const idx = store.onboardingCases.findIndex((c) => c.id === updated.id);
+      if (idx >= 0) store.onboardingCases[idx] = { ...updated };
+      setSelectedCase(null);
+      const msg = `Onboarding for ${updated.student_name} is completed and handed over to Academic Operations.`;
+      setActionSuccessMsg(`✓ ${msg}`);
+      toast.success('Onboarding completed', msg);
+      void loadData();
     } catch (err: any) {
-      setActionErrorMsg(err?.message || 'Failed to complete onboarding');
+      const errMsg = err?.message || 'Failed to complete onboarding';
+      setActionErrorMsg(errMsg);
+      toast.error('Error completing onboarding', errMsg);
     }
   };
 

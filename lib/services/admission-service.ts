@@ -276,6 +276,7 @@ export interface CreateAdmissionInput {
   counsellor_name?: string;
   consultant_id?: string | null;
   consultant_name?: string | null;
+  require_consultant?: boolean;
   training_category?: 'Normal Training' | 'Personal Training';
   lead_id?: string; // Optional: if converted from CRM
   institute_id?: string | null;

@@ -59,10 +59,6 @@ import {
   fetchAuthoritativeCounsellors,
   EligibleCounsellorOption,
 } from '@/lib/services/counsellor-service';
-import {
-  fetchAuthoritativeConsultants,
-  type EligibleConsultantOption,
-} from '@/lib/services/consultant-service';
 import { tenantId } from '@/lib/auth/tenant';
 import { getInstitutes } from '@/lib/services/institute-service';
 import { formatInstituteLabel } from '@/lib/constants/institutes';
@@ -369,45 +365,6 @@ export default function LeadsPage() {
   const [email, setEmail] = React.useState('');
   const [emailError, setEmailError] = React.useState('');
   const [counsellorId, setCounsellorId] = React.useState<string>(user?.id || '');
-  const [consultantId, setConsultantId] = React.useState<string>('');
-  const [consultantName, setConsultantName] = React.useState<string>('');
-  const [consultantError, setConsultantError] = React.useState<string>('');
-  const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
-  const [consultantsLoading, setConsultantsLoading] = React.useState<boolean>(true);
-  const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let active = true;
-    if (!user?.id) return;
-    setConsultantsLoading(true);
-    void (async () => {
-      try {
-        const list = await fetchAuthoritativeConsultants({
-          courseId: courseId || null,
-          instituteId: instituteId || null,
-        });
-        if (!active) return;
-        setConsultants(list);
-        setConsultantsError(null);
-        setConsultantId((prev) => {
-          if (prev && !list.some((c) => c.id === prev)) {
-            setConsultantName('');
-            return '';
-          }
-          return prev;
-        });
-      } catch (err: any) {
-        if (!active) return;
-        setConsultants([]);
-        setConsultantsError(err?.message || 'Unable to load consultants');
-      } finally {
-        if (active) setConsultantsLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [user?.id, instituteId, courseId]);
   const [currentStatus, setCurrentStatus] = React.useState<LeadCurrentStatus>('Working Professional');
   const [trainingPref, setTrainingPref] = React.useState<'Online' | 'Offline'>('Online');
   const [source, setSource] = React.useState<LeadSource>('Website');
@@ -867,12 +824,6 @@ export default function LeadsPage() {
     }
     setExperienceError('');
 
-    if (!consultantId) {
-      setConsultantError('Please select an assigned consultant.');
-      return;
-    }
-    setConsultantError('');
-
     const expYears = experience === 'Fresher' ? 0 : experience === '0–2 Years' ? 1 : experience === '2–5 Years' ? 3 : 5;
     const chosenInstitute = activeInstitutes.find((inst) => inst.id === instituteId);
 
@@ -897,9 +848,6 @@ export default function LeadsPage() {
         training_preference: trainingPref,
         lead_source: source,
         counsellor_id: role === 'counsellor' && user?.id ? user.id : assignedCounsellorId,
-        consultant_id: consultantId,
-        consultant_name: consultantName || consultants.find((c) => c.id === consultantId)?.full_name || '',
-        require_consultant: true,
         rejectOnDuplicate: true,
         notes: notes.trim(),
         stage: 'New',
@@ -926,9 +874,6 @@ export default function LeadsPage() {
       setNotes('');
       setExperience('');
       setExperienceError('');
-      setConsultantId('');
-      setConsultantName('');
-      setConsultantError('');
       setDob('');
       setAddress('');
       toast.success('Lead created successfully', createdLead.full_name);
@@ -2215,42 +2160,6 @@ export default function LeadsPage() {
                 )}
               </select>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Assigned Consultant *
-            </label>
-            <select
-              value={consultantId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                const selected = consultants.find((c) => c.id === nextId);
-                setConsultantId(nextId);
-                setConsultantName(selected?.full_name || '');
-                if (consultantError) setConsultantError('');
-              }}
-              disabled={consultantsLoading || Boolean(consultantsError)}
-              required
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
-            >
-              <option value="">
-                {consultantsLoading
-                  ? 'Loading consultants...'
-                  : consultantsError
-                  ? 'Unable to load consultants'
-                  : consultants.length === 0
-                  ? 'No active consultants'
-                  : 'Select Consultant *'}
-              </option>
-              {consultants.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.full_name}
-                </option>
-              ))}
-            </select>
-            {consultantsError && <p className="text-xs text-rose-500 font-medium mt-1">{consultantsError}</p>}
-            {consultantError && <p className="text-xs text-rose-500 font-medium mt-1">{consultantError}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-3">

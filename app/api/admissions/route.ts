@@ -122,6 +122,7 @@ const schema = z.object({
   counsellor_id: z.string().optional(),
   consultant_id: z.string().trim().max(200).nullable().optional(),
   consultant_name: z.string().trim().max(200).nullable().optional(),
+  require_consultant: z.boolean().optional(),
   lean: z.boolean().optional(),
 }).passthrough();
 
@@ -273,6 +274,12 @@ export async function POST(request: NextRequest) {
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
     const resolvedInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined;
+    if (input.require_consultant === true && (!input.consultant_id || !String(input.consultant_id).trim())) {
+      return NextResponse.json(
+        { success: false, error: 'Assigned consultant is required when creating an admission.' },
+        { status: 400 }
+      );
+    }
     const assignedConsultant = resolveValidatedConsultant(input.consultant_id, store.users, {
       tenant: targetTenant,
       instituteId: resolvedInstituteId ?? null,

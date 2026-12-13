@@ -222,18 +222,12 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={description ? descId : undefined}
       >
         <div className="flex items-start sm:items-center justify-between border-b border-slate-100 px-4 sm:px-5 py-3 bg-slate-50/80 shrink-0">
           <div className="min-w-0">
             <h3 id={titleId} className="text-base font-bold text-slate-800 leading-snug">
               {title}
             </h3>
-            {description && (
-              <p id={descId} className="text-xs text-slate-500 mt-0.5 leading-normal">
-                {description}
-              </p>
-            )}
           </div>
           <button
             type="button"

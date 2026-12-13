@@ -104,12 +104,6 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    if (body.require_consultant === true && (!body.consultant_id || !String(body.consultant_id).trim())) {
-      return NextResponse.json(
-        { success: false, error: 'Assigned consultant is required for manual lead creation.' },
-        { status: 400 }
-      );
-    }
     const lead = await createLead({
       ...body,
       ...(actor.role === 'counsellor' ? { counsellor_id: actor.id } : {}),
