@@ -13,6 +13,7 @@ import type { StudentFollowUpNote } from '@/types';
 
 interface StudentFollowUpNotesCardProps {
   studentId: string;
+  mode?: 'student' | 'staff';
 }
 
 const CHANNELS: Array<NonNullable<StudentFollowUpNote['channel']>> = [
@@ -23,7 +24,7 @@ const CHANNELS: Array<NonNullable<StudentFollowUpNote['channel']>> = [
   'Other',
 ];
 
-export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCardProps) {
+export function StudentFollowUpNotesCard({ studentId, mode = 'staff' }: StudentFollowUpNotesCardProps) {
   const toast = useToast();
   const [notes, setNotes] = React.useState<StudentFollowUpNote[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -134,15 +135,21 @@ export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCard
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Communication Details & Updates *
+                {mode === 'student'
+                  ? 'Message / Follow-up Update for Consultant *'
+                  : 'Conversation Details & Follow-up Update *'}
               </label>
               <textarea
-                rows={3}
+                rows={5}
                 value={noteText}
                 onChange={(e) => setNoteText(e.target.value)}
-                placeholder="Record call summary, student progress update, doubts discussed, or next steps..."
+                placeholder={
+                  mode === 'student'
+                    ? 'Write your update, questions, or follow-up message for your consultant...'
+                    : 'Record to-and-fro conversation details, student progress updates, doubts discussed, or next steps...'
+                }
                 required
-                className="w-full text-xs bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg p-3 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none min-h-[120px]"
               />
             </div>
             <div className="flex justify-end">
@@ -173,10 +180,16 @@ export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCard
             </p>
           ) : (
             <div className="space-y-3">
-              {notes.map((item) => (
+              {notes.map((item) => {
+                const isStudentMsg = item.author_role === 'student';
+                return (
                 <div
                   key={item.id}
-                  className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5"
+                  className={`p-3 rounded-lg border space-y-1.5 ${
+                    isStudentMsg
+                      ? 'border-blue-200 bg-blue-50/50'
+                      : 'border-slate-200 bg-slate-50/70'
+                  }`}
                 >
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2">
@@ -203,7 +216,8 @@ export function StudentFollowUpNotesCard({ studentId }: StudentFollowUpNotesCard
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

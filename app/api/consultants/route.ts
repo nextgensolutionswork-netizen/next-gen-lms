@@ -39,8 +39,16 @@ export async function GET(req: NextRequest) {
     let targetCourseId = searchParams.get('course_id') || null;
     const studentId = searchParams.get('student_id') || null;
 
-    // Enforce institute boundary for non-tenant-wide actors
-    if (actor.role !== 'super_admin' && actor.tenant_wide_access !== true) {
+    // Enforce institute boundary only for student/non-CRM actors without tenant-wide access
+    const canQueryAllTenantInstitutes = [
+      'super_admin',
+      'admin',
+      'counsellor',
+      'counsellor_lead',
+      'onboarding_team',
+    ].includes(actor.role) || actor.tenant_wide_access === true;
+
+    if (!canQueryAllTenantInstitutes) {
       const actorInstitutes = new Set(
         [actor.institute_id, ...(actor.allowed_institutes || [])].filter(
           (v): v is string => typeof v === 'string' && v.trim().length > 0

@@ -266,12 +266,14 @@ export default function StudentFeesPage() {
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             <span>Export to Excel</span>
           </Button>
-          <Link href="/accounts/approvals">
-            <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1 text-blue-700 border-blue-200 hover:bg-blue-50">
-              <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
-              <span>Approvals Desk</span>
-            </Button>
-          </Link>
+          {role === 'super_admin' && (
+            <Link href="/accounts/approvals">
+              <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1 text-blue-700 border-blue-200 hover:bg-blue-50">
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                <span>Approvals Desk</span>
+              </Button>
+            </Link>
+          )}
           </>
           )}
         </div>

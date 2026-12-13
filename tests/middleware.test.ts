@@ -259,7 +259,7 @@ describe('8. Middleware & Session Verification Tests', () => {
   // =========================================================================
   it.each([
     { role: 'trainer', expectedRedirect: '/academics/courses' },
-    { role: 'accountant', expectedRedirect: '/accounts/fees' },
+    { role: 'accountant', expectedRedirect: '/accounts/approvals' },
     { role: 'counsellor', expectedRedirect: '/crm/leads' },
     { role: 'placement_coordinator', expectedRedirect: '/placement' },
     { role: 'support', expectedRedirect: '/support' },
@@ -348,7 +348,7 @@ describe('8. Middleware & Session Verification Tests', () => {
 
   it.each([
     { role: 'trainer', expectedRedirect: '/academics/courses' },
-    { role: 'accountant', expectedRedirect: '/accounts/fees' },
+    { role: 'accountant', expectedRedirect: '/accounts/approvals' },
     { role: 'counsellor', expectedRedirect: '/crm/leads' },
     { role: 'student', expectedRedirect: '/portal' },
   ])(

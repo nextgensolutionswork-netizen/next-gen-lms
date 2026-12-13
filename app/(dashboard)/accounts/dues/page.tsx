@@ -194,9 +194,6 @@ export default function StudentPaymentDueDatesPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Student Payment Due Dates
             </h1>
-            <Badge variant="outline" className="font-mono text-xs">
-              Asia/Kolkata
-            </Badge>
             {isLoading ? (
               <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
             ) : (
@@ -222,13 +219,6 @@ export default function StudentPaymentDueDatesPage() {
             <RotateCcw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </Button>
-
-          <Link href="/accounts/fees">
-            <Button variant="sap" size="sm" className="text-xs flex items-center gap-1.5">
-              <span>Student Fee Ledger</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
-          </Link>
           </>
           )}
         </div>

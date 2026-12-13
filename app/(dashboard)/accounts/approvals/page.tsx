@@ -721,17 +721,21 @@ export default function FeeApprovalsPage() {
     setVerificationBusy(true);
     setVerificationErrors({});
 
-    // Client-side pre-validation for Receiving Bank Account
+    // Client-side pre-validation using Sales-entered payment details
+    const effectiveRef =
+      manualVerification.reference?.trim() ||
+      selectedPayment.transaction_reference ||
+      selectedPayment.bank_upi_reference ||
+      '';
+    const effectiveAmount =
+      manualVerification.amount?.trim() || String(selectedPayment.amount_paid ?? '');
+    const effectiveDate =
+      manualVerification.payment_date?.trim() ||
+      (selectedPayment.payment_date || selectedPayment.created_at || '').slice(0, 10);
     const localErrors: Record<string, string> = {};
     if (selectedPayment.payment_mode !== 'Cash') {
-      if (!isValidPaymentReference(manualVerification.reference)) {
-        localErrors.reference = PAYMENT_REFERENCE_ERROR;
-      }
-      if (!selectedVerifiedBankAccountId) {
-        localErrors.receiving_bank_profile_id = 'Receiving bank account is required for non-cash payment verification.';
-      } else if (isBankDiscrepancy && !bankDiscrepancyReason.trim()) {
-        localErrors.bank_account_discrepancy_reason =
-          'Discrepancy explanation is required when the verified receiving bank account differs from the original payment record.';
+      if (!effectiveRef) {
+        localErrors.reference = 'UTR / Transaction Reference is missing on this payment entry. Reject if invalid.';
       }
     }
     if (Object.keys(localErrors).length > 0) {
@@ -747,9 +751,11 @@ export default function FeeApprovalsPage() {
         user.id,
         paymentVerificationNotes,
         {
-          ...manualVerification,
-          reference: selectedPayment.payment_mode === 'Cash' ? undefined : manualVerification.reference,
-          receiving_bank_profile_id: selectedVerifiedBankAccountId || undefined,
+          reference: selectedPayment.payment_mode === 'Cash' ? undefined : effectiveRef,
+          amount: effectiveAmount,
+          payment_date: effectiveDate,
+          receiving_bank_profile_id:
+            selectedVerifiedBankAccountId || selectedPayment.our_bank_profile_id || undefined,
           bank_account_discrepancy_reason: isBankDiscrepancy ? bankDiscrepancyReason.trim() : undefined,
         }
       );
@@ -2684,37 +2690,20 @@ export default function FeeApprovalsPage() {
                                   </div>
                                 ) : (
                                   <>
-                                    {/* Action 1: Update */}
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={!canCounsellorEdit}
-                                      onClick={() => handleOpenUpdatePaymentModal(p)}
-                                      className={`text-xs px-2.5 py-1 h-7 flex items-center space-x-1 ${
-                                        canCounsellorEdit
-                                          ? 'text-blue-700 border-blue-300 hover:bg-blue-50'
-                                          : 'opacity-50 cursor-not-allowed text-slate-400 border-slate-200'
-                                      }`}
-                                      title={
-                                        canCounsellorEdit
-                                          ? 'Sales / Staff: Update payment amount, receiving bank account, UTR reference, proof slip, or notes'
-                                          : 'Only authorized staff may update pending payment entries.'
-                                      }
-                                    >
-                                      <Edit3 className="h-3 w-3" />
-                                      <span>Update</span>
-                                    </Button>
-
-                                    {/* Action 2: Approve */}
+                                    {/* Action: Approve (Validate against attachment & approve or reject) */}
                                     <Button
                                       variant="sap"
                                       size="sm"
-                                      disabled={!canAccountantVerify || isBankMissingOrInvalid}
+                                      disabled={!canAccountantVerify}
                                       onClick={() => {
                                         setSelectedPayment(p);
                                         setPaymentVerificationNotes('');
                                         setActionError(null);
-                                        setManualVerification({ reference: '', amount: '', payment_date: '' });
+                                        setManualVerification({
+                                          reference: p.transaction_reference || p.bank_upi_reference || '',
+                                          amount: String(p.amount_paid ?? ''),
+                                          payment_date: (p.payment_date || p.created_at || '').slice(0, 10),
+                                        });
                                         setVerificationErrors({});
                                         const origAcc = findOriginalReceivingAccount(p, authorizedBankAccounts) || (
                                           effectiveAdm ? findOriginalReceivingAccount(effectiveAdm, authorizedBankAccounts) : undefined
@@ -2726,29 +2715,26 @@ export default function FeeApprovalsPage() {
                                           setVerifiedBankAccountId(origAcc.account_number);
                                           setVerifiedUpiDetails(origAcc.upi_id || '');
                                         } else {
-                                          // Never silent fallback to default account! Require explicit accountant resolution.
-                                          setSelectedVerifiedBankAccountId('');
-                                          setVerifiedBankName('');
-                                          setVerifiedBankAccountName('');
-                                          setVerifiedBankAccountId('');
-                                          setVerifiedUpiDetails('');
+                                          setSelectedVerifiedBankAccountId(p.our_bank_profile_id || '');
+                                          setVerifiedBankName(p.our_bank_name || '');
+                                          setVerifiedBankAccountName(p.our_bank_account_name || '');
+                                          setVerifiedBankAccountId(p.our_bank_account_id || '');
+                                          setVerifiedUpiDetails(p.our_upi_details || '');
                                         }
                                         setBankDiscrepancyReason('');
                                         setPaymentVerifyModalOpen(true);
                                       }}
                                       className={`text-xs px-2.5 py-1 h-7 flex items-center space-x-1 ${
-                                        canAccountantVerify && !isBankMissingOrInvalid
+                                        canAccountantVerify
                                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                                           : 'opacity-50 cursor-not-allowed bg-slate-300 text-slate-600'
                                       }`}
                                       title={
-                                        isBankMissingOrInvalid
-                                          ? 'Bank Account Verification Required: Please click Update to resolve bank account mapping before approving.'
-                                          : isOwn && role !== 'admin' && role !== 'super_admin'
+                                        isOwn && role !== 'admin' && role !== 'super_admin'
                                           ? 'Separation of duties: Payment recorder cannot verify their own payment entry.'
                                           : !canAccessApprovals
                                           ? 'Restricted to authorized Accountant / Admin users.'
-                                          : 'Accountant: Verify bank credit and approve payment entry'
+                                          : 'Accountant: Validate details against attachment and approve or reject'
                                       }
                                     >
                                       <CheckCircle2 className="h-3 w-3" />
@@ -3474,7 +3460,10 @@ export default function FeeApprovalsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Category:</span>
-                <span className="font-semibold text-indigo-700">{selectedPayment.fee_category}</span>
+                <span className="font-semibold text-indigo-700">
+                  {selectedPayment.fee_category || 'Course Admission Fee'}
+                  {selectedPayment.recorded_by_name ? ` (Sales: ${selectedPayment.recorded_by_name})` : ''}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Amount to Credit:</span>
@@ -3522,202 +3511,6 @@ export default function FeeApprovalsPage() {
                 <div className="flex justify-between">
                   <span className="text-slate-500">Last Modified:</span>
                   <span className="text-amber-800 font-semibold">{selectedPayment.updated_by_name} ({selectedPayment.updated_at.split('T')[0]})</span>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              <p>Manually enter the received payment details for this payment record.</p>
-              {selectedPayment.payment_mode !== 'Cash' && (() => {
-                const storedRef = selectedPayment.transaction_reference || selectedPayment.bank_upi_reference;
-                const refValid = isValidPaymentReference(manualVerification.reference);
-                const refMatched = refValid && doesVerificationReferenceMatch(manualVerification.reference, storedRef);
-                const mismatchErr =
-                  refValid && !refMatched ? 'UTR / Transaction Reference does not match this payment.' : null;
-                return (
-                  <PaymentReferenceField
-                    id="verify-reference"
-                    label="UTR / Transaction Reference – Last 5 Digits"
-                    value={manualVerification.reference}
-                    onChange={(val) => setManualVerification((previous) => ({ ...previous, reference: val }))}
-                    required
-                    disabled={verificationBusy}
-                    error={verificationErrors.reference || mismatchErr}
-                    successMessage={refMatched ? 'Reference matches recorded transaction.' : null}
-                    duplicatePayments={findPotentialDuplicatePayments(store.studentPayments || [], {
-                      reference: manualVerification.reference,
-                      amount: manualVerification.amount || selectedPayment.amount_paid,
-                      paymentDate: manualVerification.payment_date || selectedPayment.payment_date,
-                      receivingBankAccount:
-                        selectedVerifiedBankAccountId ||
-                        selectedPayment.our_bank_profile_id ||
-                        selectedPayment.our_bank_account_id ||
-                        selectedPayment.our_bank_name,
-                      excludePaymentId: selectedPayment.id,
-                    })}
-                  />
-                );
-              })()}
-              {([
-                ['amount', 'Amount Received', 'number'],
-                ['payment_date', 'Actual Payment Date', 'date'],
-              ] as const).map(([field, label, type]) => (
-                <div key={field}>
-                  <label htmlFor={'verify-' + field} className="block text-slate-700 font-medium mb-1">{label} *</label>
-                  <input id={'verify-' + field} type={type} required autoComplete="off"
-                    step={field === 'amount' ? '0.01' : undefined} min={field === 'amount' ? '0.01' : undefined}
-                    value={manualVerification[field]} disabled={verificationBusy}
-                    aria-invalid={!!verificationErrors[field]} aria-describedby={verificationErrors[field] ? 'verify-' + field + '-error' : undefined}
-                    onChange={(e) => setManualVerification((previous) => ({ ...previous, [field]: e.target.value }))}
-                    className="w-full text-xs p-2 border border-slate-300 rounded-lg" />
-                  {verificationErrors[field] && <p id={'verify-' + field + '-error'} role="alert" className="text-rose-700 mt-1">{verificationErrors[field]}</p>}
-                </div>
-              ))}
-              {verificationErrors.general && <p role="alert" className="text-rose-700">{verificationErrors.general}</p>}
-            </div>
-
-            {/* Bank Details Section */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-xs text-slate-800 block">
-                    Bank Details
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    {selectedPayment.payment_mode === 'Cash'
-                      ? 'Campus desk cash collection (bank account optional)'
-                      : 'Authoritative institutional receiving account for reconciliation'}
-                  </span>
-                </div>
-                {originalReceivingAccount && (
-                  <span className="text-[10px] bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded font-mono">
-                    Original: {originalReceivingAccount.bank_name} (•••• {originalReceivingAccount.account_number.replace(/\s+/g, '').slice(-4)})
-                  </span>
-                )}
-              </div>
-
-              {/* 1. Receiving Bank Account Selector */}
-              <div>
-                <label htmlFor="verify-bank-account-selector" className="block text-slate-700 font-medium mb-1">
-                  Receiving Bank Account Selector {selectedPayment.payment_mode !== 'Cash' && <span className="text-rose-500">*</span>}
-                </label>
-                <BankAccountSearchableDropdown
-                  id="verify-bank-account-selector"
-                  accounts={authorizedBankAccounts}
-                  selectedId={selectedVerifiedBankAccountId}
-                  mode="fee-collection"
-                  allowCustom={false}
-                  placeholder="Search & select authorized receiving bank account..."
-                  disabled={verificationBusy}
-                  onSelect={(acc) => {
-                    if (acc === 'custom') return;
-                    setSelectedVerifiedBankAccountId(acc.id);
-                    setVerifiedBankName(acc.bank_name);
-                    setVerifiedBankAccountName(acc.account_holder_name);
-                    setVerifiedBankAccountId(acc.account_number);
-                    setVerifiedUpiDetails(acc.upi_id || '');
-                    setVerificationErrors((prev) => {
-                      const copy = { ...prev };
-                      delete copy.receiving_bank_profile_id;
-                      return copy;
-                    });
-                  }}
-                />
-                {verificationErrors.receiving_bank_profile_id && (
-                  <p role="alert" className="text-rose-700 text-xs mt-1">
-                    {verificationErrors.receiving_bank_profile_id}
-                  </p>
-                )}
-              </div>
-
-              {/* 2-5: Our Bank Name, Our Bank Account Name, Our Bank Account ID (Masked), Our UPI Details */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label htmlFor="verify-our-bank-name" className="block text-slate-700 font-medium mb-1">Our Bank Name</label>
-                  <input
-                    id="verify-our-bank-name"
-                    type="text"
-                    readOnly
-                    disabled
-                    value={verifiedBankName}
-                    placeholder="Auto-populated upon account selection"
-                    className="w-full text-xs p-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-700 cursor-not-allowed font-medium"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="verify-our-bank-account-name" className="block text-slate-700 font-medium mb-1">Our Bank Account Name</label>
-                  <input
-                    id="verify-our-bank-account-name"
-                    type="text"
-                    readOnly
-                    disabled
-                    value={verifiedBankAccountName}
-                    placeholder="Auto-populated upon account selection"
-                    className="w-full text-xs p-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-700 cursor-not-allowed font-medium"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="verify-our-bank-account-id" className="block text-slate-700 font-medium mb-1">Our Bank Account ID</label>
-                  <input
-                    id="verify-our-bank-account-id"
-                    type="text"
-                    readOnly
-                    disabled
-                    value={verifiedBankAccountId ? maskSensitiveAccountNumber(verifiedBankAccountId) : ''}
-                    placeholder="Auto-populated (masked)"
-                    className="w-full text-xs p-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-700 font-mono cursor-not-allowed font-medium"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="verify-our-upi-details" className="block text-slate-700 font-medium mb-1">Our UPI Details</label>
-                  <input
-                    id="verify-our-upi-details"
-                    type="text"
-                    readOnly
-                    disabled
-                    value={verifiedUpiDetails || (selectedVerifiedBankAccountId ? 'N/A' : '')}
-                    placeholder="Auto-populated when available"
-                    className="w-full text-xs p-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-700 font-mono cursor-not-allowed font-medium"
-                  />
-                </div>
-              </div>
-
-              {/* Discrepancy Alert & Mandatory Explanation */}
-              {isBankDiscrepancy && (
-                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-amber-900 space-y-1.5 mt-2">
-                  <div className="flex items-center space-x-1.5 text-xs font-semibold text-amber-800">
-                    <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0" />
-                    <span>Receiving Bank Account Discrepancy Detected</span>
-                  </div>
-                  <p className="text-[11px] text-amber-700">
-                    The verified receiving account ({verifiedBankName}) differs from the original payment record ({originalReceivingAccount?.bank_name || 'Original Record'}). Enter the mandatory reconciliation explanation.
-                  </p>
-                  <div>
-                    <label htmlFor="verify-bank-discrepancy-reason" className="block text-slate-700 font-medium mb-1">
-                      Discrepancy Explanation / Rationale <span className="text-rose-500">*</span>
-                    </label>
-                    <textarea
-                      id="verify-bank-discrepancy-reason"
-                      rows={2}
-                      required
-                      value={bankDiscrepancyReason}
-                      onChange={(e) => {
-                        setBankDiscrepancyReason(e.target.value);
-                        setVerificationErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.bank_account_discrepancy_reason;
-                          return copy;
-                        });
-                      }}
-                      placeholder="e.g. Student deposited directly into ICICI Tuition account instead of primary HDFC account..."
-                      className="w-full text-xs p-2 border border-amber-300 rounded-lg bg-white"
-                    />
-                    {verificationErrors.bank_account_discrepancy_reason && (
-                      <p role="alert" className="text-rose-700 text-xs mt-1">
-                        {verificationErrors.bank_account_discrepancy_reason}
-                      </p>
-                    )}
-                  </div>
                 </div>
               )}
             </div>
@@ -3775,13 +3568,7 @@ export default function FeeApprovalsPage() {
                   size="sm"
                   disabled={
                     verificationBusy ||
-                    isOwnRecordedPayment(selectedPayment) ||
-                    (selectedPayment.payment_mode !== 'Cash' &&
-                      (!isValidPaymentReference(manualVerification.reference) ||
-                        !doesVerificationReferenceMatch(
-                          manualVerification.reference,
-                          selectedPayment.transaction_reference || selectedPayment.bank_upi_reference
-                        )))
+                    isOwnRecordedPayment(selectedPayment)
                   }
                   onClick={handleVerifyPayment}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white"

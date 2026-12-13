@@ -11,6 +11,7 @@ import {
   Save,
   Clock,
   AlertCircle,
+  MessageSquare,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +29,7 @@ import {
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
+import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
 import {
   generateCoursePlanSchedule,
   type CoursePlanDurationDays,
@@ -51,7 +53,13 @@ interface StudentDashboardHubProps {
   canEvaluateMocks?: boolean;
 }
 
-type DashboardSubTab = 'overview' | 'personal' | 'education' | 'course_plan' | 'mock_interview';
+type DashboardSubTab =
+  | 'overview'
+  | 'personal'
+  | 'education'
+  | 'course_plan'
+  | 'mock_interview'
+  | 'follow_up_notes';
 
 function getRatingInfo(pct: number | null | undefined): {
   score: number;
@@ -323,6 +331,7 @@ export function StudentDashboardHub({
     { id: 'education', label: 'Education & Work Experience', icon: <Briefcase className="h-3.5 w-3.5" /> },
     { id: 'course_plan', label: 'Course Plan vs Actual', icon: <CalendarDays className="h-3.5 w-3.5" /> },
     { id: 'mock_interview', label: 'Mock Interview', icon: <Award className="h-3.5 w-3.5" /> },
+    { id: 'follow_up_notes', label: 'Follow-up Notes', icon: <MessageSquare className="h-3.5 w-3.5" /> },
   ];
 
   if (loading) {
@@ -540,9 +549,9 @@ export function StudentDashboardHub({
                     className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
                   >
                     <option value="">Select Slot...</option>
-                    <option value="6 AM – 2 PM">6 AM – 2 PM</option>
-                    <option value="9 AM – 6 PM">9 AM – 6 PM</option>
-                    <option value="2 PM – 10 PM">2 PM – 10 PM</option>
+                    <option value="9 AM – 6 PM">9 AM to 6 PM</option>
+                    <option value="6 AM – 2 PM">6 AM to 2 PM</option>
+                    <option value="2 PM – 10 PM">2 PM to 10 PM</option>
                   </select>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
@@ -1259,6 +1268,11 @@ export function StudentDashboardHub({
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {/* TAB 6: FOLLOW-UP NOTES (TWO-WAY STUDENT & CONSULTANT) */}
+      {activeTab === 'follow_up_notes' && (
+        <StudentFollowUpNotesCard studentId={student.id} mode={mode} />
       )}
     </div>
   );

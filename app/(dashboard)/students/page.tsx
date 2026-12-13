@@ -275,11 +275,6 @@ export default function StudentsListPage() {
             <RotateCcw className={`h-3.5 w-3.5 ${loadStatus === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-          <Link href="/admissions">
-            <Button variant="sap" size="sm" className="text-xs">
-              Admissions Desk
-            </Button>
-          </Link>
           </>
           )}
         </div>
@@ -468,11 +463,6 @@ export default function StudentsListPage() {
                           >
                             Reset Filters
                           </Button>
-                          <Link href="/admissions">
-                            <Button variant="sap" size="sm" className="text-xs">
-                              Admissions Desk
-                            </Button>
-                          </Link>
                         </div>
                       )}
                     </td>

@@ -19,7 +19,42 @@ const FOLLOW_UP_ROLES = [
   'counsellor_lead',
   'support',
   'accountant',
+  'student',
 ] as const;
+
+async function resolveOwnStudentId(actor: any): Promise<string | null> {
+  const normalizedEmail = actor.email?.trim().toLowerCase();
+  const found = (store.students || []).find(
+    (s) =>
+      s.user_id === actor.id ||
+      s.id === actor.student_id ||
+      (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
+  );
+  if (found?.id) return found.id;
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const admin = createAdminClient();
+      const { data: byUserId } = await admin
+        .from('students')
+        .select('id')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      if (byUserId?.id) return byUserId.id;
+
+      if (normalizedEmail) {
+        const { data: byEmail } = await admin
+          .from('students')
+          .select('id')
+          .ilike('email', normalizedEmail)
+          .maybeSingle();
+        if (byEmail?.id) return byEmail.id;
+      }
+    } catch {}
+  }
+
+  return null;
+}
 
 export async function GET(
   req: NextRequest,
@@ -32,6 +67,15 @@ export async function GET(
     if (auth.errorResponse) return auth.errorResponse;
 
     const { id } = await params;
+    if (auth.user.role === 'student') {
+      const ownId = await resolveOwnStudentId(auth.user);
+      if (!ownId || ownId !== id) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You can only view your own follow-up notes.' },
+          { status: 403 }
+        );
+      }
+    }
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
@@ -99,6 +143,15 @@ export async function POST(
     if (auth.errorResponse) return auth.errorResponse;
 
     const { id } = await params;
+    if (auth.user.role === 'student') {
+      const ownId = await resolveOwnStudentId(auth.user);
+      if (!ownId || ownId !== id) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You can only post follow-up notes on your own profile.' },
+          { status: 403 }
+        );
+      }
+    }
     const body = await req.json();
     const noteText = typeof body?.note === 'string' ? body.note.trim() : '';
     if (!noteText) {

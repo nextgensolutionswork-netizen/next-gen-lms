@@ -284,7 +284,7 @@ export async function proxy(request: NextRequest) {
       {
         student: '/portal',
         support: '/support',
-        accountant: '/accounts/fees',
+        accountant: '/accounts/approvals',
         counsellor: '/crm/leads',
         counsellor_lead: '/crm/leads',
         trainer: '/academics/courses',
@@ -304,7 +304,7 @@ export async function proxy(request: NextRequest) {
         {
           student: '/portal',
           support: '/support',
-          accountant: '/accounts/fees',
+          accountant: '/accounts/approvals',
           counsellor: '/crm/leads',
         counsellor_lead: '/crm/leads',
           trainer: '/academics/courses',
@@ -331,7 +331,7 @@ export async function proxy(request: NextRequest) {
     const isAllowedOnboarding = userRole === 'super_admin' || userRole === 'admin' || userRole === 'onboarding_team';
     if (!isAllowedOnboarding) {
       if (userRole === 'student') return createRedirect('/portal');
-      if (userRole === 'accountant') return createRedirect('/accounts/fees');
+      if (userRole === 'accountant') return createRedirect('/accounts/approvals');
       if (userRole === 'counsellor') return createRedirect('/crm/leads');
       if (userRole === 'trainer') return createRedirect('/academics/courses');
       if (userRole === 'placement_coordinator') return createRedirect('/placement');
@@ -428,7 +428,7 @@ export async function proxy(request: NextRequest) {
       const fallback =
         {
           student: '/portal',
-          accountant: '/accounts/fees',
+          accountant: '/accounts/approvals',
           trainer: '/academics/courses',
           placement_coordinator: '/placement',
           onboarding_team: '/onboarding',
@@ -445,7 +445,7 @@ export async function proxy(request: NextRequest) {
       const fallback =
         {
           student: '/portal',
-          accountant: '/accounts/fees',
+          accountant: '/accounts/approvals',
           counsellor: '/crm/leads',
         counsellor_lead: '/crm/leads',
           trainer: '/academics/courses',
@@ -469,7 +469,7 @@ export async function proxy(request: NextRequest) {
       const fallback =
         {
           student: '/portal',
-          accountant: '/accounts/fees',
+          accountant: '/accounts/approvals',
           counsellor: '/crm/leads',
           counsellor_lead: '/crm/leads',
           placement_coordinator: '/placement',
@@ -486,7 +486,7 @@ export async function proxy(request: NextRequest) {
       const fallback =
         {
           student: '/portal',
-          accountant: '/accounts/fees',
+          accountant: '/accounts/approvals',
           counsellor: '/crm/leads',
           counsellor_lead: '/crm/leads',
           placement_coordinator: '/placement',

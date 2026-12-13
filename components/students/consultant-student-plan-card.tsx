@@ -320,9 +320,9 @@ export function ConsultantStudentPlanCard({
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
             >
               <option value="">Select Slot...</option>
-              <option value="6 AM – 2 PM">6 AM – 2 PM</option>
-              <option value="9 AM – 6 PM">9 AM – 6 PM</option>
-              <option value="2 PM – 10 PM">2 PM – 10 PM</option>
+              <option value="9 AM – 6 PM">9 AM to 6 PM</option>
+              <option value="6 AM – 2 PM">6 AM to 2 PM</option>
+              <option value="2 PM – 10 PM">2 PM to 10 PM</option>
             </select>
           </div>
           <div>
