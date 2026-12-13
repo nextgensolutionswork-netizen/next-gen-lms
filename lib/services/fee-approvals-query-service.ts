@@ -17,6 +17,7 @@ import { getInstitutes } from './institute-service';
 import { listPaymentEmailDeliveries } from './payment-email-service';
 import { visibleWorkflowSnapshot, type WorkflowSnapshot } from './payment-workflow-state';
 import { paymentTransaction } from './payment-workflow-transaction';
+import { listExternalSapServers, toApprovalPaymentRecord } from './external-sap-server-service';
 import type { AuthorizedBankAccount, StudentPaymentRecord, UserProfile } from '@/types';
 
 export type PaymentApprovalStatusFilter =
@@ -548,6 +549,8 @@ export async function queryFeeApprovalPayments(
 ): Promise<FeeApprovalsQueryResult> {
   const actorTenant = tenantId(actor) || 'default';
   const authorizedBankAccounts = getAuthorizedBankAccounts(actor.role, { includePending: false });
+  const externalRecords = await listExternalSapServers(actorTenant).catch(() => []);
+  const externalPayments = externalRecords.map(toApprovalPaymentRecord);
 
   // Attempt fast Postgres RPC when live Supabase is enabled
   if (isLiveSupabaseEnabled()) {
@@ -583,24 +586,61 @@ export async function queryFeeApprovalPayments(
 
     if (!rpcRes.error && rpcRes.data && !rpcRes.data.use_snapshot_fallback) {
       const payload = rpcRes.data as any;
-      const items = (payload.items || []) as EnrichedApprovalPayment[];
+      let items = (payload.items || []) as EnrichedApprovalPayment[];
+      let totalCount = Number(payload.totalCount || 0);
+      let totalAmount = Number(payload.totalAmount || 0);
+      const statusCounts = {
+        'Pending Verification': Number(payload.statusCounts?.['Pending Verification'] || 0),
+        Verified: Number(payload.statusCounts?.Verified || 0),
+        Rejected: Number(payload.statusCounts?.Rejected || 0),
+        All: Number(payload.statusCounts?.All || 0),
+      };
+      const statusAmounts = {
+        'Pending Verification': Number(payload.statusAmounts?.['Pending Verification'] || 0),
+        Verified: Number(payload.statusAmounts?.Verified || 0),
+        Rejected: Number(payload.statusAmounts?.Rejected || 0),
+        All: Number(payload.statusAmounts?.All || 0),
+      };
+
+      if (externalPayments.length > 0) {
+        const extResult = filterAndPaginateApprovalPayments(
+          {
+            studentPayments: externalPayments,
+            payments: [],
+            students: [],
+            admissions: [],
+            feeAccounts: [],
+            users: [],
+            auditLogs: [],
+          } as unknown as WorkflowSnapshot,
+          authorizedBankAccounts,
+          { ...params, limit: 1000, offset: 0 }
+        );
+        statusCounts['Pending Verification'] += extResult.statusCounts['Pending Verification'];
+        statusCounts.Verified += extResult.statusCounts.Verified;
+        statusCounts.Rejected += extResult.statusCounts.Rejected;
+        statusCounts.All += extResult.statusCounts.All;
+
+        statusAmounts['Pending Verification'] += extResult.statusAmounts['Pending Verification'];
+        statusAmounts.Verified += extResult.statusAmounts.Verified;
+        statusAmounts.Rejected += extResult.statusAmounts.Rejected;
+        statusAmounts.All += extResult.statusAmounts.All;
+
+        totalCount += extResult.totalCount;
+        totalAmount += extResult.totalAmount;
+
+        if (rpcFilters.offset === 0 && extResult.items.length > 0) {
+          items = [...extResult.items, ...items];
+        }
+      }
+
       const emailDeliveries = await fetchEmailDeliveriesMap(actor, items);
       return {
         items,
-        totalCount: Number(payload.totalCount || 0),
-        totalAmount: Number(payload.totalAmount || 0),
-        statusCounts: payload.statusCounts || {
-          'Pending Verification': 0,
-          Verified: 0,
-          Rejected: 0,
-          All: 0,
-        },
-        statusAmounts: payload.statusAmounts || {
-          'Pending Verification': 0,
-          Verified: 0,
-          Rejected: 0,
-          All: 0,
-        },
+        totalCount,
+        totalAmount,
+        statusCounts,
+        statusAmounts,
         emailDeliveries,
       };
     }
@@ -608,8 +648,15 @@ export async function queryFeeApprovalPayments(
 
   // Fallback: execute server-side filtering & pagination over visible workflow snapshot
   const snapshot = await paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true);
+  const mergedSnapshot =
+    externalPayments.length > 0
+      ? {
+          ...snapshot,
+          studentPayments: [...(snapshot.studentPayments || []), ...externalPayments],
+        }
+      : snapshot;
   const filteredResult = filterAndPaginateApprovalPayments(
-    snapshot,
+    mergedSnapshot,
     authorizedBankAccounts,
     params
   );

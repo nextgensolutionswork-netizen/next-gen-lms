@@ -26,6 +26,10 @@ import {
 } from '@/lib/services/payment-email-service';
 import { resolveAuthoritativeServerFeeAmount } from '@/lib/services/sap-pricing-service';
 import {
+  approveExternalSapServerPayment,
+  rejectExternalSapServerPayment,
+} from '@/lib/services/external-sap-server-service';
+import {
   addCalendarMonthsYmd,
   getSapServerTypeLabel,
   normalizePaymentCategory,
@@ -173,6 +177,38 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(idemp.result);
       }
       acquiredIdemp = { key: body.idempotency_key, actorId: actor.id, tenant: targetTenant, scope };
+    }
+
+    if ((body.action === 'approve' || body.action === 'reject') && body.paymentId.startsWith('ext-pay-')) {
+      if (!['accountant', 'admin', 'super_admin'].includes(actor.role)) {
+        return NextResponse.json(
+          { error: 'Forbidden: Only Accounts or Administrators can approve or reject payments.' },
+          { status: 403 }
+        );
+      }
+      const payment =
+        body.action === 'approve'
+          ? await approveExternalSapServerPayment(body.paymentId, actor, body.notes)
+          : await rejectExternalSapServerPayment(body.paymentId, actor, body.reason);
+      const responsePayload = {
+        payment,
+        ...(body.lean ? { lean: true } : {}),
+      };
+      if (acquiredIdemp) {
+        await idempotencyService.completeAsync(
+          acquiredIdemp.key,
+          acquiredIdemp.actorId,
+          acquiredIdemp.tenant,
+          responsePayload,
+          acquiredIdemp.scope
+        );
+      }
+      emitSyncEvent('payments', body.action === 'approve' ? 'approved' : 'rejected', {
+        entity_id: payment.id,
+        tenant_id: targetTenant,
+        actor_id: actor.id,
+      });
+      return NextResponse.json(responsePayload);
     }
 
     let result;

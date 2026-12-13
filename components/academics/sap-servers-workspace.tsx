@@ -70,6 +70,11 @@ import {
 } from '@/lib/utils/sap-server-catalog';
 import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
+import {
+  ExternalSapServerModal,
+  ExternalSapServerTable,
+} from '@/components/academics/external-sap-server-section';
+import type { ExternalSapServerRecord } from '@/lib/services/external-sap-server-service';
 
 export function SapServersWorkspace({
   section = 'systems',
@@ -79,11 +84,14 @@ export function SapServersWorkspace({
   const { user, role, isLoading: authLoading, hasPermission } = useAuth();
   const [systems, setSystems] = React.useState<SapServerSystem[]>([]);
   const [allocations, setAllocations] = React.useState<SapServerAllocation[]>([]);
+  const [externalRecords, setExternalRecords] = React.useState<ExternalSapServerRecord[]>([]);
   const [eligibleStudents, setEligibleStudents] = React.useState<Student[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Pending Allocation' | 'Active' | 'Expired' | 'Revoked'>('All');
+  const [showExternalTab, setShowExternalTab] = React.useState(false);
+  const [isExternalModalOpen, setIsExternalModalOpen] = React.useState(false);
   const [now, setNow] = React.useState<Date>(() => new Date());
 
   // Dynamic status refresh on interval (30s) and window focus / visibility change
@@ -217,10 +225,20 @@ export function SapServersWorkspace({
           .catch(() => null);
       }
 
-      const [sysResult, allocRes] = await Promise.all([
+      const [sysResult, allocRes, extRes] = await Promise.all([
         getSapSystems(),
         fetch('/api/academics/sap-allocations', { credentials: 'same-origin' }),
+        !isStudent
+          ? fetch('/api/academics/external-sap-servers', { credentials: 'same-origin' }).catch(() => null)
+          : Promise.resolve(null),
       ]);
+
+      if (extRes && extRes.ok) {
+        const extData = await extRes.json().catch(() => ({}));
+        if (extData.success && Array.isArray(extData.records)) {
+          setExternalRecords(extData.records);
+        }
+      }
 
       setSystems(sysResult);
       setSelectedSystemId((prev) => {
@@ -765,9 +783,21 @@ export function SapServersWorkspace({
           </div>
         </div>
 
-        {canManage && (
+        {(canManage || canAllocateAndActivate) && !isStudent && (
           <div className="flex items-center space-x-2">
-            {activeSection === 'systems' && (
+            {canAllocateAndActivate && (
+              <Button
+                type="button"
+                variant="sap"
+                size="sm"
+                onClick={() => setIsExternalModalOpen(true)}
+                className="text-xs flex items-center space-x-1"
+              >
+                <Plus className="h-4 w-4" />
+                <span>External Server Access</span>
+              </Button>
+            )}
+            {canManage && activeSection === 'systems' && !showExternalTab && (
               <Button
                 type="button"
                 variant="outline"
@@ -779,7 +809,7 @@ export function SapServersWorkspace({
                 <span>Add SAP Server</span>
               </Button>
             )}
-            {activeSection === 'allocations' && (
+            {canManage && activeSection === 'allocations' && !showExternalTab && (
               <Button
                 type="button"
                 variant="sap"
@@ -808,8 +838,9 @@ export function SapServersWorkspace({
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
           <Link
             href="/academics/sap-servers"
+            onClick={() => setShowExternalTab(false)}
             className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              activeSection === 'systems'
+              activeSection === 'systems' && !showExternalTab
                 ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
@@ -818,14 +849,26 @@ export function SapServersWorkspace({
           </Link>
           <Link
             href="/academics/sap-allocations"
+            onClick={() => setShowExternalTab(false)}
             className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              activeSection === 'allocations'
+              activeSection === 'allocations' && !showExternalTab
                 ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
           >
             Trainee Allocations ({allocations.length})
           </Link>
+          <button
+            type="button"
+            onClick={() => setShowExternalTab(true)}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+              showExternalTab
+                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            External / Standalone Servers ({externalRecords.length})
+          </button>
         </div>
       )}
 
@@ -851,8 +894,18 @@ export function SapServersWorkspace({
         </div>
       )}
 
+      {/* External / Standalone SAP Server Records */}
+      {showExternalTab && !isStudent && (
+        <ExternalSapServerTable
+          records={externalRecords}
+          isLoading={isLoading}
+          canReveal={canAllocateAndActivate}
+          onRefresh={() => void refreshData()}
+        />
+      )}
+
       {/* SAP Systems Infrastructure Status Cards (Visible to Faculty / Admin) */}
-      {activeSection === 'systems' && !isStudent && (
+      {!showExternalTab && activeSection === 'systems' && !isStudent && (
         <>
           {isLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1051,7 +1104,7 @@ export function SapServersWorkspace({
   )}
 
       {/* Filters and Search Bar & Trainee Allocations Table */}
-      {activeSection === 'allocations' && (
+      {!showExternalTab && activeSection === 'allocations' && (
         <>
           <Card className="p-4">
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
@@ -2049,6 +2102,21 @@ export function SapServersWorkspace({
           </Modal>
         );
       })()}
+
+      <ExternalSapServerModal
+        isOpen={isExternalModalOpen}
+        onClose={() => setIsExternalModalOpen(false)}
+        systems={systems}
+        userRole={role}
+        onCreated={(rec) => {
+          setExternalRecords((prev) => [rec, ...prev]);
+          setShowExternalTab(true);
+          setStatusMessage({
+            type: 'success',
+            text: `External SAP server access created for ${rec.student_name} and sent to Accounts & Finance for verification.`,
+          });
+        }}
+      />
     </div>
   );
 }
