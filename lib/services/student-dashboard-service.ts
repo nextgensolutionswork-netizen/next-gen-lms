@@ -140,10 +140,14 @@ export async function upsertStudentDashboardProfile(
   const tenant = tenantId(actor);
   const existing = await getStudentDashboardProfile(studentId, tenant);
   const isStudentActor = actor.role === 'student';
+  const isSalesActor = actor.role === 'counsellor' || actor.role === 'counsellor_lead';
   const now = new Date().toISOString();
 
   const sanitizedPatch: Record<string, any> = {};
   for (const key of STUDENT_EDITABLE_FIELDS) {
+    if (isSalesActor && (key === 'actual_start_date' || key === 'actual_end_date')) {
+      continue;
+    }
     if (key in patch) {
       sanitizedPatch[key] = (patch as any)[key] ?? null;
     }
@@ -174,7 +178,7 @@ export async function upsertStudentDashboardProfile(
     });
   }
 
-  if (!isStudentActor) {
+  if (!isStudentActor && !isSalesActor) {
     for (const key of STAFF_ONLY_FIELDS) {
       if (key in patch) {
         sanitizedPatch[key] = (patch as any)[key] ?? null;

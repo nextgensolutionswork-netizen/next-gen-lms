@@ -1027,7 +1027,7 @@ export function StudentDashboardHub({
               <CardTitle className="text-base font-bold text-slate-900">
                 Course Plan vs Actual
               </CardTitle>
-              {canEditStudentFields && (
+              {mode === 'student' && canEditStudentFields && (
                 <Button
                   type="button"
                   size="sm"
@@ -1061,7 +1061,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
                   Actual Start Date
                 </span>
-                {canEditStudentFields ? (
+                {mode === 'student' && canEditStudentFields ? (
                   <input
                     type="date"
                     value={profile.actual_start_date || ''}
@@ -1078,7 +1078,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
                   Actual End Date
                 </span>
-                {canEditStudentFields ? (
+                {mode === 'student' && canEditStudentFields ? (
                   <input
                     type="date"
                     min={profile.actual_start_date || undefined}
@@ -1145,7 +1145,7 @@ export function StudentDashboardHub({
                             {item.planned_end_date ? formatDate(item.planned_end_date) : '—'}
                           </td>
                           <td className="px-4 py-2.5">
-                            {canEditStudentFields ? (
+                            {mode === 'student' && canEditStudentFields ? (
                               <input
                                 type="date"
                                 value={item.actual_start_date || ''}
@@ -1161,7 +1161,7 @@ export function StudentDashboardHub({
                             )}
                           </td>
                           <td className="px-4 py-2.5">
-                            {canEditStudentFields ? (
+                            {mode === 'student' && canEditStudentFields ? (
                               <input
                                 type="date"
                                 min={item.actual_start_date || undefined}
@@ -1178,7 +1178,7 @@ export function StudentDashboardHub({
                             )}
                           </td>
                           <td className="px-4 py-2.5">
-                            {canEditStudentFields ? (
+                            {mode === 'student' && canEditStudentFields ? (
                               <select
                                 value={item.status || 'Upcoming'}
                                 onChange={(e) => {
