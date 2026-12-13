@@ -53,8 +53,33 @@ export function ConsultantStudentPlanCard({
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const [selectedPlanDays, setSelectedPlanDays] = React.useState<CoursePlanDurationDays>(30);
   const savedPlanDaysRef = React.useRef<CoursePlanDurationDays | null>(null);
+  const savedStartDateRef = React.useRef<string>('');
   const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(
     null
+  );
+
+  const buildGeneratedSchedulePreservingActuals = React.useCallback(
+    (days: CoursePlanDurationDays, startDateStr: string | null | undefined, existingRows: TopicScheduleItem[]) => {
+      const generated = generateCoursePlanSchedule(days, startDateStr, courseName || courseId);
+      const existingByTopic = new Map<string, TopicScheduleItem>();
+      for (const r of existingRows || []) {
+        const key = `${r.module || ''}::${r.topic || ''}`.toLowerCase();
+        if (key !== '::') existingByTopic.set(key, r);
+      }
+      const mergedRows = generated.topic_schedule.map((row, idx) => {
+        const key = `${row.module || ''}::${row.topic || ''}`.toLowerCase();
+        const prev = existingByTopic.get(key) || existingRows[idx];
+        if (!prev) return row;
+        return {
+          ...row,
+          actual_start_date: prev.actual_start_date || '',
+          actual_end_date: prev.actual_end_date || '',
+          status: prev.status || row.status,
+        };
+      });
+      return { ...generated, topic_schedule: mergedRows };
+    },
+    [courseName, courseId]
   );
 
   React.useEffect(() => {
@@ -89,6 +114,7 @@ export function ConsultantStudentPlanCard({
       .then((data) => {
         if (active && data?.success && data.profile) {
           setProfile(data.profile);
+          savedStartDateRef.current = data.profile.planned_start_date || '';
           const match = String(data.profile.course_duration || '').match(/\b(30|45|60|90)\b/);
           if (match) {
             const parsedDays = Number(match[1]) as CoursePlanDurationDays;
@@ -114,11 +140,15 @@ export function ConsultantStudentPlanCard({
     let effectivePlannedEnd = profile.planned_end_date;
     let effectiveSchedule = profile.topic_schedule || [];
 
-    if (savedPlanDaysRef.current !== selectedPlanDays || effectiveSchedule.length === 0) {
-      const generated = generateCoursePlanSchedule(
+    if (
+      savedPlanDaysRef.current !== selectedPlanDays ||
+      savedStartDateRef.current !== (profile.planned_start_date || '') ||
+      effectiveSchedule.length === 0
+    ) {
+      const generated = buildGeneratedSchedulePreservingActuals(
         selectedPlanDays,
         profile.planned_start_date,
-        courseName || courseId
+        effectiveSchedule
       );
       effectiveCourseDuration = generated.course_duration;
       effectivePlannedStart = generated.planned_start_date;
@@ -183,6 +213,7 @@ export function ConsultantStudentPlanCard({
         return;
       }
       savedPlanDaysRef.current = selectedPlanDays;
+      savedStartDateRef.current = data.profile.planned_start_date || '';
       setProfile(data.profile);
       setMessage({ type: 'success', text: 'Course plan saved.' });
       toast.success('Course plan saved');
@@ -306,10 +337,10 @@ export function ConsultantStudentPlanCard({
                   const nextDays = Number(e.target.value) as CoursePlanDurationDays;
                   setSelectedPlanDays(nextDays);
                   if (profile) {
-                    const generated = generateCoursePlanSchedule(
+                    const generated = buildGeneratedSchedulePreservingActuals(
                       nextDays,
                       profile.planned_start_date,
-                      courseName || courseId
+                      profile.topic_schedule || []
                     );
                     setProfile({
                       ...profile,
@@ -348,7 +379,25 @@ export function ConsultantStudentPlanCard({
               type="date"
               value={profile.planned_start_date || ''}
               disabled={!canEdit}
-              onChange={(e) => setProfile({ ...profile, planned_start_date: e.target.value })}
+              onChange={(e) => {
+                const nextStart = e.target.value;
+                if (!nextStart) {
+                  setProfile({ ...profile, planned_start_date: '' });
+                  return;
+                }
+                const generated = buildGeneratedSchedulePreservingActuals(
+                  selectedPlanDays,
+                  nextStart,
+                  profile.topic_schedule || []
+                );
+                setProfile({
+                  ...profile,
+                  course_duration: generated.course_duration,
+                  planned_start_date: nextStart,
+                  planned_end_date: generated.planned_end_date,
+                  topic_schedule: generated.topic_schedule,
+                });
+              }}
             />
             <Input
               label="Planned End Date"

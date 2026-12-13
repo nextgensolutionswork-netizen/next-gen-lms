@@ -203,6 +203,11 @@ export function MockInterviewSlotsCard({
         (s) => s.status !== 'Available' && (!studentId || s.booked_student_id === studentId)
       );
     }
+    if (studentId) {
+      return slots.filter(
+        (s) => s.status === 'Available' || s.booked_student_id === studentId
+      );
+    }
     return slots;
   }, [slots, mode, studentId]);
 
