@@ -52,6 +52,7 @@ export function ConsultantStudentPlanCard({
   const [consultantsLoading, setConsultantsLoading] = React.useState(true);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const [selectedPlanDays, setSelectedPlanDays] = React.useState<CoursePlanDurationDays>(30);
+  const savedPlanDaysRef = React.useRef<CoursePlanDurationDays | null>(null);
   const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -90,7 +91,9 @@ export function ConsultantStudentPlanCard({
           setProfile(data.profile);
           const match = String(data.profile.course_duration || '').match(/\b(30|45|60|90)\b/);
           if (match) {
-            setSelectedPlanDays(Number(match[1]) as CoursePlanDurationDays);
+            const parsedDays = Number(match[1]) as CoursePlanDurationDays;
+            setSelectedPlanDays(parsedDays);
+            savedPlanDaysRef.current = parsedDays;
           }
         }
       })
@@ -106,7 +109,24 @@ export function ConsultantStudentPlanCard({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    if (profile.planned_start_date && profile.planned_end_date && profile.planned_end_date < profile.planned_start_date) {
+    let effectiveCourseDuration = profile.course_duration;
+    let effectivePlannedStart = profile.planned_start_date;
+    let effectivePlannedEnd = profile.planned_end_date;
+    let effectiveSchedule = profile.topic_schedule || [];
+
+    if (savedPlanDaysRef.current !== selectedPlanDays || effectiveSchedule.length === 0) {
+      const generated = generateCoursePlanSchedule(
+        selectedPlanDays,
+        profile.planned_start_date,
+        courseName || courseId
+      );
+      effectiveCourseDuration = generated.course_duration;
+      effectivePlannedStart = generated.planned_start_date;
+      effectivePlannedEnd = generated.planned_end_date;
+      effectiveSchedule = generated.topic_schedule;
+    }
+
+    if (effectivePlannedStart && effectivePlannedEnd && effectivePlannedEnd < effectivePlannedStart) {
       const msg = 'Planned End Date cannot be earlier than Planned Start Date.';
       setMessage({ type: 'error', text: msg });
       toast.error('Invalid date range', msg);
@@ -118,7 +138,7 @@ export function ConsultantStudentPlanCard({
       toast.error('Invalid date range', msg);
       return;
     }
-    for (const row of profile.topic_schedule || []) {
+    for (const row of effectiveSchedule) {
       if (row.planned_start_date && row.planned_end_date && row.planned_end_date < row.planned_start_date) {
         const msg = `Planned End Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`;
         setMessage({ type: 'error', text: msg });
@@ -141,17 +161,17 @@ export function ConsultantStudentPlanCard({
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            course_duration: profile.course_duration,
+            course_duration: effectiveCourseDuration,
             consultant_id: profile.consultant_id,
             consultant_name: profile.consultant_name,
             support_time_slot: profile.support_time_slot,
             shift_plan: profile.shift_plan,
             current_topic: profile.current_topic,
-            planned_start_date: profile.planned_start_date,
-            planned_end_date: profile.planned_end_date,
+            planned_start_date: effectivePlannedStart,
+            planned_end_date: effectivePlannedEnd,
             actual_start_date: profile.actual_start_date,
             actual_end_date: profile.actual_end_date,
-            topic_schedule: profile.topic_schedule || [],
+            topic_schedule: effectiveSchedule,
           }),
         }
       );
@@ -162,8 +182,9 @@ export function ConsultantStudentPlanCard({
         toast.error('Error saving course plan', msg);
         return;
       }
+      savedPlanDaysRef.current = selectedPlanDays;
       setProfile(data.profile);
-      setMessage({ type: 'success', text: 'Student dashboard plan saved.' });
+      setMessage({ type: 'success', text: 'Course plan saved.' });
       toast.success('Course plan saved');
     } catch (err: any) {
       const msg = err?.message || 'Unexpected error.';
@@ -281,7 +302,24 @@ export function ConsultantStudentPlanCard({
             <div className="flex items-center gap-2 flex-wrap">
               <select
                 value={selectedPlanDays}
-                onChange={(e) => setSelectedPlanDays(Number(e.target.value) as CoursePlanDurationDays)}
+                onChange={(e) => {
+                  const nextDays = Number(e.target.value) as CoursePlanDurationDays;
+                  setSelectedPlanDays(nextDays);
+                  if (profile) {
+                    const generated = generateCoursePlanSchedule(
+                      nextDays,
+                      profile.planned_start_date,
+                      courseName || courseId
+                    );
+                    setProfile({
+                      ...profile,
+                      course_duration: generated.course_duration,
+                      planned_start_date: generated.planned_start_date,
+                      planned_end_date: generated.planned_end_date,
+                      topic_schedule: generated.topic_schedule,
+                    });
+                  }
+                }}
                 aria-label="Course Plan Duration"
                 className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800"
               >
@@ -292,22 +330,13 @@ export function ConsultantStudentPlanCard({
                 ))}
               </select>
               <Button
-                type="button"
-                variant="sap"
-                size="sm"
-                onClick={() => applyCoursePlanTemplate(selectedPlanDays)}
-                className="text-xs"
-              >
-                Generate Plan
-              </Button>
-              <Button
                 type="submit"
                 size="sm"
                 disabled={saving}
                 className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
               >
                 <Save className="h-3.5 w-3.5 mr-1.5" />
-                {saving ? 'Saving...' : 'Save Course Plan'}
+                {saving ? 'Saving...' : 'Save'}
               </Button>
             </div>
           )}
@@ -462,7 +491,7 @@ export function ConsultantStudentPlanCard({
                 className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
               >
                 <Save className="h-3.5 w-3.5 mr-1.5" />
-                {saving ? 'Saving...' : 'Save Course Plan'}
+                {saving ? 'Saving...' : 'Save'}
               </Button>
             </div>
           )}

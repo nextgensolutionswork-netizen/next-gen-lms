@@ -30,6 +30,7 @@ import { ConsultantStudentPlanCard } from '@/components/students/consultant-stud
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
 import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
+import { StudentConversationCard } from '@/components/students/student-conversation-card';
 import { useToast } from '@/components/ui/toast';
 import {
   generateCoursePlanSchedule,
@@ -60,7 +61,8 @@ type DashboardSubTab =
   | 'education'
   | 'course_plan'
   | 'mock_interview'
-  | 'follow_up_notes';
+  | 'follow_up_notes'
+  | 'conversation';
 
 function getRatingInfo(pct: number | null | undefined): {
   score: number;
@@ -395,6 +397,7 @@ export function StudentDashboardHub({
     { id: 'course_plan', label: 'Course Plan vs Actual', icon: <CalendarDays className="h-3.5 w-3.5" /> },
     { id: 'mock_interview', label: 'Mock Interview', icon: <Award className="h-3.5 w-3.5" /> },
     { id: 'follow_up_notes', label: 'Follow-up Notes', icon: <MessageSquare className="h-3.5 w-3.5" /> },
+    { id: 'conversation', label: 'Conversation', icon: <MessageSquare className="h-3.5 w-3.5" /> },
   ];
 
   if (loading) {
@@ -1046,7 +1049,7 @@ export function StudentDashboardHub({
                   Planned Start Date
                 </span>
                 <span className="text-sm font-bold text-slate-900 mt-1 block">
-                  {profile.planned_start_date ? formatDate(profile.planned_start_date) : '—'}
+                  {profile.planned_start_date ? formatDateDdMmYyyy(profile.planned_start_date) : '—'}
                 </span>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
@@ -1054,7 +1057,7 @@ export function StudentDashboardHub({
                   Planned End Date
                 </span>
                 <span className="text-sm font-bold text-slate-900 mt-1 block">
-                  {profile.planned_end_date ? formatDate(profile.planned_end_date) : '—'}
+                  {profile.planned_end_date ? formatDateDdMmYyyy(profile.planned_end_date) : '—'}
                 </span>
               </div>
               <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
@@ -1070,7 +1073,7 @@ export function StudentDashboardHub({
                   />
                 ) : (
                   <span className="text-sm font-bold text-emerald-900 mt-1 block">
-                    {profile.actual_start_date ? formatDate(profile.actual_start_date) : '—'}
+                    {profile.actual_start_date ? formatDateDdMmYyyy(profile.actual_start_date) : '—'}
                   </span>
                 )}
               </div>
@@ -1088,7 +1091,7 @@ export function StudentDashboardHub({
                   />
                 ) : (
                   <span className="text-sm font-bold text-emerald-900 mt-1 block">
-                    {profile.actual_end_date ? formatDate(profile.actual_end_date) : '—'}
+                    {profile.actual_end_date ? formatDateDdMmYyyy(profile.actual_end_date) : '—'}
                   </span>
                 )}
               </div>
@@ -1138,11 +1141,11 @@ export function StudentDashboardHub({
                             {idx + 1}. {item.topic}
                           </td>
                           <td className="px-4 py-2.5">{item.days}</td>
-                          <td className="px-4 py-2.5">
-                            {item.planned_start_date ? formatDate(item.planned_start_date) : '—'}
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            {item.planned_start_date ? formatDateDdMmYyyy(item.planned_start_date) : '—'}
                           </td>
-                          <td className="px-4 py-2.5">
-                            {item.planned_end_date ? formatDate(item.planned_end_date) : '—'}
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            {item.planned_end_date ? formatDateDdMmYyyy(item.planned_end_date) : '—'}
                           </td>
                           <td className="px-4 py-2.5">
                             {mode === 'student' && canEditStudentFields ? (
@@ -1157,7 +1160,7 @@ export function StudentDashboardHub({
                                 className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
                               />
                             ) : (
-                              item.actual_start_date ? formatDate(item.actual_start_date) : '—'
+                              item.actual_start_date ? formatDateDdMmYyyy(item.actual_start_date) : '—'
                             )}
                           </td>
                           <td className="px-4 py-2.5">
@@ -1174,7 +1177,7 @@ export function StudentDashboardHub({
                                 className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
                               />
                             ) : (
-                              item.actual_end_date ? formatDate(item.actual_end_date) : '—'
+                              item.actual_end_date ? formatDateDdMmYyyy(item.actual_end_date) : '—'
                             )}
                           </td>
                           <td className="px-4 py-2.5">
@@ -1379,6 +1382,11 @@ export function StudentDashboardHub({
       {/* TAB 6: FOLLOW-UP NOTES (TWO-WAY STUDENT & CONSULTANT) */}
       {activeTab === 'follow_up_notes' && (
         <StudentFollowUpNotesCard studentId={student.id} mode={mode} />
+      )}
+
+      {/* TAB 7: CONVERSATION (AUTO-SYNCED TWO-WAY STUDENT & CONSULTANT CHAT) */}
+      {activeTab === 'conversation' && (
+        <StudentConversationCard studentId={student.id} mode={mode} />
       )}
     </div>
   );
