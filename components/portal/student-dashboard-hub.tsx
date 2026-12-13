@@ -384,6 +384,10 @@ export function StudentDashboardHub({
     return { totalMilestones, passed, needsImprovement, upcoming, pct };
   }, [sortedModules, mockInterviews]);
 
+  const isNormalTraining =
+    student.training_category === 'Normal Training' ||
+    (/normal\s*training/i.test(courseName || '') && student.training_category !== 'Personal Training');
+
   const subTabs: Array<{ id: DashboardSubTab; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
     { id: 'personal', label: 'Personal Information', icon: <User className="h-3.5 w-3.5" /> },
@@ -514,6 +518,7 @@ export function StudentDashboardHub({
                   </span>
                 )}
               </div>
+              {!isNormalTraining && (
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Assigned Consultant
@@ -569,6 +574,7 @@ export function StudentDashboardHub({
                   </span>
                 )}
               </div>
+              )}
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Support Time Slot
