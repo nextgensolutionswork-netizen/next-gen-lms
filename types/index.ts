@@ -1796,6 +1796,13 @@ export interface OnboardingAuditEvent {
   details: string;
 }
 
+export interface OnboardingFinancialClearance {
+  net_payable: number;
+  paid_amount: number;
+  outstanding_amount: number;
+  is_cleared: boolean;
+}
+
 export interface OnboardingCase {
   tenant_id?: string;
   institute_id?: string | null;
@@ -1817,6 +1824,8 @@ export interface OnboardingCase {
   assigned_staff_id?: string;
   assigned_staff_name?: string;
   assigned_at?: string;
+  consultant_id?: string | null;
+  consultant_name?: string | null;
   status: OnboardingStatus;
   blocked_reason?: string;
   checklist: Record<string, OnboardingChecklistItem>;
@@ -1831,6 +1840,7 @@ export interface OnboardingCase {
   completed_by?: string;
   notes?: string;
   due_date?: string;
+  financial_clearance?: OnboardingFinancialClearance;
   created_at: string;
   updated_at: string;
 }

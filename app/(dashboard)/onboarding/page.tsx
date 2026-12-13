@@ -54,23 +54,12 @@ import {
 import {
   getOnboardingCases,
   getOnboardingKpis,
-  assignOnboardingStaff,
-  updateChecklistItem,
-  uploadStudentDocument,
-  verifyStudentDocument,
-  provisionStudentLmsAccount,
-  arrangeStudentOrientation,
-  confirmStudentPortalAccess,
-  setCaseBlocked,
-  unblockCase,
-  completeOnboardingWorkflow,
   getOnboardingAuditLogs,
   getEligibleOnboardingStaff,
   getOnboardingStaffPerformance,
   getUnbackfilledAdmissionsCount,
   getOnboardingAnalyticsBundle,
   backfillLegacyAdmissions,
-  dispatchStudentWelcomeNotification,
 } from '@/lib/services/onboarding-client';
 import { formatINR, formatDate } from '@/lib/utils/formatters';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
@@ -100,6 +89,7 @@ export default function OnboardingPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const hasLoadedOnceRef = React.useRef(false);
+  const [trainingTab, setTrainingTab] = React.useState<'normal' | 'personal'>('personal');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
@@ -108,8 +98,23 @@ export default function OnboardingPage() {
       return;
     }
     resetPage();
-  }, [search, statusFilter, courseFilter, staffFilter, resetPage]);
-  const pagedCases = React.useMemo(() => paginateItems(cases, page, pageSize), [cases, page, pageSize]);
+  }, [search, statusFilter, courseFilter, staffFilter, trainingTab, resetPage]);
+
+  const isPersonalTrainingCase = React.useCallback(
+    (c: OnboardingCase) =>
+      Boolean(c.course_name && c.course_name.trim().toUpperCase().includes('PERSONAL TRAINING')),
+    []
+  );
+  const normalTrainingCases = React.useMemo(
+    () => cases.filter((c) => !isPersonalTrainingCase(c)),
+    [cases, isPersonalTrainingCase]
+  );
+  const personalTrainingCases = React.useMemo(
+    () => cases.filter((c) => isPersonalTrainingCase(c)),
+    [cases, isPersonalTrainingCase]
+  );
+  const tabCases = trainingTab === 'personal' ? personalTrainingCases : normalTrainingCases;
+  const pagedCases = React.useMemo(() => paginateItems(tabCases, page, pageSize), [tabCases, page, pageSize]);
   const [activeViewTab, setActiveViewTab] = React.useState<'cases' | 'performance'>('cases');
   const [staffPerformance, setStaffPerformance] = React.useState<OnboardingStaffPerformance[]>([]);
   const [unbackfilledCount, setUnbackfilledCount] = React.useState<number>(0);
@@ -235,27 +240,75 @@ export default function OnboardingPage() {
     onSync: loadData,
   });
 
+  const patchOnboardingCase = async (
+    caseId: string,
+    payload: Record<string, unknown>
+  ): Promise<{ case?: OnboardingCase; message?: string }> => {
+    const res = await fetch(`/api/onboarding/cases/${encodeURIComponent(caseId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || 'Failed to update onboarding case.');
+    }
+    return json;
+  };
+
   const openCaseDetails = async (c: OnboardingCase) => {
     setSelectedCase(c);
     setActionSuccessMsg(null);
     setActionErrorMsg(null);
     setAuditLoading(true);
     try {
-      const logs = await getOnboardingAuditLogs(c.id, currentUserProfile);
-      setCaseAuditLogs(logs);
-    } catch (err) {
+      const res = await fetch(`/api/onboarding/cases/${encodeURIComponent(c.id)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.success) {
+        if (json.case) {
+          setSelectedCase((prev) =>
+            prev && prev.id === json.case.id ? { ...prev, ...json.case } : json.case
+          );
+        }
+        setCaseAuditLogs(Array.isArray(json.auditEvents) ? json.auditEvents : []);
+      } else {
+        const logs = await getOnboardingAuditLogs(c.id, currentUserProfile);
+        setCaseAuditLogs(logs);
+      }
+    } catch {
       setCaseAuditLogs([]);
     } finally {
       setAuditLoading(false);
     }
   };
 
-  const refreshCurrentCase = async (caseId: string) => {
-    const updated = store.onboardingCases.find((c) => c.id === caseId);
-    if (updated) {
-      setSelectedCase({ ...updated });
-      const logs = await getOnboardingAuditLogs(caseId, currentUserProfile);
-      setCaseAuditLogs(logs);
+  const refreshCurrentCase = async (caseId: string, updatedCase?: OnboardingCase) => {
+    if (updatedCase) {
+      setSelectedCase((prev) => (prev && prev.id === updatedCase.id ? { ...prev, ...updatedCase } : updatedCase));
+      setCases((prev) => prev.map((item) => (item.id === updatedCase.id ? { ...item, ...updatedCase } : item)));
+    }
+    try {
+      const res = await fetch(`/api/onboarding/cases/${encodeURIComponent(caseId)}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.success) {
+        if (json.case) {
+          setSelectedCase((prev) =>
+            prev && prev.id === json.case.id ? { ...prev, ...json.case } : json.case
+          );
+        }
+        if (Array.isArray(json.auditEvents)) {
+          setCaseAuditLogs(json.auditEvents);
+        }
+      }
+    } catch {
+      // Keep optimistic/returned case if detail refresh fails
     }
     await loadData();
   };
@@ -292,28 +345,21 @@ export default function OnboardingPage() {
     setCases((prev) => prev.map((c) => (c.id === optimisticCase.id ? optimisticCase : c)));
 
     try {
-      const updated = await updateChecklistItem(
-        selectedCase.id,
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'update_checklist',
         itemKey,
-        nextCompleted,
-        undefined,
-        currentUserProfile
-      );
-      setSelectedCase({ ...updated });
-      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...updated } : c)));
-      const idx = store.onboardingCases.findIndex((c) => c.id === updated.id);
-      if (idx >= 0) store.onboardingCases[idx] = { ...updated };
-      else store.onboardingCases.unshift({ ...updated });
+        completed: nextCompleted,
+      });
+      const updated = json.case!;
+      setSelectedCase((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : updated));
+      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
       const msg = `✓ "${updated.checklist[itemKey]?.title || itemKey}" marked as ${nextCompleted ? 'Completed' : 'Pending'}.`;
       setActionSuccessMsg(msg);
       toast.success(
         `${updated.checklist[itemKey]?.title || 'Checklist item'} updated`,
         nextCompleted ? 'Marked as Completed' : 'Marked as Pending'
       );
-      void getOnboardingAuditLogs(updated.id, currentUserProfile)
-        .then(setCaseAuditLogs)
-        .catch(() => {});
-      void loadData();
+      void refreshCurrentCase(updated.id, updated);
     } catch (err: any) {
       setSelectedCase(prevCase);
       setCases((prev) => prev.map((c) => (c.id === prevCase.id ? prevCase : c)));
@@ -335,9 +381,9 @@ export default function OnboardingPage() {
     setActionErrorMsg(null);
     setActionSuccessMsg(null);
     try {
-      const result = await provisionStudentLmsAccount(selectedCase.id, currentUserProfile);
-      await refreshCurrentCase(selectedCase.id);
-      setActionSuccessMsg(result.message);
+      const json = await patchOnboardingCase(selectedCase.id, { action: 'provision_lms' });
+      await refreshCurrentCase(selectedCase.id, json.case);
+      setActionSuccessMsg(json.message || 'LMS portal account provisioned.');
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to provision LMS account');
     }
@@ -349,16 +395,13 @@ export default function OnboardingPage() {
     setActionErrorMsg(null);
     setActionSuccessMsg(null);
     try {
-      const result = await dispatchStudentWelcomeNotification(
-        selectedCase.id,
-        currentUserProfile,
-        {
-          orientationDate: selectedCase.orientation_date,
-          orientationMode: selectedCase.orientation_mode,
-        }
-      );
-      await refreshCurrentCase(selectedCase.id);
-      setActionSuccessMsg(result.message);
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'dispatch_welcome_notification',
+        orientationDate: selectedCase.orientation_date,
+        orientationMode: selectedCase.orientation_mode,
+      });
+      await refreshCurrentCase(selectedCase.id, json.case);
+      setActionSuccessMsg(json.message || 'Welcome notification dispatched.');
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to dispatch welcome notification');
     }
@@ -370,14 +413,13 @@ export default function OnboardingPage() {
     setActionErrorMsg(null);
     setActionSuccessMsg(null);
     try {
-      const updated = await verifyStudentDocument(
-        selectedCase.id,
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'verify_document',
         docId,
         status,
-        status === 'rejected' ? 'Document image unreadable or expired' : undefined,
-        currentUserProfile
-      );
-      await refreshCurrentCase(updated.id);
+        rejectionReason: status === 'rejected' ? 'Document image unreadable or expired' : undefined,
+      });
+      await refreshCurrentCase(selectedCase.id, json.case);
       setActionSuccessMsg(`✓ Document marked as ${status}.`);
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to update document status');
@@ -391,12 +433,13 @@ export default function OnboardingPage() {
     const finalDocName = docName.trim() || `${docType.replace(/_/g, ' ').toUpperCase()}`;
     setActionErrorMsg(null);
     try {
-      const updated = await uploadStudentDocument(
-        selectedCase.id,
-        { name: finalDocName, doc_type: docType, file_url: docUrl },
-        currentUserProfile
-      );
-      await refreshCurrentCase(updated.id);
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'upload_document',
+        name: finalDocName,
+        doc_type: docType,
+        file_url: docUrl,
+      });
+      await refreshCurrentCase(selectedCase.id, json.case);
       setIsUploadDocModal(false);
       setDocName('');
       setDocUrl('');
@@ -412,14 +455,13 @@ export default function OnboardingPage() {
     if (!selectedCase || !orientationDate) return;
     setActionErrorMsg(null);
     try {
-      const updated = await arrangeStudentOrientation(
-        selectedCase.id,
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'arrange_orientation',
         orientationDate,
         orientationMode,
-        orientationNotes,
-        currentUserProfile
-      );
-      await refreshCurrentCase(updated.id);
+        notes: orientationNotes,
+      });
+      await refreshCurrentCase(selectedCase.id, json.case);
       setIsOrientationModal(false);
       setActionSuccessMsg(
         `✓ Orientation confirmed for ${orientationDate} via ${orientationMode}. Multi-channel welcome kit & portal link dispatched via Resend Email & WhatsApp.`
@@ -434,12 +476,11 @@ export default function OnboardingPage() {
     if (!selectedCase) return;
     setActionErrorMsg(null);
     try {
-      const updated = await confirmStudentPortalAccess(
-        selectedCase.id,
-        'Student successfully logged in and attended first lecture',
-        currentUserProfile
-      );
-      await refreshCurrentCase(updated.id);
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'confirm_portal_access',
+        notes: 'Student successfully logged in and attended first lecture',
+      });
+      await refreshCurrentCase(selectedCase.id, json.case);
       setActionSuccessMsg('✓ Student portal access and first lecture attendance confirmed.');
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to confirm portal access');
@@ -452,8 +493,12 @@ export default function OnboardingPage() {
     if (!selectedCase || !blockReason.trim()) return;
     setActionErrorMsg(null);
     try {
-      const updated = await setCaseBlocked(selectedCase.id, blockReason.trim(), currentUserProfile);
-      await refreshCurrentCase(updated.id);
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'block_case',
+        reason: blockReason.trim(),
+      });
+      const updated = json.case!;
+      await refreshCurrentCase(updated.id, updated);
       setIsBlockModal(false);
       setBlockReason('');
       setActionSuccessMsg(`✓ Case placed on hold: "${updated.blocked_reason}".`);
@@ -467,8 +512,8 @@ export default function OnboardingPage() {
     if (!selectedCase) return;
     setActionErrorMsg(null);
     try {
-      const updated = await unblockCase(selectedCase.id, currentUserProfile);
-      await refreshCurrentCase(updated.id);
+      const json = await patchOnboardingCase(selectedCase.id, { action: 'unblock_case' });
+      await refreshCurrentCase(selectedCase.id, json.case);
       setActionSuccessMsg('✓ Onboarding case unblocked and resumed.');
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to unblock case');
@@ -481,12 +526,12 @@ export default function OnboardingPage() {
     if (!selectedCase || !selectedStaffId) return;
     setActionErrorMsg(null);
     try {
-      const updated = await assignOnboardingStaff(
-        selectedCase.id,
-        selectedStaffId,
-        currentUserProfile
-      );
-      await refreshCurrentCase(updated.id);
+      const json = await patchOnboardingCase(selectedCase.id, {
+        action: 'assign_staff',
+        staffId: selectedStaffId,
+      });
+      const updated = json.case!;
+      await refreshCurrentCase(updated.id, updated);
       setIsReassignModal(false);
       setActionSuccessMsg(`✓ Case assigned to ${updated.assigned_staff_name}.`);
     } catch (err: any) {
@@ -499,10 +544,9 @@ export default function OnboardingPage() {
     if (!selectedCase) return;
     setActionErrorMsg(null);
     try {
-      const updated = await completeOnboardingWorkflow(selectedCase.id, currentUserProfile);
-      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...updated } : c)));
-      const idx = store.onboardingCases.findIndex((c) => c.id === updated.id);
-      if (idx >= 0) store.onboardingCases[idx] = { ...updated };
+      const json = await patchOnboardingCase(selectedCase.id, { action: 'complete_workflow' });
+      const updated = json.case!;
+      setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
       setSelectedCase(null);
       const msg = `Onboarding for ${updated.student_name} is completed and handed over to Academic Operations.`;
       setActionSuccessMsg(`✓ ${msg}`);
@@ -515,9 +559,10 @@ export default function OnboardingPage() {
     }
   };
 
-  // Find fee account for read-only financial verification
+  // Find fee account for read-only financial verification (prefer live API clearance summary)
   const selectedStudentFeeAccount = selectedCase
-    ? store.feeAccounts.find(
+    ? selectedCase.financial_clearance ??
+      store.feeAccounts.find(
         (fa) =>
           fa.admission_id === selectedCase.admission_id ||
           fa.student_id === selectedCase.student_id
@@ -595,12 +640,6 @@ export default function OnboardingPage() {
             <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${(isLoading || isRefreshing) ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
           </Button>
-          <Link href="/admissions">
-            <Button variant="sap" size="sm" className="text-xs flex items-center space-x-1">
-              <Users className="h-3.5 w-3.5" />
-              <span>Admissions Register</span>
-            </Button>
-          </Link>
         </div>
       </div>
 
@@ -872,12 +911,40 @@ export default function OnboardingPage() {
             </CardContent>
           </Card>
 
+          {/* Training Type Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTrainingTab('personal')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                trainingTab === 'personal'
+                  ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Personal Training ({personalTrainingCases.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTrainingTab('normal')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                trainingTab === 'normal'
+                  ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Normal Training ({normalTrainingCases.length})
+            </button>
+          </div>
+
           {/* Cases Table */}
           <Card>
             <CardHeader className="py-3 px-4 border-b border-slate-100 flex flex-row items-center justify-between">
               <CardTitle className="text-sm font-bold text-slate-800 flex items-center space-x-2">
                 <UserCheck className="h-4 w-4 text-blue-600" />
-                <span>Assigned Onboarding Cases ({cases.length})</span>
+                <span>
+                  {trainingTab === 'personal' ? 'Personal Training' : 'Normal Training'} Onboarding Cases ({tabCases.length})
+                </span>
               </CardTitle>
               <span className="text-[11px] text-slate-500">
                 {isAdmin
@@ -890,11 +957,11 @@ export default function OnboardingPage() {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold text-[10px]">
                     <tr>
-                      <th className="px-4 py-3">Case # / Admission</th>
                       <th className="px-4 py-3">Student Name</th>
                       <th className="px-4 py-3">Course & Batch</th>
-                      <th className="px-4 py-3">Assigned Staff</th>
-                      <th className="px-4 py-3">Checklist Progress</th>
+                      <th className="px-4 py-3">
+                        {trainingTab === 'personal' ? 'Assigned Consultant' : 'Assigned Staff'}
+                      </th>
                       <th className="px-4 py-3">Financial Clearance</th>
                       <th className="px-4 py-3">LMS Access</th>
                       <th className="px-4 py-3">Status</th>
@@ -905,41 +972,40 @@ export default function OnboardingPage() {
                     {isLoading ? (
                       Array.from({ length: 6 }).map((_, i) => (
                         <tr key={i} className="animate-pulse">
-                          <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded mb-1" /><div className="h-2.5 w-20 bg-slate-100 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
-                          <td className="px-4 py-3"><div className="h-3 w-20 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
                           <td className="px-4 py-3 text-right"><div className="h-7 w-16 bg-slate-200 rounded ml-auto" /></td>
                         </tr>
                       ))
-                    ) : cases.length === 0 ? (
+                    ) : tabCases.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                           No onboarding cases match your current filters.
                         </td>
                       </tr>
                     ) : (
                       pagedCases.items.map((c) => {
-                        const checklistItems = Object.values(c.checklist);
-                        const completedCount = checklistItems.filter((i) => i.completed).length;
-                        const totalCount = checklistItems.length;
-                        const percent = Math.round((completedCount / totalCount) * 100);
+                        const fc = c.financial_clearance;
+                        const fa = fc
+                          ? null
+                          : store.feeAccounts.find(
+                              (f) => f.admission_id === c.admission_id || f.student_id === c.student_id
+                            );
+                        const paidAmount = fc ? fc.paid_amount : (fa?.paid_amount || 0);
+                        const agreedFee = fc ? fc.net_payable : (fa?.net_payable || 0);
+                        const isFinanciallyCleared = fc
+                          ? fc.is_cleared
+                          : Boolean(c.checklist.fee_clearance_verification?.completed) ||
+                            (fa ? fa.paid_amount > 0 : false);
 
-                        const fa = store.feeAccounts.find(
-                          (f) => f.admission_id === c.admission_id || f.student_id === c.student_id
-                        );
-                        const isFinanciallyCleared = fa ? fa.paid_amount > 0 : false;
+                        const isPersonalTraining = isPersonalTrainingCase(c);
 
                         return (
                           <tr key={c.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="px-4 py-3">
-                              <p className="font-bold text-slate-900">{c.case_number}</p>
-                              <p className="text-[10px] text-slate-400 font-mono">{c.admission_number}</p>
-                            </td>
                             <td className="px-4 py-3">
                               <p className="font-semibold text-slate-900">{c.student_name}</p>
                               <p className="text-[10px] text-slate-500">{c.student_email}</p>
@@ -950,45 +1016,38 @@ export default function OnboardingPage() {
                               <p className="text-[10px] text-slate-500">{c.batch_name || 'Batch TBD'}</p>
                             </td>
                             <td className="px-4 py-3">
-                              {c.assigned_staff_name ? (
-                                <span className="font-medium text-slate-800">{c.assigned_staff_name}</span>
-                              ) : (
-                                <span className="text-amber-700 italic font-semibold">Unassigned</span>
-                              )}
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedCase(c);
-                                    setIsReassignModal(true);
-                                  }}
-                                  className="block text-[10px] text-blue-600 hover:underline mt-0.5"
-                                >
-                                  Reassign Staff
-                                </button>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="w-28">
-                                <div className="flex justify-between text-[10px] mb-1 font-semibold text-slate-600">
-                                  <span>
-                                    {completedCount} / {totalCount}
+                              {isPersonalTraining ? (
+                                <>
+                                  {c.consultant_name ? (
+                                    <span className="font-medium text-slate-800">{c.consultant_name}</span>
+                                  ) : (
+                                    <span className="text-amber-700 italic font-semibold">Unassigned</span>
+                                  )}
+                                  <span className="block text-[10px] text-indigo-600 font-medium mt-0.5">
+                                    Assigned Consultant
                                   </span>
-                                  <span>{percent}%</span>
-                                </div>
-                                <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full ${
-                                      percent === 100
-                                        ? 'bg-emerald-600'
-                                        : percent > 50
-                                        ? 'bg-blue-600'
-                                        : 'bg-amber-500'
-                                    }`}
-                                    style={{ width: `${percent}%` }}
-                                  />
-                                </div>
-                              </div>
+                                </>
+                              ) : (
+                                <>
+                                  {c.assigned_staff_name ? (
+                                    <span className="font-medium text-slate-800">{c.assigned_staff_name}</span>
+                                  ) : (
+                                    <span className="text-amber-700 italic font-semibold">Unassigned</span>
+                                  )}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedCase(c);
+                                        setIsReassignModal(true);
+                                      }}
+                                      className="block text-[10px] text-blue-600 hover:underline mt-0.5"
+                                    >
+                                      Reassign Staff
+                                    </button>
+                                  )}
+                                </>
+                              )}
                             </td>
                             <td className="px-4 py-3">
                               {isFinanciallyCleared ? (
@@ -996,7 +1055,7 @@ export default function OnboardingPage() {
                                   variant="outline"
                                   className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px]"
                                 >
-                                  Cleared ({formatINR(fa?.paid_amount || 0)})
+                                  Cleared ({formatINR(paidAmount)})
                                 </Badge>
                               ) : (
                                 <Badge
@@ -1006,6 +1065,9 @@ export default function OnboardingPage() {
                                   Pending Clearance
                                 </Badge>
                               )}
+                              <span className="block text-[10px] text-slate-500 font-medium mt-1">
+                                Agreed Fee: {formatINR(agreedFee)}
+                              </span>
                             </td>
                             <td className="px-4 py-3">
                               {c.lms_account_created ? (
@@ -1204,6 +1266,7 @@ export default function OnboardingPage() {
                     ) : (
                       staffPerformance.map((s) => {
                         const activeCount = s.pending_count + s.in_progress_count + s.blocked_count;
+
                         return (
                           <tr key={s.staff_id} className="hover:bg-slate-50 transition-colors">
                             <td className="px-4 py-3">

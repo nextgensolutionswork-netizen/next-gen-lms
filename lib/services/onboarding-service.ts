@@ -4,6 +4,7 @@ import { paymentNotification } from './payment-events';
 import type { StudentPaymentRecord } from '@/types';
 import {
   OnboardingCase,
+  OnboardingFinancialClearance,
   OnboardingStatus,
   OnboardingChecklistKey,
   OnboardingChecklistItem,
@@ -183,6 +184,106 @@ function recordAuditEvent(
   store.persist();
 }
 
+function buildOnboardingFinancialClearance(
+  caseRecord: OnboardingCase,
+  checklist: Record<string, OnboardingChecklistItem>,
+  activeTenant: string
+): OnboardingFinancialClearance {
+  const fee = (store.studentFees || []).find(
+    (f) =>
+      tenantId(f) === activeTenant &&
+      (f.enrollment_id === caseRecord.admission_id || f.student_id === caseRecord.student_id)
+  );
+  const feeAccount = (store.feeAccounts || []).find(
+    (f) =>
+      tenantId(f) === activeTenant &&
+      (f.admission_id === caseRecord.admission_id || f.student_id === caseRecord.student_id)
+  );
+  const admission = (store.admissions || []).find(
+    (a) =>
+      tenantId(a) === activeTenant &&
+      (a.id === caseRecord.admission_id || a.admission_number === caseRecord.admission_number)
+  );
+
+  const verifiedPaymentsTotal = (store.studentPayments || [])
+    .filter(
+      (p) =>
+        tenantId(p) === activeTenant &&
+        p.student_id === caseRecord.student_id &&
+        p.verification_status === 'Verified' &&
+        p.status !== 'Voided' &&
+        (!p.enrollment_id || p.enrollment_id === caseRecord.admission_id)
+    )
+    .reduce((sum, p) => sum + (Number(p.amount_paid) || 0), 0);
+
+  const legacyVerifiedPaymentsTotal = (store.payments || [])
+    .filter(
+      (p) =>
+        tenantId(p) === activeTenant &&
+        (p.student_id === caseRecord.student_id ||
+          (Boolean(caseRecord.admission_number) && p.admission_number === caseRecord.admission_number)) &&
+        p.status === 'Success' || String(p.status) === 'Verified'
+    )
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+  const netPayable = Number(
+    fee?.final_payable ?? feeAccount?.net_payable ?? admission?.net_payable ?? 0
+  );
+  const paidAmount = Math.max(
+    verifiedPaymentsTotal,
+    legacyVerifiedPaymentsTotal,
+    Number(feeAccount?.paid_amount ?? 0)
+  );
+  const outstandingAmount = Math.max(0, netPayable - paidAmount);
+
+  const minThresholdPct = store.financeSettings?.minimum_down_payment_percent ?? 25;
+  const minRequiredClearance = netPayable > 0 ? (netPayable * minThresholdPct) / 100 : 0;
+  const isCleared =
+    Boolean(caseRecord.checklist?.fee_clearance_verification?.completed) ||
+    Boolean(checklist.fee_clearance_verification?.completed) ||
+    (paidAmount > 0 && (paidAmount >= netPayable || paidAmount >= minRequiredClearance));
+
+  return {
+    net_payable: netPayable,
+    paid_amount: paidAmount,
+    outstanding_amount: outstandingAmount,
+    is_cleared: isCleared,
+  };
+}
+
+function resolveCaseConsultant(
+  caseRecord: OnboardingCase,
+  activeTenant: string,
+  userNameById: Map<string, string>
+): { consultant_id: string | null; consultant_name: string | null } {
+  const student = (store.students || []).find(
+    (s) =>
+      tenantId(s) === activeTenant &&
+      (s.id === caseRecord.student_id ||
+        (Boolean(caseRecord.admission_id) && s.admission_id === caseRecord.admission_id))
+  );
+  const admission = (store.admissions || []).find(
+    (a) =>
+      tenantId(a) === activeTenant &&
+      (a.id === caseRecord.admission_id ||
+        (Boolean(caseRecord.admission_number) && a.admission_number === caseRecord.admission_number))
+  );
+
+  const consultantId =
+    caseRecord.consultant_id ?? student?.consultant_id ?? admission?.consultant_id ?? null;
+  const consultantName =
+    caseRecord.consultant_name ||
+    student?.consultant_name ||
+    admission?.consultant_name ||
+    (consultantId ? userNameById.get(consultantId) : undefined) ||
+    null;
+
+  return {
+    consultant_id: consultantId,
+    consultant_name: consultantName,
+  };
+}
+
 /**
  * Retrieves onboarding cases scoped by user permissions and filters.
  * Super Admin & Admin see all cases.
@@ -242,8 +343,9 @@ export async function getOnboardingCases(
     }
   }
 
+  const activeTenant = tenantId(user);
   const activeOnboardingStaff = store.users.filter(
-    (u) => u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === tenantId(user)
+    (u) => u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === activeTenant
   );
   const staffNameById = new Map<string, string>(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
@@ -257,11 +359,16 @@ export async function getOnboardingCases(
         c.assigned_staff_name ||
         (resolvedStaffId ? staffNameById.get(resolvedStaffId) : undefined) ||
         defaultOnboardingStaff?.full_name;
+      const checklist = normalizeOnboardingChecklist(c.checklist);
+      const consultant = resolveCaseConsultant(c, activeTenant, staffNameById);
       return {
         ...c,
         assigned_staff_id: resolvedStaffId,
         assigned_staff_name: resolvedStaffName,
-        checklist: normalizeOnboardingChecklist(c.checklist),
+        consultant_id: consultant.consultant_id,
+        consultant_name: consultant.consultant_name,
+        checklist,
+        financial_clearance: buildOnboardingFinancialClearance(c, checklist, activeTenant),
       };
     })
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -281,7 +388,19 @@ export async function getOnboardingCaseById(
     throw new Error('Access denied: You are not authorized to view this onboarding case.');
   }
 
-  return caseRecord;
+  const activeTenant = tenantId(user);
+  const userNameById = new Map<string, string>(
+    store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
+  );
+  const consultant = resolveCaseConsultant(caseRecord, activeTenant, userNameById);
+  const checklist = normalizeOnboardingChecklist(caseRecord.checklist);
+  return {
+    ...caseRecord,
+    consultant_id: consultant.consultant_id,
+    consultant_name: consultant.consultant_name,
+    checklist,
+    financial_clearance: buildOnboardingFinancialClearance(caseRecord, checklist, activeTenant),
+  };
 }
 
 /**

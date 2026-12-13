@@ -570,6 +570,94 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       const logs = await getOnboardingAuditLogs(targetCase!.id, onboardingStaff1);
       expect(logs.some((l) => l.action === 'WELCOME_NOTIFICATION_DISPATCHED')).toBe(true);
     });
+
+    it('computes live financial_clearance on onboarding cases from verified payments even when feeAccounts is empty', async () => {
+      const targetCase = store.onboardingCases[0];
+      expect(targetCase).toBeDefined();
+
+      const originalFeeAccounts = [...store.feeAccounts];
+      const originalStudentFees = [...(store.studentFees || [])];
+      const originalStudentPayments = [...(store.studentPayments || [])];
+      const originalChecklistClearance = targetCase.checklist.fee_clearance_verification?.completed;
+
+      try {
+        // Simulate empty client/legacy feeAccounts and an un-synced checklist flag
+        store.feeAccounts = [];
+        if (targetCase.checklist.fee_clearance_verification) {
+          targetCase.checklist.fee_clearance_verification.completed = false;
+        }
+        store.studentFees = [
+          {
+            id: 'sf-onb-clearance-1',
+            tenant_id: targetCase.tenant_id,
+            enrollment_id: targetCase.admission_id,
+            student_id: targetCase.student_id,
+            course_id: targetCase.course_id,
+            base_fee: 50000,
+            discount_amount: 0,
+            final_payable: 50000,
+            status: 'Paid',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          } as any,
+        ];
+        store.studentPayments = [
+          {
+            id: 'sp-onb-clearance-1',
+            tenant_id: targetCase.tenant_id,
+            enrollment_id: targetCase.admission_id,
+            student_id: targetCase.student_id,
+            amount_paid: 50000,
+            payment_mode: 'UPI',
+            payment_date: new Date().toISOString(),
+            verification_status: 'Verified',
+            status: 'Completed',
+            created_at: new Date().toISOString(),
+          } as any,
+        ];
+
+        const cases = await getOnboardingCases(adminUser);
+        const enriched = cases.find((c) => c.id === targetCase.id);
+        expect(enriched?.financial_clearance).toEqual({
+          net_payable: 50000,
+          paid_amount: 50000,
+          outstanding_amount: 0,
+          is_cleared: true,
+        });
+      } finally {
+        store.feeAccounts = originalFeeAccounts;
+        store.studentFees = originalStudentFees;
+        store.studentPayments = originalStudentPayments;
+        if (targetCase.checklist.fee_clearance_verification && originalChecklistClearance !== undefined) {
+          targetCase.checklist.fee_clearance_verification.completed = originalChecklistClearance;
+        }
+      }
+    });
+
+    it('resolves consultant_id and consultant_name on onboarding cases from student or admission records', async () => {
+      const targetCase = store.onboardingCases[0];
+      expect(targetCase).toBeDefined();
+
+      const student = store.students.find((s) => s.id === targetCase.student_id);
+      const prevConsultantId = student?.consultant_id;
+      const prevConsultantName = student?.consultant_name;
+
+      try {
+        if (student) {
+          student.consultant_id = 'con-1';
+          student.consultant_name = 'Vikram Consultant';
+        }
+        const cases = await getOnboardingCases(adminUser);
+        const enriched = cases.find((c) => c.id === targetCase.id);
+        expect(enriched?.consultant_id).toBe('con-1');
+        expect(enriched?.consultant_name).toBe('Vikram Consultant');
+      } finally {
+        if (student) {
+          student.consultant_id = prevConsultantId;
+          student.consultant_name = prevConsultantName;
+        }
+      }
+    });
   });
 });
 
