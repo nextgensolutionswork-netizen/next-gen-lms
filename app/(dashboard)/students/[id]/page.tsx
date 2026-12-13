@@ -52,6 +52,7 @@ import { Modal } from '@/components/ui/modal';
 import { FileUpload } from '@/components/ui/file-upload';
 import { store } from '@/lib/services/data-store';
 import { getStudentProfileFullDetails } from '@/lib/services/student-service';
+import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
 import { formatINR, formatDate, formatDateDdMmYyyy, formatDateTime } from '@/lib/utils/formatters';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { PhoneInput } from '@/components/ui/phone-input';
@@ -94,6 +95,7 @@ export default function StudentDetailsPage() {
     | 'assessments'
     | 'mock_interviews'
     | 'course_plan'
+    | 'follow_up_notes'
     | 'payments'
     | 'receipts'
     | 'finance'
@@ -905,6 +907,7 @@ export default function StudentDetailsPage() {
     { id: 'assessments', label: 'Assessments' },
     { id: 'mock_interviews', label: 'Mock Interviews' },
     { id: 'course_plan', label: 'Course Plan & Shift' },
+    { id: 'follow_up_notes', label: 'Follow-up Notes' },
     { id: 'payments', label: 'Payments' },
     { id: 'receipts', label: 'Receipts' },
     { id: 'finance', label: 'Finance & Ledger' },
@@ -2124,6 +2127,11 @@ export default function StudentDetailsPage() {
           instituteId={student.institute_id}
           canEdit={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         />
+      )}
+
+      {/* Tab 6d: Follow-up Notes */}
+      {activeTab === 'follow_up_notes' && (
+        <StudentFollowUpNotesCard studentId={student.id} />
       )}
 
       {/* Tab 7: Payments */}

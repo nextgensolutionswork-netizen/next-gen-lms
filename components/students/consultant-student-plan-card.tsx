@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Save, Plus, Trash2, CalendarDays, Clock, User } from 'lucide-react';
+import { Save, CalendarDays, Clock, User } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -139,7 +139,36 @@ export function ConsultantStudentPlanCard({
     }
   };
 
-  const applyCoursePlanTemplate = (days: CoursePlanDurationDays) => {
+  const persistPlanPatch = async (
+    patch: Record<string, any>,
+    successMsg: string
+  ) => {
+    try {
+      setSaving(true);
+      setMessage(null);
+      const res = await fetch(
+        `/api/students/${encodeURIComponent(studentId)}/dashboard-profile`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setMessage({ type: 'error', text: data?.error || 'Failed to save course plan.' });
+        return;
+      }
+      setProfile(data.profile);
+      setMessage({ type: 'success', text: successMsg });
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err?.message || 'Unexpected error.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyCoursePlanTemplate = async (days: CoursePlanDurationDays) => {
     if (!profile) return;
     setSelectedPlanDays(days);
     const generated = generateCoursePlanSchedule(days, profile.planned_start_date);
@@ -150,41 +179,21 @@ export function ConsultantStudentPlanCard({
       planned_end_date: generated.planned_end_date,
       topic_schedule: generated.topic_schedule,
     });
-    setMessage({
-      type: 'success',
-      text: `Generated ${days}-day Course Plan (Sundays excluded). Click "Save Student Plan" to save.`,
-    });
-  };
-
-  const addTopicRow = () => {
-    if (!profile) return;
-    const next: TopicScheduleItem = {
-      id: crypto.randomUUID(),
-      topic: '',
-      days: 2,
-      planned_start_date: '',
-      planned_end_date: '',
-      actual_start_date: '',
-      actual_end_date: '',
-      status: 'Upcoming',
-    };
-    setProfile({
-      ...profile,
-      topic_schedule: [...(profile.topic_schedule || []), next],
-    });
+    await persistPlanPatch(
+      {
+        course_duration: generated.course_duration,
+        planned_start_date: generated.planned_start_date,
+        planned_end_date: generated.planned_end_date,
+        topic_schedule: generated.topic_schedule,
+      },
+      `${days}-day Course Plan generated and saved (Sundays excluded).`
+    );
   };
 
   const updateTopicRow = (index: number, patch: Partial<TopicScheduleItem>) => {
     if (!profile) return;
     const list = [...(profile.topic_schedule || [])];
     list[index] = { ...list[index], ...patch };
-    setProfile({ ...profile, topic_schedule: list });
-  };
-
-  const removeTopicRow = (index: number) => {
-    if (!profile) return;
-    const list = [...(profile.topic_schedule || [])];
-    list.splice(index, 1);
     setProfile({ ...profile, topic_schedule: list });
   };
 
@@ -292,7 +301,15 @@ export function ConsultantStudentPlanCard({
               Support Time Slot
             </label>
             <select
-              value={profile.support_time_slot || ''}
+              value={
+                profile.support_time_slot === '6:00 AM'
+                  ? '6 AM – 2 PM'
+                  : profile.support_time_slot === '9:00 AM'
+                  ? '9 AM – 6 PM'
+                  : profile.support_time_slot === '2:00 PM'
+                  ? '2 PM – 10 PM'
+                  : profile.support_time_slot || ''
+              }
               disabled={!canEdit}
               onChange={(e) =>
                 setProfile({
@@ -303,9 +320,9 @@ export function ConsultantStudentPlanCard({
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
             >
               <option value="">Select Slot...</option>
-              <option value="6:00 AM">6:00 AM</option>
-              <option value="9:00 AM">9:00 AM</option>
-              <option value="2:00 PM">2:00 PM</option>
+              <option value="6 AM – 2 PM">6 AM – 2 PM</option>
+              <option value="9 AM – 6 PM">9 AM – 6 PM</option>
+              <option value="2 PM – 10 PM">2 PM – 10 PM</option>
             </select>
           </div>
           <div>
@@ -373,10 +390,6 @@ export function ConsultantStudentPlanCard({
               >
                 Generate Plan
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={addTopicRow} className="text-xs">
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                Add Topic Row
-              </Button>
             </div>
           )}
         </CardHeader>
@@ -425,7 +438,6 @@ export function ConsultantStudentPlanCard({
                     <th className="px-2 py-2">Actual Start</th>
                     <th className="px-2 py-2">Actual End</th>
                     <th className="px-2 py-2">Status</th>
-                    {canEdit && <th className="px-2 py-2 w-10"></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -511,18 +523,6 @@ export function ConsultantStudentPlanCard({
                           <option value="Completed">Completed</option>
                         </select>
                       </td>
-                      {canEdit && (
-                        <td className="px-2 py-1.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => removeTopicRow(idx)}
-                            className="text-rose-500 hover:text-rose-700 p-1"
-                            title="Remove topic"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      )}
                     </tr>
                   ))}
                 </tbody>

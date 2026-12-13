@@ -1870,10 +1870,11 @@ export interface LegacyBackfillResult {
 
 export type MockInterviewStatus =
   | 'Pending'
-  | 'Scheduled'
+  | 'Reattempt'
   | 'Cleared'
   | 'Not Cleared'
-  | 'Absent';
+  | 'Absent'
+  | 'Scheduled';
 
 export interface MockInterviewRubricScores {
   communication: number;
@@ -1910,7 +1911,25 @@ export interface ModuleMockInterview {
   updated_at: string;
 }
 
-export type SupportTimeSlot = '6:00 AM' | '9:00 AM' | '2:00 PM';
+export type SupportTimeSlot =
+  | '6 AM – 2 PM'
+  | '9 AM – 6 PM'
+  | '2 PM – 10 PM'
+  | '6:00 AM'
+  | '9:00 AM'
+  | '2:00 PM';
+
+export interface StudentFollowUpNote {
+  id: string;
+  student_id: string;
+  author_id?: string | null;
+  author_name: string;
+  author_role?: string;
+  channel?: 'Call' | 'WhatsApp' | 'Email' | 'In-Person' | 'Other';
+  note: string;
+  next_follow_up_date?: string | null;
+  created_at: string;
+}
 
 export interface TopicScheduleItem {
   id: string;

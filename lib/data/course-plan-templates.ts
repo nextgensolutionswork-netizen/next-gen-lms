@@ -140,19 +140,19 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 6: Project Execution (5 Days)
+  // Module 6: Full Mock (5 Days)
   {
-    module: 'Project Execution',
+    module: 'Full Mock',
     topic: 'Project Planning & Business Blue Print',
     baseDays: 1,
   },
   {
-    module: 'Project Execution',
+    module: 'Full Mock',
     topic: 'KDS Preparation',
     baseDays: 1,
   },
   {
-    module: 'Project Execution',
+    module: 'Full Mock',
     topic: 'Implementation Testing',
     baseDays: 3,
   },

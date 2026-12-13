@@ -42,6 +42,7 @@ import type {
 const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | 'warning' | 'info' | 'secondary'> = {
   Cleared: 'success',
   'Not Cleared': 'danger',
+  Reattempt: 'info',
   Scheduled: 'info',
   Absent: 'warning',
   Pending: 'secondary',
@@ -233,7 +234,12 @@ export default function ModuleMockInterviewsPage() {
     const total = rosterRows.length;
     const cleared = rosterRows.filter((r) => r.effectiveStatus === 'Cleared').length;
     const notCleared = rosterRows.filter((r) => r.effectiveStatus === 'Not Cleared').length;
-    const pending = rosterRows.filter((r) => r.effectiveStatus === 'Pending' || r.effectiveStatus === 'Scheduled').length;
+    const pending = rosterRows.filter(
+      (r) =>
+        r.effectiveStatus === 'Pending' ||
+        r.effectiveStatus === 'Reattempt' ||
+        r.effectiveStatus === 'Scheduled'
+    ).length;
     return { total, cleared, notCleared, pending };
   }, [rosterRows]);
 
@@ -262,11 +268,17 @@ export default function ModuleMockInterviewsPage() {
   };
 
   const openHistoryModal = (student: Student, records: ModuleMockInterview[]) => {
-    const mod = filteredModules.find((m) => m.id === selectedModuleId);
+    const mod = effectiveModuleId
+      ? filteredModules.find((m) => m.id === effectiveModuleId) ||
+        allModules.find((m) => m.id === effectiveModuleId)
+      : undefined;
+    const filteredRecords = effectiveModuleId
+      ? records.filter((r) => r.module_id === effectiveModuleId)
+      : records;
     setHistoryTarget({
       student,
       moduleTitle: mod?.title || 'All Modules',
-      records,
+      records: filteredRecords,
     });
     setHistoryModalOpen(true);
   };
@@ -427,7 +439,7 @@ export default function ModuleMockInterviewsPage() {
         <Card>
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-semibold text-slate-500 uppercase">Pending / Scheduled</p>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase">Pending / Reattempt</p>
               <p className="text-2xl font-bold text-amber-600 mt-1">{kpis.pending}</p>
             </div>
             <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -483,7 +495,7 @@ export default function ModuleMockInterviewsPage() {
               >
                 <option value="All">All Statuses</option>
                 <option value="Pending">Pending</option>
-                <option value="Scheduled">Scheduled</option>
+                <option value="Reattempt">Reattempt</option>
                 <option value="Cleared">Cleared</option>
                 <option value="Not Cleared">Not Cleared</option>
                 <option value="Absent">Absent</option>
@@ -708,7 +720,7 @@ export default function ModuleMockInterviewsPage() {
               >
                 <option value="Cleared">Cleared</option>
                 <option value="Not Cleared">Not Cleared</option>
-                <option value="Scheduled">Scheduled</option>
+                <option value="Reattempt">Reattempt</option>
                 <option value="Absent">Absent</option>
               </select>
             </div>
@@ -806,6 +818,9 @@ export default function ModuleMockInterviewsPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-800">Attempt #{rec.attempt_number}</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {allModules.find((m) => m.id === rec.module_id)?.title || rec.topics || 'Module'}
+                      </Badge>
                       <Badge variant={STATUS_BADGE_VARIANT[rec.status]}>{rec.status}</Badge>
                       {rec.score !== null && rec.score !== undefined && (
                         <span className="inline-flex items-center text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded">

@@ -75,6 +75,8 @@ export function MockInterviewSlotsCard({
   const [bookCustomTopic, setBookCustomTopic] = React.useState('');
   const [bookingBusy, setBookingBusy] = React.useState(false);
   const [bookError, setBookError] = React.useState<string | null>(null);
+  const [studentClearedModuleIds, setStudentClearedModuleIds] = React.useState<Set<string>>(new Set());
+  const [studentClearedTopics, setStudentClearedTopics] = React.useState<Set<string>>(new Set());
 
   // Consultant Shift & Publish Slot modal
   const [consultantShift, setConsultantShift] = React.useState<ConsultantShift>('9_to_6');
@@ -204,13 +206,53 @@ export function MockInterviewSlotsCard({
     return slots;
   }, [slots, mode, studentId]);
 
+  React.useEffect(() => {
+    if (mode !== 'student') return;
+    let active = true;
+    const qs = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+    fetch(`/api/academics/mock-interviews${qs}`, { cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active || !json?.success || !Array.isArray(json.interviews)) return;
+        const clearedMods = new Set<string>();
+        const clearedTops = new Set<string>();
+        for (const item of json.interviews) {
+          if (studentId && item.student_id !== studentId) continue;
+          if (item.status === 'Cleared') {
+            if (item.module_id) clearedMods.add(String(item.module_id));
+            if (item.topics) clearedTops.add(String(item.topics).trim().toLowerCase());
+          }
+        }
+        setStudentClearedModuleIds(clearedMods);
+        setStudentClearedTopics(clearedTops);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mode, studentId]);
+
+  const orderedModules = React.useMemo(
+    () => modules.slice().sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
+    [modules]
+  );
+
+  const firstUnclearedModuleIndex = React.useMemo(() => {
+    if (orderedModules.length === 0) return -1;
+    return orderedModules.findIndex((m) => !studentClearedModuleIds.has(m.id));
+  }, [orderedModules, studentClearedModuleIds]);
+
   const openBookModal = () => {
     setFeedback(null);
     setBookError(null);
     const firstAvail = availableSlots[0];
     setSelectedSlotId(firstAvail?.id || '');
-    setBookModuleId(firstAvail?.module_id || '');
-    setBookCustomTopic(firstAvail?.mock_topic || '');
+    const eligibleMod =
+      firstUnclearedModuleIndex >= 0
+        ? orderedModules[firstUnclearedModuleIndex]
+        : undefined;
+    setBookModuleId(eligibleMod?.id || firstAvail?.module_id || '');
+    setBookCustomTopic(eligibleMod?.title || firstAvail?.mock_topic || '');
     setBookModalOpen(true);
   };
 
@@ -227,11 +269,27 @@ export function MockInterviewSlotsCard({
     e.preventDefault();
     if (!selectedSlotId) return;
 
-    const selectedMod = modules.find((m) => m.id === bookModuleId);
+    const selectedMod = orderedModules.find((m) => m.id === bookModuleId);
     const resolvedTopic = bookCustomTopic.trim() || selectedMod?.title || '';
     if (!resolvedTopic) {
       setBookError('Please select a module or enter a Mock Topic.');
       return;
+    }
+    if (
+      (bookModuleId && studentClearedModuleIds.has(bookModuleId)) ||
+      studentClearedTopics.has(resolvedTopic.toLowerCase())
+    ) {
+      setBookError(`You have already cleared "${resolvedTopic}" and cannot book another slot for it.`);
+      return;
+    }
+    if (orderedModules.length > 0 && bookModuleId && firstUnclearedModuleIndex >= 0) {
+      const selectedIdx = orderedModules.findIndex((m) => m.id === bookModuleId);
+      if (selectedIdx > firstUnclearedModuleIndex) {
+        setBookError(
+          `Please complete and clear "${orderedModules[firstUnclearedModuleIndex].title}" before booking "${orderedModules[selectedIdx].title}".`
+        );
+        return;
+      }
     }
 
     setBookingBusy(true);
@@ -579,7 +637,7 @@ export function MockInterviewSlotsCard({
                 </select>
               </div>
 
-              {modules.length > 0 && (
+              {orderedModules.length > 0 && (
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                     Course Module (Mock Topic)
@@ -588,17 +646,27 @@ export function MockInterviewSlotsCard({
                     value={bookModuleId}
                     onChange={(e) => {
                       setBookModuleId(e.target.value);
-                      const mod = modules.find((m) => m.id === e.target.value);
+                      const mod = orderedModules.find((m) => m.id === e.target.value);
                       if (mod) setBookCustomTopic(mod.title);
                     }}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
                   >
                     <option value="">Use slot default / custom topic</option>
-                    {modules.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.title}
-                      </option>
-                    ))}
+                    {orderedModules.map((m, idx) => {
+                      const isCleared = studentClearedModuleIds.has(m.id);
+                      const isLocked =
+                        firstUnclearedModuleIndex >= 0 && idx > firstUnclearedModuleIndex;
+                      return (
+                        <option key={m.id} value={m.id} disabled={isCleared || isLocked}>
+                          {m.title}
+                          {isCleared
+                            ? ' (Cleared ✓)'
+                            : isLocked
+                            ? ' (Locked — Clear previous module first)'
+                            : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}

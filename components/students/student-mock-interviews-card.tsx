@@ -40,6 +40,7 @@ interface StudentMockInterviewsCardProps {
 const STATUS_BADGE_VARIANT: Record<MockInterviewStatus, 'success' | 'danger' | 'warning' | 'info' | 'secondary'> = {
   Cleared: 'success',
   'Not Cleared': 'danger',
+  Reattempt: 'info',
   Scheduled: 'info',
   Absent: 'warning',
   Pending: 'secondary',
@@ -366,7 +367,7 @@ export function StudentMockInterviewsCard({
               >
                 <option value="Cleared">Cleared</option>
                 <option value="Not Cleared">Not Cleared</option>
-                <option value="Scheduled">Scheduled</option>
+                <option value="Reattempt">Reattempt</option>
                 <option value="Absent">Absent</option>
               </select>
             </div>

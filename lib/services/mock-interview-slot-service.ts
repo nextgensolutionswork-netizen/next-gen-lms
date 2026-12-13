@@ -132,16 +132,75 @@ export async function bookMockInterviewSlot(
   actor?: UserProfile | null
 ): Promise<MockInterviewSlot> {
   const activeTenant = tenantId(actor ?? {});
+  const requestedTopic = overrides.mock_topic?.trim() || '';
+  const requestedModuleId = overrides.module_id || null;
 
-  // Enforce max 10 mocks per student
+  // Enforce max 10 mocks per student, no rebooking cleared topics, sequential module progression,
+  // and multi-student booking on published Available slot windows.
   if (isLiveSupabaseEnabled()) {
     const admin = createAdminClient();
-    const { count } = await admin
-      .from('module_mock_interviews')
-      .select('id', { count: 'exact', head: true })
-      .eq('student_id', student.id);
-    if ((count || 0) >= MAX_MOCK_INTERVIEWS_PER_STUDENT) {
+    const [{ data: existingMocks }, { data: stuRow }] = await Promise.all([
+      admin
+        .from('module_mock_interviews')
+        .select('id, module_id, topics, status')
+        .eq('student_id', student.id),
+      admin
+        .from('students')
+        .select('id, course_id')
+        .eq('id', student.id)
+        .maybeSingle(),
+    ]);
+
+    const mocksList = existingMocks || [];
+    if (mocksList.length >= MAX_MOCK_INTERVIEWS_PER_STUDENT) {
       throw new Error(`Maximum limit of ${MAX_MOCK_INTERVIEWS_PER_STUDENT} mock interviews reached.`);
+    }
+
+    const clearedModuleIds = new Set(
+      mocksList.filter((m: any) => m.status === 'Cleared' && m.module_id).map((m: any) => String(m.module_id))
+    );
+    const clearedTopics = new Set(
+      mocksList
+        .filter((m: any) => m.status === 'Cleared' && m.topics)
+        .map((m: any) => String(m.topics).trim().toLowerCase())
+    );
+
+    if (stuRow?.course_id) {
+      const { data: courseMods } = await admin
+        .from('course_modules')
+        .select('id, title, order_index')
+        .eq('course_id', stuRow.course_id)
+        .order('order_index', { ascending: true });
+      const orderedModules = courseMods || [];
+
+      for (const m of orderedModules) {
+        if (clearedModuleIds.has(m.id) && m.title) {
+          clearedTopics.add(m.title.trim().toLowerCase());
+        }
+      }
+
+      if (requestedModuleId && clearedModuleIds.has(requestedModuleId)) {
+        const modTitle = orderedModules.find((m: any) => m.id === requestedModuleId)?.title || 'this module';
+        throw new Error(`You have already cleared "${modTitle}" mock interview and cannot book it again.`);
+      }
+      if (requestedTopic && clearedTopics.has(requestedTopic.toLowerCase())) {
+        throw new Error(`You have already cleared "${requestedTopic}" mock interview and cannot book it again.`);
+      }
+
+      if (orderedModules.length > 0 && requestedModuleId) {
+        const firstUnclearedIdx = orderedModules.findIndex((m: any) => !clearedModuleIds.has(m.id));
+        const selectedIdx = orderedModules.findIndex((m: any) => m.id === requestedModuleId);
+        if (firstUnclearedIdx !== -1 && selectedIdx > firstUnclearedIdx) {
+          throw new Error(
+            `Please complete and clear "${orderedModules[firstUnclearedIdx].title}" mock interview before booking "${orderedModules[selectedIdx].title}".`
+          );
+        }
+      }
+    } else if (
+      (requestedModuleId && clearedModuleIds.has(requestedModuleId)) ||
+      (requestedTopic && clearedTopics.has(requestedTopic.toLowerCase()))
+    ) {
+      throw new Error('You have already cleared this mock interview topic and cannot book it again.');
     }
 
     const { data: existing, error: fetchErr } = await admin
@@ -157,40 +216,84 @@ export async function bookMockInterviewSlot(
       throw new Error('This mock interview slot is no longer available.');
     }
 
+    // Prevent the same student from booking the exact same slot window twice
+    const { data: duplicateBooking } = await admin
+      .from('mock_interview_slots')
+      .select('id')
+      .eq('tenant_id', activeTenant)
+      .eq('consultant_id', existing.consultant_id)
+      .eq('slot_date', existing.slot_date)
+      .eq('slot_time', existing.slot_time)
+      .eq('booked_student_id', student.id)
+      .eq('status', 'Booked')
+      .maybeSingle();
+    if (duplicateBooking) {
+      throw new Error('You already have a booking for this date and time slot.');
+    }
+
     const now = new Date().toISOString();
-    const updatePayload: Record<string, any> = {
-      status: 'Booked',
+    const bookedRow = {
+      id: crypto.randomUUID(),
+      tenant_id: activeTenant,
+      consultant_id: existing.consultant_id,
+      consultant_name: existing.consultant_name || null,
+      course_id: existing.course_id || stuRow?.course_id || null,
+      module_id: requestedModuleId ?? existing.module_id ?? null,
+      mock_topic: requestedTopic || existing.mock_topic,
+      slot_date: existing.slot_date,
+      slot_time: existing.slot_time,
+      status: 'Booked' as const,
       booked_student_id: student.id,
       booked_student_name: student.full_name,
       booked_at: now,
+      notes: existing.notes || null,
+      created_at: now,
       updated_at: now,
     };
-    if (overrides.mock_topic?.trim()) {
-      updatePayload.mock_topic = overrides.mock_topic.trim();
-    }
-    if (overrides.module_id !== undefined) {
-      updatePayload.module_id = overrides.module_id || null;
-    }
 
-    const { data: updated, error: updateErr } = await admin
+    const { data: inserted, error: insertErr } = await admin
       .from('mock_interview_slots')
-      .update(updatePayload)
-      .eq('id', slotId)
-      .eq('status', 'Available')
+      .insert(bookedRow)
       .select('*')
-      .maybeSingle();
+      .single();
 
-    if (updateErr || !updated) {
-      throw new Error(updateErr?.message || 'Unable to book slot; it may have just been booked.');
+    if (insertErr || !inserted) {
+      throw new Error(insertErr?.message || 'Unable to book slot.');
     }
-    return updated as MockInterviewSlot;
+    return inserted as MockInterviewSlot;
   }
 
-  const localMocksCount = (store.moduleMockInterviews || []).filter(
-    (m) => m.student_id === student.id
-  ).length;
-  if (localMocksCount >= MAX_MOCK_INTERVIEWS_PER_STUDENT) {
+  const localMocks = (store.moduleMockInterviews || []).filter((m) => m.student_id === student.id);
+  if (localMocks.length >= MAX_MOCK_INTERVIEWS_PER_STUDENT) {
     throw new Error(`Maximum limit of ${MAX_MOCK_INTERVIEWS_PER_STUDENT} mock interviews reached.`);
+  }
+  const localClearedModuleIds = new Set(
+    localMocks.filter((m) => m.status === 'Cleared' && m.module_id).map((m) => m.module_id)
+  );
+  const localClearedTopics = new Set(
+    localMocks.filter((m) => m.status === 'Cleared' && m.topics).map((m) => String(m.topics).trim().toLowerCase())
+  );
+  const localStudent = (store.students || []).find((s) => s.id === student.id);
+  const localCourseMods = (store.modules || [])
+    .filter((m) => !localStudent?.course_id || m.course_id === localStudent.course_id)
+    .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+  for (const m of localCourseMods) {
+    if (localClearedModuleIds.has(m.id)) localClearedTopics.add(m.title.trim().toLowerCase());
+  }
+  if (requestedModuleId && localClearedModuleIds.has(requestedModuleId)) {
+    throw new Error('You have already cleared this module mock interview and cannot book it again.');
+  }
+  if (requestedTopic && localClearedTopics.has(requestedTopic.toLowerCase())) {
+    throw new Error(`You have already cleared "${requestedTopic}" mock interview and cannot book it again.`);
+  }
+  if (localCourseMods.length > 0 && requestedModuleId) {
+    const firstUnclearedIdx = localCourseMods.findIndex((m) => !localClearedModuleIds.has(m.id));
+    const selectedIdx = localCourseMods.findIndex((m) => m.id === requestedModuleId);
+    if (firstUnclearedIdx !== -1 && selectedIdx > firstUnclearedIdx) {
+      throw new Error(
+        `Please complete and clear "${localCourseMods[firstUnclearedIdx].title}" mock interview before booking "${localCourseMods[selectedIdx].title}".`
+      );
+    }
   }
 
   const idx = (store.mockInterviewSlots || []).findIndex((s) => s.id === slotId);
@@ -199,21 +302,34 @@ export async function bookMockInterviewSlot(
   if (slot.status !== 'Available') {
     throw new Error('This mock interview slot is no longer available.');
   }
+  const hasDupLocal = (store.mockInterviewSlots || []).some(
+    (s) =>
+      s.status === 'Booked' &&
+      s.booked_student_id === student.id &&
+      s.consultant_id === slot.consultant_id &&
+      s.slot_date === slot.slot_date &&
+      s.slot_time === slot.slot_time
+  );
+  if (hasDupLocal) {
+    throw new Error('You already have a booking for this date and time slot.');
+  }
 
   const now = new Date().toISOString();
-  const updated: MockInterviewSlot = {
+  const bookedSlot: MockInterviewSlot = {
     ...slot,
+    id: crypto.randomUUID(),
     status: 'Booked',
     booked_student_id: student.id,
     booked_student_name: student.full_name,
     booked_at: now,
-    mock_topic: overrides.mock_topic?.trim() || slot.mock_topic,
-    module_id: overrides.module_id !== undefined ? overrides.module_id || null : slot.module_id,
+    mock_topic: requestedTopic || slot.mock_topic,
+    module_id: requestedModuleId ?? slot.module_id,
+    created_at: now,
     updated_at: now,
   };
-  store.mockInterviewSlots[idx] = updated;
+  store.mockInterviewSlots = [bookedSlot, ...(store.mockInterviewSlots || [])];
   store.persistSync();
-  return updated;
+  return bookedSlot;
 }
 
 export async function updateMockInterviewSlot(

@@ -28,6 +28,10 @@ import {
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
+import {
+  generateCoursePlanSchedule,
+  type CoursePlanDurationDays,
+} from '@/lib/data/course-plan-templates';
 import type {
   CourseModule,
   ModuleMockInterview,
@@ -246,19 +250,35 @@ export function StudentDashboardHub({
     try {
       setSaving(true);
       setSaveMessage(null);
+      const patchPayload: Record<string, any> = {
+        course_duration: profile.course_duration,
+        consultant_id: profile.consultant_id,
+        consultant_name: profile.consultant_name,
+        support_time_slot: profile.support_time_slot,
+        shift_plan: profile.shift_plan,
+        current_topic: profile.current_topic,
+      };
+      const durationMatch = String(profile.course_duration || '').match(/\b(30|45|60|90)\b/);
+      if (durationMatch) {
+        const days = Number(durationMatch[1]) as CoursePlanDurationDays;
+        const currentTotalDays = (profile.topic_schedule || []).reduce(
+          (sum, t) => sum + (Number(t.days) || 0),
+          0
+        );
+        if (!profile.topic_schedule || profile.topic_schedule.length === 0 || currentTotalDays !== days) {
+          const generated = generateCoursePlanSchedule(days, profile.planned_start_date);
+          patchPayload.course_duration = generated.course_duration;
+          patchPayload.planned_start_date = generated.planned_start_date;
+          patchPayload.planned_end_date = generated.planned_end_date;
+          patchPayload.topic_schedule = generated.topic_schedule;
+        }
+      }
       const res = await fetch(
         `/api/students/${encodeURIComponent(student.id)}/dashboard-profile`,
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            course_duration: profile.course_duration,
-            consultant_id: profile.consultant_id,
-            consultant_name: profile.consultant_name,
-            support_time_slot: profile.support_time_slot,
-            shift_plan: profile.shift_plan,
-            current_topic: profile.current_topic,
-          }),
+          body: JSON.stringify(patchPayload),
         }
       );
       const data = await res.json();
@@ -502,7 +522,15 @@ export function StudentDashboardHub({
                 </span>
                 {canEditConsultantFields ? (
                   <select
-                    value={profile.support_time_slot || ''}
+                    value={
+                      profile.support_time_slot === '6:00 AM'
+                        ? '6 AM – 2 PM'
+                        : profile.support_time_slot === '9:00 AM'
+                        ? '9 AM – 6 PM'
+                        : profile.support_time_slot === '2:00 PM'
+                        ? '2 PM – 10 PM'
+                        : profile.support_time_slot || ''
+                    }
                     onChange={(e) =>
                       setProfile({
                         ...profile,
@@ -512,9 +540,9 @@ export function StudentDashboardHub({
                     className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
                   >
                     <option value="">Select Slot...</option>
-                    <option value="6:00 AM">6:00 AM</option>
-                    <option value="9:00 AM">9:00 AM</option>
-                    <option value="2:00 PM">2:00 PM</option>
+                    <option value="6 AM – 2 PM">6 AM – 2 PM</option>
+                    <option value="9 AM – 6 PM">9 AM – 6 PM</option>
+                    <option value="2 PM – 10 PM">2 PM – 10 PM</option>
                   </select>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
