@@ -35,6 +35,24 @@ describe('Collapsible Sidebar', () => {
       expect(html).toContain('LMS &amp; Institute Management');
       expect(html).toContain('aria-label="Collapse sidebar"');
       expect(html).toContain('title="Collapse sidebar"');
+      expect(html).toContain('nextgen-logo.webp');
+      expect(html).toContain('alt="Next-Gen ERP Solutions"');
+      expect(html).not.toContain('>SAP<');
+    });
+
+    it('hides branding text and keeps proportional logo when collapsed is true', () => {
+      const html = renderToString(
+        <Sidebar
+          currentRole="admin"
+          currentUserName="Operations Admin"
+          collapsed={true}
+          onToggleCollapse={vi.fn()}
+        />
+      );
+
+      expect(html).toContain('nextgen-logo.webp');
+      expect(html).not.toContain('NEXT-GEN ERP');
+      expect(html).not.toContain('LMS &amp; Institute Management');
     });
 
     it('omits collapse button when onToggleCollapse is not provided (e.g. mobile drawer fallback)', () => {

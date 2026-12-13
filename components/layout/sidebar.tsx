@@ -91,15 +91,40 @@ export function Sidebar({
   return (
     <aside className={`w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-screen sticky top-0 ${className}`}>
       {/* Brand Header */}
-      <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
-        <div className="flex items-center space-x-3 min-w-0">
-          <div className="h-10 w-10 rounded-lg bg-[#0A6ED1] flex items-center justify-center font-bold text-white shadow-md text-lg shrink-0">
-            SAP
+      <div
+        className={`border-b border-slate-800 flex items-center bg-slate-950/50 ${
+          collapsed ? 'px-2 py-3 justify-center gap-1' : 'px-2.5 py-3 justify-between gap-2'
+        }`}
+      >
+        <div className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2 flex-1'}`}>
+          <div
+            className={`bg-white/95 rounded-lg shadow-sm flex items-center justify-center shrink-0 ${
+              collapsed ? 'p-1' : 'px-1.5 py-0.5'
+            }`}
+          >
+            <Image
+              src="/images/nextgen-logo.webp"
+              alt="Next-Gen ERP Solutions"
+              width={100}
+              height={48}
+              priority
+              className={
+                collapsed
+                  ? 'h-8 w-12 object-contain'
+                  : 'h-12 w-[100px] object-contain'
+              }
+            />
           </div>
-          <div className="overflow-hidden">
-            <h1 className="font-bold text-sm tracking-wide text-white truncate">NEXT-GEN ERP</h1>
-            <p className="text-[10px] text-slate-400 font-medium truncate">LMS & Institute Management</p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <h1 className="font-bold text-[11px] tracking-tight text-white leading-tight whitespace-nowrap">
+                NEXT-GEN ERP
+              </h1>
+              <p className="text-[10px] text-slate-400 font-medium leading-tight mt-0.5">
+                LMS & Institute Management
+              </p>
+            </div>
+          )}
         </div>
         {onToggleCollapse && (
           <button
@@ -107,7 +132,7 @@ export function Sidebar({
             onClick={onToggleCollapse}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
+            className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
