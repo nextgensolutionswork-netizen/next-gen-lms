@@ -1148,7 +1148,7 @@ function NewAdmissionModalInner({
                   </option>
                   {consultants.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.display_label}
+                      {c.full_name}
                     </option>
                   ))}
                 </select>
