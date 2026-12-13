@@ -320,7 +320,8 @@ export async function proxy(request: NextRequest) {
   if (isAuthenticated && userRole === 'onboarding_team') {
     const isOnboardingRoute = pathname === '/onboarding' || pathname.startsWith('/onboarding/');
     const isVerifyRoute = pathname.startsWith('/certificate/verify');
-    const isSapServersRoute = pathname === '/academics/sap-servers';
+    const isSapServersRoute =
+      pathname === '/academics/sap-servers' || pathname === '/academics/sap-allocations';
     if (!isOnboardingRoute && !isVerifyRoute && !isSapServersRoute) {
       return createRedirect('/onboarding');
     }
@@ -460,7 +461,7 @@ export async function proxy(request: NextRequest) {
   // 18. Academics & Support boundaries
   if (isAuthenticated && pathname.startsWith('/academics')) {
     const allowedAcademicsRoles =
-      pathname === '/academics/sap-servers'
+      pathname === '/academics/sap-servers' || pathname === '/academics/sap-allocations'
         ? ['super_admin', 'admin', 'trainer', 'support', 'onboarding_team', 'accountant']
         : pathname.startsWith('/academics/mock-interviews')
         ? ['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator']

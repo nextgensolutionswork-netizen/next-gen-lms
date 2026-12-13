@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (parsed.data.action === 'reveal_credentials') {
-      if (!['super_admin', 'admin', 'support', 'student'].includes(actor.role)) {
+      if (!['super_admin', 'admin', 'support', 'onboarding_team', 'student'].includes(actor.role)) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: Role is not permitted to retrieve SAP credentials.' },
           { status: 403 }
@@ -306,7 +306,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (parsed.data.action === 'renew_allocation') {
-      if (!['super_admin', 'admin', 'support', 'accountant'].includes(actor.role)) {
+      if (!['super_admin', 'admin', 'support', 'onboarding_team', 'accountant'].includes(actor.role)) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: Only administrators, Academic Support, or Accounts Team can apply paid SAP server renewals.' },
           { status: 403, headers: { 'Cache-Control': 'no-store' } }
@@ -581,7 +581,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (parsed.data.action === 'reset_password') {
-      if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
+      if (!['super_admin', 'admin', 'support', 'onboarding_team'].includes(actor.role)) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: Only administrators or Academic Support can reset SAP passwords.' },
           { status: 403, headers: { 'Cache-Control': 'no-store' } }
@@ -686,7 +686,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!['super_admin', 'admin', 'support'].includes(actor.role)) {
+    if (!['super_admin', 'admin', 'support', 'onboarding_team'].includes(actor.role)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Only authorized SAP administrators or Academic Support can confirm SAP provisioning.' },
         { status: 403 }

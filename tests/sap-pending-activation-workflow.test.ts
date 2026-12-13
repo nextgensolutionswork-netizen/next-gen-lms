@@ -233,7 +233,7 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
   });
 
   it('UI hides Shortcut/Reset/+30 Days on Pending Allocation and replaces +30 Days with Allocate & Activate and Paid Renewal', () => {
-    const src = fs.readFileSync(path.join(root, 'app/(dashboard)/academics/sap-servers/page.tsx'), 'utf8');
+    const src = fs.readFileSync(path.join(root, 'components/academics/sap-servers-workspace.tsx'), 'utf8');
     expect(src).toContain('Allocate &amp; Activate');
     expect(src).toContain('Allocate & Activate SAP Server Access');
     expect(src).toContain('Renew SAP Server Access (Paid Renewal)');
@@ -339,8 +339,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const counsellorGet = await sapAllocationsGet(await makeAuthedRequest('counsellor', 'GET', undefined, roleOverride('counsellor')));
       expect(counsellorGet.status).toBe(403);
 
-      // 2. Trainer, Onboarding Team, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate)
-      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
+      // 2. Trainer, Accounts Team, Student, Counsellor CANNOT confirm provisioning (Allocate & Activate)
+      for (const deniedRole of ['trainer', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -377,8 +377,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const actJson = await supportActivate.json();
       expect(actJson.allocation.status).toBe('Active – Complimentary');
 
-      // 4. Academic Support CAN reset password; Trainer, Onboarding Team, Accounts Team, Student CANNOT
-      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'student', 'counsellor']) {
+      // 4. Academic Support & Onboarding Team CAN reset password; Trainer, Accounts Team, Student CANNOT
+      for (const deniedRole of ['trainer', 'accountant', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
@@ -388,6 +388,10 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
         );
         expect(res.status).toBe(403);
       }
+      const onboardingReset = await sapAllocationsPost(
+        await makeAuthedPost('onboarding_team', { action: 'reset_password', allocationId: 'alloc-rbac-pend' }, roleOverride('onboarding_team'))
+      );
+      expect(onboardingReset.status).toBe(200);
       const supportReset = await sapAllocationsPost(
         await makeAuthedPost('support', { action: 'reset_password', allocationId: 'alloc-rbac-pend' }, roleOverride('support'))
       );
@@ -395,8 +399,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       const resetJson = await supportReset.json();
       expect(String(resetJson.generatedPassword).length).toBeGreaterThanOrEqual(6);
 
-      // 5. Credential reveal: Academic Support & Student (own active provisioned) allowed; Trainer, Onboarding Team & Accounts Team denied (403)
-      for (const deniedRole of ['trainer', 'onboarding_team', 'accountant', 'counsellor']) {
+      // 5. Credential reveal: Academic Support, Onboarding Team & Student (own active provisioned) allowed; Trainer & Accounts Team denied (403)
+      for (const deniedRole of ['trainer', 'accountant', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(deniedRole, { action: 'reveal_credentials', allocationId: 'alloc-rbac-pend' }, roleOverride(deniedRole))
         );
@@ -414,8 +418,8 @@ describe('SAP Server Pending Allocation Activation & Paid Renewal Workflow', () 
       expect(stuRevealJson.sap_user_id).toBe('SAPRBAC01');
       expect(stuRevealJson.sap_password).toBe(resetJson.generatedPassword);
 
-      // 6. Paid Renewal Verification: Academic Support & Accounts Team allowed; Trainer, Onboarding Team, Student denied (403)
-      for (const deniedRole of ['trainer', 'onboarding_team', 'student', 'counsellor']) {
+      // 6. Paid Renewal Verification: Academic Support, Onboarding Team & Accounts Team allowed; Trainer & Student denied (403)
+      for (const deniedRole of ['trainer', 'student', 'counsellor']) {
         const res = await sapAllocationsPost(
           await makeAuthedPost(
             deniedRole,
