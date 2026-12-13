@@ -314,12 +314,22 @@ async function commitDeltaToSupabase(
         status: validOnbStatuses.has(normStatus) ? normStatus : 'in_progress',
         checklist: oc.checklist || {},
         documents: oc.documents || [],
+        assigned_staff_id: oc.assigned_staff_id || null,
+        assigned_staff_name: oc.assigned_staff_name || null,
         tenant_id: tenant,
         updated_at: new Date().toISOString(),
       };
     });
     const { error } = await db.from('onboarding_cases').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) {
+      if ((error.code === '42703' || error.code === 'PGRST204') && /assigned_staff/i.test(error.message || '')) {
+        const stripped = rows.map(({ assigned_staff_id: _sid, assigned_staff_name: _sname, ...rest }) => rest);
+        const { error: retryErr } = await db.from('onboarding_cases').upsert(stripped, { onConflict: 'id' });
+        if (retryErr) throw mapRpcCommitError(retryErr, tenant, revision);
+      } else {
+        throw mapRpcCommitError(error, tenant, revision);
+      }
+    }
   }
 
   if (changedAuditLogs.length > 0) {

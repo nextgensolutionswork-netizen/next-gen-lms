@@ -31,6 +31,8 @@ const STUDENT_EDITABLE_FIELDS = [
   'current_or_last_company',
   'domain_experience',
   'career_gap_duration',
+  'actual_start_date',
+  'actual_end_date',
 ] as const;
 
 const STAFF_ONLY_FIELDS = [
@@ -147,6 +149,31 @@ export async function upsertStudentDashboardProfile(
     }
   }
 
+  if (isStudentActor && Array.isArray((patch as any).topic_schedule)) {
+    const validStatuses = new Set(['Upcoming', 'In Progress', 'Completed']);
+    const incomingById = new Map<string, any>();
+    for (const row of (patch as any).topic_schedule) {
+      if (row && typeof row === 'object' && row.id) {
+        incomingById.set(String(row.id), row);
+      }
+    }
+    sanitizedPatch.topic_schedule = (existing.topic_schedule || []).map((existingRow) => {
+      const inc = incomingById.get(String(existingRow.id));
+      if (!inc) return existingRow;
+      return {
+        ...existingRow,
+        actual_start_date:
+          'actual_start_date' in inc ? (inc.actual_start_date || '') : existingRow.actual_start_date,
+        actual_end_date:
+          'actual_end_date' in inc ? (inc.actual_end_date || '') : existingRow.actual_end_date,
+        status:
+          typeof inc.status === 'string' && validStatuses.has(inc.status)
+            ? inc.status
+            : existingRow.status,
+      };
+    });
+  }
+
   if (!isStudentActor) {
     for (const key of STAFF_ONLY_FIELDS) {
       if (key in patch) {
@@ -221,6 +248,19 @@ export async function upsertStudentDashboardProfile(
       sanitizedPatch.mobile_number ?? existing.mobile_number ?? null;
   }
 
+  if ('support_time_slot' in sanitizedPatch && sanitizedPatch.support_time_slot) {
+    const slotMap: Record<string, string> = {
+      '6 AM – 2 PM': '6:00 AM',
+      '6 AM to 2 PM': '6:00 AM',
+      '9 AM – 6 PM': '9:00 AM',
+      '9 AM to 6 PM': '9:00 AM',
+      '2 PM – 10 PM': '2:00 PM',
+      '2 PM to 10 PM': '2:00 PM',
+    };
+    const rawSlot = String(sanitizedPatch.support_time_slot).trim();
+    sanitizedPatch.support_time_slot = slotMap[rawSlot] || rawSlot;
+  }
+
   const merged: StudentDashboardProfile = {
     ...existing,
     ...sanitizedPatch,
@@ -228,6 +268,21 @@ export async function upsertStudentDashboardProfile(
     tenant_id: tenant,
     updated_at: now,
   };
+
+  if (merged.planned_start_date && merged.planned_end_date && merged.planned_end_date < merged.planned_start_date) {
+    throw new Error('Planned End Date cannot be earlier than Planned Start Date.');
+  }
+  if (merged.actual_start_date && merged.actual_end_date && merged.actual_end_date < merged.actual_start_date) {
+    throw new Error('Actual End Date cannot be earlier than Actual Start Date.');
+  }
+  for (const row of merged.topic_schedule || []) {
+    if (row.planned_start_date && row.planned_end_date && row.planned_end_date < row.planned_start_date) {
+      throw new Error(`Planned End Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`);
+    }
+    if (row.actual_start_date && row.actual_end_date && row.actual_end_date < row.actual_start_date) {
+      throw new Error(`Actual End Date for "${row.topic || 'topic'}" cannot be earlier than its Actual Start Date.`);
+    }
+  }
 
   if (isLiveSupabaseEnabled()) {
     const db = createAdminClient();

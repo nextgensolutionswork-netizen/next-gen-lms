@@ -158,6 +158,180 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   },
 ];
 
+/**
+ * Authoritative 30-day SAP MM curriculum plan (Sundays excluded).
+ * Total baseDays = 30 (Enterprise/FICO: 3, Procurement: 5, Inventory Mgmt: 7,
+ * P2P/Physical Inv: 3, Special Procurement: 6, Release/Pricing: 4, Project/Docs: 2).
+ */
+export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
+  // Module 1: Enterprise Structure & FICO Configurations (3 Days)
+  {
+    module: 'Enterprise Structure & FICO Configurations',
+    topic: 'Introduction, Enterprise Structure',
+    baseDays: 1,
+  },
+  {
+    module: 'Enterprise Structure & FICO Configurations',
+    topic: 'Material Master, FICO Configurations',
+    baseDays: 1,
+  },
+  {
+    module: 'Enterprise Structure & FICO Configurations',
+    topic: 'GL Creation, FICO Master Data, Vendor Master, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 2: Procurement (5 Days)
+  {
+    module: 'Procurement',
+    topic: 'Purchase Requisition',
+    baseDays: 1,
+  },
+  {
+    module: 'Procurement',
+    topic: 'RFQ',
+    baseDays: 1,
+  },
+  {
+    module: 'Procurement',
+    topic: 'Purchase Info Record',
+    baseDays: 1,
+  },
+  {
+    module: 'Procurement',
+    topic: 'Outline Agreements',
+    baseDays: 1,
+  },
+  {
+    module: 'Procurement',
+    topic: 'Purchase Order, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 3: Inventory Management (7 Days)
+  {
+    module: 'Inventory Management',
+    topic: 'FI-MM Integration',
+    baseDays: 2,
+  },
+  {
+    module: 'Inventory Management',
+    topic: 'Goods Receipt',
+    baseDays: 1,
+  },
+  {
+    module: 'Inventory Management',
+    topic: 'Goods Issue',
+    baseDays: 1,
+  },
+  {
+    module: 'Inventory Management',
+    topic: 'Stock Transfer',
+    baseDays: 1,
+  },
+  {
+    module: 'Inventory Management',
+    topic: 'Transfer Posting',
+    baseDays: 1,
+  },
+  {
+    module: 'Inventory Management',
+    topic: 'Invoice Verification, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 4: P2P Cycle Assignments & Physical Inventory (3 Days)
+  {
+    module: 'P2P Cycle Assignments & Physical Inventory',
+    topic: 'P2P Cycle (PR -> PO -> Goods Receipt -> Invoice Verification), Source List',
+    baseDays: 1,
+  },
+  {
+    module: 'P2P Cycle Assignments & Physical Inventory',
+    topic: 'Physical Inventory',
+    baseDays: 1,
+  },
+  {
+    module: 'P2P Cycle Assignments & Physical Inventory',
+    topic: 'Auto PO, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 5: Special Procurement Process (6 Days)
+  {
+    module: 'Special Procurement Process',
+    topic: 'Sub Contracting',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'Vendor Consignment',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'Pipe Line',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'External Service Management',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'RTP (Returnable Transport Packaging) Material',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'Split Valuation, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 6: Release Procedure & Pricing Procedure (4 Days)
+  {
+    module: 'Release Procedure & Pricing Procedure',
+    topic: 'STO',
+    baseDays: 1,
+  },
+  {
+    module: 'Release Procedure & Pricing Procedure',
+    topic: 'Batch Management',
+    baseDays: 1,
+  },
+  {
+    module: 'Release Procedure & Pricing Procedure',
+    topic: 'Release Procedure',
+    baseDays: 1,
+  },
+  {
+    module: 'Release Procedure & Pricing Procedure',
+    topic: 'Pricing Procedure, Mock Interview',
+    baseDays: 1,
+  },
+
+  // Module 7: Project & Documentation (2 Days)
+  {
+    module: 'Project & Documentation',
+    topic: 'Difference Between ECC & S4 HANA, SAP Tables',
+    baseDays: 1,
+  },
+  {
+    module: 'Project & Documentation',
+    topic: 'Landscape & Transport Request, Types of SAP Projects SDLC (ASAP & Activate Methodologies), Documentation (BBP/KDS etc), Final Mock',
+    baseDays: 1,
+  },
+];
+
+export function resolveCoursePlanTemplate(courseNameOrId?: string | null): CoursePlanTemplateItem[] {
+  const normalized = (courseNameOrId || '').trim().toLowerCase();
+  if (normalized && /\bmm\b|sap[-_\s]?mm|material\s*management/.test(normalized)) {
+    return SAP_MM_30_DAY_PLAN;
+  }
+  return SAP_FICO_30_DAY_PLAN;
+}
+
 function parseIsoDate(dateStr: string): Date {
   const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
@@ -193,7 +367,8 @@ function advanceWorkingDays(start: Date, workingDaysCount: number): Date {
  */
 export function generateCoursePlanSchedule(
   durationDays: CoursePlanDurationDays,
-  startDateStr?: string | null
+  startDateStr?: string | null,
+  courseNameOrId?: string | null
 ): {
   course_duration: string;
   planned_start_date: string;
@@ -204,6 +379,7 @@ export function generateCoursePlanSchedule(
     COURSE_PLAN_DURATION_OPTIONS.find((o) => o.days === durationDays) ||
     COURSE_PLAN_DURATION_OPTIONS[0];
 
+  const template = resolveCoursePlanTemplate(courseNameOrId);
   const baseStart = startDateStr
     ? parseIsoDate(startDateStr)
     : parseIsoDate(new Date().toISOString().slice(0, 10));
@@ -213,7 +389,7 @@ export function generateCoursePlanSchedule(
   let overallEnd = overallStart;
 
   let cumBase = 0;
-  const topic_schedule: TopicScheduleItem[] = SAP_FICO_30_DAY_PLAN.map((item) => {
+  const topic_schedule: TopicScheduleItem[] = template.map((item) => {
     const prevScaled = Math.round(cumBase * option.multiplier);
     cumBase += item.baseDays;
     const nextScaled = Math.round(cumBase * option.multiplier);

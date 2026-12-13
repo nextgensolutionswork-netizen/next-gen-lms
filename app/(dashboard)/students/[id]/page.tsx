@@ -985,20 +985,6 @@ export default function StudentDetailsPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 mt-1.5">
-                  {student.student_unique_id && (
-                    <span className="font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                      ID: {student.student_unique_id}
-                    </span>
-                  )}
-                  <span className="font-mono font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                    {student.student_code}
-                  </span>
-                  <span className="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                    {student.admission_number}
-                  </span>
-                </div>
-
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-2">
                   <span className="inline-flex items-center gap-1">
                     <Mail className="h-3.5 w-3.5 text-slate-400" />
@@ -2124,6 +2110,7 @@ export default function StudentDetailsPage() {
         <ConsultantStudentPlanCard
           studentId={student.id}
           courseId={student.course_id}
+          courseName={course?.course_name}
           instituteId={student.institute_id}
           canEdit={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         />

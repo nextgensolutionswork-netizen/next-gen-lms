@@ -30,6 +30,7 @@ import { ConsultantStudentPlanCard } from '@/components/students/consultant-stud
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
 import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
+import { useToast } from '@/components/ui/toast';
 import {
   generateCoursePlanSchedule,
   type CoursePlanDurationDays,
@@ -89,6 +90,7 @@ export function StudentDashboardHub({
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [consultantsLoading, setConsultantsLoading] = React.useState(canEditConsultantFields);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
+  const toast = useToast();
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -274,7 +276,11 @@ export function StudentDashboardHub({
           0
         );
         if (!profile.topic_schedule || profile.topic_schedule.length === 0 || currentTotalDays !== days) {
-          const generated = generateCoursePlanSchedule(days, profile.planned_start_date);
+          const generated = generateCoursePlanSchedule(
+            days,
+            profile.planned_start_date,
+            courseName || student.course_id
+          );
           patchPayload.course_duration = generated.course_duration;
           patchPayload.planned_start_date = generated.planned_start_date;
           patchPayload.planned_end_date = generated.planned_end_date;
@@ -296,8 +302,61 @@ export function StudentDashboardHub({
       }
       setProfile(data.profile);
       setSaveMessage({ type: 'success', text: 'Overview details saved.' });
+      toast.success('Overview details saved');
     } catch (err: any) {
-      setSaveMessage({ type: 'error', text: err?.message || 'Unexpected error.' });
+      const msg = err?.message || 'Unexpected error.';
+      setSaveMessage({ type: 'error', text: msg });
+      toast.error('Error saving overview', msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveStudentCourseActuals = async () => {
+    if (!profile) return;
+    if (profile.actual_start_date && profile.actual_end_date && profile.actual_end_date < profile.actual_start_date) {
+      const msg = 'Actual End Date cannot be earlier than Actual Start Date.';
+      setSaveMessage({ type: 'error', text: msg });
+      toast.error('Invalid date range', msg);
+      return;
+    }
+    for (const row of profile.topic_schedule || []) {
+      if (row.actual_start_date && row.actual_end_date && row.actual_end_date < row.actual_start_date) {
+        const msg = `Actual End Date for "${row.topic || 'topic'}" cannot be earlier than its Actual Start Date.`;
+        setSaveMessage({ type: 'error', text: msg });
+        toast.error('Invalid date range', msg);
+        return;
+      }
+    }
+    try {
+      setSaving(true);
+      setSaveMessage(null);
+      const res = await fetch(
+        `/api/students/${encodeURIComponent(student.id)}/dashboard-profile`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actual_start_date: profile.actual_start_date || null,
+            actual_end_date: profile.actual_end_date || null,
+            topic_schedule: profile.topic_schedule || [],
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        const msg = data?.error || 'Failed to save course progress.';
+        setSaveMessage({ type: 'error', text: msg });
+        toast.error('Error saving course progress', msg);
+        return;
+      }
+      setProfile(data.profile);
+      setSaveMessage({ type: 'success', text: 'Course progress saved.' });
+      toast.success('Course progress saved');
+    } catch (err: any) {
+      const msg = err?.message || 'Unexpected error.';
+      setSaveMessage({ type: 'error', text: msg });
+      toast.error('Error saving course progress', msg);
     } finally {
       setSaving(false);
     }
@@ -396,13 +455,6 @@ export function StudentDashboardHub({
                     {student.status}
                   </Badge>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Client ID:{' '}
-                  <span className="font-mono font-semibold text-slate-700">
-                    {student.student_unique_id || student.student_code}
-                  </span>{' '}
-                  • {courseName}
-                </p>
               </div>
             </CardHeader>
             <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
@@ -435,14 +487,6 @@ export function StudentDashboardHub({
                   Course
                 </span>
                 <span className="font-semibold text-slate-900 mt-0.5 block">{courseName}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
-                  Assigned Batch
-                </span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">
-                  {student.batch_name || 'Not Assigned'}
-                </span>
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
@@ -532,12 +576,12 @@ export function StudentDashboardHub({
                 {canEditConsultantFields ? (
                   <select
                     value={
-                      profile.support_time_slot === '6:00 AM'
-                        ? '6 AM – 2 PM'
-                        : profile.support_time_slot === '9:00 AM'
-                        ? '9 AM – 6 PM'
-                        : profile.support_time_slot === '2:00 PM'
-                        ? '2 PM – 10 PM'
+                      profile.support_time_slot === '6 AM – 2 PM'
+                        ? '6:00 AM'
+                        : profile.support_time_slot === '9 AM – 6 PM'
+                        ? '9:00 AM'
+                        : profile.support_time_slot === '2 PM – 10 PM'
+                        ? '2:00 PM'
                         : profile.support_time_slot || ''
                     }
                     onChange={(e) =>
@@ -549,16 +593,22 @@ export function StudentDashboardHub({
                     className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
                   >
                     <option value="">Select Slot...</option>
-                    <option value="9 AM – 6 PM">9 AM to 6 PM</option>
-                    <option value="6 AM – 2 PM">6 AM to 2 PM</option>
-                    <option value="2 PM – 10 PM">2 PM to 10 PM</option>
+                    <option value="6:00 AM">6 AM to 2 PM</option>
+                    <option value="9:00 AM">9 AM to 6 PM</option>
+                    <option value="2:00 PM">2 PM to 10 PM</option>
                   </select>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
                     {profile.support_time_slot ? (
                       <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
                         <Clock className="h-3 w-3" />
-                        {profile.support_time_slot}
+                        {profile.support_time_slot === '6:00 AM'
+                          ? '6 AM to 2 PM'
+                          : profile.support_time_slot === '9:00 AM'
+                          ? '9 AM to 6 PM'
+                          : profile.support_time_slot === '2:00 PM'
+                          ? '2 PM to 10 PM'
+                          : profile.support_time_slot}
                       </span>
                     ) : (
                       'Not Assigned'
@@ -583,29 +633,6 @@ export function StudentDashboardHub({
                   </span>
                 )}
               </div>
-              <div>
-                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
-                  Shift / Course Plan
-                </span>
-                {canEditConsultantFields ? (
-                  <select
-                    value={profile.shift_plan || ''}
-                    onChange={(e) => setProfile({ ...profile, shift_plan: e.target.value || null })}
-                    className="mt-1 w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-800"
-                  >
-                    <option value="">Select Shift / Plan...</option>
-                    <option value="Morning Shift (6:00 AM – 10:00 AM)">Morning Shift (6:00 AM – 10:00 AM)</option>
-                    <option value="Day Shift (10:00 AM – 2:00 PM)">Day Shift (10:00 AM – 2:00 PM)</option>
-                    <option value="Afternoon Shift (2:00 PM – 6:00 PM)">Afternoon Shift (2:00 PM – 6:00 PM)</option>
-                    <option value="Weekend Fast-Track">Weekend Fast-Track</option>
-                    <option value="Personal 1:1 Plan">Personal 1:1 Plan</option>
-                  </select>
-                ) : (
-                  <span className="font-semibold text-slate-900 mt-0.5 block">
-                    {profile.shift_plan || '—'}
-                  </span>
-                )}
-              </div>
               {canEditConsultantFields && (
                 <div className="col-span-2 sm:col-span-3 flex items-center justify-between pt-2 border-t border-slate-100">
                   {saveMessage ? (
@@ -617,9 +644,7 @@ export function StudentDashboardHub({
                       {saveMessage.text}
                     </span>
                   ) : (
-                    <span className="text-[11px] text-slate-400">
-                      Consultant-managed fields
-                    </span>
+                    <span />
                   )}
                   <Button
                     type="button"
@@ -985,16 +1010,29 @@ export function StudentDashboardHub({
           <ConsultantStudentPlanCard
             studentId={student.id}
             courseId={student.course_id}
+            courseName={courseName}
             instituteId={student.institute_id}
             canEdit={true}
           />
         ) : (
         <div className="space-y-4">
           <Card>
-            <CardHeader className="pb-3 border-b border-slate-100">
+            <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between flex-wrap gap-2">
               <CardTitle className="text-base font-bold text-slate-900">
                 Course Plan vs Actual
               </CardTitle>
+              {canEditStudentFields && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={saving}
+                  onClick={handleSaveStudentCourseActuals}
+                  className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  {saving ? 'Saving...' : 'Save Progress'}
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
@@ -1017,17 +1055,36 @@ export function StudentDashboardHub({
                 <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
                   Actual Start Date
                 </span>
-                <span className="text-sm font-bold text-emerald-900 mt-1 block">
-                  {profile.actual_start_date ? formatDate(profile.actual_start_date) : '—'}
-                </span>
+                {canEditStudentFields ? (
+                  <input
+                    type="date"
+                    value={profile.actual_start_date || ''}
+                    onChange={(e) => setProfile({ ...profile, actual_start_date: e.target.value })}
+                    className="mt-1 w-full text-xs bg-white border border-emerald-300 rounded px-2 py-1 text-emerald-900"
+                  />
+                ) : (
+                  <span className="text-sm font-bold text-emerald-900 mt-1 block">
+                    {profile.actual_start_date ? formatDate(profile.actual_start_date) : '—'}
+                  </span>
+                )}
               </div>
               <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
                 <span className="text-[11px] font-semibold text-emerald-700 uppercase block">
                   Actual End Date
                 </span>
-                <span className="text-sm font-bold text-emerald-900 mt-1 block">
-                  {profile.actual_end_date ? formatDate(profile.actual_end_date) : '—'}
-                </span>
+                {canEditStudentFields ? (
+                  <input
+                    type="date"
+                    min={profile.actual_start_date || undefined}
+                    value={profile.actual_end_date || ''}
+                    onChange={(e) => setProfile({ ...profile, actual_end_date: e.target.value })}
+                    className="mt-1 w-full text-xs bg-white border border-emerald-300 rounded px-2 py-1 text-emerald-900"
+                  />
+                ) : (
+                  <span className="text-sm font-bold text-emerald-900 mt-1 block">
+                    {profile.actual_end_date ? formatDate(profile.actual_end_date) : '—'}
+                  </span>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -1082,23 +1139,66 @@ export function StudentDashboardHub({
                             {item.planned_end_date ? formatDate(item.planned_end_date) : '—'}
                           </td>
                           <td className="px-4 py-2.5">
-                            {item.actual_start_date ? formatDate(item.actual_start_date) : '—'}
+                            {canEditStudentFields ? (
+                              <input
+                                type="date"
+                                value={item.actual_start_date || ''}
+                                onChange={(e) => {
+                                  const nextList = [...(profile.topic_schedule || [])];
+                                  nextList[idx] = { ...nextList[idx], actual_start_date: e.target.value };
+                                  setProfile({ ...profile, topic_schedule: nextList });
+                                }}
+                                className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
+                              />
+                            ) : (
+                              item.actual_start_date ? formatDate(item.actual_start_date) : '—'
+                            )}
                           </td>
                           <td className="px-4 py-2.5">
-                            {item.actual_end_date ? formatDate(item.actual_end_date) : '—'}
+                            {canEditStudentFields ? (
+                              <input
+                                type="date"
+                                min={item.actual_start_date || undefined}
+                                value={item.actual_end_date || ''}
+                                onChange={(e) => {
+                                  const nextList = [...(profile.topic_schedule || [])];
+                                  nextList[idx] = { ...nextList[idx], actual_end_date: e.target.value };
+                                  setProfile({ ...profile, topic_schedule: nextList });
+                                }}
+                                className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
+                              />
+                            ) : (
+                              item.actual_end_date ? formatDate(item.actual_end_date) : '—'
+                            )}
                           </td>
                           <td className="px-4 py-2.5">
-                            <Badge
-                              variant={
-                                item.status === 'Completed'
-                                  ? 'success'
-                                  : item.status === 'In Progress'
-                                  ? 'info'
-                                  : 'secondary'
-                              }
-                            >
-                              {item.status || 'Upcoming'}
-                            </Badge>
+                            {canEditStudentFields ? (
+                              <select
+                                value={item.status || 'Upcoming'}
+                                onChange={(e) => {
+                                  const nextList = [...(profile.topic_schedule || [])];
+                                  nextList[idx] = { ...nextList[idx], status: e.target.value as any };
+                                  setProfile({ ...profile, topic_schedule: nextList });
+                                }}
+                                className="text-xs border border-slate-200 rounded px-1.5 py-1 bg-white"
+                              >
+                                <option value="Upcoming">Upcoming</option>
+                                <option value="In Progress">In Progress</option>
+                                <option value="Completed">Completed</option>
+                              </select>
+                            ) : (
+                              <Badge
+                                variant={
+                                  item.status === 'Completed'
+                                    ? 'success'
+                                    : item.status === 'In Progress'
+                                    ? 'info'
+                                    : 'secondary'
+                                }
+                              >
+                                {item.status || 'Upcoming'}
+                              </Badge>
+                            )}
                           </td>
                         </tr>
                       ))}

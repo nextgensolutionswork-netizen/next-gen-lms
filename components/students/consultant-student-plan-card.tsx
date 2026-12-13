@@ -5,6 +5,7 @@ import { Save, CalendarDays, Clock, User } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
 import {
   fetchAuthoritativeConsultants,
   type EligibleConsultantOption,
@@ -23,6 +24,7 @@ import type {
 interface ConsultantStudentPlanCardProps {
   studentId: string;
   courseId?: string | null;
+  courseName?: string | null;
   instituteId?: string | null;
   canEdit: boolean;
 }
@@ -38,9 +40,11 @@ const SHIFT_PLAN_OPTIONS = [
 export function ConsultantStudentPlanCard({
   studentId,
   courseId,
+  courseName,
   instituteId,
   canEdit,
 }: ConsultantStudentPlanCardProps) {
+  const toast = useToast();
   const [profile, setProfile] = React.useState<StudentDashboardProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -102,6 +106,32 @@ export function ConsultantStudentPlanCard({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    if (profile.planned_start_date && profile.planned_end_date && profile.planned_end_date < profile.planned_start_date) {
+      const msg = 'Planned End Date cannot be earlier than Planned Start Date.';
+      setMessage({ type: 'error', text: msg });
+      toast.error('Invalid date range', msg);
+      return;
+    }
+    if (profile.actual_start_date && profile.actual_end_date && profile.actual_end_date < profile.actual_start_date) {
+      const msg = 'Actual End Date cannot be earlier than Actual Start Date.';
+      setMessage({ type: 'error', text: msg });
+      toast.error('Invalid date range', msg);
+      return;
+    }
+    for (const row of profile.topic_schedule || []) {
+      if (row.planned_start_date && row.planned_end_date && row.planned_end_date < row.planned_start_date) {
+        const msg = `Planned End Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`;
+        setMessage({ type: 'error', text: msg });
+        toast.error('Invalid date range', msg);
+        return;
+      }
+      if (row.actual_start_date && row.actual_end_date && row.actual_end_date < row.actual_start_date) {
+        const msg = `Actual End Date for "${row.topic || 'topic'}" cannot be earlier than its Actual Start Date.`;
+        setMessage({ type: 'error', text: msg });
+        toast.error('Invalid date range', msg);
+        return;
+      }
+    }
     try {
       setSaving(true);
       setMessage(null);
@@ -127,13 +157,18 @@ export function ConsultantStudentPlanCard({
       );
       const data = await res.json();
       if (!res.ok || !data?.success) {
-        setMessage({ type: 'error', text: data?.error || 'Failed to save course plan.' });
+        const msg = data?.error || 'Failed to save course plan.';
+        setMessage({ type: 'error', text: msg });
+        toast.error('Error saving course plan', msg);
         return;
       }
       setProfile(data.profile);
       setMessage({ type: 'success', text: 'Student dashboard plan saved.' });
+      toast.success('Course plan saved');
     } catch (err: any) {
-      setMessage({ type: 'error', text: err?.message || 'Unexpected error.' });
+      const msg = err?.message || 'Unexpected error.';
+      setMessage({ type: 'error', text: msg });
+      toast.error('Error saving course plan', msg);
     } finally {
       setSaving(false);
     }
@@ -156,13 +191,18 @@ export function ConsultantStudentPlanCard({
       );
       const data = await res.json();
       if (!res.ok || !data?.success) {
-        setMessage({ type: 'error', text: data?.error || 'Failed to save course plan.' });
+        const msg = data?.error || 'Failed to save course plan.';
+        setMessage({ type: 'error', text: msg });
+        toast.error('Error saving course plan', msg);
         return;
       }
       setProfile(data.profile);
       setMessage({ type: 'success', text: successMsg });
+      toast.success(successMsg);
     } catch (err: any) {
-      setMessage({ type: 'error', text: err?.message || 'Unexpected error.' });
+      const msg = err?.message || 'Unexpected error.';
+      setMessage({ type: 'error', text: msg });
+      toast.error('Error saving course plan', msg);
     } finally {
       setSaving(false);
     }
@@ -171,7 +211,11 @@ export function ConsultantStudentPlanCard({
   const applyCoursePlanTemplate = async (days: CoursePlanDurationDays) => {
     if (!profile) return;
     setSelectedPlanDays(days);
-    const generated = generateCoursePlanSchedule(days, profile.planned_start_date);
+    const generated = generateCoursePlanSchedule(
+      days,
+      profile.planned_start_date,
+      courseName || courseId
+    );
     setProfile({
       ...profile,
       course_duration: generated.course_duration,
@@ -221,140 +265,6 @@ export function ConsultantStudentPlanCard({
         </div>
       )}
 
-      {/* Consultant Overview Settings */}
-      <Card>
-        <CardHeader className="pb-3 border-b border-slate-100">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Clock className="h-4 w-4 text-[#0A6ED1]" />
-            <span>Consultant Overview & Shift Allocation</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Course Duration
-            </label>
-            <select
-              value={profile.course_duration || ''}
-              disabled={!canEdit}
-              onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
-            >
-              <option value="">Select Duration...</option>
-              <option value="30 Days">30 Days</option>
-              <option value="45 Days">45 Days</option>
-              <option value="60 Days">60 Days</option>
-              <option value="90 Days">90 Days</option>
-              {profile.course_duration &&
-                !['30 Days', '45 Days', '60 Days', '90 Days'].includes(profile.course_duration) && (
-                  <option value={profile.course_duration}>{profile.course_duration}</option>
-                )}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Assigned Consultant
-            </label>
-            <select
-              value={profile.consultant_id || ''}
-              disabled={!canEdit || consultantsLoading || Boolean(consultantsError)}
-              onChange={(e) => {
-                const selected = consultants.find((c) => c.id === e.target.value);
-                setProfile({
-                  ...profile,
-                  consultant_id: e.target.value || null,
-                  consultant_name: selected?.full_name || null,
-                });
-              }}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
-            >
-              <option value="">
-                {consultantsLoading
-                  ? 'Loading consultants...'
-                  : consultantsError
-                  ? 'Unable to load consultants'
-                  : consultants.length === 0
-                  ? 'No active consultants available.'
-                  : 'Select Consultant...'}
-              </option>
-              {profile.consultant_id &&
-                !consultants.some((c) => c.id === profile.consultant_id) && (
-                  <option value={profile.consultant_id} disabled>
-                    {profile.consultant_name || profile.consultant_id} (Unavailable)
-                  </option>
-                )}
-              {consultants.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.full_name}
-                </option>
-              ))}
-            </select>
-            {consultantsError && (
-              <p className="mt-1 text-[11px] text-rose-600">{consultantsError}</p>
-            )}
-            {!consultantsLoading && !consultantsError && consultants.length === 0 && (
-              <p className="mt-1 text-[11px] text-amber-700">No active consultants available.</p>
-            )}
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Support Time Slot
-            </label>
-            <select
-              value={
-                profile.support_time_slot === '6:00 AM'
-                  ? '6 AM – 2 PM'
-                  : profile.support_time_slot === '9:00 AM'
-                  ? '9 AM – 6 PM'
-                  : profile.support_time_slot === '2:00 PM'
-                  ? '2 PM – 10 PM'
-                  : profile.support_time_slot || ''
-              }
-              disabled={!canEdit}
-              onChange={(e) =>
-                setProfile({
-                  ...profile,
-                  support_time_slot: (e.target.value || null) as SupportTimeSlot | null,
-                })
-              }
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
-            >
-              <option value="">Select Slot...</option>
-              <option value="9 AM – 6 PM">9 AM to 6 PM</option>
-              <option value="6 AM – 2 PM">6 AM to 2 PM</option>
-              <option value="2 PM – 10 PM">2 PM to 10 PM</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Shift / Course Plan
-            </label>
-            <select
-              value={profile.shift_plan || ''}
-              disabled={!canEdit}
-              onChange={(e) => setProfile({ ...profile, shift_plan: e.target.value || null })}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 disabled:bg-slate-100"
-            >
-              <option value="">Select Shift / Plan...</option>
-              {SHIFT_PLAN_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <Input
-              label="Current Topic"
-              placeholder="e.g. Accounts Payable"
-              value={profile.current_topic || ''}
-              disabled={!canEdit}
-              onChange={(e) => setProfile({ ...profile, current_topic: e.target.value })}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Course Plan vs Actual Dates + Topic Schedule */}
       <Card>
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between flex-wrap gap-2">
@@ -390,6 +300,15 @@ export function ConsultantStudentPlanCard({
               >
                 Generate Plan
               </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={saving}
+                className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white text-xs"
+              >
+                <Save className="h-3.5 w-3.5 mr-1.5" />
+                {saving ? 'Saving...' : 'Save Course Plan'}
+              </Button>
             </div>
           )}
         </CardHeader>
@@ -405,6 +324,7 @@ export function ConsultantStudentPlanCard({
             <Input
               label="Planned End Date"
               type="date"
+              min={profile.planned_start_date || undefined}
               value={profile.planned_end_date || ''}
               disabled={!canEdit}
               onChange={(e) => setProfile({ ...profile, planned_end_date: e.target.value })}
@@ -419,6 +339,7 @@ export function ConsultantStudentPlanCard({
             <Input
               label="Actual End Date"
               type="date"
+              min={profile.actual_start_date || undefined}
               value={profile.actual_end_date || ''}
               disabled={!canEdit}
               onChange={(e) => setProfile({ ...profile, actual_end_date: e.target.value })}
@@ -485,6 +406,7 @@ export function ConsultantStudentPlanCard({
                       <td className="px-2 py-1.5">
                         <input
                           type="date"
+                          min={row.planned_start_date || undefined}
                           value={row.planned_end_date || ''}
                           disabled={!canEdit}
                           onChange={(e) => updateTopicRow(idx, { planned_end_date: e.target.value })}
@@ -503,6 +425,7 @@ export function ConsultantStudentPlanCard({
                       <td className="px-2 py-1.5">
                         <input
                           type="date"
+                          min={row.actual_start_date || undefined}
                           value={row.actual_end_date || ''}
                           disabled={!canEdit}
                           onChange={(e) => updateTopicRow(idx, { actual_end_date: e.target.value })}

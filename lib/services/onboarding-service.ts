@@ -242,8 +242,28 @@ export async function getOnboardingCases(
     }
   }
 
+  const activeOnboardingStaff = store.users.filter(
+    (u) => u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === tenantId(user)
+  );
+  const staffNameById = new Map<string, string>(
+    store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
+  );
+  const defaultOnboardingStaff = activeOnboardingStaff[0];
+
   return Array.from(dedupedByKey.values())
-    .map((c) => ({ ...c, checklist: normalizeOnboardingChecklist(c.checklist) }))
+    .map((c) => {
+      const resolvedStaffId = c.assigned_staff_id || defaultOnboardingStaff?.id;
+      const resolvedStaffName =
+        c.assigned_staff_name ||
+        (resolvedStaffId ? staffNameById.get(resolvedStaffId) : undefined) ||
+        defaultOnboardingStaff?.full_name;
+      return {
+        ...c,
+        assigned_staff_id: resolvedStaffId,
+        assigned_staff_name: resolvedStaffName,
+        checklist: normalizeOnboardingChecklist(c.checklist),
+      };
+    })
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
 

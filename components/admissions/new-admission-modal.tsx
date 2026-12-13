@@ -375,6 +375,7 @@ function NewAdmissionModalInner({
   const paymentProofGeneration = React.useRef(0);
   const paymentProofVersion = paymentProofGeneration.current;
   const [initialPaymentProofUrl, setInitialPaymentProofUrl] = React.useState('');
+  const [paymentProofError, setPaymentProofError] = React.useState('');
   const [isPaymentProofUploading, setIsPaymentProofUploading] = React.useState(false);
   const [initialPaymentNotes, setInitialPaymentNotes] = React.useState('');
 
@@ -700,6 +701,18 @@ function NewAdmissionModalInner({
       setIsSubmitting(false);
       return;
     }
+
+    if (
+      collectInitialPayment &&
+      numericInitialPayment > 0 &&
+      initialPaymentMode !== 'Cash' &&
+      !initialPaymentProofUrl.trim()
+    ) {
+      setPaymentProofError('Payment proof screenshot is mandatory for non-cash payments.');
+      setIsSubmitting(false);
+      return;
+    }
+    setPaymentProofError('');
 
     if (!consultantId || !consultantId.trim()) {
       setConsultantError('Please select an assigned consultant.');
@@ -1565,17 +1578,22 @@ function NewAdmissionModalInner({
                     <FileUpload
                       key={initialPaymentMode}
                       bucket="payment-proofs"
-                      label="Payment Proof (Optional)"
+                      label="Payment Proof / Screenshot *"
                       value={initialPaymentProofUrl}
                       onChange={(url) => {
-                        if (paymentProofVersion === paymentProofGeneration.current)
+                        if (paymentProofVersion === paymentProofGeneration.current) {
                           setInitialPaymentProofUrl(url);
+                          if (url && paymentProofError) setPaymentProofError('');
+                        }
                       }}
                       onUploadingChange={(uploading) => {
                         if (paymentProofVersion === paymentProofGeneration.current)
                           setIsPaymentProofUploading(uploading);
                       }}
                     />
+                    {paymentProofError && (
+                      <p className="text-[11px] font-medium text-rose-600 mt-1">{paymentProofError}</p>
+                    )}
                   </>
                 )}
 
