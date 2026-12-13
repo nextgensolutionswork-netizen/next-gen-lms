@@ -50,19 +50,19 @@ export function ModuleEnrollmentPieChart({
     );
   }
 
-  let currentAngle = 0;
-  const computedSlices = slices.map((slice, idx) => {
+  const computedSlices = slices.reduce<
+    Array<ModuleEnrollmentSlice & { color: string; startAngle: number; endAngle: number }>
+  >((acc, slice, idx) => {
+    const startAngle = idx === 0 ? 0 : acc[idx - 1].endAngle;
     const sweep = (slice.count / totalEnrollments) * 360;
-    const startAngle = currentAngle;
-    const endAngle = currentAngle + sweep;
-    currentAngle = endAngle;
-    return {
+    acc.push({
       ...slice,
       color: SLICE_COLORS[idx % SLICE_COLORS.length],
       startAngle,
-      endAngle,
-    };
-  });
+      endAngle: startAngle + sweep,
+    });
+    return acc;
+  }, []);
 
   const hoveredSlice = computedSlices.find((s) => s.module === hoveredModule) || null;
 

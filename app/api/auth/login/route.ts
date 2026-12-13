@@ -64,82 +64,101 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 3. Verify Credentials Safely
-  const verification = await verifyUserCredentials(email, password);
+  try {
+    // 3. Verify Credentials Safely
+    const verification = await verifyUserCredentials(email, password);
 
-  if (!verification.success || !verification.user) {
-    const errorCode = verification.errorCode || 'invalid_credentials';
-    if (isJson) {
+    if (!verification.success || !verification.user) {
+      const errorCode = verification.errorCode || 'invalid_credentials';
+      if (isJson) {
+        return NextResponse.json(
+          { success: false, error: verification.error || 'Authentication failed.', errorCode },
+          { status: 401 }
+        );
+      }
+
+      // Redirect back to login with safe error code (ZERO credentials in URL)
+      const errorUrl = new URL('/login', request.url);
+      errorUrl.searchParams.set('error', errorCode);
+      if (redirectTo && !redirectTo.startsWith('/login')) {
+        errorUrl.searchParams.set('redirectTo', redirectTo);
+      }
+      return NextResponse.redirect(errorUrl, { status: 303 });
+    }
+
+    const user = verification.user;
+
+    // 4. Construct HMAC-Signed Authentication Session
+    const cookiePayload = encodeURIComponent(
+      JSON.stringify({
+        id: user.id,
+        email: user.email,
+        full_name: user.full_name,
+        role: user.role,
+        is_active: user.is_active,
+        tenant_id: user.tenant_id,
+        phone: user.phone,
+        branch_id: user.branch_id,
+        avatar_url: user.avatar_url,
+        created_at: user.created_at,
+      })
+    );
+
+    const cookieSignature = await generateAuthCookieSignature(cookiePayload, getAuthCookieSecret());
+    const destination = getSafeRedirectUrl(user.role, redirectTo);
+
+    // 5. Construct Secure Response with HTTP-Only Cookies
+    let response: NextResponse;
+    if (isJson && !contentType.includes('application/x-www-form-urlencoded')) {
+      response = NextResponse.json({
+        success: true,
+        user,
+        redirectTo: destination,
+      });
+    } else {
+      // 303 See Other forces the browser to issue an HTTP GET to destination
+      response = NextResponse.redirect(new URL(destination, request.url), { status: 303 });
+    }
+
+    const isProduction = process.env.NODE_ENV === 'production';
+
+    response.cookies.set({
+      name: AUTH_COOKIE_NAME,
+      value: cookiePayload,
+      path: '/',
+      maxAge: 604800, // 7 days
+      sameSite: 'lax',
+      secure: isProduction,
+      httpOnly: false, // Accessible to client-side auth context
+    });
+
+    response.cookies.set({
+      name: AUTH_SIG_COOKIE_NAME,
+      value: cookieSignature,
+      path: '/',
+      maxAge: 604800,
+      sameSite: 'lax',
+      secure: isProduction,
+      httpOnly: true, // Prevents JavaScript tampering with the HMAC signature
+    });
+
+    return response;
+  } catch (err) {
+    console.error('[Auth Login] Unhandled login error:', err);
+    const isMissingSecret = err instanceof Error && err.message.includes('AUTH_COOKIE_SECRET');
+    const errorMessage = isMissingSecret
+      ? 'Server authentication configuration error: AUTH_COOKIE_SECRET is missing.'
+      : 'Unable to complete sign-in due to a server error. Please try again.';
+
+    if (isJson && !contentType.includes('application/x-www-form-urlencoded')) {
       return NextResponse.json(
-        { success: false, error: verification.error || 'Authentication failed.', errorCode },
-        { status: 401 }
+        { success: false, error: errorMessage, errorCode: 'server_error' },
+        { status: 500 }
       );
     }
 
-    // Redirect back to login with safe error code (ZERO credentials in URL)
-    const errorUrl = new URL('/login', request.url);
-    errorUrl.searchParams.set('error', errorCode);
-    if (redirectTo && !redirectTo.startsWith('/login')) {
-      errorUrl.searchParams.set('redirectTo', redirectTo);
-    }
-    return NextResponse.redirect(errorUrl, { status: 303 });
-  }
-
-  const user = verification.user;
-
-  // 4. Construct HMAC-Signed Authentication Session
-  const cookiePayload = encodeURIComponent(
-    JSON.stringify({
-      id: user.id,
-      email: user.email,
-      full_name: user.full_name,
-      role: user.role,
-      is_active: user.is_active,
-      tenant_id: user.tenant_id,
-      phone: user.phone,
-      branch_id: user.branch_id,
-      avatar_url: user.avatar_url,
-      created_at: user.created_at,
-    })
-  );
-
-  const cookieSignature = await generateAuthCookieSignature(cookiePayload, getAuthCookieSecret());
-  const destination = getSafeRedirectUrl(user.role, redirectTo);
-
-  // 5. Construct Secure Response with HTTP-Only Cookies
-  let response: NextResponse;
-  if (isJson && !contentType.includes('application/x-www-form-urlencoded')) {
-    response = NextResponse.json({
-      success: true,
-      user,
-      redirectTo: destination,
+    return NextResponse.redirect(new URL('/login?error=access_unavailable', request.url), {
+      status: 303,
     });
-  } else {
-    // 303 See Other forces the browser to issue an HTTP GET to destination
-    response = NextResponse.redirect(new URL(destination, request.url), { status: 303 });
   }
-
-  const isProduction = process.env.NODE_ENV === 'production';
-
-  response.cookies.set({
-    name: AUTH_COOKIE_NAME,
-    value: cookiePayload,
-    path: '/',
-    maxAge: 604800, // 7 days
-    sameSite: 'lax',
-    secure: isProduction,
-    httpOnly: false, // Accessible to client-side auth context
-  });
-
-  response.cookies.set({
-    name: AUTH_SIG_COOKIE_NAME,
-    value: cookieSignature,
-    path: '/',
-    maxAge: 604800,
-    sameSite: 'lax',
-    secure: isProduction,
-    httpOnly: true, // Prevents JavaScript tampering with the HMAC signature
-  });
-
-  return response;
 }

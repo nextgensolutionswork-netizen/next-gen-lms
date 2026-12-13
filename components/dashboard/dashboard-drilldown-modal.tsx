@@ -28,11 +28,17 @@ interface DashboardDrilldownModalProps {
 }
 
 export function DashboardDrilldownModal({ config, onClose }: DashboardDrilldownModalProps) {
-  const [query, setQuery] = React.useState('');
-
-  React.useEffect(() => {
-    setQuery('');
-  }, [config]);
+  const [searchState, setSearchState] = React.useState<{
+    config: DrilldownConfig | null;
+    query: string;
+  }>({ config: null, query: '' });
+  const query = searchState.config === config ? searchState.query : '';
+  const setQuery = React.useCallback(
+    (nextQuery: string) => {
+      setSearchState({ config, query: nextQuery });
+    },
+    [config]
+  );
 
   const filteredRows = React.useMemo(() => {
     if (!config) return [];

@@ -61,7 +61,15 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
   }, [userId]);
 
   React.useEffect(() => {
-    void reload();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) {
+        void reload();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [reload]);
 
   return { data, loading, error, reload };

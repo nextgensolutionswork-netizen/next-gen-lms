@@ -437,24 +437,27 @@ export default function FeeApprovalsPage() {
       approvalsAbortRef.current?.abort();
       const controller = new AbortController();
       approvalsAbortRef.current = controller;
-      setIsFilteringPayments(true);
-      fetchFilteredPaymentsPayload(controller.signal)
-        .then((data) => {
-          if (!controller.signal.aborted) {
-            applyFilteredPaymentsPayload(data);
-          }
-        })
-        .catch((error: any) => {
-          if (error?.name !== 'AbortError') {
-            setActionError(error?.message || 'Failed to load filtered payments.');
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) {
-            setIsLoading(false);
-            setIsFilteringPayments(false);
-          }
-        });
+      queueMicrotask(() => {
+        if (controller.signal.aborted) return;
+        setIsFilteringPayments(true);
+        fetchFilteredPaymentsPayload(controller.signal)
+          .then((data) => {
+            if (!controller.signal.aborted) {
+              applyFilteredPaymentsPayload(data);
+            }
+          })
+          .catch((error: any) => {
+            if (error?.name !== 'AbortError') {
+              setActionError(error?.message || 'Failed to load filtered payments.');
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsLoading(false);
+              setIsFilteringPayments(false);
+            }
+          });
+      });
       return () => {
         controller.abort();
       };

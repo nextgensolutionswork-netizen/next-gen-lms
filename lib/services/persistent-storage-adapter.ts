@@ -209,6 +209,9 @@ export class PersistentStorageAdapter {
       }
 
       // 2. Fallback to process.cwd() data/institute_store.json if primary does not exist (e.g. Lambda cold start)
+      if (process.env.VITEST && process.env.LMS_TEST_STORAGE_DIR) {
+        return null;
+      }
       const p = getPathModule();
       if (p && typeof process !== 'undefined' && typeof process.cwd === 'function') {
         const baselineFile = p.join(process.cwd(), 'data', 'institute_store.json');

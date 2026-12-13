@@ -158,19 +158,21 @@ describe('Remediated Audit Acceptance Tests (All 14 Findings)', () => {
     expect(ok.studentFee?.approved_by).toBe(accountant.id);
   });
 
-  // B03: Financial Clearance Policy Threshold
-  it('B03: nominal ₹1 partial payment does NOT grant financial clearance; payment meeting policy grants clearance', () => {
-    // ₹1 on ₹30,000 (0.003% < 25%)
+  // B03: Partial Payment Reconciliation & Onboarding Initialization Thresholds
+  it('B03: nominal ₹1 partial payment updates ledger accurately without premature LMS activation', () => {
+    // ₹1 on ₹30,000
     const payment = fees.recordPayment({ ...input(), amount_paid: 1, transaction_reference: '10002' }, counsellor.id);
     fees.verifyPayment(payment.id, accountant.id, undefined, enteredPaymentVerification(payment.id));
+    expect(fee.paid_amount).toBe(1);
     expect(fee.outstanding_amount).toBe(29999);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(false);
+    expect(store.onboardingCases[0].lms_account_created).toBe(false);
+    expect(store.onboardingCases[0].checklist.lms_account_activation.completed).toBe(false);
 
-    // Additional ₹9,999 payment -> total verified = ₹10,000 on ₹30,000 (33.3% >= 25%)
+    // Additional ₹9,999 payment -> total verified = ₹10,000 on ₹30,000
     const p2 = fees.recordPayment({ ...input(), amount_paid: 9999, transaction_reference: '10003' }, counsellor.id);
     fees.verifyPayment(p2.id, accountant.id, undefined, enteredPaymentVerification(p2.id));
+    expect(fee.paid_amount).toBe(10000);
     expect(fee.outstanding_amount).toBe(20000);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(true);
   });
 
   // B05: 7-Step Manual Onboarding Checklist

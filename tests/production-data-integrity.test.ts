@@ -289,12 +289,14 @@ describe('TASK-01: Production Data Integrity & Prevention of Deleted Data Restor
             };
           }
           if (table === 'profiles') {
+            const profilesResult = {
+              data: [{ id: 'usr-admin', role: 'admin', tenant_id: 'default' }],
+              error: null,
+            };
             return {
               select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({
-                  data: [{ id: 'usr-admin', role: 'admin', tenant_id: 'default' }],
-                  error: null,
-                }),
+                eq: vi.fn().mockResolvedValue(profilesResult),
+                or: vi.fn().mockResolvedValue(profilesResult),
               }),
             };
           }

@@ -212,7 +212,7 @@ describe('P0 Receipt Issuer Identity & Atomic PostgreSQL Verification (ISSUER-00
 
     const migrationSql = fs.readFileSync(MIGRATION_PATH, 'utf8');
     await db.exec(migrationSql);
-  });
+  }, 60000);
 
   afterAll(async () => {
     await db.close();

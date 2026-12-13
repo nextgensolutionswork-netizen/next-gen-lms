@@ -196,7 +196,7 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
 
     // Unauthorized roles
     const blockedRoles: Array<{ role: UserProfile['role']; email: string; id: string }> = [
-      { role: 'student', email: 'student1@lms.internal', id: 'usr-student-1' },
+      { role: 'student', email: 'amit.gupta@student.next-gen.com', id: 'usr-student-01' },
       { role: 'trainer', email: 'vikram.fico@next-generpsolutions.com', id: 'usr-trainer-fico' },
       { role: 'accountant', email: 'accounts@next-generpsolutions.com', id: 'usr-accounts' },
     ];

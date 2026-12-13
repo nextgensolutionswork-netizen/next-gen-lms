@@ -11,6 +11,11 @@ const READ_HYDRATION_TTL_MS = 10_000;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
 
+export function clearPaymentHydrationCache(): void {
+  hydrationCacheByTenant.clear();
+  inflightHydrationByTenant.clear();
+}
+
 let currentPostCommitTasks: Array<() => Promise<void>> | null = null;
 
 /**
@@ -516,7 +521,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
       };
 
       let skipFullHydration = false;
-      if (readOnly) {
+      if (readOnly && !requireFresh) {
         const cached = hydrationCacheByTenant.get(tenant);
         if (cached && Date.now() - cached.hydratedAt < READ_HYDRATION_TTL_MS) {
           const revCheck = await db

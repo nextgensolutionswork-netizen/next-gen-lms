@@ -1,13 +1,13 @@
-import { mkdtempSync, copyFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll } from 'vitest';
 
 // Persistence tests and debounced service writes must never touch the running LMS.
+// Start with an empty isolated directory so InstituteDataStore uses its deterministic seed fixtures
+// rather than a local dev snapshot in data/institute_store.json.
 const testDirectory = mkdtempSync(path.join(tmpdir(), 'lms-test-storage-'));
 process.env.LMS_TEST_STORAGE_DIR = testDirectory;
-const source = path.join(process.cwd(), 'data', 'institute_store.json');
-if (existsSync(source)) copyFileSync(source, path.join(testDirectory, 'institute_store.json'));
 
 afterAll(async () => {
   // Allow the adapter's 200ms debounced saves to finish before removing its fixture.

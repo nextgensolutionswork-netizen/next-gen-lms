@@ -40,7 +40,7 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async()=>{await db.close();});
 
-describe.sequential('Created-by RLS in isolated PostgreSQL',()=>{
+describe('Created-by RLS in isolated PostgreSQL', { concurrent: false }, ()=>{
  it('1 Radhika creates Lead A; creator defaults to auth.uid',async()=>{
   const r=await asUser(1,`INSERT INTO leads(id,full_name,counsellor_id) VALUES('${id(50)}','Lead A','${id(2)}') RETURNING created_by`);
   expect(r.rows).toEqual([{created_by:id(1)}]);

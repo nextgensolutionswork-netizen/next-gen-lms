@@ -7,11 +7,14 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     return Object.assign(task, { maybeSingle: () => task });
   } }) }),
 }) }));
-import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { clearPaymentHydrationCache, paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { store } from '@/lib/services/data-store';
 import type { UserProfile } from '@/types';
 const actor = { id: 'reader', tenant_id: 'read-test', role: 'accountant', is_active: true } as UserProfile;
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  clearPaymentHydrationCache();
+  vi.restoreAllMocks();
+});
 
 it('fails closed for fresh financial statements when committed state cannot be read', async () => {
   mocks.query.mockImplementation((table) => Promise.resolve(table === 'profiles'
@@ -41,4 +44,18 @@ it('does not run an operation if the current roster cannot be verified', async (
   const operation = vi.fn();
   await expect(paymentTransaction(actor, operation, true)).rejects.toThrow('current staff roster');
   expect(operation).not.toHaveBeenCalled();
+});
+
+it('bypasses the read hydration cache and fails closed when requireFresh is true', async () => {
+  mocks.query.mockImplementation((table) => Promise.resolve(table === 'profiles'
+    ? { data: [actor], error: null }
+    : { data: { revision: 9, snapshot: {} }, error: null }));
+  await expect(paymentTransaction(actor, () => 'warmed', true, false)).resolves.toBe('warmed');
+
+  mocks.query.mockImplementation((table) => Promise.resolve(table === 'profiles'
+    ? { data: [actor], error: null }
+    : { data: null, error: { message: 'transient db outage' } }));
+  const op = vi.fn();
+  await expect(paymentTransaction(actor, op, true, true)).rejects.toThrow('Payment database unavailable');
+  expect(op).not.toHaveBeenCalled();
 });

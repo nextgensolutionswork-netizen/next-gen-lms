@@ -114,27 +114,30 @@ export function StudentDashboardHub({
 
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
-    setLoadError(null);
-    fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
-      cache: 'no-store',
-      credentials: 'same-origin',
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active) return;
-        if (data?.success && data.profile) {
-          setProfile(data.profile);
-        } else {
-          setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
-        }
+    queueMicrotask(() => {
+      if (!active) return;
+      setLoading(true);
+      setLoadError(null);
+      fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
       })
-      .catch((err: any) => {
-        if (active) setLoadError(err?.message || 'Unable to load Student Dashboard profile.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+        .then((res) => res.json())
+        .then((data) => {
+          if (!active) return;
+          if (data?.success && data.profile) {
+            setProfile(data.profile);
+          } else {
+            setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
+          }
+        })
+        .catch((err: any) => {
+          if (active) setLoadError(err?.message || 'Unable to load Student Dashboard profile.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    });
     return () => {
       active = false;
     };

@@ -228,12 +228,17 @@ export default function CoursesPage() {
   }, [selectedCourse]);
 
   React.useEffect(() => {
-    if (!selectedCourse) {
-      setModules([]);
-      setLessons([]);
-      return;
-    }
     let active = true;
+    if (!selectedCourse) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setModules([]);
+        setLessons([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
     getModulesForCourse(selectedCourse.id)
       .then((mods) => {
         if (active) setModules(mods);
@@ -241,10 +246,13 @@ export default function CoursesPage() {
       .catch(() => {
         if (active) refreshCurriculum();
       });
-    const cLessons = store.lessons
-      .filter((l) => l.course_id === selectedCourse.id)
-      .sort((a, b) => a.order_index - b.order_index);
-    setLessons(cLessons);
+    queueMicrotask(() => {
+      if (!active) return;
+      const cLessons = store.lessons
+        .filter((l) => l.course_id === selectedCourse.id)
+        .sort((a, b) => a.order_index - b.order_index);
+      setLessons(cLessons);
+    });
     return () => {
       active = false;
     };

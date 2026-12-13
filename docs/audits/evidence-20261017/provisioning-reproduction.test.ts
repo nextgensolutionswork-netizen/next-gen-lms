@@ -126,7 +126,9 @@ it('F07: Auth provisioning rejection fails closed and prevents unauthorized LMS 
   const payment = fees.recordPayment({ ...input(), amount_paid: 10000 }, counsellor.id);
   fees.verifyPayment(payment.id, accountant.id, undefined, enteredPaymentVerification(payment.id));
   const c = store.onboardingCases[0];
-  for (const key of ['admission_confirmation', 'student_details_verification', 'document_verification', 'course_confirmation', 'batch_allocation', 'fee_clearance_verification']) (c.checklist as any)[key].completed = true;
+  for (const key of ['batch_allocation', 'welcome_notification', 'server_access', 'class_consultant_assignment', 'whatsapp_community', 'whatsapp_group']) {
+    if ((c.checklist as any)[key]) (c.checklist as any)[key].completed = true;
+  }
   c.documents = [{ id: 'synthetic-document', status: 'verified' } as any];
   liveAudit.enabled = true;
   try {

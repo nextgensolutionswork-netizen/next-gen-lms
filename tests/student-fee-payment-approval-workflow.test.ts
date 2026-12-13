@@ -485,9 +485,10 @@ describe('Automated Student Fee Payment Approval Workflow (Steps 1–4)', () => 
       expect(onboardingCase.assigned_staff_id).toBe(onboardingSpecialist.id);
       expect(onboardingCase.assigned_staff_name).toBe(onboardingSpecialist.full_name);
 
-      // Fee clearance checklist item automatically marked completed
-      expect(onboardingCase.checklist.fee_clearance_verification.completed).toBe(true);
-      expect(onboardingCase.checklist.fee_clearance_verification.completed_by).toBe(accountant.id);
+      // Onboarding case starts with 7-step manual checklist and inactive LMS access
+      expect(Object.keys(onboardingCase.checklist)).toHaveLength(7);
+      expect(onboardingCase.lms_account_created).toBe(false);
+      expect(onboardingCase.checklist.lms_account_activation.completed).toBe(false);
 
       // Onboarding team notified
       expect(
@@ -526,10 +527,20 @@ describe('Automated Student Fee Payment Approval Workflow (Steps 1–4)', () => 
       const studentUser = store.users.find((u) => u.id === testStudent.user_id);
       expect(studentUser?.is_active).toBe(false);
 
-      // Attempting to provision LMS account before mandatory checklist items throws error
+      // Attempting to provision LMS access with unverified documents or blocked case rejects
+      onboardingCase.documents = [
+        {
+          id: 'doc-pending-1',
+          name: 'Aadhaar Card',
+          doc_type: 'id_proof',
+          file_url: 'https://example.test/aadhaar.png',
+          uploaded_at: new Date().toISOString(),
+          status: 'pending',
+        },
+      ];
       await expect(
         provisionStudentLmsAccount(onboardingCase.id, onboardingSpecialist)
-      ).rejects.toThrow(/Cannot activate LMS access until/i);
+      ).rejects.toThrow(/Cannot activate LMS access/i);
 
       // Student remains inactive
       expect(studentUser?.is_active).toBe(false);

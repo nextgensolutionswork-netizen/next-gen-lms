@@ -462,9 +462,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ email: email.trim(), password, redirectTo: target }),
         });
-        const result = await response.json();
-        if (!response.ok || !result.success || !result.user) {
-          throw new Error(result.error || 'Unable to sign in. Please try again.');
+        const rawBody = await response.text();
+        let result: { success?: boolean; user?: UserProfile; redirectTo?: string; error?: string } | null = null;
+        if (rawBody) {
+          try {
+            result = JSON.parse(rawBody);
+          } catch {
+            throw new Error(
+              response.ok
+                ? 'Unexpected server response while signing in. Please try again.'
+                : `Sign-in failed (HTTP ${response.status}). Please check server logs and try again.`
+            );
+          }
+        }
+        if (!response.ok || !result?.success || !result?.user) {
+          throw new Error(
+            result?.error ||
+              (response.ok
+                ? 'Unable to sign in. Please try again.'
+                : `Sign-in failed (HTTP ${response.status}). Please check server configuration and try again.`)
+          );
         }
         // Keep the Supabase browser session for database requests. The server
         // response above is the only source of the signed application cookies.

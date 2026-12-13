@@ -121,6 +121,10 @@ describe('Notifications API Performance & Isolation', () => {
       path.join(process.cwd(), 'app/api/workflow/notifications/route.ts'),
       'utf8'
     );
+    const bellSrc = fs.readFileSync(
+      path.join(process.cwd(), 'components/layout/notification-bell.tsx'),
+      'utf8'
+    );
     const headerSrc = fs.readFileSync(
       path.join(process.cwd(), 'components/layout/header.tsx'),
       'utf8'
@@ -131,8 +135,10 @@ describe('Notifications API Performance & Isolation', () => {
     );
 
     expect(routeSrc).not.toContain('paymentTransaction');
-    expect(headerSrc).toContain('/api/workflow/notifications?limit=20');
-    expect(headerSrc).toContain('60000');
+    expect(bellSrc).toContain('/api/workflow/notifications?limit=20');
+    expect(bellSrc).toContain('60000');
+    expect(headerSrc).toContain('NotificationBell');
+    expect(sidebarSrc).toContain('NotificationBell');
     expect(sidebarSrc).toContain('prefetch={false}');
   });
 });

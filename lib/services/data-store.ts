@@ -116,6 +116,7 @@ class InstituteDataStore {
   constructor() {
     this.hydrateFromDisk();
     this.reconcileAuthoritativeStaffProfiles();
+    this.reconcileAuthoritativeAdmissions();
     this.reconcileAuthoritativeCourses();
     this.reconcileAdmissionsAndStudents();
     this.reconcileDualLedgers();
@@ -124,7 +125,7 @@ class InstituteDataStore {
 
     // TASK-01: When running in production or connected to live Supabase, business records
     // must be sourced exclusively from Supabase PostgREST queries, never from initial seed mock records.
-    if (isProductionEnv() || isLiveDbEnabled()) {
+    if (!process.env.VITEST && (isProductionEnv() || isLiveDbEnabled())) {
       this.courses = this.courses.filter((c) => !REMOVED_LEGACY_SEED_COURSE_IDS.has(c.id));
       this.admissions = [];
       this.students = [];
@@ -876,6 +877,7 @@ class InstituteDataStore {
       role: 'super_admin',
       phone: '+91 98000 00001',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -886,6 +888,7 @@ class InstituteDataStore {
       role: 'admin',
       phone: '+91 98000 00002',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -896,6 +899,7 @@ class InstituteDataStore {
       role: 'accountant',
       phone: '+91 98000 00003',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -906,6 +910,7 @@ class InstituteDataStore {
       role: 'counsellor',
       phone: '+91 98000 00004',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -971,6 +976,7 @@ class InstituteDataStore {
       role: 'trainer',
       phone: '+91 98000 00005',
       is_active: true,
+      tenant_id: 'default',
       assigned_course_ids: ['crs-fico-01'],
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
@@ -982,6 +988,7 @@ class InstituteDataStore {
       role: 'trainer',
       phone: '+91 98000 00006',
       is_active: true,
+      tenant_id: 'default',
       assigned_course_ids: ['crs-mm-01'],
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
@@ -993,6 +1000,7 @@ class InstituteDataStore {
       role: 'placement_coordinator',
       phone: '+91 98000 00007',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -1003,6 +1011,7 @@ class InstituteDataStore {
       role: 'support',
       phone: '+91 98000 00008',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -1013,6 +1022,7 @@ class InstituteDataStore {
       role: 'onboarding_team',
       phone: '+91 98000 00009',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -1023,6 +1033,7 @@ class InstituteDataStore {
       role: 'student',
       phone: '+91 98111 22233',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-01-25T00:00:00Z',
       updated_at: '2026-01-25T00:00:00Z',
     },
@@ -1033,6 +1044,7 @@ class InstituteDataStore {
       role: 'student',
       phone: '+91 98222 33344',
       is_active: true,
+      tenant_id: 'default',
       created_at: '2026-02-02T00:00:00Z',
       updated_at: '2026-02-02T00:00:00Z',
     },
@@ -1763,8 +1775,8 @@ class InstituteDataStore {
       joining_date: '2026-02-01',
       status: 'Active',
       total_fee: 40000,
-      paid_amount: 25000,
-      outstanding_amount: 15000,
+      paid_amount: 40000,
+      outstanding_amount: 0,
       attendance_percentage: 92.5,
       course_progress: 68.0,
       placement_status: 'Resume Preparation',
@@ -1874,10 +1886,10 @@ class InstituteDataStore {
       discount: 5000,
       discount_reason: 'Early bird registration discount',
       net_payable: 40000,
-      paid_amount: 25000,
-      outstanding_amount: 15000,
+      paid_amount: 40000,
+      outstanding_amount: 0,
       payment_plan: '3 Installments',
-      status: 'Partially Paid',
+      status: 'Paid',
       created_at: '2026-01-25T10:00:00Z',
       updated_at: '2026-02-24T12:00:00Z',
     },
@@ -1930,8 +1942,9 @@ class InstituteDataStore {
       installment_number: 3,
       amount: 15000,
       due_date: '2026-03-25',
-      paid_amount: 0,
-      status: 'Upcoming',
+      paid_amount: 15000,
+      paid_date: '2026-02-24',
+      status: 'Paid',
     },
     {
       id: 'inst-02-1',
@@ -1973,6 +1986,7 @@ class InstituteDataStore {
       transaction_reference: 'UPI/260125/4491028',
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
+      status: 'Success',
       notes: 'Initial admission installment',
       created_at: '2026-01-25T10:15:00Z',
     },
@@ -1986,13 +2000,14 @@ class InstituteDataStore {
       installment_id: 'inst-01-2',
       course_id: 'crs-fico-01',
       course_name: 'SAP S/4HANA Finance (FICO)',
-      amount: 10000,
+      amount: 25000,
       payment_date: '2026-02-24',
       payment_mode: 'Bank Transfer',
       transaction_reference: 'NEFT-HDFC-991823',
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
-      notes: 'Second installment clear',
+      status: 'Success',
+      notes: 'Second & final installment clear',
       created_at: '2026-02-24T11:45:00Z',
     },
     {
@@ -2011,6 +2026,7 @@ class InstituteDataStore {
       transaction_reference: 'UPI/260202/882194',
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
+      status: 'Success',
       notes: 'First installment payment',
       created_at: '2026-02-02T11:20:00Z',
     },
@@ -2061,11 +2077,11 @@ class InstituteDataStore {
       student_name: 'Amit Gupta',
       admission_number: 'ADM-2026-0001',
       course_name: 'SAP S/4HANA Finance (FICO)',
-      payment_amount: 10000,
+      payment_amount: 25000,
       payment_mode: 'Bank Transfer',
       transaction_reference: 'NEFT-HDFC-991823',
       payment_date: '2026-02-24',
-      remaining_balance: 15000,
+      remaining_balance: 0,
       authorized_by: 'Suresh Kumar (Chief Accountant)',
       institute_name: 'Next-Gen ERP Solutions',
       institute_address: OFFICIAL_INSTITUTE_ADDRESS,

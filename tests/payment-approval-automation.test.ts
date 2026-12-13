@@ -57,7 +57,8 @@ describe('Automated payment approval', () => {
     expect(fee.paid_amount).toBe(0);
     expect(store.receipts).toHaveLength(0);
     expect(store.onboardingCases).toHaveLength(1);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(false);
+    expect(Object.keys(store.onboardingCases[0].checklist)).toHaveLength(7);
+    expect(store.onboardingCases[0].checklist.lms_account_activation.completed).toBe(false);
     expect(store.onboardingCases[0].lms_account_created).toBe(false);
     expect(store.users.find((u) => u.id === store.students[0].user_id)?.is_active).toBe(false);
     expect(store.notifications.some((n) => n.user_id === accountant.id)).toBe(true);
@@ -164,7 +165,8 @@ describe('Automated payment approval', () => {
     store.admissions[0].status = 'Confirmed';
     forwardApprovedPaymentToOnboarding(payment, accountant);
     const c = store.onboardingCases[0];
-    await expect(provisionStudentLmsAccount(c.id, onboarding)).rejects.toThrow(/checks/);
+    c.documents = [{ id: 'doc-unverified', name: 'ID Proof', doc_type: 'id_proof', file_url: 'https://example.test/id.png', uploaded_at: new Date().toISOString(), status: 'pending' }];
+    await expect(provisionStudentLmsAccount(c.id, onboarding)).rejects.toThrow(/verified/i);
     expect(store.users.find((u) => u.id === store.students[0].user_id)?.is_active).toBe(false);
   });
 
@@ -176,7 +178,8 @@ describe('Automated payment approval', () => {
     expect(store.studentFees[0].paid_amount).toBe(0);
     expect(store.receipts).toHaveLength(0);
     expect(store.onboardingCases).toHaveLength(1);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(false);
+    expect(store.onboardingCases[0].lms_account_created).toBe(false);
+    expect(store.onboardingCases[0].checklist.lms_account_activation.completed).toBe(false);
     expect(store.auditLogs.some((a) => a.action === 'PAYMENT_APPROVED')).toBe(false);
   });
 

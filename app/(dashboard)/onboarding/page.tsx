@@ -205,7 +205,7 @@ export default function OnboardingPage() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [currentUserProfile, search, statusFilter, courseFilter, staffFilter, isAdmin]);
+  }, [search, statusFilter, courseFilter, staffFilter, isAdmin]);
 
   const handleBackfillAdmissions = async () => {
     if (!isAdmin) return;
@@ -224,7 +224,15 @@ export default function OnboardingPage() {
   };
 
   React.useEffect(() => {
-    void loadData();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) {
+        void loadData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadData]);
 
   useDataSync({

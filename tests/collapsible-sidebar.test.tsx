@@ -83,25 +83,33 @@ describe('Collapsible Sidebar', () => {
       expect(html).not.toContain('aria-label="Expand sidebar"');
     });
 
-    it('renders the desktop reopen button when sidebarCollapsed is true and onToggleSidebar is provided', () => {
-      const onToggle = vi.fn();
+    it('renders mobile header elements (navigation toggle, brand, notifications, sign out) and moves expand toggle to DashboardLayout', () => {
       const html = renderToString(
         <Header
           currentRole="admin"
           currentUserName="Operations Admin"
-          onToggleSidebar={onToggle}
           sidebarCollapsed={true}
+          onToggleSidebar={vi.fn()}
           onOpenNavigation={vi.fn()}
         />
       );
 
-      expect(html).toContain('aria-label="Expand sidebar"');
-      expect(html).toContain('title="Expand sidebar"');
-      expect(html).toContain('hidden lg:flex');
+      expect(html).toContain('NEXT-GEN ERP');
+      expect(html).toContain('aria-label="Open navigation"');
+      expect(html).toContain('Notifications');
+      expect(html).toContain('Sign Out');
+
+      const layoutSrc = require('node:fs').readFileSync(
+        require('node:path').join(process.cwd(), 'app/(dashboard)/layout.tsx'),
+        'utf8'
+      );
+      expect(layoutSrc).toContain('aria-label="Expand sidebar"');
+      expect(layoutSrc).toContain('title="Expand sidebar"');
+      expect(layoutSrc).toContain('hidden lg:flex');
     });
 
-    it('preserves top header elements (search bar, verify certificate, portal, notifications)', () => {
-      const html = renderToString(
+    it('renders notification bell and sign out inside both mobile header and sidebar footer', () => {
+      const headerHtml = renderToString(
         <Header
           currentRole="admin"
           currentUserName="Operations Admin"
@@ -109,10 +117,17 @@ describe('Collapsible Sidebar', () => {
           onToggleSidebar={vi.fn()}
         />
       );
+      const sidebarHtml = renderToString(
+        <Sidebar
+          currentRole="admin"
+          currentUserName="Operations Admin"
+        />
+      );
 
-      expect(html).toContain('Search students, admissions, leads, receipts, batches...');
-      expect(html).toContain('Notifications');
-      expect(html).toContain('Sign Out');
+      expect(headerHtml).toContain('Notifications');
+      expect(headerHtml).toContain('Sign Out');
+      expect(sidebarHtml).toContain('Notifications');
+      expect(sidebarHtml).toContain('Sign Out');
     });
   });
 

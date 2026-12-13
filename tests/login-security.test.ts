@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST as loginPostHandler } from '@/app/api/auth/login/route';
 import { POST as logoutPostHandler, GET as logoutGetHandler } from '@/app/api/auth/logout/route';
@@ -268,6 +268,35 @@ describe('Login Security & Credential Protection Tests', () => {
       const data = await res.json();
       expect(data.success).toBe(false);
       expect(data.error).toBe('Invalid credentials. Please check your email and password and try again.');
+    });
+
+    it('returns structured JSON 500 error instead of empty body when AUTH_COOKIE_SECRET is missing', async () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      vi.stubEnv('AUTH_COOKIE_SECRET', '');
+      try {
+        const req = new NextRequest('http://localhost:3000/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            host: 'localhost:3000',
+            origin: 'http://localhost:3000',
+          },
+          body: JSON.stringify({
+            email: 'admin@next-generpsolutions.com',
+            password: 'AdminPass#2026',
+          }),
+        });
+
+        const res = await loginPostHandler(req);
+        expect(res.status).toBe(500);
+
+        const data = await res.json();
+        expect(data.success).toBe(false);
+        expect(data.error).toContain('AUTH_COOKIE_SECRET');
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 

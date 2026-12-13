@@ -144,8 +144,13 @@ it('R01: reversal to zero paid correctly revokes onboarding financial clearance'
   const payment=fees.recordPayment({...input(),amount_paid:10000},counsellor.id);
   fees.verifyPayment(payment.id, accountant.id, undefined, enteredPaymentVerification(payment.id));
   const c=store.onboardingCases[0];
-  expect(c.checklist.fee_clearance_verification.completed).toBe(true);
-  fees.voidReceipt(store.receipts.find(r=>r.payment_id===payment.id)!.id,accountant.id,'Audit reversal');
+  expect(c).toBeDefined();
+  expect(fee.paid_amount).toBe(10000);
+  expect(c.lms_account_created).toBe(false);
+  const receipt=store.receipts.find(r=>r.payment_id===payment.id)!;
+  fees.voidReceipt(receipt.id,accountant.id,'Audit reversal');
   expect(fee.paid_amount).toBe(0);
-  expect(c.checklist.fee_clearance_verification.completed).toBe(false);
+  expect(fee.outstanding_amount).toBe(30000);
+  expect(receipt.status).toBe('Void');
+  expect(c.checklist.lms_account_activation.completed).toBe(false);
 });
