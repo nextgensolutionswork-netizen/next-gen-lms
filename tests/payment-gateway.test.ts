@@ -234,9 +234,10 @@ describe('10. Razorpay / Cashfree Gateway & Webhook Reconciliation Tests', () =>
         },
       };
 
+      const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || 'rzp_webhook_secret_2026';
       const rawBody = JSON.stringify(payload);
       const signature = crypto
-        .createHmac('sha256', 'rzp_webhook_secret_2026')
+        .createHmac('sha256', webhookSecret)
         .update(rawBody)
         .digest('hex');
 

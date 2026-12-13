@@ -506,9 +506,14 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
         },
       };
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (process.env.GOOGLE_MEET_WEBHOOK_TOKEN) {
+        headers['x-goog-channel-token'] = process.env.GOOGLE_MEET_WEBHOOK_TOKEN;
+      }
+
       const req = new NextRequest('http://localhost:3000/api/webhooks/google-meet', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
 
