@@ -386,30 +386,6 @@ export function ConsultantStudentPlanCard({
                 ))}
               </select>
               <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={() => {
-                  const generated = buildGeneratedSchedulePreservingActuals(
-                    selectedPlanDays,
-                    profile.planned_start_date,
-                    profile.topic_schedule || []
-                  );
-                  setProfile({
-                    ...profile,
-                    course_duration: generated.course_duration,
-                    planned_start_date: generated.planned_start_date,
-                    planned_end_date: generated.planned_end_date,
-                    topic_schedule: generated.topic_schedule,
-                  });
-                }}
-                className="text-xs"
-                title="Reload latest course plan template"
-              >
-                Load Default Plan
-              </Button>
-              <Button
                 type="submit"
                 size="sm"
                 disabled={saving}
@@ -587,30 +563,6 @@ export function ConsultantStudentPlanCard({
 
           {canEdit && (
             <div className="flex justify-end pt-2 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={() => {
-                  const generated = buildGeneratedSchedulePreservingActuals(
-                    selectedPlanDays,
-                    profile.planned_start_date,
-                    profile.topic_schedule || []
-                  );
-                  setProfile({
-                    ...profile,
-                    course_duration: generated.course_duration,
-                    planned_start_date: generated.planned_start_date,
-                    planned_end_date: generated.planned_end_date,
-                    topic_schedule: generated.topic_schedule,
-                  });
-                }}
-                className="text-xs"
-                title="Reload latest course plan template"
-              >
-                Load Default Plan
-              </Button>
               <Button
                 type="submit"
                 size="sm"
