@@ -699,9 +699,20 @@ export function StudentDashboardHub({
                     ))}
                   </select>
                 ) : (
-                  <span className="font-semibold text-slate-900 mt-0.5 block">
-                    {profile.consultant_student_status || student.status || 'Active'}
-                  </span>
+                  (() => {
+                    const effectiveStatus = profile.consultant_student_status || student.status || 'Active';
+                    const badgeVariant =
+                      effectiveStatus === 'Active' || effectiveStatus === 'Placed' || effectiveStatus === 'Completed'
+                        ? 'success'
+                        : effectiveStatus === 'Inactive' || effectiveStatus === 'Removed'
+                        ? 'danger'
+                        : 'secondary';
+                    return (
+                      <div className="mt-1">
+                        <Badge variant={badgeVariant}>{effectiveStatus}</Badge>
+                      </div>
+                    );
+                  })()
                 )}
               </div>
               {canEditConsultantFields && (
