@@ -42,6 +42,8 @@ export interface ExternalSapServerRecord {
   our_upi_details?: string | null;
   verification_status: 'Pending Verification' | 'Verified' | 'Rejected';
   status: 'Pending Finance Approval' | 'Active' | 'Rejected';
+  is_renewal?: boolean;
+  renewed_from_id?: string | null;
   receipt_number?: string | null;
   verified_by?: string | null;
   verified_by_name?: string | null;
@@ -166,8 +168,28 @@ export async function createExternalSapServer(
   const validTo = addCalendarMonthsYmd(input.activation_date, input.validity_months);
   const netPayable = Math.max(0, Number(input.course_fee || 0) - Number(input.discount || 0) + Number(input.charges || 0));
 
+  let isRenewal = Boolean(input.is_renewal);
+  let renewedFromId = input.renewed_from_id || null;
+  if (!isRenewal) {
+    const incomingDigits = String(input.phone || '').replace(/\D/g, '').slice(-10);
+    if (incomingDigits.length >= 10) {
+      const existingList = await listExternalSapServers(activeTenant);
+      const matched = existingList.find(
+        (r) => String(r.phone || '').replace(/\D/g, '').slice(-10) === incomingDigits && r.status !== 'Rejected'
+      ) || existingList.find(
+        (r) => String(r.phone || '').replace(/\D/g, '').slice(-10) === incomingDigits
+      );
+      if (matched) {
+        isRenewal = true;
+        renewedFromId = matched.id;
+      }
+    }
+  }
+
   const record: ExternalSapServerRecord = {
     ...input,
+    is_renewal: isRenewal,
+    renewed_from_id: renewedFromId,
     id,
     payment_id: `ext-pay-${id}`,
     tenant_id: activeTenant,
@@ -193,7 +215,7 @@ export function toApprovalPaymentRecord(rec: ExternalSapServerRecord): StudentPa
     id: rec.payment_id,
     tenant_id: rec.tenant_id,
     student_id: rec.id,
-    student_name: `${rec.student_name} (External Server)`,
+    student_name: `${rec.student_name} (${rec.is_renewal ? 'External Server Renewal' : 'External Server'})`,
     student_phone: `${rec.country_code || '+91'} ${rec.phone}`.trim(),
     admission_number: rec.provisioning_reference,
     counsellor_id: rec.recorded_by,

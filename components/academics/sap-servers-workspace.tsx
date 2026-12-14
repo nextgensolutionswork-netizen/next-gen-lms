@@ -90,6 +90,7 @@ export function SapServersWorkspace({
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Pending Allocation' | 'Active' | 'Expired' | 'Revoked'>('All');
+  const [allocationTypeTab, setAllocationTypeTab] = React.useState<'SAP_ECC' | 'SAP_S4HANA'>('SAP_ECC');
   const [showExternalTab, setShowExternalTab] = React.useState(false);
   const [isExternalModalOpen, setIsExternalModalOpen] = React.useState(false);
   const [now, setNow] = React.useState<Date>(() => new Date());
@@ -119,6 +120,9 @@ export function SapServersWorkspace({
   const [activateServerType, setActivateServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
   const [activateSystemId, setActivateSystemId] = React.useState('');
   const [activateClient, setActivateClient] = React.useState('100');
+  const [activateServerHost, setActivateServerHost] = React.useState('183.82.125.202');
+  const [activateInstanceNumber, setActivateInstanceNumber] = React.useState('');
+  const [activateSid, setActivateSid] = React.useState('');
   const [activateUserId, setActivateUserId] = React.useState('');
   const [activatePassword, setActivatePassword] = React.useState('');
   const [activateShowPwd, setActivateShowPwd] = React.useState(false);
@@ -215,8 +219,8 @@ export function SapServersWorkspace({
             const list = Array.isArray(stuData.students)
               ? stuData.students
               : Array.isArray(stuData.data)
-              ? stuData.data
-              : [];
+                ? stuData.data
+                : [];
             setEligibleStudents(list);
             if (list.length > 0) {
               setSelectedStudentId((prev) => prev || list[0].id);
@@ -416,12 +420,28 @@ export function SapServersWorkspace({
     }
   };
 
+  const getActivateSystemsForAllocation = React.useCallback(
+    (alloc: SapServerAllocation | null, serverType: SapServerTypeCode) => {
+      const matchingActive = getActiveSystemsByServerType(systems, serverType);
+      if (!alloc) return matchingActive;
+      const courseName =
+        alloc.course_name || eligibleStudents.find((s) => s.id === alloc.student_id)?.course_name;
+      const courseMod = detectSapModuleFromSystemName(courseName);
+      if (!courseMod) return matchingActive;
+      const byCourse = matchingActive.filter(
+        (s) => (s.sap_module || detectSapModuleFromSystemName(s.system_name)) === courseMod
+      );
+      return byCourse.length > 0 ? byCourse : matchingActive;
+    },
+    [systems, eligibleStudents]
+  );
+
   const openAllocateActivateModal = (alloc: SapServerAllocation) => {
     const initialType: SapServerTypeCode =
       (alloc.server_type as SapServerTypeCode) ||
       inferSapServerType({ id: alloc.system_id, system_name: alloc.system_name, sid: alloc.sid }) ||
       'SAP_ECC';
-    const matchingActive = getActiveSystemsByServerType(systems, initialType);
+    const matchingActive = getActivateSystemsForAllocation(alloc, initialType);
     const matchedSys =
       matchingActive.find((s) => s.id === alloc.system_id) || matchingActive[0] || systems.find((s) => s.id === alloc.system_id);
 
@@ -429,12 +449,15 @@ export function SapServersWorkspace({
     setActivateServerType(initialType);
     setActivateSystemId(matchedSys?.id || '');
     setActivateClient(alloc.client_number || matchedSys?.default_client || (initialType === 'SAP_ECC' ? '100' : '800'));
+    setActivateServerHost('183.82.125.202');
+    setActivateInstanceNumber(matchedSys?.instance_number || alloc.instance_number || '');
+    setActivateSid(initialType === 'SAP_ECC' ? 'NSP' : (matchedSys?.sid || alloc.sid || ''));
     setActivateUserId(
       alloc.sap_user_id && alloc.sap_user_id !== 'PENDING'
         ? alloc.sap_user_id
-        : generateUniqueSapUserId(alloc.student_name, matchedSys?.sid || alloc.sid, allocations)
+        : ''
     );
-    setActivatePassword(generateSecureSapPassword());
+    setActivatePassword('sap123');
     setActivateShowPwd(false);
     setActivateDate(getTodayInInstituteTimezone());
     setActivateProvRef('');
@@ -455,10 +478,6 @@ export function SapServersWorkspace({
       setActivateError('SAP Password must be at least 6 characters.');
       return;
     }
-    if (!activateProvRef.trim() || activateProvRef.trim().length < 3) {
-      setActivateError('Provisioning reference is required (minimum 3 characters).');
-      return;
-    }
     if (!activateConfirmed) {
       setActivateError('Please confirm that the SAP account has been created on the target SAP system.');
       return;
@@ -474,12 +493,15 @@ export function SapServersWorkspace({
           action: 'confirm_provisioning',
           allocationId: activateAlloc.id,
           sap_provisioned_confirmed: true,
-          provisioning_reference: activateProvRef.trim(),
+          provisioning_reference: '',
           activation_date: activateDate,
           sap_user_id: activateUserId.trim(),
           sap_password: activatePassword.trim(),
           system_id: activateSystemId || undefined,
           client_number: activateClient.trim() || undefined,
+          server_host: activateServerHost.trim() || undefined,
+          instance_number: activateInstanceNumber.trim() || undefined,
+          sid: activateSid.trim() || undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -728,27 +750,54 @@ export function SapServersWorkspace({
     return allocations.filter((a) => canActorAccessSapAllocation(actor, a, currentStudent));
   }, [allocations, user, role, currentStudent]);
 
+  const resolveAllocationServerType = React.useCallback(
+    (alloc: SapServerAllocation): SapServerTypeCode => {
+      const sys = systems.find((s) => s.id === alloc.system_id);
+      const inferred = inferSapServerType(
+        sys || { id: alloc.system_id, system_name: alloc.system_name, sid: alloc.sid }
+      );
+      return inferred === 'SAP_ECC' ? 'SAP_ECC' : 'SAP_S4HANA';
+    },
+    [systems]
+  );
+
+  const eccAllocations = React.useMemo(
+    () => scopedAllocations.filter((a) => resolveAllocationServerType(a) === 'SAP_ECC'),
+    [scopedAllocations, resolveAllocationServerType]
+  );
+
+  const s4Allocations = React.useMemo(
+    () => scopedAllocations.filter((a) => resolveAllocationServerType(a) === 'SAP_S4HANA'),
+    [scopedAllocations, resolveAllocationServerType]
+  );
+
+  const tabScopedAllocations = allocationTypeTab === 'SAP_ECC' ? eccAllocations : s4Allocations;
+
   // Unified status counts using authoritative effective-status calculation
   const statusCounts = React.useMemo(() => {
-    return getSapAllocationStatusCounts(scopedAllocations, { referenceDate: now });
-  }, [scopedAllocations, now]);
+    return getSapAllocationStatusCounts(tabScopedAllocations, { referenceDate: now });
+  }, [tabScopedAllocations, now]);
 
   const filteredAllocations = React.useMemo(() => {
-    return scopedAllocations.filter((alloc) => {
+    return tabScopedAllocations.filter((alloc) => {
       if (!isAllocationMatchingFilter(alloc, statusFilter, { referenceDate: now })) return false;
       if (search.trim()) {
-        const q = search.toLowerCase();
+        const q = search.toLowerCase().trim();
+        const student = eligibleStudents.find((s) => s.id === alloc.student_id);
         return (
           alloc.student_name.toLowerCase().includes(q) ||
+          alloc.student_name.toLowerCase().replace(/\s+/g, '').includes(q.replace(/\s+/g, '')) ||
           alloc.sap_user_id.toLowerCase().includes(q) ||
           alloc.admission_number.toLowerCase().includes(q) ||
           alloc.system_name.toLowerCase().includes(q) ||
-          alloc.sid.toLowerCase().includes(q)
+          alloc.sid.toLowerCase().includes(q) ||
+          Boolean(student?.email && student.email.toLowerCase().includes(q)) ||
+          Boolean(student?.phone && student.phone.toLowerCase().includes(q))
         );
       }
       return true;
     });
-  }, [scopedAllocations, statusFilter, search, now]);
+  }, [tabScopedAllocations, statusFilter, search, now, eligibleStudents]);
 
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstSapFilterRun = React.useRef(true);
@@ -758,7 +807,7 @@ export function SapServersWorkspace({
       return;
     }
     resetPage();
-  }, [statusFilter, search, resetPage]);
+  }, [allocationTypeTab, statusFilter, search, resetPage]);
   const pagedAllocations = React.useMemo(
     () => paginateItems(filteredAllocations, page, pageSize),
     [filteredAllocations, page, pageSize]
@@ -777,8 +826,8 @@ export function SapServersWorkspace({
               {isStudent
                 ? 'My SAP Server Sandbox'
                 : activeSection === 'systems'
-                ? 'SAP Lab Servers'
-                : 'SAP Trainee Allocations'}
+                  ? 'SAP Lab Servers'
+                  : 'SAP Trainee Allocations'}
             </h1>
           </div>
         </div>
@@ -839,33 +888,30 @@ export function SapServersWorkspace({
           <Link
             href="/academics/sap-servers"
             onClick={() => setShowExternalTab(false)}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              activeSection === 'systems' && !showExternalTab
-                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${activeSection === 'systems' && !showExternalTab
+              ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
           >
             SAP Lab Servers ({systems.length})
           </Link>
           <Link
             href="/academics/sap-allocations"
             onClick={() => setShowExternalTab(false)}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              activeSection === 'allocations' && !showExternalTab
-                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${activeSection === 'allocations' && !showExternalTab
+              ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
           >
             Trainee Allocations ({allocations.length})
           </Link>
           <button
             type="button"
             onClick={() => setShowExternalTab(true)}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-              showExternalTab
-                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${showExternalTab
+              ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
           >
             External / Standalone Servers ({externalRecords.length})
           </button>
@@ -874,11 +920,10 @@ export function SapServersWorkspace({
 
       {statusMessage && (
         <div
-          className={`p-3 rounded-lg text-xs font-semibold flex items-center justify-between ${
-            statusMessage.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
+          className={`p-3 rounded-lg text-xs font-semibold flex items-center justify-between ${statusMessage.type === 'success'
+            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+            : 'bg-rose-50 text-rose-800 border border-rose-200'
+            }`}
         >
           <div className="flex items-center space-x-2">
             {statusMessage.type === 'success' ? (
@@ -968,422 +1013,442 @@ export function SapServersWorkspace({
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {systems.map((sys) => {
-            const metrics = getSystemCapacityMetrics(allocations, sys.id, (sys as any).capacity || 50, { referenceDate: now });
-            return (
-              <Card key={sys.id} className="hover:border-[#0A6ED1] transition-all flex flex-col justify-between">
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
-                          {getSapServerTypeLabel(inferSapServerType(sys)) || 'SAP'}
-                        </span>
-                        {(sys.sap_module || detectSapModuleFromSystemName(sys.system_name)) && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
-                            {sys.sap_module || detectSapModuleFromSystemName(sys.system_name)}
-                          </span>
-                        )}
-                        <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
-                          SID: {sys.sid} ({sys.instance_number}) · Clt {sys.default_client}
-                        </span>
-                      </div>
-                      <h3 className="font-bold text-slate-900 text-sm mt-1.5">{sys.system_name}</h3>
-                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        {sys.server_host || (sys as any).ip_or_host}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1">
-                      <Badge
-                        variant={
-                          sys.is_active === false
-                            ? 'outline'
-                            : sys.status === 'Online'
-                            ? 'success'
-                            : sys.status === 'Maintenance'
-                            ? 'warning'
-                            : 'destructive'
-                        }
-                      >
-                        {sys.is_active === false ? 'Inactive' : sys.status}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex justify-between text-xs text-slate-600">
-                      <span>Active Entitlements:</span>
-                      <span className="font-semibold text-slate-900">
-                        {metrics.activeCount} / {metrics.maxCapacity} trainees ({metrics.usagePercent}%)
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>Provisioned Accounts:</span>
-                      <span className="font-medium text-slate-700">
-                        {metrics.provisionedCount} provisioned {metrics.expiredCount > 0 ? `(${metrics.expiredCount} expired)` : ''}
-                      </span>
-                    </div>
-                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full transition-all ${
-                          metrics.usagePercent > 90 ? 'bg-rose-500' : metrics.usagePercent > 75 ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${Math.min(100, metrics.usagePercent)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end space-x-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleTestConnection(sys)}
-                      disabled={testingSysId === sys.id}
-                      className="text-[11px] h-6 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                      title="Ping RFC / CPIC Server Port"
-                    >
-                      {testingSysId === sys.id ? (
-                        <RefreshCw className="h-3 w-3 mr-1 animate-spin text-emerald-600" />
-                      ) : (
-                        <Wifi className="h-3 w-3 mr-1 text-emerald-600" />
-                      )}
-                      <span>{testingSysId === sys.id ? 'Pinging...' : 'Ping'}</span>
-                    </Button>
-                    {canManage && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openEditServerModal(sys)}
-                          className="text-[11px] h-6 px-2 text-slate-600 hover:text-slate-900"
-                          title="Edit SAP Server Endpoint"
-                        >
-                          <Edit3 className="h-3 w-3 mr-1" />
-                          <span>Edit</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleToggleServerActive(sys)}
-                          className={`text-[11px] h-6 px-2 ${
-                            sys.is_active === false
-                              ? 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-                              : 'text-amber-700 border-amber-200 hover:bg-amber-50'
-                          }`}
-                          title={
-                            sys.is_active === false
-                              ? 'Activate for new allocations'
-                              : 'Deactivate for new allocations (preserves existing allocations)'
-                          }
-                        >
-                          <span>{sys.is_active === false ? 'Activate' : 'Deactivate'}</span>
-                        </Button>
-                        {sys.is_active !== false && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDeleteServer(sys)}
-                            className="text-[11px] h-6 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                            title="Delete SAP Server Endpoint (only if no allocations exist)"
+              {systems.map((sys) => {
+                const metrics = getSystemCapacityMetrics(allocations, sys.id, (sys as any).capacity || 50, { referenceDate: now });
+                return (
+                  <Card key={sys.id} className="hover:border-[#0A6ED1] transition-all flex flex-col justify-between">
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
+                              {getSapServerTypeLabel(inferSapServerType(sys)) || 'SAP'}
+                            </span>
+                            {(sys.sap_module || detectSapModuleFromSystemName(sys.system_name)) && (
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
+                                {sys.sap_module || detectSapModuleFromSystemName(sys.system_name)}
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                              SID: {sys.sid} ({sys.instance_number}) · Clt {sys.default_client}
+                            </span>
+                          </div>
+                          <h3 className="font-bold text-slate-900 text-sm mt-1.5">{sys.system_name}</h3>
+                          <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                            {sys.server_host || (sys as any).ip_or_host}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge
+                            variant={
+                              sys.is_active === false
+                                ? 'outline'
+                                : sys.status === 'Online'
+                                  ? 'success'
+                                  : sys.status === 'Maintenance'
+                                    ? 'warning'
+                                    : 'destructive'
+                            }
                           >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
+                            {sys.is_active === false ? 'Inactive' : sys.status}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex justify-between text-xs text-slate-600">
+                          <span>Active Entitlements:</span>
+                          <span className="font-semibold text-slate-900">
+                            {metrics.activeCount} / {metrics.maxCapacity} trainees ({metrics.usagePercent}%)
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-[11px] text-slate-500">
+                          <span>Provisioned Accounts:</span>
+                          <span className="font-medium text-slate-700">
+                            {metrics.provisionedCount} provisioned {metrics.expiredCount > 0 ? `(${metrics.expiredCount} expired)` : ''}
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${metrics.usagePercent > 90 ? 'bg-rose-500' : metrics.usagePercent > 75 ? 'bg-amber-500' : 'bg-emerald-500'
+                              }`}
+                            style={{ width: `${Math.min(100, metrics.usagePercent)}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-end space-x-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleTestConnection(sys)}
+                          disabled={testingSysId === sys.id}
+                          className="text-[11px] h-6 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                          title="Ping RFC / CPIC Server Port"
+                        >
+                          {testingSysId === sys.id ? (
+                            <RefreshCw className="h-3 w-3 mr-1 animate-spin text-emerald-600" />
+                          ) : (
+                            <Wifi className="h-3 w-3 mr-1 text-emerald-600" />
+                          )}
+                          <span>{testingSysId === sys.id ? 'Pinging...' : 'Ping'}</span>
+                        </Button>
+                        {canManage && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openEditServerModal(sys)}
+                              className="text-[11px] h-6 px-2 text-slate-600 hover:text-slate-900"
+                              title="Edit SAP Server Endpoint"
+                            >
+                              <Edit3 className="h-3 w-3 mr-1" />
+                              <span>Edit</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleToggleServerActive(sys)}
+                              className={`text-[11px] h-6 px-2 ${sys.is_active === false
+                                ? 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                                : 'text-amber-700 border-amber-200 hover:bg-amber-50'
+                                }`}
+                              title={
+                                sys.is_active === false
+                                  ? 'Activate for new allocations'
+                                  : 'Deactivate for new allocations (preserves existing allocations)'
+                              }
+                            >
+                              <span>{sys.is_active === false ? 'Activate' : 'Deactivate'}</span>
+                            </Button>
+                            {sys.is_active !== false && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDeleteServer(sys)}
+                                className="text-[11px] h-6 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                                title="Delete SAP Server Endpoint (only if no allocations exist)"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
-    </>
-  )}
 
       {/* Filters and Search Bar & Trainee Allocations Table */}
       {!showExternalTab && activeSection === 'allocations' && (
         <>
-          <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by student, admission #, user ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
-            />
-          </div>
-
-          <div className="flex items-center space-x-1.5 w-full sm:w-auto overflow-x-auto">
-            {(
-              [
-                { id: 'All', label: `All (${statusCounts.all})` },
-                { id: 'Pending Allocation', label: `Pending (${statusCounts.pendingAllocation})` },
-                { id: 'Active', label: `Active (${statusCounts.active})` },
-                { id: 'Expired', label: `Expired (${statusCounts.expired})` },
-                { id: 'Revoked', label: `Revoked (${statusCounts.revoked})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  statusFilter === tab.id
-                    ? 'bg-[#0A6ED1] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setAllocationTypeTab('SAP_ECC')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${allocationTypeTab === 'SAP_ECC'
+                ? 'bg-[#0A6ED1] text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            >
+              SAP ECC ({eccAllocations.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAllocationTypeTab('SAP_S4HANA')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${allocationTypeTab === 'SAP_S4HANA'
+                ? 'bg-[#0A6ED1] text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+            >
+              SAP S/4HANA ({s4Allocations.length})
+            </button>
           </div>
-        </div>
-      </Card>
 
-      {/* Student Enrollment Profile Notice */}
-      {isStudent && !currentStudent && (
-        <Card className="p-8 text-center border-dashed border-amber-200 bg-amber-50/50">
-          <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto mb-2" />
-          <h3 className="font-semibold text-slate-800 text-sm">Student Enrollment Profile Not Linked</h3>
-          <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
-            No enrolled student record is linked to your account ({user?.email}). Please contact your institute administrator.
-          </p>
-        </Card>
-      )}
+          <Card className="p-4">
+            <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+              <div className="relative w-full sm:w-80">
+                <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search by student, admission #, user ID..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+                />
+              </div>
 
-      {/* Trainee SAP Allocations Table */}
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-500">
-              Loading authoritative SAP server allocations...
+              <div className="flex items-center space-x-1.5 w-full sm:w-auto overflow-x-auto">
+                {(
+                  [
+                    { id: 'All', label: `All (${statusCounts.all})` },
+                    { id: 'Pending Allocation', label: `Pending (${statusCounts.pendingAllocation})` },
+                    { id: 'Active', label: `Active (${statusCounts.active})` },
+                    { id: 'Expired', label: `Expired (${statusCounts.expired})` },
+                    { id: 'Revoked', label: `Revoked (${statusCounts.revoked})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${statusFilter === tab.id
+                      ? 'bg-[#0A6ED1] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : loadError ? (
-            <div className="p-12 text-center">
-              <AlertTriangle className="h-10 w-10 text-rose-500 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-rose-700">{loadError}</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshData()}>
-                Retry
-              </Button>
-            </div>
-          ) : filteredAllocations.length === 0 ? (
-            <div className="p-12 text-center">
-              <Server className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-xs text-slate-500 italic">
-                {isStudent
-                  ? 'No active SAP sandbox credentials allocated yet. Contact your administrator.'
-                  : 'No SAP allocations found matching your search criteria.'}
+          </Card>
+
+          {/* Student Enrollment Profile Notice */}
+          {isStudent && !currentStudent && (
+            <Card className="p-8 text-center border-dashed border-amber-200 bg-amber-50/50">
+              <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto mb-2" />
+              <h3 className="font-semibold text-slate-800 text-sm">Student Enrollment Profile Not Linked</h3>
+              <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
+                No enrolled student record is linked to your account ({user?.email}). Please contact your institute administrator.
               </p>
-            </div>
-          ) : (
-            <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
-                  <tr>
-                    <th className="px-4 py-3">Trainee / Admission</th>
-                    <th className="px-4 py-3">SAP System (SID)</th>
-                    <th className="px-4 py-3">Client</th>
-                    <th className="px-4 py-3">SAP User ID</th>
-                    <th className="px-4 py-3">Password</th>
-                    <th className="px-4 py-3">Validity Window</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {pagedAllocations.items.map((alloc) => {
-                    const isAllowedToView = canRevealPassword(alloc);
-                    const isRevealed = isAllowedToView && Boolean(revealedPasswords[alloc.id]);
-                    const effectiveStatus = getEffectiveSapAllocationStatus(alloc, { referenceDate: now });
-                    const isExpired = effectiveStatus === 'Expired';
-
-                    return (
-                      <tr key={alloc.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3">
-                          <p className="font-bold text-slate-800">{alloc.student_name}</p>
-                          <p className="text-[10px] text-slate-400">{alloc.admission_number}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-slate-800">{alloc.sid} ({alloc.instance_number})</p>
-                          <p className="text-[10px] text-slate-500">{alloc.course_name}</p>
-                        </td>
-                        <td className="px-4 py-3 font-mono font-bold text-slate-700">{alloc.client_number}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center space-x-1 font-mono font-bold text-[#0A6ED1]">
-                            <span>{alloc.sap_user_id}</span>
-                            <button
-                              onClick={() => handleCopy(alloc.sap_user_id, `usr-${alloc.id}`, alloc, false)}
-                              className="text-slate-400 hover:text-slate-600 p-0.5"
-                              title="Copy User ID"
-                            >
-                              {copiedKey === `usr-${alloc.id}` ? (
-                                <Check className="h-3 w-3 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center space-x-1 font-mono text-slate-600">
-                            <span>{isRevealed ? revealedPasswords[alloc.id] : '••••••••'}</span>
-                            {isAllowedToView ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => togglePasswordVisibility(alloc.id)}
-                                  className="text-slate-400 hover:text-slate-600 p-0.5 ml-1"
-                                  title={isRevealed ? 'Hide Password' : 'Click to Reveal Password'}
-                                >
-                                  {isRevealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopy(alloc.sap_password, `pwd-${alloc.id}`, alloc, true)}
-                                  className="text-slate-400 hover:text-slate-600 p-0.5"
-                                  title="Copy Password"
-                                >
-                                  {copiedKey === `pwd-${alloc.id}` ? (
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                </button>
-                              </>
-                            ) : (
-                              <span className="text-[10px] text-slate-400 italic ml-1 select-none">(Masked)</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {alloc.status === 'Pending Allocation' || !alloc.valid_from || !alloc.valid_to ? (
-                            <span className="text-[11px] text-slate-400 italic">Not Activated</span>
-                          ) : (
-                            <p className="text-[11px]">
-                              {formatDate(alloc.valid_from)} &rarr;{' '}
-                              <strong className={isExpired ? 'text-rose-600' : 'text-slate-800'}>
-                                {formatDate(alloc.valid_to)}
-                              </strong>
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            variant={
-                              isEffectiveActiveSapStatus(effectiveStatus)
-                                ? 'success'
-                                : effectiveStatus === 'Pending Allocation' || effectiveStatus === 'Expired'
-                                ? 'warning'
-                                : effectiveStatus === 'Future'
-                                ? 'outline'
-                                : 'destructive'
-                            }
-                          >
-                            {alloc.status === 'Active – Complimentary' || alloc.status === 'Active – Paid'
-                              ? alloc.status
-                              : effectiveStatus}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end space-x-1.5">
-                            {alloc.status === 'Pending Allocation' ? (
-                              canAllocateAndActivate && (
-                                <Button
-                                  type="button"
-                                  variant="sap"
-                                  size="sm"
-                                  onClick={() => openAllocateActivateModal(alloc)}
-                                  className="text-[11px] h-7 px-2.5 whitespace-nowrap"
-                                >
-                                  <CheckCircle2 className="h-3 w-3 mr-1" />
-                                  <span>Allocate &amp; Activate</span>
-                                </Button>
-                              )
-                            ) : (
-                              <>
-                                {isEffectiveActiveSapStatus(effectiveStatus) && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => handleDownloadShortcut(alloc)}
-                                    className="text-[11px] h-7 px-2 border-blue-200 text-blue-700 hover:bg-blue-50"
-                                    title="Download 1-Click SAP GUI Shortcut (.sap file)"
-                                  >
-                                    <Download className="h-3 w-3 mr-1" />
-                                    <span>Shortcut</span>
-                                  </Button>
-                                )}
-
-                                {canResetPassword && isEffectiveActiveSapStatus(effectiveStatus) && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => handleResetPassword(alloc)}
-                                    className="text-[11px] h-7 px-2 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
-                                    title="Reset SAP Password & notify student"
-                                  >
-                                    <KeyRound className="h-3 w-3 mr-0.5" />
-                                    <span>Reset</span>
-                                  </Button>
-                                )}
-
-                                {canRenewPaid && (isEffectiveActiveSapStatus(effectiveStatus) || isExpired) && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void openRenewModal(alloc)}
-                                    className="text-[11px] h-7 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                                    title="Renew SAP Server Access (Requires Verified Server Fee Payment)"
-                                  >
-                                    <RefreshCw className="h-3 w-3 mr-1" />
-                                    <span>Renew</span>
-                                  </Button>
-                                )}
-
-                                {canManage && isEffectiveActiveSapStatus(effectiveStatus) && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setRevokeModalAlloc(alloc)}
-                                    className="text-[11px] h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                                  >
-                                    Revoke
-                                  </Button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              page={pagedAllocations.page}
-              pageSize={pagedAllocations.pageSize}
-              totalItems={pagedAllocations.totalItems}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-              itemLabel="allocations"
-            />
-            </>
+            </Card>
           )}
-        </CardContent>
-      </Card>
+
+          {/* Trainee SAP Allocations Table */}
+          <Card>
+            <CardContent className="p-0">
+              {isLoading ? (
+                <div className="p-12 text-center text-xs text-slate-500">
+                  Loading authoritative SAP server allocations...
+                </div>
+              ) : loadError ? (
+                <div className="p-12 text-center">
+                  <AlertTriangle className="h-10 w-10 text-rose-500 mx-auto mb-2" />
+                  <p className="text-xs font-semibold text-rose-700">{loadError}</p>
+                  <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshData()}>
+                    Retry
+                  </Button>
+                </div>
+              ) : filteredAllocations.length === 0 ? (
+                <div className="p-12 text-center">
+                  <Server className="h-10 w-10 text-slate-300 mx-auto mb-2" />
+                  <p className="text-xs text-slate-500 italic">
+                    {isStudent
+                      ? 'No active SAP sandbox credentials allocated yet. Contact your administrator.'
+                      : 'No SAP allocations found matching your search criteria.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
+                        <tr>
+                          <th className="px-4 py-3">Trainee / Admission</th>
+                          <th className="px-4 py-3">SAP System (SID)</th>
+                          <th className="px-4 py-3">Client</th>
+                          <th className="px-4 py-3">SAP User ID</th>
+                          <th className="px-4 py-3">Password</th>
+                          <th className="px-4 py-3">Validity Window</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedAllocations.items.map((alloc) => {
+                          const isAllowedToView = canRevealPassword(alloc);
+                          const isRevealed = isAllowedToView && Boolean(revealedPasswords[alloc.id]);
+                          const effectiveStatus = getEffectiveSapAllocationStatus(alloc, { referenceDate: now });
+                          const isExpired = effectiveStatus === 'Expired';
+
+                          return (
+                            <tr key={alloc.id} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="px-4 py-3">
+                                <p className="font-bold text-slate-800">{alloc.student_name}</p>
+                                <p className="text-[10px] text-slate-400">{alloc.admission_number}</p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-slate-800">{alloc.sid} ({alloc.instance_number})</p>
+                                <p className="text-[10px] text-slate-500">{alloc.course_name}</p>
+                              </td>
+                              <td className="px-4 py-3 font-mono font-bold text-slate-700">{alloc.client_number}</td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center space-x-1 font-mono font-bold text-[#0A6ED1]">
+                                  <span>{alloc.sap_user_id}</span>
+                                  <button
+                                    onClick={() => handleCopy(alloc.sap_user_id, `usr-${alloc.id}`, alloc, false)}
+                                    className="text-slate-400 hover:text-slate-600 p-0.5"
+                                    title="Copy User ID"
+                                  >
+                                    {copiedKey === `usr-${alloc.id}` ? (
+                                      <Check className="h-3 w-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center space-x-1 font-mono text-slate-600">
+                                  <span>{isRevealed ? revealedPasswords[alloc.id] : '••••••••'}</span>
+                                  {isAllowedToView ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => togglePasswordVisibility(alloc.id)}
+                                        className="text-slate-400 hover:text-slate-600 p-0.5 ml-1"
+                                        title={isRevealed ? 'Hide Password' : 'Click to Reveal Password'}
+                                      >
+                                        {isRevealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopy(alloc.sap_password, `pwd-${alloc.id}`, alloc, true)}
+                                        className="text-slate-400 hover:text-slate-600 p-0.5"
+                                        title="Copy Password"
+                                      >
+                                        {copiedKey === `pwd-${alloc.id}` ? (
+                                          <Check className="h-3 w-3 text-emerald-600" />
+                                        ) : (
+                                          <Copy className="h-3 w-3" />
+                                        )}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 italic ml-1 select-none">(Masked)</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">
+                                {alloc.status === 'Pending Allocation' || !alloc.valid_from || !alloc.valid_to ? (
+                                  <span className="text-[11px] text-slate-400 italic">Not Activated</span>
+                                ) : (
+                                  <p className="text-[11px]">
+                                    {formatDate(alloc.valid_from)} &rarr;{' '}
+                                    <strong className={isExpired ? 'text-rose-600' : 'text-slate-800'}>
+                                      {formatDate(alloc.valid_to)}
+                                    </strong>
+                                  </p>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Badge
+                                  variant={
+                                    isEffectiveActiveSapStatus(effectiveStatus)
+                                      ? 'success'
+                                      : effectiveStatus === 'Pending Allocation' || effectiveStatus === 'Expired'
+                                        ? 'warning'
+                                        : effectiveStatus === 'Future'
+                                          ? 'outline'
+                                          : 'destructive'
+                                  }
+                                >
+                                  {alloc.status === 'Active – Complimentary' || alloc.status === 'Active – Paid'
+                                    ? alloc.status
+                                    : effectiveStatus}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="flex items-center justify-end space-x-1.5">
+                                  {alloc.status === 'Pending Allocation' ? (
+                                    canAllocateAndActivate && (
+                                      <Button
+                                        type="button"
+                                        variant="sap"
+                                        size="sm"
+                                        onClick={() => openAllocateActivateModal(alloc)}
+                                        className="text-[11px] h-7 px-2.5 whitespace-nowrap"
+                                      >
+                                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                                        <span>Allocate &amp; Activate</span>
+                                      </Button>
+                                    )
+                                  ) : (
+                                    <>
+                                      {isEffectiveActiveSapStatus(effectiveStatus) && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => handleDownloadShortcut(alloc)}
+                                          className="text-[11px] h-7 px-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+                                          title="Download 1-Click SAP GUI Shortcut (.sap file)"
+                                        >
+                                          <Download className="h-3 w-3 mr-1" />
+                                          <span>Shortcut</span>
+                                        </Button>
+                                      )}
+
+                                      {canResetPassword && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => handleResetPassword(alloc)}
+                                          className="text-[11px] h-7 px-2 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
+                                          title="Reset SAP Password & notify student"
+                                        >
+                                          <KeyRound className="h-3 w-3 mr-0.5" />
+                                          <span>Reset</span>
+                                        </Button>
+                                      )}
+
+                                      {canRenewPaid && (isEffectiveActiveSapStatus(effectiveStatus) || isExpired) && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => void openRenewModal(alloc)}
+                                          className="text-[11px] h-7 px-2 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                                          title="Renew SAP Server Access (Requires Verified Server Fee Payment)"
+                                        >
+                                          <RefreshCw className="h-3 w-3 mr-1" />
+                                          <span>Renew</span>
+                                        </Button>
+                                      )}
+
+                                      {canManage && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => setRevokeModalAlloc(alloc)}
+                                          className="text-[11px] h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                                        >
+                                          Revoke
+                                        </Button>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    page={pagedAllocations.page}
+                    pageSize={pagedAllocations.pageSize}
+                    totalItems={pagedAllocations.totalItems}
+                    onPageChange={setPage}
+                    onPageSizeChange={setPageSize}
+                    itemLabel="allocations"
+                  />
+                </>
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
 
@@ -1813,10 +1878,13 @@ export function SapServersWorkspace({
                     onChange={(e) => {
                       const nextType = e.target.value as SapServerTypeCode;
                       setActivateServerType(nextType);
-                      const nextSystems = getActiveSystemsByServerType(systems, nextType);
+                      const nextSystems = getActivateSystemsForAllocation(activateAlloc, nextType);
                       const first = nextSystems[0];
                       setActivateSystemId(first?.id || '');
                       setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                      setActivateServerHost(first?.server_host || '183.82.125.202');
+                      setActivateInstanceNumber(first?.instance_number || '');
+                      setActivateSid(nextType === 'SAP_ECC' ? 'NSP' : (first?.sid || ''));
                     }}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                   >
@@ -1829,7 +1897,7 @@ export function SapServersWorkspace({
                     SAP System *
                   </label>
                   {(() => {
-                    const available = getActiveSystemsByServerType(systems, activateServerType);
+                    const available = getActivateSystemsForAllocation(activateAlloc, activateServerType);
                     const chosen = available.find((s) => s.id === activateSystemId);
                     const detectedMod = chosen?.sap_module || detectSapModuleFromSystemName(chosen?.system_name);
                     return (
@@ -1841,6 +1909,13 @@ export function SapServersWorkspace({
                             setActivateSystemId(nextId);
                             const sys = available.find((s) => s.id === nextId);
                             if (sys?.default_client) setActivateClient(sys.default_client);
+                            if (sys?.server_host !== undefined) setActivateServerHost(sys.server_host || '183.82.125.202');
+                            if (sys?.instance_number !== undefined) setActivateInstanceNumber(sys.instance_number || '');
+                            setActivateSid(
+                              activateServerType === 'SAP_ECC'
+                                ? 'NSP'
+                                : (sys?.sid !== undefined ? (sys.sid || '') : activateSid)
+                            );
                           }}
                           className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                         >
@@ -1873,6 +1948,27 @@ export function SapServersWorkspace({
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  label="Application Server"
+                  value={activateServerHost}
+                  onChange={(e) => setActivateServerHost(e.target.value)}
+                  placeholder="e.g. 183.82.125.202"
+                />
+                <Input
+                  label="Instance No"
+                  value={activateInstanceNumber}
+                  onChange={(e) => setActivateInstanceNumber(e.target.value)}
+                  placeholder="e.g. 47"
+                />
+                <Input
+                  label="System ID"
+                  value={activateSid}
+                  onChange={(e) => setActivateSid(e.target.value)}
+                  placeholder="e.g. NSP"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
                   label="SAP User ID *"
@@ -1889,10 +1985,10 @@ export function SapServersWorkspace({
                     <input
                       type={activateShowPwd ? 'text' : 'password'}
                       value={activatePassword}
-                      onChange={(e) => setActivatePassword(e.target.value)}
+                      readOnly
                       required
                       minLength={6}
-                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 pr-9 font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+                      className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 pr-9 font-mono text-slate-700 cursor-not-allowed focus:outline-none"
                     />
                     <button
                       type="button"
@@ -1928,14 +2024,6 @@ export function SapServersWorkspace({
                   </div>
                 </div>
               </div>
-
-              <Input
-                label="Provisioning Reference *"
-                placeholder="e.g. SU01-DEV-2026-016"
-                value={activateProvRef}
-                onChange={(e) => setActivateProvRef(e.target.value)}
-                required
-              />
 
               <label className="flex items-start space-x-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer">
                 <input
@@ -1980,8 +2068,8 @@ export function SapServersWorkspace({
         const renewalAmount = selectedPayment
           ? Number(selectedPayment.amount_paid)
           : renewAlloc.server_type
-          ? calculateServerFeeAmount(renewAlloc.server_type as SapServerTypeCode, renewalMonths)
-          : 0;
+            ? calculateServerFeeAmount(renewAlloc.server_type as SapServerTypeCode, renewalMonths)
+            : 0;
         const effectiveSt = getEffectiveSapAllocationStatus(renewAlloc, { referenceDate: now });
         const startBasis =
           isEffectiveActiveSapStatus(effectiveSt) && renewAlloc.valid_to
@@ -2109,6 +2197,7 @@ export function SapServersWorkspace({
         isOpen={isExternalModalOpen}
         onClose={() => setIsExternalModalOpen(false)}
         systems={systems}
+        existingRecords={externalRecords}
         userRole={role}
         onCreated={(rec) => {
           setExternalRecords((prev) => [rec, ...prev]);

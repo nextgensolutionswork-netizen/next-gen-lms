@@ -1543,40 +1543,6 @@ function NewAdmissionModalInner({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <Input
-                        label="Our Bank Name *"
-                        placeholder="e.g. HDFC Bank"
-                        value={ourBankName}
-                        onChange={(e) => {
-                          setOurBankName(e.target.value);
-                          setBankPreset('custom');
-                        }}
-                        required={collectInitialPayment}
-                      />
-                      <Input
-                        label="Our Bank Account Name *"
-                        placeholder="e.g. Katari Charitha"
-                        value={ourBankAccountName}
-                        onChange={(e) => {
-                          setOurBankAccountName(e.target.value);
-                          setBankPreset('custom');
-                        }}
-                        required={collectInitialPayment}
-                      />
-                      <Input
-                        label="Our Bank Account ID *"
-                        type="text"
-                        placeholder="e.g. 50100 76776 1140"
-                        value={ourBankAccountId}
-                        onChange={(e) => {
-                          setOurBankAccountId(e.target.value);
-                          setBankPreset('custom');
-                        }}
-                        required={collectInitialPayment}
-                      />
-                    </div>
-
                     <FileUpload
                       key={initialPaymentMode}
                       bucket="payment-proofs"

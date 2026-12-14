@@ -34,12 +34,15 @@ const confirmSchema = z.object({
   action: z.literal('confirm_provisioning'),
   allocationId: z.string().min(1),
   sap_provisioned_confirmed: z.literal(true),
-  provisioning_reference: z.string().trim().min(3).max(200),
+  provisioning_reference: z.string().trim().max(200).optional().default(''),
   activation_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   sap_user_id: z.string().trim().min(2).max(60).optional(),
   sap_password: z.string().trim().min(6).max(100).optional(),
   system_id: z.string().trim().min(1).optional(),
   client_number: z.string().trim().min(1).max(10).optional(),
+  server_host: z.string().trim().max(200).optional(),
+  instance_number: z.string().trim().max(20).optional(),
+  sid: z.string().trim().max(20).optional(),
 });
 
 const revealSchema = z.object({
@@ -693,7 +696,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { allocationId, provisioning_reference, activation_date, sap_user_id, sap_password, system_id, client_number } = parsed.data;
+    const { allocationId, provisioning_reference, activation_date, sap_user_id, sap_password, system_id, client_number, server_host, instance_number, sid } = parsed.data;
     if (sap_user_id && sap_user_id.trim().toUpperCase() === 'PENDING') {
       return NextResponse.json(
         { success: false, error: 'SAP User ID cannot be PENDING.' },
@@ -847,6 +850,11 @@ export async function POST(request: NextRequest) {
         } else if (prevLocal && client_number) {
           prevLocal.client_number = client_number.trim();
         }
+      }
+      if (prevLocal) {
+        if (server_host?.trim()) prevLocal.server_host = server_host.trim();
+        if (instance_number?.trim()) prevLocal.instance_number = instance_number.trim();
+        if (sid?.trim()) prevLocal.sid = sid.trim();
       }
 
       const prevLocalCopy = prevLocal ? { ...prevLocal } : undefined;

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { tenantId } from '@/lib/auth/tenant';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { store } from '@/lib/services/data-store';
 import {
   createExternalSapServer,
   listExternalSapServers,
@@ -42,7 +45,7 @@ const createSchema = z.object({
       (v) => (SAP_SERVER_VALIDITY_OPTIONS as readonly number[]).includes(v),
       'Validity must be 1, 3, 6, or 12 months.'
     ),
-  provisioning_reference: z.string().trim().min(3, 'Provisioning reference is required.').max(200),
+  provisioning_reference: z.string().trim().max(200).optional().default(''),
   course_fee: z.number().finite().positive('Server fee must be greater than zero.'),
   discount: z.number().finite().nonnegative().default(0),
   discount_reason: z.string().trim().max(500).nullable().optional(),
@@ -69,6 +72,8 @@ const createSchema = z.object({
   our_bank_account_name: z.string().trim().max(200).nullable().optional(),
   our_bank_account_id: z.string().trim().max(200).nullable().optional(),
   our_upi_details: z.string().trim().max(200).nullable().optional(),
+  is_renewal: z.boolean().optional(),
+  renewed_from_id: z.string().trim().max(200).nullable().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -78,7 +83,110 @@ export async function GET(req: NextRequest) {
     });
     if (auth.errorResponse) return auth.errorResponse;
 
-    const records = await listExternalSapServers(tenantId(auth.user));
+    const activeTenant = tenantId(auth.user);
+    const phoneQuery = req.nextUrl.searchParams.get('phone');
+    if (phoneQuery) {
+      const targetLast10 = phoneQuery.replace(/\D/g, '').slice(-10);
+      if (targetLast10.length < 10) {
+        return NextResponse.json({ success: true, match: null });
+      }
+
+      const extRecords = await listExternalSapServers(activeTenant);
+      const extMatches = extRecords.filter(
+        (r) => String(r.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+      );
+      const extMatch = extMatches.find((r) => r.status !== 'Rejected') || extMatches[0];
+      if (extMatch) {
+        return NextResponse.json({
+          success: true,
+          match: {
+            source: 'external_server',
+            id: extMatch.id,
+            student_name: extMatch.student_name,
+            email: extMatch.email,
+            phone: extMatch.phone,
+            server_type: extMatch.server_type,
+            system_id: extMatch.system_id,
+            system_name: extMatch.system_name,
+            client_number: extMatch.client_number,
+            sap_user_id: extMatch.sap_user_id,
+            valid_to: extMatch.valid_to,
+            status: extMatch.status,
+          },
+        });
+      }
+
+      let matchedStudent: any = null;
+      let matchedAllocation: any = null;
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const phonePattern = `%${targetLast10.slice(0, 5)}%${targetLast10.slice(5)}%`;
+        const { data: studs } = await db
+          .from('students')
+          .select('id, full_name, email, phone, tenant_id')
+          .eq('tenant_id', activeTenant)
+          .ilike('phone', phonePattern)
+          .limit(10);
+        matchedStudent = (studs || []).find(
+          (s: any) => String(s.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+        );
+        if (matchedStudent) {
+          const { data: allocs } = await db
+            .from('sap_server_allocations')
+            .select('id, system_id, system_name, client_number, sap_user_id, valid_to, status')
+            .eq('student_id', matchedStudent.id)
+            .order('created_at', { ascending: false })
+            .limit(1);
+          matchedAllocation = allocs?.[0] || null;
+        } else {
+          const { data: adms } = await db
+            .from('admissions')
+            .select('id, full_name, email, phone, tenant_id')
+            .eq('tenant_id', activeTenant)
+            .ilike('phone', phonePattern)
+            .limit(10);
+          matchedStudent = (adms || []).find(
+            (a: any) => String(a.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          );
+        }
+      } else {
+        matchedStudent =
+          (store.students || []).find(
+            (s) =>
+              (s.tenant_id || 'default') === activeTenant &&
+              String(s.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          ) ||
+          (store.admissions || []).find(
+            (a) =>
+              (a.tenant_id || 'default') === activeTenant &&
+              String(a.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          );
+      }
+
+      if (matchedStudent) {
+        return NextResponse.json({
+          success: true,
+          match: {
+            source: 'student',
+            id: matchedAllocation?.id || matchedStudent.id,
+            student_name: matchedStudent.full_name,
+            email: matchedStudent.email || '',
+            phone: matchedStudent.phone || '',
+            server_type: matchedAllocation?.system_name?.toUpperCase().includes('ECC') ? 'SAP_ECC' : 'SAP_S4HANA',
+            system_id: matchedAllocation?.system_id || '',
+            system_name: matchedAllocation?.system_name || '',
+            client_number: matchedAllocation?.client_number || '800',
+            sap_user_id: matchedAllocation?.sap_user_id || '',
+            valid_to: matchedAllocation?.valid_to || '',
+            status: matchedAllocation?.status || 'Enrolled Student',
+          },
+        });
+      }
+
+      return NextResponse.json({ success: true, match: null });
+    }
+
+    const records = await listExternalSapServers(activeTenant);
     return NextResponse.json({
       success: true,
       records: records.map(sanitizeExternalSapServerForList),
@@ -163,7 +271,110 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json();
     if (body?.action === 'reveal_credentials' && body?.recordId) {
-      const records = await listExternalSapServers(tenantId(auth.user));
+      const activeTenant = tenantId(auth.user);
+    const phoneQuery = req.nextUrl.searchParams.get('phone');
+    if (phoneQuery) {
+      const targetLast10 = phoneQuery.replace(/\D/g, '').slice(-10);
+      if (targetLast10.length < 10) {
+        return NextResponse.json({ success: true, match: null });
+      }
+
+      const extRecords = await listExternalSapServers(activeTenant);
+      const extMatches = extRecords.filter(
+        (r) => String(r.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+      );
+      const extMatch = extMatches.find((r) => r.status !== 'Rejected') || extMatches[0];
+      if (extMatch) {
+        return NextResponse.json({
+          success: true,
+          match: {
+            source: 'external_server',
+            id: extMatch.id,
+            student_name: extMatch.student_name,
+            email: extMatch.email,
+            phone: extMatch.phone,
+            server_type: extMatch.server_type,
+            system_id: extMatch.system_id,
+            system_name: extMatch.system_name,
+            client_number: extMatch.client_number,
+            sap_user_id: extMatch.sap_user_id,
+            valid_to: extMatch.valid_to,
+            status: extMatch.status,
+          },
+        });
+      }
+
+      let matchedStudent: any = null;
+      let matchedAllocation: any = null;
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const phonePattern = `%${targetLast10.slice(0, 5)}%${targetLast10.slice(5)}%`;
+        const { data: studs } = await db
+          .from('students')
+          .select('id, full_name, email, phone, tenant_id')
+          .eq('tenant_id', activeTenant)
+          .ilike('phone', phonePattern)
+          .limit(10);
+        matchedStudent = (studs || []).find(
+          (s: any) => String(s.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+        );
+        if (matchedStudent) {
+          const { data: allocs } = await db
+            .from('sap_server_allocations')
+            .select('id, system_id, system_name, client_number, sap_user_id, valid_to, status')
+            .eq('student_id', matchedStudent.id)
+            .order('created_at', { ascending: false })
+            .limit(1);
+          matchedAllocation = allocs?.[0] || null;
+        } else {
+          const { data: adms } = await db
+            .from('admissions')
+            .select('id, full_name, email, phone, tenant_id')
+            .eq('tenant_id', activeTenant)
+            .ilike('phone', phonePattern)
+            .limit(10);
+          matchedStudent = (adms || []).find(
+            (a: any) => String(a.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          );
+        }
+      } else {
+        matchedStudent =
+          (store.students || []).find(
+            (s) =>
+              (s.tenant_id || 'default') === activeTenant &&
+              String(s.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          ) ||
+          (store.admissions || []).find(
+            (a) =>
+              (a.tenant_id || 'default') === activeTenant &&
+              String(a.phone || '').replace(/\D/g, '').slice(-10) === targetLast10
+          );
+      }
+
+      if (matchedStudent) {
+        return NextResponse.json({
+          success: true,
+          match: {
+            source: 'student',
+            id: matchedAllocation?.id || matchedStudent.id,
+            student_name: matchedStudent.full_name,
+            email: matchedStudent.email || '',
+            phone: matchedStudent.phone || '',
+            server_type: matchedAllocation?.system_name?.toUpperCase().includes('ECC') ? 'SAP_ECC' : 'SAP_S4HANA',
+            system_id: matchedAllocation?.system_id || '',
+            system_name: matchedAllocation?.system_name || '',
+            client_number: matchedAllocation?.client_number || '800',
+            sap_user_id: matchedAllocation?.sap_user_id || '',
+            valid_to: matchedAllocation?.valid_to || '',
+            status: matchedAllocation?.status || 'Enrolled Student',
+          },
+        });
+      }
+
+      return NextResponse.json({ success: true, match: null });
+    }
+
+    const records = await listExternalSapServers(activeTenant);
       const found = records.find((r) => r.id === body.recordId);
       if (!found) {
         return NextResponse.json({ success: false, error: 'Record not found.' }, { status: 404 });

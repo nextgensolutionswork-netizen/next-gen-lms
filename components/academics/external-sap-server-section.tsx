@@ -42,7 +42,7 @@ import {
   generateSecureSapPassword,
   generateUniqueSapUserId,
 } from '@/lib/services/sap-entitlement-service';
-import { DEFAULT_COUNTRY, validatePhoneNumber } from '@/lib/utils/phone-validation';
+import { DEFAULT_COUNTRY, getCanonicalPhoneDigits, validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { exportToCSV, formatDate } from '@/lib/utils/formatters';
 import type { SapServerSystem, UserRole } from '@/types';
@@ -65,6 +65,7 @@ interface ExternalSapServerModalProps {
   isOpen: boolean;
   onClose: () => void;
   systems: SapServerSystem[];
+  existingRecords?: ExternalSapServerRecord[];
   userRole: UserRole | null | undefined;
   onCreated: (record: ExternalSapServerRecord) => void;
 }
@@ -73,6 +74,7 @@ export function ExternalSapServerModal({
   isOpen,
   onClose,
   systems,
+  existingRecords = [],
   userRole,
   onCreated,
 }: ExternalSapServerModalProps) {
@@ -116,6 +118,116 @@ export function ExternalSapServerModal({
 
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [remoteMatch, setRemoteMatch] = React.useState<{
+    source: string;
+    id: string;
+    student_name: string;
+    email: string;
+    phone: string;
+    server_type: SapServerTypeCode;
+    system_id: string;
+    system_name: string;
+    client_number: string;
+    sap_user_id: string;
+    valid_to: string;
+    status: string;
+  } | null>(null);
+  const [checkingPhone, setCheckingPhone] = React.useState(false);
+  const lastMatchedRecordIdRef = React.useRef<string | null>(null);
+
+  const phoneValidation = React.useMemo(
+    () => (phone.trim() ? validatePhoneNumber(countryCode, phone, 'Mobile number') : { isValid: false, normalized: '' }),
+    [countryCode, phone]
+  );
+
+  const localMatch = React.useMemo(() => {
+    const rawDigits = phone.replace(/\D/g, '');
+    if (rawDigits.length < 10) return null;
+    const enteredLast10 = rawDigits.slice(-10);
+    const matches = existingRecords.filter((r) => {
+      const recDigits = getCanonicalPhoneDigits(r.country_code || '+91', r.phone).slice(-10);
+      return recDigits.length >= 10 && recDigits === enteredLast10;
+    });
+    if (matches.length === 0) return null;
+    const picked = matches.find((r) => r.status !== 'Rejected') || matches[0];
+    return {
+      source: 'external_server',
+      id: picked.id,
+      student_name: picked.student_name,
+      email: picked.email,
+      phone: picked.phone,
+      server_type: picked.server_type,
+      system_id: picked.system_id,
+      system_name: picked.system_name,
+      client_number: picked.client_number,
+      sap_user_id: picked.sap_user_id,
+      valid_to: picked.valid_to,
+      status: picked.status,
+    };
+  }, [phone, existingRecords]);
+
+  React.useEffect(() => {
+    const rawDigits = phone.replace(/\D/g, '');
+    if (!isOpen || localMatch || rawDigits.length < 10) {
+      setRemoteMatch(null);
+      setCheckingPhone(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingPhone(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/academics/external-sap-servers?phone=${encodeURIComponent(rawDigits.slice(-10))}`,
+          { credentials: 'same-origin', cache: 'no-store' }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled) {
+          setRemoteMatch(res.ok && data.success && data.match ? data.match : null);
+        }
+      } catch {
+        if (!cancelled) setRemoteMatch(null);
+      } finally {
+        if (!cancelled) setCheckingPhone(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, phone, localMatch]);
+
+  const existingMatch = localMatch || remoteMatch;
+
+  React.useEffect(() => {
+    if (!existingMatch) {
+      lastMatchedRecordIdRef.current = null;
+      return;
+    }
+    if (lastMatchedRecordIdRef.current === existingMatch.id) return;
+    lastMatchedRecordIdRef.current = existingMatch.id;
+
+    if (existingMatch.student_name) setStudentName(existingMatch.student_name);
+    if (existingMatch.email) setEmail(existingMatch.email);
+    if (existingMatch.system_id) {
+      setServerType(existingMatch.server_type);
+      setSystemId(existingMatch.system_id);
+      if (existingMatch.client_number) setSapClient(existingMatch.client_number);
+      applyServerFeeForPlan(existingMatch.server_type, validityMonths);
+    }
+    if (existingMatch.sap_user_id) setSapUserId(existingMatch.sap_user_id);
+
+    const today = getTodayInInstituteTimezone();
+    let renewalStart = today;
+    if (existingMatch.valid_to && existingMatch.valid_to >= today) {
+      const dt = new Date(`${existingMatch.valid_to}T00:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + 1);
+      renewalStart = dt.toISOString().slice(0, 10);
+    }
+    setStartDate(renewalStart);
+  }, [existingMatch, validityMonths]);
 
   const authorizedBankAccounts = React.useMemo(
     () => getAuthorizedBankAccounts(userRole || 'onboarding_team', { includePending: false }),
@@ -159,7 +271,7 @@ export function ExternalSapServerModal({
     setSapUserId(
       generateUniqueSapUserId(firstSys?.sid || 'S4', 'EXT', [])
     );
-    setSapPassword(generateSecureSapPassword());
+    setSapPassword('sap123');
     setShowPassword(false);
     setStartDate(today);
     setValidityMonths(1);
@@ -241,10 +353,6 @@ export function ExternalSapServerModal({
       setSubmitError('SAP Client, SAP User ID, and SAP Password are required.');
       return;
     }
-    if (!provisioningRef.trim()) {
-      setSubmitError('Provisioning Reference is required.');
-      return;
-    }
     if (numericFee <= 0) {
       setSubmitError('Server Fee must be greater than 0.');
       return;
@@ -288,7 +396,7 @@ export function ExternalSapServerModal({
           sap_password: sapPassword.trim(),
           activation_date: startDate,
           validity_months: validityMonths,
-          provisioning_reference: provisioningRef.trim(),
+          provisioning_reference: '',
           course_fee: numericFee,
           discount: 0,
           charges: chargesAmount,
@@ -302,7 +410,11 @@ export function ExternalSapServerModal({
           our_bank_account_id: bankAccountId.trim() || undefined,
           our_upi_details: bankUpiDetails.trim() || undefined,
           payment_proof_url: proofUrl.trim() || undefined,
-          payment_notes: notes.trim() || undefined,
+          payment_notes: existingMatch
+            ? `[Renewal of ${existingMatch.sap_user_id}]${notes.trim() ? ` ${notes.trim()}` : ''}`
+            : notes.trim() || undefined,
+          is_renewal: Boolean(existingMatch),
+          renewed_from_id: existingMatch?.id || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -371,6 +483,42 @@ export function ExternalSapServerModal({
               required
             />
           </div>
+
+          {existingMatch ? (
+            <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <Badge variant="info">Renewal Mode</Badge>
+                  <span>
+                    Existing {existingMatch.source === 'student' ? 'student' : 'external server'} found for{' '}
+                    {existingMatch.student_name}
+                  </span>
+                </div>
+                <p className="text-[11px] text-indigo-700">
+                  {existingMatch.sap_user_id ? (
+                    <>
+                      SAP User: <span className="font-mono font-semibold">{existingMatch.sap_user_id}</span> •{' '}
+                    </>
+                  ) : null}
+                  {existingMatch.system_name ? `${existingMatch.system_name} • ` : ''}
+                  {existingMatch.valid_to ? `Valid until ${formatDate(existingMatch.valid_to)} • ` : ''}
+                  {existingMatch.status}
+                </p>
+              </div>
+              <span className="text-[11px] font-semibold text-indigo-700 shrink-0">
+                Details auto-filled for renewal
+              </span>
+            </div>
+          ) : checkingPhone ? (
+            <div className="text-[11px] text-slate-500 font-medium">
+              Checking existing records for this mobile number...
+            </div>
+          ) : phoneValidation.isValid ? (
+            <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-medium">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <span>New mobile number — will be created as a New External SAP Server Access.</span>
+            </div>
+          ) : null}
         </div>
 
         {/* Section 2: SAP Server Allocation (Screenshot 1 fields) */}
@@ -443,8 +591,8 @@ export function ExternalSapServerModal({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={sapPassword}
-                  onChange={(e) => setSapPassword(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white pl-3 pr-9 text-xs text-slate-800"
+                  readOnly
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-slate-100 pl-3 pr-9 text-xs text-slate-700 cursor-not-allowed"
                   required
                 />
                 <button
@@ -495,14 +643,6 @@ export function ExternalSapServerModal({
               </div>
             </div>
           </div>
-
-          <Input
-            label="Provisioning Reference *"
-            placeholder="e.g. SU01-DEV-2026-016"
-            value={provisioningRef}
-            onChange={(e) => setProvisioningRef(e.target.value)}
-            required
-          />
         </div>
 
         {/* Section 3: Fee, Payment & Bank Reconciliation */}
@@ -516,7 +656,8 @@ export function ExternalSapServerModal({
             type="number"
             min="1"
             value={serverFee}
-            onChange={(e) => setServerFee(e.target.value)}
+            readOnly
+            className="bg-slate-100 text-slate-700 cursor-not-allowed"
             required
           />
 
@@ -524,7 +665,12 @@ export function ExternalSapServerModal({
             <input
               type="checkbox"
               checked={includeCardCharges}
-              onChange={(e) => setIncludeCardCharges(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIncludeCardCharges(checked);
+                const chg = checked ? Math.round(numericFee * 0.02) : 0;
+                setAmountPaid(String(numericFee + chg));
+              }}
               className="rounded border-slate-300"
             />
             <span>Add 2% Credit Card / Payment Gateway Charges (₹{chargesAmount.toLocaleString('en-IN')})</span>
@@ -540,7 +686,10 @@ export function ExternalSapServerModal({
                 onChange={(e) => {
                   const nextMode = e.target.value;
                   setPaymentMode(nextMode);
-                  if (nextMode === 'Credit Card') setIncludeCardCharges(true);
+                  if (nextMode === 'Credit Card') {
+                    setIncludeCardCharges(true);
+                    setAmountPaid(String(numericFee + Math.round(numericFee * 0.02)));
+                  }
                 }}
                 className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800"
               >
@@ -555,8 +704,9 @@ export function ExternalSapServerModal({
               label="Amount Paid (₹) *"
               type="number"
               min="1"
-              value={amountPaid}
-              onChange={(e) => setAmountPaid(e.target.value)}
+              value={String(numericFee + chargesAmount)}
+              readOnly
+              className="bg-slate-100 text-slate-700 cursor-not-allowed"
               required
             />
             <Input
@@ -655,7 +805,11 @@ export function ExternalSapServerModal({
             Cancel
           </Button>
           <Button type="submit" variant="sap" size="sm" disabled={submitting || proofUploading}>
-            {submitting ? 'Submitting to Finance...' : 'Submit External Server Access'}
+            {submitting
+              ? 'Submitting to Finance...'
+              : existingMatch
+              ? 'Submit Renewal Server Access'
+              : 'Submit External Server Access'}
           </Button>
         </div>
       </form>
@@ -1043,7 +1197,14 @@ export function ExternalSapServerTable({
                     return (
                       <tr key={rec.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">{rec.student_name}</div>
+                          <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                            <span>{rec.student_name}</span>
+                            {rec.is_renewal && (
+                              <Badge variant="info" className="text-[10px] px-1.5 py-0">
+                                Renewal
+                              </Badge>
+                            )}
+                          </div>
                           <div className="text-[11px] text-slate-500">{rec.phone}</div>
                           <div className="text-[11px] text-slate-400">{rec.email}</div>
                         </td>
