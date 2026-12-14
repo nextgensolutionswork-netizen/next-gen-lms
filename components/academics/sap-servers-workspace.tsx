@@ -451,7 +451,7 @@ export function SapServersWorkspace({
     setActivateClient(alloc.client_number || matchedSys?.default_client || (initialType === 'SAP_ECC' ? '100' : '800'));
     setActivateServerHost('183.82.125.202');
     setActivateInstanceNumber(matchedSys?.instance_number || alloc.instance_number || '');
-    setActivateSid(initialType === 'SAP_ECC' ? 'NSP' : (matchedSys?.sid || alloc.sid || ''));
+    setActivateSid(initialType === 'SAP_ECC' ? 'NSP' : 'A4H');
     setActivateUserId(
       alloc.sap_user_id && alloc.sap_user_id !== 'PENDING'
         ? alloc.sap_user_id
@@ -1884,7 +1884,7 @@ export function SapServersWorkspace({
                       setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
                       setActivateServerHost(first?.server_host || '183.82.125.202');
                       setActivateInstanceNumber(first?.instance_number || '');
-                      setActivateSid(nextType === 'SAP_ECC' ? 'NSP' : (first?.sid || ''));
+                      setActivateSid(nextType === 'SAP_ECC' ? 'NSP' : 'A4H');
                     }}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                   >
@@ -1911,11 +1911,7 @@ export function SapServersWorkspace({
                             if (sys?.default_client) setActivateClient(sys.default_client);
                             if (sys?.server_host !== undefined) setActivateServerHost(sys.server_host || '183.82.125.202');
                             if (sys?.instance_number !== undefined) setActivateInstanceNumber(sys.instance_number || '');
-                            setActivateSid(
-                              activateServerType === 'SAP_ECC'
-                                ? 'NSP'
-                                : (sys?.sid !== undefined ? (sys.sid || '') : activateSid)
-                            );
+                            setActivateSid(activateServerType === 'SAP_ECC' ? 'NSP' : 'A4H');
                           }}
                           className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                         >

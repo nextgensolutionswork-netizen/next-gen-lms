@@ -89,6 +89,9 @@ export function ExternalSapServerModal({
   const [serverType, setServerType] = React.useState<SapServerTypeCode>('SAP_S4HANA');
   const [systemId, setSystemId] = React.useState('');
   const [sapClient, setSapClient] = React.useState('800');
+  const [serverHost, setServerHost] = React.useState('183.82.125.202');
+  const [instanceNumber, setInstanceNumber] = React.useState('');
+  const [sid, setSid] = React.useState('A4H');
   const [sapUserId, setSapUserId] = React.useState('');
   const [sapPassword, setSapPassword] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
@@ -268,9 +271,10 @@ export function ExternalSapServerModal({
     setServerType('SAP_S4HANA');
     setSystemId(firstSys?.id || '');
     setSapClient(firstSys?.default_client || '800');
-    setSapUserId(
-      generateUniqueSapUserId(firstSys?.sid || 'S4', 'EXT', [])
-    );
+    setServerHost('183.82.125.202');
+    setInstanceNumber(firstSys?.instance_number || '');
+    setSid('A4H');
+    setSapUserId('');
     setSapPassword('sap123');
     setShowPassword(false);
     setStartDate(today);
@@ -307,9 +311,9 @@ export function ExternalSapServerModal({
     const nextSys = matching[0] || null;
     setSystemId(nextSys?.id || '');
     if (nextSys?.default_client) setSapClient(nextSys.default_client);
-    if (nextSys?.sid) {
-      setSapUserId(generateUniqueSapUserId(nextSys.sid, 'EXT', []));
-    }
+    setServerHost(nextSys?.server_host || '183.82.125.202');
+    setInstanceNumber(nextSys?.instance_number || '');
+    setSid(nextType === 'SAP_ECC' ? 'NSP' : 'A4H');
     applyServerFeeForPlan(nextType, nextMonths);
   };
 
@@ -322,9 +326,9 @@ export function ExternalSapServerModal({
     setSystemId(nextSysId);
     const sys = systems.find((s) => s.id === nextSysId);
     if (sys?.default_client) setSapClient(sys.default_client);
-    if (sys?.sid) {
-      setSapUserId(generateUniqueSapUserId(sys.sid, 'EXT', []));
-    }
+    if (sys?.server_host !== undefined) setServerHost(sys.server_host || '183.82.125.202');
+    if (sys?.instance_number !== undefined) setInstanceNumber(sys.instance_number || '');
+    setSid(serverType === 'SAP_ECC' ? 'NSP' : 'A4H');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -391,6 +395,9 @@ export function ExternalSapServerModal({
           server_type: serverType,
           system_id: systemId,
           system_name: selectedSystem?.system_name || serverType,
+          server_host: serverHost.trim() || undefined,
+          instance_number: instanceNumber.trim() || undefined,
+          sid: sid.trim() || undefined,
           client_number: sapClient.trim(),
           sap_user_id: sapUserId.trim(),
           sap_password: sapPassword.trim(),
@@ -573,6 +580,27 @@ export function ExternalSapServerModal({
               onChange={(e) => setSapClient(e.target.value)}
               placeholder="800"
               required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Input
+              label="Application Server"
+              value={serverHost}
+              onChange={(e) => setServerHost(e.target.value)}
+              placeholder="e.g. 183.82.125.202"
+            />
+            <Input
+              label="Instance No"
+              value={instanceNumber}
+              onChange={(e) => setInstanceNumber(e.target.value)}
+              placeholder="e.g. 44"
+            />
+            <Input
+              label="System ID"
+              value={sid}
+              onChange={(e) => setSid(e.target.value)}
+              placeholder="e.g. NSP"
             />
           </div>
 
@@ -808,8 +836,8 @@ export function ExternalSapServerModal({
             {submitting
               ? 'Submitting to Finance...'
               : existingMatch
-              ? 'Submit Renewal Server Access'
-              : 'Submit External Server Access'}
+                ? 'Submit Renewal Server Access'
+                : 'Submit External Server Access'}
           </Button>
         </div>
       </form>
@@ -1117,11 +1145,10 @@ export function ExternalSapServerTable({
                 <button
                   key={tab}
                   onClick={() => setStatusFilter(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                    statusFilter === tab
-                      ? 'bg-[#0A6ED1] text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${statusFilter === tab
+                    ? 'bg-[#0A6ED1] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
                 >
                   {tab}
                 </button>

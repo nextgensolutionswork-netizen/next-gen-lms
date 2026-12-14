@@ -17,6 +17,9 @@ export interface ExternalSapServerRecord {
   server_type: SapServerTypeCode;
   system_id: string;
   system_name: string;
+  server_host?: string | null;
+  instance_number?: string | null;
+  sid?: string | null;
   client_number: string;
   sap_user_id: string;
   sap_password: string;
