@@ -49,6 +49,7 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isAddModal, setIsAddModal] = React.useState(false);
   const [search, setSearch] = React.useState('');
+  const [activeTab, setActiveTab] = React.useState<'staff' | 'students'>('staff');
   const [roleFilter, setRoleFilter] = React.useState<string>('All');
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -129,8 +130,20 @@ export default function UsersPage() {
     })();
   }, []);
 
+  const staffCount = React.useMemo(
+    () => users.filter((u) => u.role !== 'student').length,
+    [users]
+  );
+  const studentCount = React.useMemo(
+    () => users.filter((u) => u.role === 'student').length,
+    [users]
+  );
+
   const filteredUsers = React.useMemo(() => {
     return users.filter((u) => {
+      const matchesTab = activeTab === 'students' ? u.role === 'student' : u.role !== 'student';
+      if (!matchesTab) return false;
+
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -138,7 +151,7 @@ export default function UsersPage() {
         u.email.toLowerCase().includes(q) ||
         Boolean(u.phone && u.phone.includes(q));
 
-      const matchesRole = roleFilter === 'All' || u.role === roleFilter;
+      const matchesRole = activeTab === 'students' || roleFilter === 'All' || u.role === roleFilter;
       const matchesStatus =
         statusFilter === 'All' ||
         (statusFilter === 'Active' && u.is_active) ||
@@ -146,7 +159,7 @@ export default function UsersPage() {
 
       return matchesSearch && matchesRole && matchesStatus;
     });
-  }, [users, search, roleFilter, statusFilter]);
+  }, [users, activeTab, search, roleFilter, statusFilter]);
 
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstUserFilterRun = React.useRef(true);
@@ -156,7 +169,7 @@ export default function UsersPage() {
       return;
     }
     resetPage();
-  }, [search, roleFilter, statusFilter, resetPage]);
+  }, [activeTab, search, roleFilter, statusFilter, resetPage]);
   const pagedUsers = React.useMemo(
     () => paginateItems(filteredUsers, page, pageSize),
     [filteredUsers, page, pageSize]
@@ -577,6 +590,38 @@ export default function UsersPage() {
         </div>
       )}
 
+      {/* Staff / Students Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('staff');
+            setRoleFilter('All');
+          }}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'staff'
+              ? 'bg-[#0A6ED1] text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          Staff ({staffCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('students');
+            setRoleFilter('All');
+          }}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'students'
+              ? 'bg-[#0A6ED1] text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          Students ({studentCount})
+        </button>
+      </div>
+
       {/* Search & Filters Bar */}
       <Card className="p-3">
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
@@ -584,7 +629,11 @@ export default function UsersPage() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search faculty by name, email, or phone..."
+              placeholder={
+                activeTab === 'students'
+                  ? 'Search students by name, email, or phone...'
+                  : 'Search staff by name, email, or phone...'
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
@@ -592,25 +641,28 @@ export default function UsersPage() {
           </div>
 
           <div className="flex items-center space-x-2 w-full sm:w-auto overflow-x-auto">
-            <span className="text-xs text-slate-500 font-medium">Role:</span>
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-800 font-medium"
-            >
-              <option value="All">All Roles ({users.length})</option>
-              <option value="super_admin">Super Admin</option>
-              <option value="admin">{getRoleLabel('admin')}</option>
-              <option value="trainer">Trainer</option>
-              <option value="accountant">Accountant</option>
-              <option value="counsellor_lead">Counsellor Lead</option>
-              <option value="counsellor">{getRoleLabel('counsellor')}</option>
-              <option value="placement_coordinator">Placement Head</option>
-              <option value="support">Academic Support</option>
-              <option value="onboarding_team">Onboarding Team</option>
-              <option value="consultant">Consultant (Mock Interviews)</option>
-              <option value="student">Student</option>
-            </select>
+            {activeTab === 'staff' && (
+              <>
+                <span className="text-xs text-slate-500 font-medium">Role:</span>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-800 font-medium"
+                >
+                  <option value="All">All Roles ({staffCount})</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="admin">{getRoleLabel('admin')}</option>
+                  <option value="trainer">Trainer</option>
+                  <option value="accountant">Accountant</option>
+                  <option value="counsellor_lead">Counsellor Lead</option>
+                  <option value="counsellor">{getRoleLabel('counsellor')}</option>
+                  <option value="placement_coordinator">Placement Head</option>
+                  <option value="support">Academic Support</option>
+                  <option value="onboarding_team">Onboarding Team</option>
+                  <option value="consultant">Consultant (Mock Interviews)</option>
+                </select>
+              </>
+            )}
 
             <span className="text-xs text-slate-500 font-medium ml-2">Status:</span>
             <select
@@ -647,7 +699,9 @@ export default function UsersPage() {
                 ) : filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={canManageUsers ? 7 : 6} className="px-3.5 py-8 text-center text-slate-400">
-                      No faculty or staff members found matching criteria.
+                      {activeTab === 'students'
+                        ? 'No students found matching criteria.'
+                        : 'No staff members found matching criteria.'}
                     </td>
                   </tr>
                 ) : (

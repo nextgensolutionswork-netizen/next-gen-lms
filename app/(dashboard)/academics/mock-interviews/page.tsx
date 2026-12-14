@@ -26,6 +26,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate, formatDateTime } from '@/lib/utils/formatters';
 import { matchesCourseId, getCourses } from '@/lib/services/academics-service';
 import { getStudents } from '@/lib/services/student-service';
+import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac';
 import {
   DEFAULT_RUBRIC_SCORES,
   MockRubricFields,
@@ -57,6 +58,7 @@ export default function ModuleMockInterviewsPage() {
   const [refreshing, setRefreshing] = React.useState(false);
 
   const [courses, setCourses] = React.useState<Course[]>(() => store.courses || []);
+  const [serverAssignedCourseIds, setServerAssignedCourseIds] = React.useState<string[] | null>(null);
   const [allModules, setAllModules] = React.useState<CourseModule[]>(() => store.modules || []);
   const [allStudents, setAllStudents] = React.useState<Student[]>(() => store.students || []);
   const allLessons = React.useMemo(() => store.lessons || [], []);
@@ -108,6 +110,9 @@ export default function ModuleMockInterviewsPage() {
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
+      if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
+        setServerAssignedCourseIds(intRes.assignedCourseIds);
+      }
       setAllModules(
         Array.isArray(intRes?.modules) && intRes.modules.length > 0
           ? intRes.modules
@@ -146,6 +151,9 @@ export default function ModuleMockInterviewsPage() {
         if (intRes?.success && Array.isArray(intRes.interviews)) {
           setInterviews(intRes.interviews);
         }
+        if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
+          setServerAssignedCourseIds(intRes.assignedCourseIds);
+        }
         setAllModules(
           Array.isArray(intRes?.modules) && intRes.modules.length > 0
             ? intRes.modules
@@ -163,12 +171,33 @@ export default function ModuleMockInterviewsPage() {
     };
   }, []);
 
+  const isRestrictedCourseUser = isCourseRestrictedRole(user?.role);
+  const scopedCourseIds = React.useMemo(
+    () => normalizeCourseScopeIds(serverAssignedCourseIds ?? user?.assigned_course_ids),
+    [serverAssignedCourseIds, user?.assigned_course_ids]
+  );
+
+  const visibleCourses = React.useMemo(() => {
+    if (!isRestrictedCourseUser) return courses;
+    if (scopedCourseIds.length === 0) return [];
+    return courses.filter((c) => scopedCourseIds.some((id) => matchesCourseId(c.id, id)));
+  }, [courses, isRestrictedCourseUser, scopedCourseIds]);
+
+  const effectiveCourseId = React.useMemo(
+    () => (selectedCourseId && visibleCourses.some((c) => c.id === selectedCourseId) ? selectedCourseId : ''),
+    [visibleCourses, selectedCourseId]
+  );
+
   const filteredModules = React.useMemo(() => {
-    if (!selectedCourseId) return allModules;
+    if (!effectiveCourseId) {
+      if (!isRestrictedCourseUser) return allModules;
+      if (scopedCourseIds.length === 0) return [];
+      return allModules.filter((m) => scopedCourseIds.some((id) => matchesCourseId(m.course_id, id)));
+    }
     return allModules
-      .filter((m) => matchesCourseId(m.course_id, selectedCourseId))
+      .filter((m) => matchesCourseId(m.course_id, effectiveCourseId))
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
-  }, [allModules, selectedCourseId]);
+  }, [allModules, effectiveCourseId, isRestrictedCourseUser, scopedCourseIds]);
 
   const effectiveModuleId = React.useMemo(
     () => (selectedModuleId && filteredModules.some((m) => m.id === selectedModuleId) ? selectedModuleId : ''),
@@ -189,8 +218,14 @@ export default function ModuleMockInterviewsPage() {
 
   const rosterRows = React.useMemo(() => {
     let students = allStudents.filter((s) => s.status !== 'Dropped');
-    if (selectedCourseId) {
-      students = students.filter((s) => matchesCourseId(s.course_id, selectedCourseId));
+    if (isRestrictedCourseUser) {
+      students =
+        scopedCourseIds.length === 0
+          ? []
+          : students.filter((s) => scopedCourseIds.some((id) => matchesCourseId(s.course_id, id)));
+    }
+    if (effectiveCourseId) {
+      students = students.filter((s) => matchesCourseId(s.course_id, effectiveCourseId));
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -224,7 +259,9 @@ export default function ModuleMockInterviewsPage() {
       .filter((row) => statusFilter === 'All' || row.effectiveStatus === statusFilter);
   }, [
     allStudents,
-    selectedCourseId,
+    isRestrictedCourseUser,
+    scopedCourseIds,
+    effectiveCourseId,
     effectiveModuleId,
     search,
     interviews,
@@ -464,12 +501,12 @@ export default function ModuleMockInterviewsPage() {
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">Course</label>
               <select
-                value={selectedCourseId}
+                value={effectiveCourseId}
                 onChange={(e) => setSelectedCourseId(e.target.value)}
                 className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
               >
                 <option value="">All Courses</option>
-                {courses.map((c) => (
+                {visibleCourses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.course_name}
                   </option>

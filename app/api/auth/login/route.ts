@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
       phone: user.phone,
       branch_id: user.branch_id,
       avatar_url: user.avatar_url,
+      assigned_course_ids: user.assigned_course_ids,
       created_at: user.created_at,
     })
   );

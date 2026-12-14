@@ -122,6 +122,7 @@ export async function GET(req: NextRequest) {
       success: true,
       interviews,
       modules,
+      assignedCourseIds: Array.isArray(actor.assigned_course_ids) ? actor.assigned_course_ids : [],
     });
   } catch (err: any) {
     return NextResponse.json(

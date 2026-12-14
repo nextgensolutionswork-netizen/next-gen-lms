@@ -238,7 +238,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       {/* Global Filter Bar */}
-      {isMetricsLoading && !metricsResponse ? (
+      {role !== 'consultant' && (isMetricsLoading && !metricsResponse ? (
         <FilterBarSkeleton pills={6} controls={2} />
       ) : (
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs text-xs">
@@ -347,7 +347,7 @@ export default function DashboardPage() {
           </Button>
         </div>
       </div>
-      )}
+      ))}
 
       {/* Database / API Error Banner */}
       {dashboardError && (
