@@ -6,9 +6,9 @@ import {
 } from '@/lib/data/course-plan-templates';
 
 describe('Course Plan vs Actual Schedule Generator', () => {
-  it('sums base 30-day template to 26 working days across all 6 modules', () => {
-    const totalBase = SAP_FICO_30_DAY_PLAN.reduce((sum, item) => sum + item.baseDays, 0);
-    expect(totalBase).toBe(26);
+  it('covers 26 working days across all 6 modules in 30-day FICO template', () => {
+    const maxDay = Math.max(...SAP_FICO_30_DAY_PLAN.map((item) => item.dayEnd || 0));
+    expect(maxDay).toBe(26);
     const modules = Array.from(new Set(SAP_FICO_30_DAY_PLAN.map((i) => i.module)));
     expect(modules).toEqual([
       'General Ledger',

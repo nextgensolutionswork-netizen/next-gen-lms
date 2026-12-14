@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "timestamp": "2026-12-14T11:37:34.426Z",
+  "timestamp": "2026-12-14T12:20:28.977Z",
   "settings": {
     "id": "sys-01",
     "institute_name": "Test Institute Persist",
@@ -16422,15 +16422,6 @@
       "updated_at": "2026-12-12T16:36:14.145+00:00"
     },
     {
-      "id": "4beaabda-7d4b-409b-abb1-a05bd58ae9d5",
-      "course_id": "c1000000-0000-4000-a000-000000000101",
-      "title": "Accounts Payable",
-      "description": null,
-      "order_index": 2,
-      "created_at": "2026-12-12T16:32:29.21+00:00",
-      "updated_at": "2026-12-12T16:32:29.21+00:00"
-    },
-    {
       "id": "5835a6e1-aaa1-424b-bcf5-bd9e657e2d92",
       "course_id": "c1000000-0000-4000-a000-000000000103",
       "title": "Procurement",
@@ -16438,6 +16429,15 @@
       "order_index": 2,
       "created_at": "2026-12-12T16:36:41.107+00:00",
       "updated_at": "2026-12-12T16:36:41.107+00:00"
+    },
+    {
+      "id": "4beaabda-7d4b-409b-abb1-a05bd58ae9d5",
+      "course_id": "c1000000-0000-4000-a000-000000000101",
+      "title": "Accounts Payable",
+      "description": null,
+      "order_index": 2,
+      "created_at": "2026-12-12T16:32:29.21+00:00",
+      "updated_at": "2026-12-12T16:32:29.21+00:00"
     },
     {
       "id": "5cfcb6ba-88bc-43b8-a684-1afde86e611c",
@@ -16458,15 +16458,6 @@
       "updated_at": "2026-12-12T16:36:55.904+00:00"
     },
     {
-      "id": "f4037f94-48a1-499f-8779-676b8c6def13",
-      "course_id": "c1000000-0000-4000-a000-000000000101",
-      "title": "Controlling",
-      "description": null,
-      "order_index": 4,
-      "created_at": "2026-12-12T16:33:19.798+00:00",
-      "updated_at": "2026-12-12T16:33:19.798+00:00"
-    },
-    {
       "id": "3cdd5acd-d2d9-4771-8fa2-1ee26ebe7f65",
       "course_id": "c1000000-0000-4000-a000-000000000103",
       "title": "P2P Cycle Assignments & Physcical Inventory",
@@ -16474,6 +16465,15 @@
       "order_index": 4,
       "created_at": "2026-12-12T16:37:33.954+00:00",
       "updated_at": "2026-12-12T16:37:33.954+00:00"
+    },
+    {
+      "id": "f4037f94-48a1-499f-8779-676b8c6def13",
+      "course_id": "c1000000-0000-4000-a000-000000000101",
+      "title": "Controlling",
+      "description": null,
+      "order_index": 4,
+      "created_at": "2026-12-12T16:33:19.798+00:00",
+      "updated_at": "2026-12-12T16:33:19.798+00:00"
     },
     {
       "id": "8f72bdc0-bfb2-4107-8f32-89833d06cef7",
@@ -16494,15 +16494,6 @@
       "updated_at": "2026-12-12T16:37:57.017+00:00"
     },
     {
-      "id": "2c63c465-a340-4f10-863f-0ab1e3a540ab",
-      "course_id": "c1000000-0000-4000-a000-000000000101",
-      "title": "Project Execution",
-      "description": null,
-      "order_index": 6,
-      "created_at": "2026-12-12T16:34:07.859+00:00",
-      "updated_at": "2026-12-12T16:34:07.859+00:00"
-    },
-    {
       "id": "69972154-7409-4ce5-9a91-522030fb2dee",
       "course_id": "c1000000-0000-4000-a000-000000000103",
       "title": "Release Procedure & Pricing Procedure",
@@ -16510,6 +16501,15 @@
       "order_index": 6,
       "created_at": "2026-12-12T16:38:16.648+00:00",
       "updated_at": "2026-12-12T16:38:16.648+00:00"
+    },
+    {
+      "id": "2c63c465-a340-4f10-863f-0ab1e3a540ab",
+      "course_id": "c1000000-0000-4000-a000-000000000101",
+      "title": "Final mock",
+      "description": "",
+      "order_index": 6,
+      "created_at": "2026-12-12T16:34:07.859+00:00",
+      "updated_at": "2026-12-14T12:04:29.281+00:00"
     },
     {
       "id": "f0adc39c-ec63-406a-a370-7cda814535fe",
@@ -38031,16 +38031,494 @@
       "module": "Students",
       "record_id": "f41f9144-ecac-4df8-a658-3012c8e550e9",
       "new_value": {
+        "actual_start_date": "2026-12-17",
+        "actual_end_date": null,
         "course_duration": "30 Days",
         "consultant_id": "e55c1576-190e-4eba-9cb1-8a3806a8c234",
         "consultant_name": "Greeshma Sai Jyesta",
         "support_time_slot": "6:00 AM",
         "shift_plan": null,
-        "current_topic": "General Ledger Mock",
-        "consultant_student_status": "Inactive"
+        "current_topic": "Controlling Area Basic Setting, Accounting Concepts, GL Master Data & Transaction Data, Park, Hold and Reference Doc",
+        "planned_start_date": "2026-12-17",
+        "planned_end_date": "2027-01-15",
+        "topic_schedule": [
+          {
+            "id": "00a25cbd-5c5a-49e9-aa2c-3a8b8e23bba9",
+            "days": 1,
+            "topic": "Enterprise Structure",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-17"
+          },
+          {
+            "id": "c1fbc434-9e5c-48d1-814c-eb875ce2f851",
+            "days": 1,
+            "topic": "Financial Accounting Global Settings",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-17"
+          },
+          {
+            "id": "951d68b6-609e-437a-86b5-3074c259813e",
+            "days": 1,
+            "topic": "General Ledger Accounting",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-17"
+          },
+          {
+            "id": "7e4f0ed7-39ac-40da-8d12-ef62c7de7bc7",
+            "days": 1,
+            "topic": "Controlling Area Basic Setting",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-18"
+          },
+          {
+            "id": "b968483a-7412-4282-ac47-95d817ed9990",
+            "days": 1,
+            "topic": "Accounting Concepts",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-18"
+          },
+          {
+            "id": "05adf79b-9d4c-4c60-a475-2a613104a4c8",
+            "days": 1,
+            "topic": "GL Master Data & Transaction Data",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-18"
+          },
+          {
+            "id": "2e7668ca-6abd-41ce-b7c0-e7f4ad8384cf",
+            "days": 1,
+            "topic": "Park, Hold and Reference Doc",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-18"
+          },
+          {
+            "id": "75d16205-0154-47fa-a43f-c844301bea3b",
+            "days": 1,
+            "topic": "General Ledger Mock",
+            "module": "General Ledger",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-19",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-19"
+          },
+          {
+            "id": "c55ca10c-737e-431a-a00b-a3b44edbba79",
+            "days": 1,
+            "topic": "AP Configurations",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-21"
+          },
+          {
+            "id": "95d9ef98-bb8b-4af1-9e84-2ec078b0191c",
+            "days": 1,
+            "topic": "AP Master Data & Transaction Data",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-21"
+          },
+          {
+            "id": "99cfd320-ff0a-4a36-bae4-f4f014e41297",
+            "days": 1,
+            "topic": "Advance Payments",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-21"
+          },
+          {
+            "id": "b613e03c-2fdf-40f5-b48d-7d1eb2e9434c",
+            "days": 1,
+            "topic": "Reversals",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-22"
+          },
+          {
+            "id": "4b9ad537-e0ce-4809-98b5-befec21e70e4",
+            "days": 1,
+            "topic": "Payment Terms and Cash Discounts",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-22"
+          },
+          {
+            "id": "a4d94424-7508-4255-809c-13c27caa8603",
+            "days": 1,
+            "topic": "House Banking",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-22"
+          },
+          {
+            "id": "58187bff-d47e-4fd3-8657-b2897b8f0a1b",
+            "days": 1,
+            "topic": "Automatic Payment Program",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-22"
+          },
+          {
+            "id": "f2cbbdf7-2d60-452a-916f-8a361d21faac",
+            "days": 1,
+            "topic": "GST / VAT / TAX",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-23",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-23"
+          },
+          {
+            "id": "9bf63518-44fd-4752-b22a-ca10391b7b8b",
+            "days": 1,
+            "topic": "Withholding Tax / TDS",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-23",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-23"
+          },
+          {
+            "id": "d837bc95-6c26-43dd-a72c-54544bc3e2a3",
+            "days": 1,
+            "topic": "MM Configurations & FI-MM Integrations, P2P Cycle",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-24",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-24"
+          },
+          {
+            "id": "4e084ed8-e8e0-4ce6-b2f9-f34400b21012",
+            "days": 1,
+            "topic": "P2P Scenarios",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-25",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-25"
+          },
+          {
+            "id": "37012631-8d22-4944-aecd-f6e23517eade",
+            "days": 1,
+            "topic": "AP MOCK",
+            "module": "Accounts Payable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-26",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-26"
+          },
+          {
+            "id": "aab52aff-b066-41a0-9133-dbb7db31aec2",
+            "days": 1,
+            "topic": "AR Configurations",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-28"
+          },
+          {
+            "id": "fe583308-ee95-4765-8e22-e494be9a5a63",
+            "days": 1,
+            "topic": "AR Master Data & Transaction Data",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-28"
+          },
+          {
+            "id": "39722817-7e18-43fd-b420-42e1faf800ef",
+            "days": 1,
+            "topic": "Advance Payments",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-28"
+          },
+          {
+            "id": "ebc36272-9467-4a63-a230-91297ec1ebbc",
+            "days": 1,
+            "topic": "Dunning",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-29",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-29"
+          },
+          {
+            "id": "6fa9fa95-231f-48a6-bafb-17a5e52e3218",
+            "days": 1,
+            "topic": "SD & FI SD Integrations",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-29",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-29"
+          },
+          {
+            "id": "898f1204-d9c8-4147-af27-1f259997f16d",
+            "days": 1,
+            "topic": "O2C Cycle",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-30",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-30"
+          },
+          {
+            "id": "4e9573c8-c92f-4d1d-9ced-71fd43d2608a",
+            "days": 1,
+            "topic": "AR MOCK",
+            "module": "Accounts Receivable",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2026-12-31",
+            "actual_start_date": "",
+            "planned_start_date": "2026-12-31"
+          },
+          {
+            "id": "1921d837-08f9-4add-ab91-a6b9425a58bb",
+            "days": 1,
+            "topic": "Cost Element Accounting",
+            "module": "Controlling",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-01"
+          },
+          {
+            "id": "8ef5873d-ce70-4a12-8510-473959640dcc",
+            "days": 1,
+            "topic": "Cost Center Accounting",
+            "module": "Controlling",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-01"
+          },
+          {
+            "id": "a603b747-d43c-49d6-a5b8-f14c0c910448",
+            "days": 1,
+            "topic": "Profit Center Accounting",
+            "module": "Controlling",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-01"
+          },
+          {
+            "id": "c43bb5f3-832f-407c-8bd2-3b81be311ebe",
+            "days": 1,
+            "topic": "Internal Orders",
+            "module": "Controlling",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-02",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-02"
+          },
+          {
+            "id": "1502b8db-a189-44e2-9376-8d781cc5834c",
+            "days": 1,
+            "topic": "Controlling Mock",
+            "module": "Controlling",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-04",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-04"
+          },
+          {
+            "id": "edcca589-a77f-4da6-ac9b-30b4bfce8ed3",
+            "days": 1,
+            "topic": "GL Changes",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-05",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-05"
+          },
+          {
+            "id": "71d8d1d3-83d2-4e50-abad-1699c75ee4f0",
+            "days": 1,
+            "topic": "Customer & Vendor Business Partner",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-05",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-05"
+          },
+          {
+            "id": "250313d0-22d7-4f27-a7a9-417bf0dc7490",
+            "days": 1,
+            "topic": "House Banking & Fiori Apps",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-06",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-06"
+          },
+          {
+            "id": "e1e92c0f-f2a5-404f-b8b3-7ecefb9f378b",
+            "days": 1,
+            "topic": "Asset Accounting Configurations",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-07",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-07"
+          },
+          {
+            "id": "27b8641a-dcba-4362-a36a-263cd025ecbc",
+            "days": 1,
+            "topic": "Asset Accounting Testing",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-08",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-08"
+          },
+          {
+            "id": "59b8be88-fc40-4bc0-aca0-248dd8bed8bc",
+            "days": 1,
+            "topic": "Ledger & Currencies",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-09",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-09"
+          },
+          {
+            "id": "7c79b252-3db4-4c78-b299-b6c75ba1c671",
+            "days": 1,
+            "topic": "S4 Hana Mock",
+            "module": "S4 HANA",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-11",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-11"
+          },
+          {
+            "id": "8469baf8-0c13-445f-946e-5f9f10173627",
+            "days": 1,
+            "topic": "Project Planning & Business Blue Print",
+            "module": "Project Preparation",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-12",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-12"
+          },
+          {
+            "id": "43f52aae-7b17-4667-85e8-33a5e2eac410",
+            "days": 1,
+            "topic": "KDS Preparation",
+            "module": "Project Preparation",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-12",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-12"
+          },
+          {
+            "id": "eee23df1-930b-4c5e-a617-f892eb8feeec",
+            "days": 2,
+            "topic": "Final Mock Preparation",
+            "module": "Project Preparation",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-14",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-13"
+          },
+          {
+            "id": "15d8b57d-9eff-454c-ad38-063b57c49e74",
+            "days": 1,
+            "topic": "FINAL MOCK",
+            "module": "Project Preparation",
+            "status": "Upcoming",
+            "actual_end_date": "",
+            "planned_end_date": "2027-01-15",
+            "actual_start_date": "",
+            "planned_start_date": "2027-01-15"
+          }
+        ]
       },
-      "id": "aud-1797248254215-22",
-      "created_at": "2026-12-14T11:37:34.215Z"
+      "id": "aud-1797250828770-444",
+      "created_at": "2026-12-14T12:20:28.770Z"
     },
     {
       "user_id": "e55c1576-190e-4eba-9cb1-8a3806a8c234",
@@ -38055,11 +38533,488 @@
         "consultant_name": "Greeshma Sai Jyesta",
         "support_time_slot": "6:00 AM",
         "shift_plan": null,
-        "current_topic": "General Ledger Mock",
-        "consultant_student_status": "Active"
+        "current_topic": "Controlling Area Basic Setting, Accounting Concepts, GL Master Data & Transaction Data, Park, Hold and Reference Doc",
+        "consultant_student_status": "Inactive",
+        "planned_start_date": "2026-12-17",
+        "planned_end_date": "2027-01-15",
+        "topic_schedule": [
+          {
+            "id": "00a25cbd-5c5a-49e9-aa2c-3a8b8e23bba9",
+            "module": "General Ledger",
+            "topic": "Enterprise Structure",
+            "days": 1,
+            "planned_start_date": "2026-12-17",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "c1fbc434-9e5c-48d1-814c-eb875ce2f851",
+            "module": "General Ledger",
+            "topic": "Financial Accounting Global Settings",
+            "days": 1,
+            "planned_start_date": "2026-12-17",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "951d68b6-609e-437a-86b5-3074c259813e",
+            "module": "General Ledger",
+            "topic": "General Ledger Accounting",
+            "days": 1,
+            "planned_start_date": "2026-12-17",
+            "planned_end_date": "2026-12-17",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "7e4f0ed7-39ac-40da-8d12-ef62c7de7bc7",
+            "module": "General Ledger",
+            "topic": "Controlling Area Basic Setting",
+            "days": 1,
+            "planned_start_date": "2026-12-18",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "b968483a-7412-4282-ac47-95d817ed9990",
+            "module": "General Ledger",
+            "topic": "Accounting Concepts",
+            "days": 1,
+            "planned_start_date": "2026-12-18",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "05adf79b-9d4c-4c60-a475-2a613104a4c8",
+            "module": "General Ledger",
+            "topic": "GL Master Data & Transaction Data",
+            "days": 1,
+            "planned_start_date": "2026-12-18",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "2e7668ca-6abd-41ce-b7c0-e7f4ad8384cf",
+            "module": "General Ledger",
+            "topic": "Park, Hold and Reference Doc",
+            "days": 1,
+            "planned_start_date": "2026-12-18",
+            "planned_end_date": "2026-12-18",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "75d16205-0154-47fa-a43f-c844301bea3b",
+            "module": "General Ledger",
+            "topic": "General Ledger Mock",
+            "days": 1,
+            "planned_start_date": "2026-12-19",
+            "planned_end_date": "2026-12-19",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "c55ca10c-737e-431a-a00b-a3b44edbba79",
+            "module": "Accounts Payable",
+            "topic": "AP Configurations",
+            "days": 1,
+            "planned_start_date": "2026-12-21",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "95d9ef98-bb8b-4af1-9e84-2ec078b0191c",
+            "module": "Accounts Payable",
+            "topic": "AP Master Data & Transaction Data",
+            "days": 1,
+            "planned_start_date": "2026-12-21",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "99cfd320-ff0a-4a36-bae4-f4f014e41297",
+            "module": "Accounts Payable",
+            "topic": "Advance Payments",
+            "days": 1,
+            "planned_start_date": "2026-12-21",
+            "planned_end_date": "2026-12-21",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "b613e03c-2fdf-40f5-b48d-7d1eb2e9434c",
+            "module": "Accounts Payable",
+            "topic": "Reversals",
+            "days": 1,
+            "planned_start_date": "2026-12-22",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "4b9ad537-e0ce-4809-98b5-befec21e70e4",
+            "module": "Accounts Payable",
+            "topic": "Payment Terms and Cash Discounts",
+            "days": 1,
+            "planned_start_date": "2026-12-22",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "a4d94424-7508-4255-809c-13c27caa8603",
+            "module": "Accounts Payable",
+            "topic": "House Banking",
+            "days": 1,
+            "planned_start_date": "2026-12-22",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "58187bff-d47e-4fd3-8657-b2897b8f0a1b",
+            "module": "Accounts Payable",
+            "topic": "Automatic Payment Program",
+            "days": 1,
+            "planned_start_date": "2026-12-22",
+            "planned_end_date": "2026-12-22",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "f2cbbdf7-2d60-452a-916f-8a361d21faac",
+            "module": "Accounts Payable",
+            "topic": "GST / VAT / TAX",
+            "days": 1,
+            "planned_start_date": "2026-12-23",
+            "planned_end_date": "2026-12-23",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "9bf63518-44fd-4752-b22a-ca10391b7b8b",
+            "module": "Accounts Payable",
+            "topic": "Withholding Tax / TDS",
+            "days": 1,
+            "planned_start_date": "2026-12-23",
+            "planned_end_date": "2026-12-23",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "d837bc95-6c26-43dd-a72c-54544bc3e2a3",
+            "module": "Accounts Payable",
+            "topic": "MM Configurations & FI-MM Integrations, P2P Cycle",
+            "days": 1,
+            "planned_start_date": "2026-12-24",
+            "planned_end_date": "2026-12-24",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "4e084ed8-e8e0-4ce6-b2f9-f34400b21012",
+            "module": "Accounts Payable",
+            "topic": "P2P Scenarios",
+            "days": 1,
+            "planned_start_date": "2026-12-25",
+            "planned_end_date": "2026-12-25",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "37012631-8d22-4944-aecd-f6e23517eade",
+            "module": "Accounts Payable",
+            "topic": "AP MOCK",
+            "days": 1,
+            "planned_start_date": "2026-12-26",
+            "planned_end_date": "2026-12-26",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "aab52aff-b066-41a0-9133-dbb7db31aec2",
+            "module": "Accounts Receivable",
+            "topic": "AR Configurations",
+            "days": 1,
+            "planned_start_date": "2026-12-28",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "fe583308-ee95-4765-8e22-e494be9a5a63",
+            "module": "Accounts Receivable",
+            "topic": "AR Master Data & Transaction Data",
+            "days": 1,
+            "planned_start_date": "2026-12-28",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "39722817-7e18-43fd-b420-42e1faf800ef",
+            "module": "Accounts Receivable",
+            "topic": "Advance Payments",
+            "days": 1,
+            "planned_start_date": "2026-12-28",
+            "planned_end_date": "2026-12-28",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "ebc36272-9467-4a63-a230-91297ec1ebbc",
+            "module": "Accounts Receivable",
+            "topic": "Dunning",
+            "days": 1,
+            "planned_start_date": "2026-12-29",
+            "planned_end_date": "2026-12-29",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "6fa9fa95-231f-48a6-bafb-17a5e52e3218",
+            "module": "Accounts Receivable",
+            "topic": "SD & FI SD Integrations",
+            "days": 1,
+            "planned_start_date": "2026-12-29",
+            "planned_end_date": "2026-12-29",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "898f1204-d9c8-4147-af27-1f259997f16d",
+            "module": "Accounts Receivable",
+            "topic": "O2C Cycle",
+            "days": 1,
+            "planned_start_date": "2026-12-30",
+            "planned_end_date": "2026-12-30",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "4e9573c8-c92f-4d1d-9ced-71fd43d2608a",
+            "module": "Accounts Receivable",
+            "topic": "AR MOCK",
+            "days": 1,
+            "planned_start_date": "2026-12-31",
+            "planned_end_date": "2026-12-31",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "1921d837-08f9-4add-ab91-a6b9425a58bb",
+            "module": "Controlling",
+            "topic": "Cost Element Accounting",
+            "days": 1,
+            "planned_start_date": "2027-01-01",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "8ef5873d-ce70-4a12-8510-473959640dcc",
+            "module": "Controlling",
+            "topic": "Cost Center Accounting",
+            "days": 1,
+            "planned_start_date": "2027-01-01",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "a603b747-d43c-49d6-a5b8-f14c0c910448",
+            "module": "Controlling",
+            "topic": "Profit Center Accounting",
+            "days": 1,
+            "planned_start_date": "2027-01-01",
+            "planned_end_date": "2027-01-01",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "c43bb5f3-832f-407c-8bd2-3b81be311ebe",
+            "module": "Controlling",
+            "topic": "Internal Orders",
+            "days": 1,
+            "planned_start_date": "2027-01-02",
+            "planned_end_date": "2027-01-02",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "1502b8db-a189-44e2-9376-8d781cc5834c",
+            "module": "Controlling",
+            "topic": "Controlling Mock",
+            "days": 1,
+            "planned_start_date": "2027-01-04",
+            "planned_end_date": "2027-01-04",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "edcca589-a77f-4da6-ac9b-30b4bfce8ed3",
+            "module": "S4 HANA",
+            "topic": "GL Changes",
+            "days": 1,
+            "planned_start_date": "2027-01-05",
+            "planned_end_date": "2027-01-05",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "71d8d1d3-83d2-4e50-abad-1699c75ee4f0",
+            "module": "S4 HANA",
+            "topic": "Customer & Vendor Business Partner",
+            "days": 1,
+            "planned_start_date": "2027-01-05",
+            "planned_end_date": "2027-01-05",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "250313d0-22d7-4f27-a7a9-417bf0dc7490",
+            "module": "S4 HANA",
+            "topic": "House Banking & Fiori Apps",
+            "days": 1,
+            "planned_start_date": "2027-01-06",
+            "planned_end_date": "2027-01-06",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "e1e92c0f-f2a5-404f-b8b3-7ecefb9f378b",
+            "module": "S4 HANA",
+            "topic": "Asset Accounting Configurations",
+            "days": 1,
+            "planned_start_date": "2027-01-07",
+            "planned_end_date": "2027-01-07",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "27b8641a-dcba-4362-a36a-263cd025ecbc",
+            "module": "S4 HANA",
+            "topic": "Asset Accounting Testing",
+            "days": 1,
+            "planned_start_date": "2027-01-08",
+            "planned_end_date": "2027-01-08",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "59b8be88-fc40-4bc0-aca0-248dd8bed8bc",
+            "module": "S4 HANA",
+            "topic": "Ledger & Currencies",
+            "days": 1,
+            "planned_start_date": "2027-01-09",
+            "planned_end_date": "2027-01-09",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "7c79b252-3db4-4c78-b299-b6c75ba1c671",
+            "module": "S4 HANA",
+            "topic": "S4 Hana Mock",
+            "days": 1,
+            "planned_start_date": "2027-01-11",
+            "planned_end_date": "2027-01-11",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "8469baf8-0c13-445f-946e-5f9f10173627",
+            "module": "Project Preparation",
+            "topic": "Project Planning & Business Blue Print",
+            "days": 1,
+            "planned_start_date": "2027-01-12",
+            "planned_end_date": "2027-01-12",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "43f52aae-7b17-4667-85e8-33a5e2eac410",
+            "module": "Project Preparation",
+            "topic": "KDS Preparation",
+            "days": 1,
+            "planned_start_date": "2027-01-12",
+            "planned_end_date": "2027-01-12",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "eee23df1-930b-4c5e-a617-f892eb8feeec",
+            "module": "Project Preparation",
+            "topic": "Final Mock Preparation",
+            "days": 2,
+            "planned_start_date": "2027-01-13",
+            "planned_end_date": "2027-01-14",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          },
+          {
+            "id": "15d8b57d-9eff-454c-ad38-063b57c49e74",
+            "module": "Project Preparation",
+            "topic": "FINAL MOCK",
+            "days": 1,
+            "planned_start_date": "2027-01-15",
+            "planned_end_date": "2027-01-15",
+            "actual_start_date": "",
+            "actual_end_date": "",
+            "status": "Upcoming"
+          }
+        ]
       },
-      "id": "aud-1797248234479-164",
-      "created_at": "2026-12-14T11:37:14.479Z"
+      "id": "aud-1797250652955-542",
+      "created_at": "2026-12-14T12:17:32.956Z"
     },
     {
       "id": "067225e2-e49c-4393-b0f9-9d637e5db137",

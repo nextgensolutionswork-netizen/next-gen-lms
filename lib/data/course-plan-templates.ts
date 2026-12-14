@@ -17,322 +17,134 @@ export interface CoursePlanTemplateItem {
   module: string;
   topic: string;
   baseDays: number;
+  dayStart?: number;
+  dayEnd?: number;
 }
 
 /**
  * Authoritative 30-day SAP FICO + S/4HANA + Project Preparation plan (26 working days, excluding Sundays).
- * Total baseDays = 26 (GL: 3, AP: 6, AR: 4, CO: 3, S4 HANA: 6, Project Preparation: 4).
+ * Exact 1-to-1 topic breakdown by day (Day 1 to Day 26).
  */
 export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
-  // Module 1: General Ledger (3 Days)
-  {
-    module: 'General Ledger',
-    topic: 'Enterprise Structure, Financial Accounting Global Settings, General Ledger Accounting',
-    baseDays: 1,
-  },
-  {
-    module: 'General Ledger',
-    topic:
-      'Controlling Area Basic Setting, Accounting Concepts, GL Master Data & Transaction Data, Park, Hold and Reference Doc',
-    baseDays: 1,
-  },
-  {
-    module: 'General Ledger',
-    topic: 'General Ledger Mock',
-    baseDays: 1,
-  },
+  // Module 1: General Ledger (3 Days: Day 1 - Day 3)
+  { module: 'General Ledger', topic: 'Enterprise Structure', baseDays: 1, dayStart: 1, dayEnd: 1 },
+  { module: 'General Ledger', topic: 'Financial Accounting Global Settings', baseDays: 1, dayStart: 1, dayEnd: 1 },
+  { module: 'General Ledger', topic: 'General Ledger Accounting', baseDays: 1, dayStart: 1, dayEnd: 1 },
+  { module: 'General Ledger', topic: 'Controlling Area Basic Setting', baseDays: 1, dayStart: 2, dayEnd: 2 },
+  { module: 'General Ledger', topic: 'Accounting Concepts', baseDays: 1, dayStart: 2, dayEnd: 2 },
+  { module: 'General Ledger', topic: 'GL Master Data & Transaction Data', baseDays: 1, dayStart: 2, dayEnd: 2 },
+  { module: 'General Ledger', topic: 'Park, Hold and Reference Doc', baseDays: 1, dayStart: 2, dayEnd: 2 },
+  { module: 'General Ledger', topic: 'General Ledger Mock', baseDays: 1, dayStart: 3, dayEnd: 3 },
 
-  // Module 2: Accounts Payable (6 Days)
-  {
-    module: 'Accounts Payable',
-    topic: 'AP Configurations, AP Master Data & Transaction Data, Advance Payments',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Payable',
-    topic: 'Reversals, Payment Terms and Cash Discounts, House Banking, Automatic Payment Program',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Payable',
-    topic: 'GST / VAT / TAX, Withholding Tax / TDS',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Payable',
-    topic: 'MM Configurations & FI-MM Integrations, P2P Cycle',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Payable',
-    topic: 'P2P Scenarios',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Payable',
-    topic: 'AP MOCK',
-    baseDays: 1,
-  },
+  // Module 2: Accounts Payable (6 Days: Day 4 - Day 9)
+  { module: 'Accounts Payable', topic: 'AP Configurations', baseDays: 1, dayStart: 4, dayEnd: 4 },
+  { module: 'Accounts Payable', topic: 'AP Master Data & Transaction Data', baseDays: 1, dayStart: 4, dayEnd: 4 },
+  { module: 'Accounts Payable', topic: 'Advance Payments', baseDays: 1, dayStart: 4, dayEnd: 4 },
+  { module: 'Accounts Payable', topic: 'Reversals', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Accounts Payable', topic: 'Payment Terms and Cash Discounts', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Accounts Payable', topic: 'House Banking', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Accounts Payable', topic: 'Automatic Payment Program', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Accounts Payable', topic: 'GST / VAT / TAX', baseDays: 1, dayStart: 6, dayEnd: 6 },
+  { module: 'Accounts Payable', topic: 'Withholding Tax / TDS', baseDays: 1, dayStart: 6, dayEnd: 6 },
+  { module: 'Accounts Payable', topic: 'MM Configurations & FI-MM Integrations, P2P Cycle', baseDays: 1, dayStart: 7, dayEnd: 7 },
+  { module: 'Accounts Payable', topic: 'P2P Scenarios', baseDays: 1, dayStart: 8, dayEnd: 8 },
+  { module: 'Accounts Payable', topic: 'AP MOCK', baseDays: 1, dayStart: 9, dayEnd: 9 },
 
-  // Module 3: Accounts Receivable (4 Days)
-  {
-    module: 'Accounts Receivable',
-    topic: 'AR Configurations, AR Master Data & Transaction Data, Advance Payments',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Receivable',
-    topic: 'Dunning, SD & FI SD Integrations',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Receivable',
-    topic: 'O2C Cycle',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Receivable',
-    topic: 'AR MOCK',
-    baseDays: 1,
-  },
+  // Module 3: Accounts Receivable (4 Days: Day 10 - Day 13)
+  { module: 'Accounts Receivable', topic: 'AR Configurations', baseDays: 1, dayStart: 10, dayEnd: 10 },
+  { module: 'Accounts Receivable', topic: 'AR Master Data & Transaction Data', baseDays: 1, dayStart: 10, dayEnd: 10 },
+  { module: 'Accounts Receivable', topic: 'Advance Payments', baseDays: 1, dayStart: 10, dayEnd: 10 },
+  { module: 'Accounts Receivable', topic: 'Dunning', baseDays: 1, dayStart: 11, dayEnd: 11 },
+  { module: 'Accounts Receivable', topic: 'SD & FI SD Integrations', baseDays: 1, dayStart: 11, dayEnd: 11 },
+  { module: 'Accounts Receivable', topic: 'O2C Cycle', baseDays: 1, dayStart: 12, dayEnd: 12 },
+  { module: 'Accounts Receivable', topic: 'AR MOCK', baseDays: 1, dayStart: 13, dayEnd: 13 },
 
-  // Module 4: Controlling (3 Days)
-  {
-    module: 'Controlling',
-    topic: 'Cost Element Accounting, Cost Center Accounting, Profit Center Accounting',
-    baseDays: 1,
-  },
-  {
-    module: 'Controlling',
-    topic: 'Internal Orders',
-    baseDays: 1,
-  },
-  {
-    module: 'Controlling',
-    topic: 'Controlling Mock',
-    baseDays: 1,
-  },
+  // Module 4: Controlling (3 Days: Day 14 - Day 16)
+  { module: 'Controlling', topic: 'Cost Element Accounting', baseDays: 1, dayStart: 14, dayEnd: 14 },
+  { module: 'Controlling', topic: 'Cost Center Accounting', baseDays: 1, dayStart: 14, dayEnd: 14 },
+  { module: 'Controlling', topic: 'Profit Center Accounting', baseDays: 1, dayStart: 14, dayEnd: 14 },
+  { module: 'Controlling', topic: 'Internal Orders', baseDays: 1, dayStart: 15, dayEnd: 15 },
+  { module: 'Controlling', topic: 'Controlling Mock', baseDays: 1, dayStart: 16, dayEnd: 16 },
 
-  // Module 5: S4 HANA (6 Days)
-  {
-    module: 'S4 HANA',
-    topic: 'GL Changes, Customer & Vendor Business Partner',
-    baseDays: 1,
-  },
-  {
-    module: 'S4 HANA',
-    topic: 'House Banking & Fiori Apps',
-    baseDays: 1,
-  },
-  {
-    module: 'S4 HANA',
-    topic: 'Asset Accounting Configurations',
-    baseDays: 1,
-  },
-  {
-    module: 'S4 HANA',
-    topic: 'Asset Accounting Testing',
-    baseDays: 1,
-  },
-  {
-    module: 'S4 HANA',
-    topic: 'Ledger & Currencies',
-    baseDays: 1,
-  },
-  {
-    module: 'S4 HANA',
-    topic: 'S4 Hana Mock',
-    baseDays: 1,
-  },
+  // Module 5: S4 HANA (6 Days: Day 17 - Day 22)
+  { module: 'S4 HANA', topic: 'GL Changes', baseDays: 1, dayStart: 17, dayEnd: 17 },
+  { module: 'S4 HANA', topic: 'Customer & Vendor Business Partner', baseDays: 1, dayStart: 17, dayEnd: 17 },
+  { module: 'S4 HANA', topic: 'House Banking & Fiori Apps', baseDays: 1, dayStart: 18, dayEnd: 18 },
+  { module: 'S4 HANA', topic: 'Asset Accounting Configurations', baseDays: 1, dayStart: 19, dayEnd: 19 },
+  { module: 'S4 HANA', topic: 'Asset Accounting Testing', baseDays: 1, dayStart: 20, dayEnd: 20 },
+  { module: 'S4 HANA', topic: 'Ledger & Currencies', baseDays: 1, dayStart: 21, dayEnd: 21 },
+  { module: 'S4 HANA', topic: 'S4 Hana Mock', baseDays: 1, dayStart: 22, dayEnd: 22 },
 
-  // Module 6: Project Preparation (4 Days)
-  {
-    module: 'Project Preparation',
-    topic: 'Project Planning & Business Blue Print, KDS Preparation',
-    baseDays: 1,
-  },
-  {
-    module: 'Project Preparation',
-    topic: 'Final Mock Preparation',
-    baseDays: 2,
-  },
-  {
-    module: 'Project Preparation',
-    topic: 'FINAL MOCK',
-    baseDays: 1,
-  },
+  // Module 6: Project Preparation (4 Days: Day 23 - Day 26)
+  { module: 'Project Preparation', topic: 'Project Planning & Business Blue Print', baseDays: 1, dayStart: 23, dayEnd: 23 },
+  { module: 'Project Preparation', topic: 'KDS Preparation', baseDays: 1, dayStart: 23, dayEnd: 23 },
+  { module: 'Project Preparation', topic: 'Final Mock Preparation', baseDays: 2, dayStart: 24, dayEnd: 25 },
+  { module: 'Project Preparation', topic: 'FINAL MOCK', baseDays: 1, dayStart: 26, dayEnd: 26 },
 ];
 
 /**
  * Authoritative 30-day SAP MM curriculum plan (Sundays excluded).
- * Total baseDays = 30 (Enterprise/FICO: 4, Procurement: 5, Inventory Mgmt: 4,
- * P2P/Physical Inv: 3, Special Procurement: 7, Release/Pricing: 4, Project/Docs: 3).
+ * Exact 1-to-1 topic breakdown by day (Day 1 to Day 30).
  */
 export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
-  // Module 1: Enterprise Structure & FICO (4 Days)
-  {
-    module: 'Enterprise Structure & FICO',
-    topic: 'Introduction, Enterprise Structure',
-    baseDays: 1,
-  },
-  {
-    module: 'Enterprise Structure & FICO',
-    topic: 'Material Master',
-    baseDays: 1,
-  },
-  {
-    module: 'Enterprise Structure & FICO',
-    topic: 'FICO Configurations, GL Creation, FICO Master Data',
-    baseDays: 1,
-  },
-  {
-    module: 'Enterprise Structure & FICO',
-    topic: 'Vendor Master, Mock Interview',
-    baseDays: 1,
-  },
+  // Module 1: Enterprise Structure & FICO (Day 1 - Day 4)
+  { module: 'Enterprise Structure & FICO', topic: 'Introduction', baseDays: 1, dayStart: 1, dayEnd: 1 },
+  { module: 'Enterprise Structure & FICO', topic: 'Enterprise Structure', baseDays: 1, dayStart: 1, dayEnd: 1 },
+  { module: 'Enterprise Structure & FICO', topic: 'Material Master', baseDays: 1, dayStart: 2, dayEnd: 2 },
+  { module: 'Enterprise Structure & FICO', topic: 'FICO Configurations', baseDays: 1, dayStart: 3, dayEnd: 3 },
+  { module: 'Enterprise Structure & FICO', topic: 'GL Creation', baseDays: 1, dayStart: 3, dayEnd: 3 },
+  { module: 'Enterprise Structure & FICO', topic: 'FICO Master Data', baseDays: 1, dayStart: 3, dayEnd: 3 },
+  { module: 'Enterprise Structure & FICO', topic: 'Vendor Master', baseDays: 1, dayStart: 4, dayEnd: 4 },
+  { module: 'Enterprise Structure & FICO', topic: 'Mock Interview', baseDays: 1, dayStart: 4, dayEnd: 4 },
 
-  // Module 2: Procurement (5 Days)
-  {
-    module: 'Procurement',
-    topic: 'Purchase Requisition, RFQ',
-    baseDays: 1,
-  },
-  {
-    module: 'Procurement',
-    topic: 'Purchase Info Record',
-    baseDays: 1,
-  },
-  {
-    module: 'Procurement',
-    topic: 'Outline Agreements',
-    baseDays: 1,
-  },
-  {
-    module: 'Procurement',
-    topic: 'Purchase Order',
-    baseDays: 1,
-  },
-  {
-    module: 'Procurement',
-    topic: 'Mock Interview',
-    baseDays: 1,
-  },
+  // Module 2: Procurement (Day 5 - Day 9)
+  { module: 'Procurement', topic: 'Purchase Requisition', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Procurement', topic: 'RFQ', baseDays: 1, dayStart: 5, dayEnd: 5 },
+  { module: 'Procurement', topic: 'Purchase Info Record', baseDays: 1, dayStart: 6, dayEnd: 6 },
+  { module: 'Procurement', topic: 'Outline Agreements', baseDays: 2, dayStart: 6, dayEnd: 7 },
+  { module: 'Procurement', topic: 'Purchase Order', baseDays: 1, dayStart: 8, dayEnd: 8 },
+  { module: 'Procurement', topic: 'Mock Interview', baseDays: 1, dayStart: 9, dayEnd: 9 },
 
-  // Module 3: Inventory Management (4 Days)
-  {
-    module: 'Inventory Management',
-    topic: 'FI-MM Integration',
-    baseDays: 1,
-  },
-  {
-    module: 'Inventory Management',
-    topic: 'Goods Receipt, Goods Issue',
-    baseDays: 1,
-  },
-  {
-    module: 'Inventory Management',
-    topic: 'Stock Transfer, Transfer Posting',
-    baseDays: 1,
-  },
-  {
-    module: 'Inventory Management',
-    topic: 'Invoice Verification, Mock Interview',
-    baseDays: 1,
-  },
+  // Module 3: Inventory Management (Day 10 - Day 13)
+  { module: 'Inventory Management', topic: 'FI-MM Integration', baseDays: 1, dayStart: 10, dayEnd: 10 },
+  { module: 'Inventory Management', topic: 'Goods Receipt', baseDays: 1, dayStart: 11, dayEnd: 11 },
+  { module: 'Inventory Management', topic: 'Goods Issue', baseDays: 1, dayStart: 11, dayEnd: 11 },
+  { module: 'Inventory Management', topic: 'Stock Transfer', baseDays: 1, dayStart: 12, dayEnd: 12 },
+  { module: 'Inventory Management', topic: 'Transfer Posting', baseDays: 1, dayStart: 12, dayEnd: 12 },
+  { module: 'Inventory Management', topic: 'Invoice Verification', baseDays: 1, dayStart: 13, dayEnd: 13 },
+  { module: 'Inventory Management', topic: 'Mock Interview', baseDays: 1, dayStart: 13, dayEnd: 13 },
 
-  // Module 4: P2P Cycle Assignments & Physical Inventory (3 Days)
-  {
-    module: 'P2P Cycle Assignments & Physical Inventory',
-    topic: 'P2P Cycle (PR -> PO -> Goods Receipt -> Invoice Verification)',
-    baseDays: 1,
-  },
-  {
-    module: 'P2P Cycle Assignments & Physical Inventory',
-    topic: 'Source List, Physical Inventory',
-    baseDays: 1,
-  },
-  {
-    module: 'P2P Cycle Assignments & Physical Inventory',
-    topic: 'Auto PO, Mock Interview',
-    baseDays: 1,
-  },
+  // Module 4: P2P Cycle Assignments & Physical Inventory (Day 14 - Day 16)
+  { module: 'P2P Cycle Assignments & Physical Inventory', topic: 'P2P Cycle (PR -> PO -> Goods Receipt -> Invoice Verification)', baseDays: 1, dayStart: 14, dayEnd: 14 },
+  { module: 'P2P Cycle Assignments & Physical Inventory', topic: 'Source List', baseDays: 1, dayStart: 15, dayEnd: 15 },
+  { module: 'P2P Cycle Assignments & Physical Inventory', topic: 'Physical Inventory', baseDays: 1, dayStart: 15, dayEnd: 15 },
+  { module: 'P2P Cycle Assignments & Physical Inventory', topic: 'Auto PO', baseDays: 1, dayStart: 16, dayEnd: 16 },
+  { module: 'P2P Cycle Assignments & Physical Inventory', topic: 'Mock Interview', baseDays: 1, dayStart: 16, dayEnd: 16 },
 
-  // Module 5: Special Procurement Process (7 Days)
-  {
-    module: 'Special Procurement Process',
-    topic: 'Sub Contracting',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'Vendor Consignment',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'Pipe Line',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'External Service Management',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'RTP (Returnable Transport Packaging) Material',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'Split Valuation',
-    baseDays: 1,
-  },
-  {
-    module: 'Special Procurement Process',
-    topic: 'Mock Interview',
-    baseDays: 1,
-  },
+  // Module 5: Special Procurement Process (Day 17 - Day 23)
+  { module: 'Special Procurement Process', topic: 'Sub Contracting', baseDays: 1, dayStart: 17, dayEnd: 17 },
+  { module: 'Special Procurement Process', topic: 'Vendor Consignment', baseDays: 1, dayStart: 18, dayEnd: 18 },
+  { module: 'Special Procurement Process', topic: 'Pipe Line', baseDays: 1, dayStart: 19, dayEnd: 19 },
+  { module: 'Special Procurement Process', topic: 'External Service Management', baseDays: 1, dayStart: 20, dayEnd: 20 },
+  { module: 'Special Procurement Process', topic: 'RTP (Returnable Transport Packaging) Material', baseDays: 1, dayStart: 21, dayEnd: 21 },
+  { module: 'Special Procurement Process', topic: 'Split Valuation', baseDays: 1, dayStart: 22, dayEnd: 22 },
+  { module: 'Special Procurement Process', topic: 'Mock Interview', baseDays: 1, dayStart: 23, dayEnd: 23 },
 
-  // Module 6: Release Procedure & Pricing Procedure (4 Days)
-  {
-    module: 'Release Procedure & Pricing Procedure',
-    topic: 'Stock Transfer Order (STO)',
-    baseDays: 1,
-  },
-  {
-    module: 'Release Procedure & Pricing Procedure',
-    topic: 'Batch Management, Release Procedure',
-    baseDays: 1,
-  },
-  {
-    module: 'Release Procedure & Pricing Procedure',
-    topic: 'Pricing Procedure',
-    baseDays: 1,
-  },
-  {
-    module: 'Release Procedure & Pricing Procedure',
-    topic: 'Mock Interview',
-    baseDays: 1,
-  },
+  // Module 6: Release Procedure & Pricing Procedure (Day 24 - Day 27)
+  { module: 'Release Procedure & Pricing Procedure', topic: 'Stock Transfer Order (STO)', baseDays: 1, dayStart: 24, dayEnd: 24 },
+  { module: 'Release Procedure & Pricing Procedure', topic: 'Batch Management', baseDays: 1, dayStart: 25, dayEnd: 25 },
+  { module: 'Release Procedure & Pricing Procedure', topic: 'Release Procedure', baseDays: 1, dayStart: 25, dayEnd: 25 },
+  { module: 'Release Procedure & Pricing Procedure', topic: 'Pricing Procedure', baseDays: 1, dayStart: 26, dayEnd: 26 },
+  { module: 'Release Procedure & Pricing Procedure', topic: 'Mock Interview', baseDays: 1, dayStart: 27, dayEnd: 27 },
 
-  // Module 7: Project & Documentation (3 Days)
-  {
-    module: 'Project & Documentation',
-    topic: 'Difference Between ECC & S4 HANA',
-    baseDays: 1,
-  },
-  {
-    module: 'Project & Documentation',
-    topic:
-      'SAP Tables, Fiori Apps, Landscape & Transport Request, Types of SAP Projects SDLC (ASAP & Activate Methodologies), Documentation (BBP/KDS etc)',
-    baseDays: 1,
-  },
-  {
-    module: 'Project & Documentation',
-    topic: 'Final Mock',
-    baseDays: 1,
-  },
+  // Module 7: Project & Documentation (Day 28 - Day 30)
+  { module: 'Project & Documentation', topic: 'Difference Between ECC & S4 HANA', baseDays: 1, dayStart: 28, dayEnd: 28 },
+  { module: 'Project & Documentation', topic: 'SAP Tables', baseDays: 1, dayStart: 29, dayEnd: 29 },
+  { module: 'Project & Documentation', topic: 'Fiori Apps', baseDays: 1, dayStart: 29, dayEnd: 29 },
+  { module: 'Project & Documentation', topic: 'Landscape & Transport Request', baseDays: 1, dayStart: 29, dayEnd: 29 },
+  { module: 'Project & Documentation', topic: 'Types of SAP Projects SDLC (ASAP & Activate Methodologies)', baseDays: 1, dayStart: 29, dayEnd: 29 },
+  { module: 'Project & Documentation', topic: 'Documentation (BBP/KDS etc)', baseDays: 1, dayStart: 29, dayEnd: 29 },
+  { module: 'Project & Documentation', topic: 'Final Mock', baseDays: 1, dayStart: 30, dayEnd: 30 },
 ];
 
 export function resolveCoursePlanTemplate(courseNameOrId?: string | null): CoursePlanTemplateItem[] {
@@ -401,27 +213,51 @@ export function generateCoursePlanSchedule(
 
   let cumBase = 0;
   const topic_schedule: TopicScheduleItem[] = template.map((item) => {
-    const prevScaled = Math.round(cumBase * option.multiplier);
-    cumBase += item.baseDays;
-    const nextScaled = Math.round(cumBase * option.multiplier);
-    const scaledDays = Math.max(1, nextScaled - prevScaled);
+    let rowStart: Date;
+    let rowEnd: Date;
+    let scaledDays: number;
+    let dayLabel: string;
 
-    const rowStart = nextWorkingDay(cursor);
-    const rowEnd = advanceWorkingDays(rowStart, scaledDays);
+    if (typeof item.dayStart === 'number' && typeof item.dayEnd === 'number') {
+      const scaledStartDay = Math.round((item.dayStart - 1) * option.multiplier) + 1;
+      const scaledEndDay = Math.max(scaledStartDay, Math.round(item.dayEnd * option.multiplier));
+      scaledDays = scaledEndDay - scaledStartDay + 1;
+      dayLabel =
+        scaledStartDay === scaledEndDay
+          ? `DAY ${scaledStartDay}`
+          : `DAY ${scaledStartDay} & ${scaledEndDay}`;
+      rowStart = advanceWorkingDays(baseStart, scaledStartDay);
+      rowEnd = advanceWorkingDays(rowStart, scaledDays);
+    } else {
+      const prevScaled = Math.round(cumBase * option.multiplier);
+      cumBase += item.baseDays;
+      const nextScaled = Math.round(cumBase * option.multiplier);
+      scaledDays = Math.max(1, nextScaled - prevScaled);
+      dayLabel =
+        prevScaled + 1 === nextScaled
+          ? `DAY ${nextScaled}`
+          : `DAY ${prevScaled + 1} & ${nextScaled}`;
+
+      rowStart = nextWorkingDay(cursor);
+      rowEnd = advanceWorkingDays(rowStart, scaledDays);
+
+      const nextCursor = new Date(rowEnd.getTime());
+      nextCursor.setUTCDate(nextCursor.getUTCDate() + 1);
+      cursor = nextWorkingDay(nextCursor);
+    }
 
     const plannedStartStr = formatIsoDate(rowStart);
     const plannedEndStr = formatIsoDate(rowEnd);
-    overallEnd = plannedEndStr;
-
-    const nextCursor = new Date(rowEnd.getTime());
-    nextCursor.setUTCDate(nextCursor.getUTCDate() + 1);
-    cursor = nextWorkingDay(nextCursor);
+    if (plannedEndStr > overallEnd) {
+      overallEnd = plannedEndStr;
+    }
 
     return {
       id: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `topic-${Math.random().toString(36).slice(2)}`,
       module: item.module,
       topic: item.topic,
       days: scaledDays,
+      day_label: dayLabel,
       planned_start_date: plannedStartStr,
       planned_end_date: plannedEndStr,
       actual_start_date: '',

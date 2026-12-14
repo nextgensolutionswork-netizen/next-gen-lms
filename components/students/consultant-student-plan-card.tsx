@@ -13,6 +13,7 @@ import {
 import {
   COURSE_PLAN_DURATION_OPTIONS,
   generateCoursePlanSchedule,
+  resolveCoursePlanTemplate,
   type CoursePlanDurationDays,
 } from '@/lib/data/course-plan-templates';
 import type {
@@ -58,6 +59,22 @@ export function ConsultantStudentPlanCard({
     null
   );
 
+  const templateDayLabelByTopic = React.useMemo(() => {
+    const map = new Map<string, string>();
+    const tpl = resolveCoursePlanTemplate(courseName || courseId);
+    const mult =
+      COURSE_PLAN_DURATION_OPTIONS.find((o) => o.days === selectedPlanDays)?.multiplier || 1;
+    for (const item of tpl) {
+      if (typeof item.dayStart === 'number' && typeof item.dayEnd === 'number') {
+        const s = Math.round((item.dayStart - 1) * mult) + 1;
+        const e = Math.max(s, Math.round(item.dayEnd * mult));
+        const label = s === e ? `DAY ${s}` : `DAY ${s} & ${e}`;
+        map.set(`${item.module}::${item.topic}`.toLowerCase(), label);
+      }
+    }
+    return map;
+  }, [courseName, courseId, selectedPlanDays]);
+
   const buildGeneratedSchedulePreservingActuals = React.useCallback(
     (days: CoursePlanDurationDays, startDateStr: string | null | undefined, existingRows: TopicScheduleItem[]) => {
       const generated = generateCoursePlanSchedule(days, startDateStr, courseName || courseId);
@@ -68,7 +85,7 @@ export function ConsultantStudentPlanCard({
       }
       const mergedRows = generated.topic_schedule.map((row, idx) => {
         const key = `${row.module || ''}::${row.topic || ''}`.toLowerCase();
-        const prev = existingByTopic.get(key) || existingRows[idx];
+        const prev = existingByTopic.get(key);
         if (!prev) return row;
         return {
           ...row,
@@ -369,6 +386,30 @@ export function ConsultantStudentPlanCard({
                 ))}
               </select>
               <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  const generated = buildGeneratedSchedulePreservingActuals(
+                    selectedPlanDays,
+                    profile.planned_start_date,
+                    profile.topic_schedule || []
+                  );
+                  setProfile({
+                    ...profile,
+                    course_duration: generated.course_duration,
+                    planned_start_date: generated.planned_start_date,
+                    planned_end_date: generated.planned_end_date,
+                    topic_schedule: generated.topic_schedule,
+                  });
+                }}
+                className="text-xs"
+                title="Reload latest course plan template"
+              >
+                Load Default Plan
+              </Button>
+              <Button
                 type="submit"
                 size="sm"
                 disabled={saving}
@@ -472,12 +513,17 @@ export function ConsultantStudentPlanCard({
                       </td>
                       <td className="px-2 py-1.5">
                         <input
-                          type="number"
-                          min={1}
-                          value={row.days}
+                          type="text"
+                          value={
+                            row.day_label ||
+                            templateDayLabelByTopic.get(
+                              `${row.module || ''}::${row.topic || ''}`.toLowerCase()
+                            ) ||
+                            `DAY ${idx + 1}`
+                          }
                           disabled={!canEdit}
-                          onChange={(e) => updateTopicRow(idx, { days: Number(e.target.value) || 1 })}
-                          className="w-16 text-xs border border-slate-200 rounded px-2 py-1"
+                          onChange={(e) => updateTopicRow(idx, { day_label: e.target.value })}
+                          className="w-24 text-xs border border-slate-200 rounded px-2 py-1 font-medium text-slate-700 text-center"
                         />
                       </td>
                       <td className="px-2 py-1.5">
@@ -541,6 +587,30 @@ export function ConsultantStudentPlanCard({
 
           {canEdit && (
             <div className="flex justify-end pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  const generated = buildGeneratedSchedulePreservingActuals(
+                    selectedPlanDays,
+                    profile.planned_start_date,
+                    profile.topic_schedule || []
+                  );
+                  setProfile({
+                    ...profile,
+                    course_duration: generated.course_duration,
+                    planned_start_date: generated.planned_start_date,
+                    planned_end_date: generated.planned_end_date,
+                    topic_schedule: generated.topic_schedule,
+                  });
+                }}
+                className="text-xs"
+                title="Reload latest course plan template"
+              >
+                Load Default Plan
+              </Button>
               <Button
                 type="submit"
                 size="sm"

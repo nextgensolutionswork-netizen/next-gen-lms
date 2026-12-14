@@ -1946,6 +1946,7 @@ export interface TopicScheduleItem {
   module?: string;
   topic: string;
   days: number;
+  day_label?: string;
   planned_start_date?: string;
   planned_end_date?: string;
   actual_start_date?: string;
