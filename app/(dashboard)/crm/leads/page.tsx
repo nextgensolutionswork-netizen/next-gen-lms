@@ -847,7 +847,7 @@ export default function LeadsPage() {
         address: address.trim() || undefined,
         training_preference: trainingPref,
         lead_source: source,
-        counsellor_id: role === 'counsellor' && user?.id ? user.id : assignedCounsellorId,
+        counsellor_id: role === 'counsellor' ? undefined : assignedCounsellorId,
         rejectOnDuplicate: true,
         notes: notes.trim(),
         stage: 'New',

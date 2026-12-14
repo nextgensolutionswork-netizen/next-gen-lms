@@ -1019,39 +1019,6 @@ export default function StudentDetailsPage() {
                 </div>
               </div>
             </div>
-
-            <div className="grid grid-cols-3 gap-2.5 shrink-0">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-center">
-                <p className="text-[10px] text-slate-500 uppercase font-semibold">Attendance</p>
-                <p className="text-base font-bold text-slate-900 mt-0.5">{student.attendance_percentage}%</p>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-center">
-                <p className="text-[10px] text-slate-500 uppercase font-semibold">LMS Progress</p>
-                <p className="text-base font-bold text-slate-900 mt-0.5">{student.course_progress}%</p>
-              </div>
-              <div
-                className={`border rounded-xl px-3.5 py-2 text-center ${
-                  authoritativeFinancials.outstandingDue > 0
-                    ? 'bg-amber-50 border-amber-200'
-                    : 'bg-emerald-50 border-emerald-200'
-                }`}
-              >
-                <p
-                  className={`text-[10px] uppercase font-semibold ${
-                    authoritativeFinancials.outstandingDue > 0 ? 'text-amber-700' : 'text-emerald-700'
-                  }`}
-                >
-                  Fee Due
-                </p>
-                <p
-                  className={`text-base font-bold mt-0.5 ${
-                    authoritativeFinancials.outstandingDue > 0 ? 'text-amber-800' : 'text-emerald-800'
-                  }`}
-                >
-                  {formatINR(authoritativeFinancials.outstandingDue)}
-                </p>
-              </div>
-            </div>
           </div>
 
           {canRecordPayment && (
