@@ -13,6 +13,9 @@ import {
   XCircle,
   Copy,
   Check,
+  Download,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,6 +29,7 @@ import { getAuthorizedBankAccounts } from '@/lib/utils/bank-autofill';
 import {
   addCalendarMonthsYmd,
   calculateServerFeeAmount,
+  SAP_SERVER_PRICING,
   SAP_SERVER_VALIDITY_OPTIONS,
   type SapServerTypeCode,
 } from '@/lib/utils/payment-categories';
@@ -40,7 +44,7 @@ import {
 } from '@/lib/services/sap-entitlement-service';
 import { DEFAULT_COUNTRY, validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
-import { formatDate } from '@/lib/utils/formatters';
+import { exportToCSV, formatDate } from '@/lib/utils/formatters';
 import type { SapServerSystem, UserRole } from '@/types';
 import type { ExternalSapServerRecord } from '@/lib/services/external-sap-server-service';
 
@@ -94,8 +98,6 @@ export function ExternalSapServerModal({
   const [serverFee, setServerFee] = React.useState<string>(() =>
     String(calculateServerFeeAmount('SAP_S4HANA', 1))
   );
-  const [discountAmount, setDiscountAmount] = React.useState<string>('0');
-  const [discountReason, setDiscountReason] = React.useState('');
   const [includeCardCharges, setIncludeCardCharges] = React.useState(false);
   const [paymentMode, setPaymentMode] = React.useState<string>('UPI');
   const [amountPaid, setAmountPaid] = React.useState<string>(() =>
@@ -136,10 +138,7 @@ export function ExternalSapServerModal({
   );
 
   const numericFee = Math.max(0, Number(serverFee) || 0);
-  const numericDiscount = Math.max(0, Number(discountAmount) || 0);
-  const afterDiscount = Math.max(0, numericFee - numericDiscount);
-  const chargesAmount = includeCardCharges ? Math.round(afterDiscount * 0.02) : 0;
-  const netPayable = afterDiscount + chargesAmount;
+  const chargesAmount = includeCardCharges ? Math.round(numericFee * 0.02) : 0;
 
   // Reset form when modal opens
   React.useEffect(() => {
@@ -166,8 +165,6 @@ export function ExternalSapServerModal({
     setValidityMonths(1);
     setProvisioningRef('');
     setServerFee(String(defaultFee));
-    setDiscountAmount('0');
-    setDiscountReason('');
     setIncludeCardCharges(false);
     setPaymentMode('UPI');
     setAmountPaid(String(defaultFee));
@@ -184,8 +181,16 @@ export function ExternalSapServerModal({
   }, [isOpen, systems]);
 
   // Update system list & default fee when serverType or validityMonths changes
-  const handleServerTypeChange = (nextType: SapServerTypeCode) => {
+  const applyServerFeeForPlan = (nextType: SapServerTypeCode, nextMonths: number) => {
+    const nextFee = calculateServerFeeAmount(nextType, nextMonths);
+    setServerFee(String(nextFee));
+    const chg = includeCardCharges ? Math.round(nextFee * 0.02) : 0;
+    setAmountPaid(String(nextFee + chg));
+  };
+
+  const handleServerTypeChange = (nextType: SapServerTypeCode, nextMonths: number = validityMonths) => {
     setServerType(nextType);
+    setValidityMonths(nextMonths);
     const matching = getActiveSystemsByServerType(systems, nextType);
     const nextSys = matching[0] || null;
     setSystemId(nextSys?.id || '');
@@ -193,22 +198,12 @@ export function ExternalSapServerModal({
     if (nextSys?.sid) {
       setSapUserId(generateUniqueSapUserId(nextSys.sid, 'EXT', []));
     }
-    const nextFee = calculateServerFeeAmount(nextType, validityMonths);
-    setServerFee(String(nextFee));
-    const disc = Math.max(0, Number(discountAmount) || 0);
-    const base = Math.max(0, nextFee - disc);
-    const chg = includeCardCharges ? Math.round(base * 0.02) : 0;
-    setAmountPaid(String(base + chg));
+    applyServerFeeForPlan(nextType, nextMonths);
   };
 
   const handleValidityChange = (nextMonths: number) => {
     setValidityMonths(nextMonths);
-    const nextFee = calculateServerFeeAmount(serverType, nextMonths);
-    setServerFee(String(nextFee));
-    const disc = Math.max(0, Number(discountAmount) || 0);
-    const base = Math.max(0, nextFee - disc);
-    const chg = includeCardCharges ? Math.round(base * 0.02) : 0;
-    setAmountPaid(String(base + chg));
+    applyServerFeeForPlan(serverType, nextMonths);
   };
 
   const handleSystemChange = (nextSysId: string) => {
@@ -254,10 +249,6 @@ export function ExternalSapServerModal({
       setSubmitError('Server Fee must be greater than 0.');
       return;
     }
-    if (numericDiscount > 0 && !discountReason.trim()) {
-      setSubmitError('Discount Reason is required when a discount is applied.');
-      return;
-    }
     const numericPaid = Math.max(0, Number(amountPaid) || 0);
     if (numericPaid <= 0) {
       setSubmitError('Amount Paid must be greater than 0.');
@@ -299,8 +290,7 @@ export function ExternalSapServerModal({
           validity_months: validityMonths,
           provisioning_reference: provisioningRef.trim(),
           course_fee: numericFee,
-          discount: numericDiscount,
-          discount_reason: discountReason.trim() || undefined,
+          discount: 0,
           charges: chargesAmount,
           payment_mode: paymentMode,
           amount_paid: numericPaid,
@@ -485,11 +475,15 @@ export function ExternalSapServerModal({
                 onChange={(e) => handleValidityChange(Number(e.target.value))}
                 className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800"
               >
-                {SAP_SERVER_VALIDITY_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt} Month{opt > 1 ? 's' : ''}
-                  </option>
-                ))}
+                {SAP_SERVER_VALIDITY_OPTIONS.map((opt) => {
+                  const price = SAP_SERVER_PRICING[serverType].pricingByMonths[opt];
+                  const label = opt === 12 ? '1 Year' : `${opt} Month${opt > 1 ? 's' : ''}`;
+                  return (
+                    <option key={opt} value={opt}>
+                      {label} - ₹{price.toLocaleString('en-IN')}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -517,38 +511,14 @@ export function ExternalSapServerModal({
             3. Server Fee, Payment & Bank Reconciliation
           </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <Input
-              label="Server Fee (₹) *"
-              type="number"
-              min="1"
-              value={serverFee}
-              onChange={(e) => setServerFee(e.target.value)}
-              required
-            />
-            <Input
-              label="Discount (₹)"
-              type="number"
-              min="0"
-              value={discountAmount}
-              onChange={(e) => setDiscountAmount(e.target.value)}
-            />
-            <Input
-              label={numericDiscount > 0 ? 'Discount Reason *' : 'Discount Reason'}
-              placeholder="Reason for discount"
-              value={discountReason}
-              onChange={(e) => setDiscountReason(e.target.value)}
-              required={numericDiscount > 0}
-            />
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                Net Payable
-              </label>
-              <div className="h-9 flex items-center px-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 font-bold">
-                ₹{netPayable.toLocaleString('en-IN')}
-              </div>
-            </div>
-          </div>
+          <Input
+            label="Server Fee (₹) *"
+            type="number"
+            min="1"
+            value={serverFee}
+            onChange={(e) => setServerFee(e.target.value)}
+            required
+          />
 
           <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
             <input
@@ -695,21 +665,72 @@ export function ExternalSapServerModal({
 
 interface ExternalSapServerTableProps {
   records: ExternalSapServerRecord[];
+  systems?: SapServerSystem[];
   isLoading: boolean;
   canReveal: boolean;
+  canImport?: boolean;
   onRefresh: () => void;
+}
+
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && next === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c.length > 0)) rows.push(row);
+  return rows;
 }
 
 export function ExternalSapServerTable({
   records,
+  systems = [],
   isLoading,
   canReveal,
+  canImport = false,
   onRefresh,
 }: ExternalSapServerTableProps) {
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'Pending Finance Approval' | 'Active' | 'Rejected'>('All');
   const [revealedPasswords, setRevealedPasswords] = React.useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
+  const [isImportOpen, setIsImportOpen] = React.useState(false);
+  const [csvText, setCsvText] = React.useState('');
+  const [importFileName, setImportFileName] = React.useState<string | null>(null);
+  const [importing, setImporting] = React.useState(false);
+  const [importSummary, setImportSummary] = React.useState<{
+    imported: number;
+    failed: { row: number; error: string }[];
+  } | null>(null);
+  const [importError, setImportError] = React.useState<string | null>(null);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -759,11 +780,174 @@ export function ExternalSapServerTable({
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const handleExportCsv = () => {
+    const rows = filtered.map((r) => ({
+      'Student Name': r.student_name,
+      'Country Code': r.country_code,
+      'Phone': r.phone,
+      'Email': r.email,
+      'Server Type': r.server_type,
+      'System Name': r.system_name,
+      'Client Number': r.client_number,
+      'SAP User ID': r.sap_user_id,
+      'Provisioning Reference': r.provisioning_reference,
+      'Activation Date': r.activation_date,
+      'Valid To': r.valid_to,
+      'Validity Months': r.validity_months,
+      'Server Fee': r.course_fee,
+      'Amount Paid': r.amount_paid,
+      'Payment Mode': r.payment_mode,
+      'Transaction Reference': r.transaction_reference || '',
+      'Payment Date': r.payment_date,
+      'Bank Name': r.our_bank_name || '',
+      'Bank Account Name': r.our_bank_account_name || '',
+      'Status': r.status,
+    }));
+    exportToCSV(`external_sap_servers_${new Date().toISOString().slice(0, 10)}`, rows);
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const today = getTodayInInstituteTimezone();
+    const sampleRows = [
+      {
+        student_name: 'Ravi Kumar',
+        country_code: '+91',
+        phone: '9876543210',
+        email: 'ravi.kumar@example.com',
+        server_type: 'SAP_S4HANA',
+        system_name: systems[0]?.system_name || 'SAP S/4HANA 2023',
+        client_number: '800',
+        sap_user_id: 'S4EXT001',
+        sap_password: 'SapUser#2026',
+        activation_date: today,
+        validity_months: 1,
+        provisioning_reference: 'SU01-EXT-2026-001',
+        course_fee: 1000,
+        amount_paid: 1000,
+        payment_mode: 'Cash',
+        transaction_reference: '',
+        payment_date: today,
+        our_bank_name: '',
+        our_bank_account_id: '',
+        payment_proof_url: '',
+      },
+    ];
+    exportToCSV('external_sap_servers_sample', sampleRows);
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportFileName(file.name);
+    setImportError(null);
+    setImportSummary(null);
+    const text = await file.text();
+    setCsvText(text);
+  };
+
+  const handleRunImport = async () => {
+    setImportError(null);
+    setImportSummary(null);
+    const matrix = parseCsvRows(csvText);
+    if (matrix.length < 2) {
+      setImportError('Please provide a CSV with a header row and at least one data row.');
+      return;
+    }
+
+    const headers = matrix[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+    const dataRows = matrix.slice(1);
+    const today = getTodayInInstituteTimezone();
+    let imported = 0;
+    const failed: { row: number; error: string }[] = [];
+
+    setImporting(true);
+    try {
+      for (let idx = 0; idx < dataRows.length; idx++) {
+        const values = dataRows[idx];
+        const obj: Record<string, string> = {};
+        headers.forEach((h, colIdx) => {
+          obj[h] = values[colIdx] ?? '';
+        });
+
+        const rawType = (obj.server_type || 'SAP_S4HANA').toUpperCase();
+        const resolvedType: SapServerTypeCode = rawType.includes('ECC') ? 'SAP_ECC' : 'SAP_S4HANA';
+        const validity = Number(obj.validity_months) || 1;
+        const activePool = getActiveSystemsByServerType(systems, resolvedType);
+        const matchedSys =
+          systems.find(
+            (s) =>
+              s.system_name.toLowerCase() === (obj.system_name || '').toLowerCase() ||
+              s.sid.toLowerCase() === (obj.system_name || '').toLowerCase()
+          ) || activePool[0] || systems[0];
+
+        const fallbackFee = (() => {
+          try {
+            return calculateServerFeeAmount(resolvedType, validity);
+          } catch {
+            return 1000;
+          }
+        })();
+        const fee = Number(obj.course_fee || obj.server_fee) || fallbackFee;
+        const paid = Number(obj.amount_paid) || fee;
+
+        const payload = {
+          student_name: obj.student_name || '',
+          country_code: obj.country_code || '+91',
+          phone: obj.phone || '',
+          email: obj.email || '',
+          server_type: resolvedType,
+          system_id: obj.system_id || matchedSys?.id || '',
+          system_name: obj.system_name || matchedSys?.system_name || resolvedType,
+          client_number: obj.client_number || matchedSys?.default_client || '800',
+          sap_user_id: obj.sap_user_id || '',
+          sap_password: obj.sap_password || generateSecureSapPassword(),
+          activation_date: obj.activation_date || today,
+          validity_months: validity,
+          provisioning_reference: obj.provisioning_reference || '',
+          course_fee: fee,
+          discount: 0,
+          charges: 0,
+          amount_paid: paid,
+          payment_mode: obj.payment_mode || 'Cash',
+          transaction_reference: obj.transaction_reference || undefined,
+          payment_date: obj.payment_date || obj.activation_date || today,
+          our_bank_name: obj.our_bank_name || undefined,
+          our_bank_account_id: obj.our_bank_account_id || undefined,
+          payment_proof_url: obj.payment_proof_url || undefined,
+        };
+
+        try {
+          const res = await fetch('/api/academics/external-sap-servers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            failed.push({ row: idx + 2, error: data.error || `HTTP ${res.status}` });
+          } else {
+            imported++;
+          }
+        } catch (err: any) {
+          failed.push({ row: idx + 2, error: err?.message || 'Network error' });
+        }
+      }
+
+      setImportSummary({ imported, failed });
+      if (imported > 0) {
+        onRefresh();
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
+        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+          <div className="relative w-full lg:w-80">
             <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
@@ -773,20 +957,53 @@ export function ExternalSapServerTable({
               className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
             />
           </div>
-          <div className="flex items-center space-x-1.5 overflow-x-auto">
-            {(['All', 'Pending Finance Approval', 'Active', 'Rejected'] as const).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setStatusFilter(tab)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  statusFilter === tab
-                    ? 'bg-[#0A6ED1] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-1.5 overflow-x-auto">
+              {(['All', 'Pending Finance Approval', 'Active', 'Rejected'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setStatusFilter(tab)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                    statusFilter === tab
+                      ? 'bg-[#0A6ED1] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportCsv}
+                disabled={filtered.length === 0}
+                className="text-xs flex items-center gap-1.5"
               >
-                {tab}
-              </button>
-            ))}
+                <Download className="h-3.5 w-3.5" />
+                <span>Export CSV</span>
+              </Button>
+              {canImport && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setCsvText('');
+                    setImportFileName(null);
+                    setImportError(null);
+                    setImportSummary(null);
+                    setIsImportOpen(true);
+                  }}
+                  className="text-xs flex items-center gap-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Import CSV</span>
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </Card>
@@ -927,6 +1144,104 @@ export function ExternalSapServerTable({
           )}
         </CardContent>
       </Card>
+
+      <Modal
+        isOpen={isImportOpen}
+        onClose={() => !importing && setIsImportOpen(false)}
+        title="Import External SAP Server Access (CSV)"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <div className="flex items-center gap-2 text-slate-600">
+              <FileSpreadsheet className="h-4 w-4 text-[#0A6ED1]" />
+              <span>Upload a CSV file or paste CSV rows below.</span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadSampleCsv}
+              className="text-xs flex items-center gap-1.5"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download Sample CSV</span>
+            </Button>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
+              Upload CSV File
+            </label>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => void handleFileSelected(e)}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50"
+            />
+            {importFileName && (
+              <p className="text-[11px] text-slate-500 mt-1">Loaded: {importFileName}</p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
+              CSV Content
+            </label>
+            <textarea
+              rows={6}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder="Paste CSV rows here..."
+              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
+            />
+          </div>
+
+          {importError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+              {importError}
+            </div>
+          )}
+
+          {importSummary && (
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <p className="font-semibold text-slate-800">
+                Imported: <span className="text-emerald-700">{importSummary.imported}</span> • Failed:{' '}
+                <span className="text-rose-600">{importSummary.failed.length}</span>
+              </p>
+              {importSummary.failed.length > 0 && (
+                <ul className="max-h-32 overflow-y-auto space-y-1 text-[11px] text-rose-600">
+                  {importSummary.failed.map((f, i) => (
+                    <li key={i}>
+                      Row {f.row}: {f.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsImportOpen(false)}
+              disabled={importing}
+            >
+              Close
+            </Button>
+            <Button
+              type="button"
+              variant="sap"
+              size="sm"
+              onClick={() => void handleRunImport()}
+              disabled={importing || !csvText.trim()}
+            >
+              {importing ? 'Importing...' : 'Import Records'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

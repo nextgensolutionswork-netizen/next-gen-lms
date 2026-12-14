@@ -898,8 +898,10 @@ export function SapServersWorkspace({
       {showExternalTab && !isStudent && (
         <ExternalSapServerTable
           records={externalRecords}
+          systems={systems}
           isLoading={isLoading}
           canReveal={canAllocateAndActivate}
+          canImport={canAllocateAndActivate}
           onRefresh={() => void refreshData()}
         />
       )}
