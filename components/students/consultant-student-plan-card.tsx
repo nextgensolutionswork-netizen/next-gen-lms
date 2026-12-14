@@ -185,6 +185,7 @@ export function ConsultantStudentPlanCard({
     try {
       setSaving(true);
       setMessage(null);
+      const inProgressTopic = effectiveSchedule.find((t) => t.status === 'In Progress')?.topic;
       const res = await fetch(
         `/api/students/${encodeURIComponent(studentId)}/dashboard-profile`,
         {
@@ -196,7 +197,7 @@ export function ConsultantStudentPlanCard({
             consultant_name: profile.consultant_name,
             support_time_slot: profile.support_time_slot,
             shift_plan: profile.shift_plan,
-            current_topic: profile.current_topic,
+            current_topic: inProgressTopic ?? profile.current_topic,
             planned_start_date: effectivePlannedStart,
             planned_end_date: effectivePlannedEnd,
             actual_start_date: profile.actual_start_date,
@@ -290,7 +291,14 @@ export function ConsultantStudentPlanCard({
     if (!profile) return;
     const list = [...(profile.topic_schedule || [])];
     list[index] = { ...list[index], ...patch };
-    setProfile({ ...profile, topic_schedule: list });
+    const inProgressTopic = list.find((t) => t.status === 'In Progress')?.topic;
+    setProfile({
+      ...profile,
+      topic_schedule: list,
+      ...(patch.status !== undefined || patch.topic !== undefined
+        ? { current_topic: inProgressTopic || '' }
+        : {}),
+    });
   };
 
   if (loading || !profile) {

@@ -1953,6 +1953,15 @@ export interface TopicScheduleItem {
   status?: 'Upcoming' | 'In Progress' | 'Completed';
 }
 
+export type ConsultantStudentStatus =
+  | 'Active'
+  | 'Inactive'
+  | 'Removed'
+  | 'Reassigned'
+  | 'Completed'
+  | 'Moved to Placements'
+  | 'Placed';
+
 export interface StudentDashboardProfile {
   id: string;
   tenant_id?: string;
@@ -1964,6 +1973,7 @@ export interface StudentDashboardProfile {
   support_time_slot?: SupportTimeSlot | null;
   shift_plan?: string | null;
   current_topic?: string | null;
+  consultant_student_status?: ConsultantStudentStatus | null;
   // Personal Information (Student-editable)
   aadhar_full_name?: string | null;
   dob?: string | null;

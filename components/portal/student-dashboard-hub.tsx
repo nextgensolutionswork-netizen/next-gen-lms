@@ -53,6 +53,7 @@ interface StudentDashboardHubProps {
   canEditStudentFields?: boolean;
   canEditConsultantFields?: boolean;
   canEvaluateMocks?: boolean;
+  onConsultantStatusChange?: (status: string | null) => void;
 }
 
 type DashboardSubTab =
@@ -88,6 +89,7 @@ export function StudentDashboardHub({
   canEditStudentFields = true,
   canEditConsultantFields = false,
   canEvaluateMocks = false,
+  onConsultantStatusChange,
 }: StudentDashboardHubProps) {
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [consultantsLoading, setConsultantsLoading] = React.useState(canEditConsultantFields);
@@ -141,6 +143,7 @@ export function StudentDashboardHub({
         if (!active) return;
         if (data?.success && data.profile) {
           setProfile(data.profile);
+          onConsultantStatusChange?.(data.profile.consultant_student_status || null);
         } else {
           setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
         }
@@ -262,13 +265,15 @@ export function StudentDashboardHub({
     try {
       setSaving(true);
       setSaveMessage(null);
+      const inProgressTopic = (profile.topic_schedule || []).find((t) => t.status === 'In Progress')?.topic || '';
       const patchPayload: Record<string, any> = {
         course_duration: profile.course_duration,
         consultant_id: profile.consultant_id,
         consultant_name: profile.consultant_name,
         support_time_slot: profile.support_time_slot,
         shift_plan: profile.shift_plan,
-        current_topic: profile.current_topic,
+        current_topic: inProgressTopic || profile.current_topic,
+        consultant_student_status: profile.consultant_student_status || 'Active',
       };
       const durationMatch = String(profile.course_duration || '').match(/\b(30|45|60|90)\b/);
       if (durationMatch) {
@@ -303,6 +308,7 @@ export function StudentDashboardHub({
         return;
       }
       setProfile(data.profile);
+      onConsultantStatusChange?.(data.profile.consultant_student_status || null);
       setSaveMessage({ type: 'success', text: 'Overview details saved.' });
       toast.success('Overview details saved');
     } catch (err: any) {
@@ -458,9 +464,6 @@ export function StudentDashboardHub({
                   <CardTitle className="text-base font-bold text-slate-900">
                     My Learning Dashboard
                   </CardTitle>
-                  <Badge variant={student.status === 'Active' ? 'success' : 'secondary'}>
-                    {student.status}
-                  </Badge>
                 </div>
               </div>
             </CardHeader>
@@ -629,16 +632,56 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Current Topic
                 </span>
+                {(() => {
+                  const inProgressTopic =
+                    (profile.topic_schedule || []).find((t) => t.status === 'In Progress')?.topic || '';
+                  const displayTopic = inProgressTopic || profile.current_topic || '';
+                  return canEditConsultantFields ? (
+                    <Input
+                      value={displayTopic}
+                      placeholder="Set a topic to In Progress in Course Plan"
+                      readOnly
+                      className="mt-1 h-8 text-xs bg-slate-100 text-slate-700 cursor-not-allowed"
+                    />
+                  ) : (
+                    <span className="font-semibold text-slate-900 mt-0.5 block">
+                      {displayTopic || sortedModules[0]?.title || '—'}
+                    </span>
+                  );
+                })()}
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 uppercase font-semibold block">
+                  Student Status
+                </span>
                 {canEditConsultantFields ? (
-                  <Input
-                    value={profile.current_topic || ''}
-                    placeholder="e.g. Accounts Payable"
-                    onChange={(e) => setProfile({ ...profile, current_topic: e.target.value })}
-                    className="mt-1 h-8 text-xs"
-                  />
+                  <select
+                    value={profile.consultant_student_status || 'Active'}
+                    onChange={(e) =>
+                      setProfile({
+                        ...profile,
+                        consultant_student_status: e.target.value as any,
+                      })
+                    }
+                    className="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800"
+                  >
+                    {[
+                      'Active',
+                      'Inactive',
+                      'Removed',
+                      'Reassigned',
+                      'Completed',
+                      'Moved to Placements',
+                      'Placed',
+                    ].map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
                   <span className="font-semibold text-slate-900 mt-0.5 block">
-                    {profile.current_topic || sortedModules[0]?.title || '—'}
+                    {profile.consultant_student_status || student.status || 'Active'}
                   </span>
                 )}
               </div>

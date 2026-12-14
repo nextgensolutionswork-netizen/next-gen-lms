@@ -52,7 +52,8 @@ export default function StudentsListPage() {
     role === 'counsellor' ||
     hasPermission('students:read');
 
-  const canExport = role === 'super_admin' || role === 'admin' || hasPermission('students:export');
+  const isConsultant = role === 'consultant';
+  const canExport = role === 'super_admin' || role === 'admin' || role === 'consultant' || hasPermission('students:export');
   const canImport = role === 'super_admin' || role === 'admin' || hasPermission('students:write');
 
   const loadStudents = React.useCallback((signal: AbortSignal) => getStudents(undefined, signal), []);
@@ -87,7 +88,11 @@ export default function StudentsListPage() {
       list = list.filter((s) => s.batch_id === batchFilter);
     }
     if (statusFilter !== 'All') {
-      list = list.filter((s) => s.status === statusFilter);
+      list = list.filter((s) =>
+        isConsultant
+          ? ((s as any).consultant_student_status || s.status || 'Active') === statusFilter
+          : s.status === statusFilter
+      );
     }
     if (instituteFilter !== 'All') {
       list = list.filter((s) => matchesInstituteFilter(s, instituteFilter));
@@ -127,7 +132,7 @@ export default function StudentsListPage() {
     }
 
     return list;
-  }, [allStudents, courseFilter, batchFilter, statusFilter, instituteFilter, search]);
+  }, [allStudents, courseFilter, batchFilter, statusFilter, instituteFilter, search, isConsultant]);
 
   // Reset page to 1 when filters change
   const isFirstFilterRun = React.useRef(true);
@@ -164,24 +169,38 @@ export default function StudentsListPage() {
       return;
     }
 
-    const exportData = filteredStudents.map((s) => ({
-      'Student Unique ID': s.student_unique_id || s.student_code || 'N/A',
-      'Student Code': s.student_code,
-      'Full Name': s.full_name,
-      'Email': s.email,
-      'Phone': s.phone || 'N/A',
-      'Alternate Phone': s.alternate_phone || 'N/A',
-      'Course': s.course_name || 'N/A',
-      'Batch': s.batch_name || 'N/A',
-      'Joining Date': formatDate(s.joining_date),
-      'Status': s.status,
-      'Attendance %': `${s.attendance_percentage || 0}%`,
-      'Course Progress %': `${s.course_progress || 0}%`,
-      'Total Fee (INR)': s.total_fee,
-      'Paid Amount (INR)': s.paid_amount,
-      'Outstanding (INR)': s.outstanding_amount,
-      'Placement Status': s.placement_status,
-    }));
+    const exportData = filteredStudents.map((s) =>
+      isConsultant
+        ? {
+          'Student Unique ID': s.student_unique_id || s.student_code || 'N/A',
+          'Student Code': s.student_code,
+          'Full Name': s.full_name,
+          'Email': s.email,
+          'Phone': s.phone || 'N/A',
+          'Course': s.course_name || 'N/A',
+          'DOJ': s.joining_date ? formatDate(s.joining_date) : '—',
+          'Sales Person': s.counsellor_name || 'N/A',
+          'Status': (s as any).consultant_student_status || s.status || 'Active',
+        }
+        : {
+          'Student Unique ID': s.student_unique_id || s.student_code || 'N/A',
+          'Student Code': s.student_code,
+          'Full Name': s.full_name,
+          'Email': s.email,
+          'Phone': s.phone || 'N/A',
+          'Alternate Phone': s.alternate_phone || 'N/A',
+          'Course': s.course_name || 'N/A',
+          'Batch': s.batch_name || 'N/A',
+          'Joining Date': formatDate(s.joining_date),
+          'Status': (s as any).consultant_student_status || s.status,
+          'Attendance %': `${s.attendance_percentage || 0}%`,
+          'Course Progress %': `${s.course_progress || 0}%`,
+          'Total Fee (INR)': s.total_fee,
+          'Paid Amount (INR)': s.paid_amount,
+          'Outstanding (INR)': s.outstanding_amount,
+          'Placement Status': s.placement_status,
+        }
+    );
 
     exportToCSV(`sap_enrolled_students_${new Date().toISOString().slice(0, 10)}`, exportData);
   };
@@ -240,42 +259,42 @@ export default function StudentsListPage() {
           {isInitialLoading ? (
             <ActionButtonsSkeleton count={4} />
           ) : (
-          <>
-          {canImport && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsImportModalOpen(true)}
-              className="text-xs flex items-center space-x-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Bulk Import</span>
-            </Button>
-          )}
-          {canExport && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="text-xs flex items-center space-x-1"
-              title={`Export all ${filteredStudents.length} filtered students to CSV`}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Export CSV ({filteredStudents.length})</span>
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refreshList}
-            disabled={loadStatus === 'loading'}
-            className="text-xs flex items-center space-x-1 text-slate-700 hover:text-slate-900"
-            title="Refresh student directory from authoritative records"
-          >
-            <RotateCcw className={`h-3.5 w-3.5 ${loadStatus === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-            <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
-          </Button>
-          </>
+            <>
+              {canImport && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsImportModalOpen(true)}
+                  className="text-xs flex items-center space-x-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Bulk Import</span>
+                </Button>
+              )}
+              {canExport && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportCSV}
+                  className="text-xs flex items-center space-x-1"
+                  title={`Export all ${filteredStudents.length} filtered students to CSV`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export CSV ({filteredStudents.length})</span>
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={refreshList}
+                disabled={loadStatus === 'loading'}
+                className="text-xs flex items-center space-x-1 text-slate-700 hover:text-slate-900"
+                title="Refresh student directory from authoritative records"
+              >
+                <RotateCcw className={`h-3.5 w-3.5 ${loadStatus === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+                <span>{isRefreshing ? 'Refreshing' : 'Refresh'}</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -299,21 +318,40 @@ export default function StudentsListPage() {
           <Card className="p-3.5 border-l-4 border-l-emerald-500 shadow-xs">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Learners</p>
             <p className="text-xl font-bold text-emerald-700 mt-0.5">
-              {allStudents.filter((s) => s.status === 'Active').length}
+              {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Active').length}
             </p>
           </Card>
-          <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
-            <p className="text-xl font-bold text-blue-700 mt-0.5">
-              {allStudents.filter((s) => s.status === 'Completed').length}
-            </p>
-          </Card>
-          <Card className="p-3.5 border-l-4 border-l-amber-500 shadow-xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fee Due Accounts</p>
-            <p className="text-xl font-bold text-amber-700 mt-0.5">
-              {allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
-            </p>
-          </Card>
+          {isConsultant ? (
+            <>
+              <Card className="p-3.5 border-l-4 border-l-rose-500 shadow-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Inactive</p>
+                <p className="text-xl font-bold text-rose-700 mt-0.5">
+                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Inactive').length}
+                </p>
+              </Card>
+              <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
+                <p className="text-xl font-bold text-blue-700 mt-0.5">
+                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
+                </p>
+              </Card>
+            </>
+          ) : (
+            <>
+              <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
+                <p className="text-xl font-bold text-blue-700 mt-0.5">
+                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
+                </p>
+              </Card>
+              <Card className="p-3.5 border-l-4 border-l-amber-500 shadow-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fee Due Accounts</p>
+                <p className="text-xl font-bold text-amber-700 mt-0.5">
+                  {allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
+                </p>
+              </Card>
+            </>
+          )}
         </div>
       )}
 
@@ -329,90 +367,108 @@ export default function StudentsListPage() {
             </div>
           </div>
         ) : (
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by student name, code, email, phone..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-            />
+          <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by student name, code, email, phone..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              {!isConsultant && (
+                <>
+                  <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
+                  {/* Course Filter */}
+                  <div>
+                    <select
+                      value={courseFilter}
+                      onChange={(e) => {
+                        setCourseFilter(e.target.value);
+                        setBatchFilter('All');
+                      }}
+                      className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
+                    >
+                      <option value="All">All Courses</option>
+                      {(store.courses || []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.course_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Batch Filter */}
+                  <div>
+                    <select
+                      value={batchFilter}
+                      onChange={(e) => setBatchFilter(e.target.value)}
+                      className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
+                    >
+                      <option value="All">All Batches</option>
+                      {availableBatches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.batch_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+
+              {/* Status Filter */}
+              <div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
+                >
+                  <option value="All">All Statuses</option>
+                  {isConsultant ? (
+                    <>
+                      <option value="Active">Active</option>
+                      <option value="Inactive">Inactive</option>
+                      <option value="Removed">Removed</option>
+                      <option value="Reassigned">Reassigned</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Moved to Placements">Moved to Placements</option>
+                      <option value="Placed">Placed</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="Active">Active</option>
+                      <option value="Completed">Completed</option>
+                      <option value="On Hold">On Hold</option>
+                      <option value="Suspended">Suspended</option>
+                    </>
+                  )}
+                </select>
+              </div>
+
+              {/* Reset Filters Button */}
+              {isFiltering && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setCourseFilter('All');
+                    setBatchFilter('All');
+                    setStatusFilter('All');
+                  }}
+                  className="text-xs h-8 px-2 text-slate-500 hover:text-slate-800"
+                  title="Reset all filters"
+                >
+                  <RotateCcw className="h-3 w-3 mr-1" />
+                  <span>Reset</span>
+                </Button>
+              )}
+            </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-            <InstituteFilterDropdown value={instituteFilter} onChange={setInstituteFilter} />
-            {/* Course Filter */}
-            <div>
-              <select
-                value={courseFilter}
-                onChange={(e) => {
-                  setCourseFilter(e.target.value);
-                  setBatchFilter('All');
-                }}
-                className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
-              >
-                <option value="All">All Courses</option>
-                {(store.courses || []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.course_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Batch Filter */}
-            <div>
-              <select
-                value={batchFilter}
-                onChange={(e) => setBatchFilter(e.target.value)}
-                className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
-              >
-                <option value="All">All Batches</option>
-                {availableBatches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.batch_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Status Filter */}
-            <div>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
-              >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Completed">Completed</option>
-                <option value="On Hold">On Hold</option>
-                <option value="Suspended">Suspended</option>
-              </select>
-            </div>
-
-            {/* Reset Filters Button */}
-            {isFiltering && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearch('');
-                  setCourseFilter('All');
-                  setBatchFilter('All');
-                  setStatusFilter('All');
-                }}
-                className="text-xs h-8 px-2 text-slate-500 hover:text-slate-800"
-                title="Reset all filters"
-              >
-                <RotateCcw className="h-3 w-3 mr-1" />
-                <span>Reset</span>
-              </Button>
-            )}
-          </div>
-        </div>
         )}
       </Card>
 
@@ -425,20 +481,30 @@ export default function StudentsListPage() {
                 <tr>
                   <th className="px-3.5 py-2.5">Student</th>
                   <th className="px-3.5 py-2.5">Course</th>
-                  <th className="px-3.5 py-2.5">Batch</th>
-                  <th className="px-3.5 py-2.5">Attendance</th>
-                  <th className="px-3.5 py-2.5">LMS Progress</th>
-                  <th className="px-3.5 py-2.5">Fee Status</th>
-                  <th className="px-3.5 py-2.5">Placement</th>
+                  {isConsultant ? (
+                    <>
+                      <th className="px-3.5 py-2.5">DOJ</th>
+                      <th className="px-3.5 py-2.5">Sales Person</th>
+                      <th className="px-3.5 py-2.5">Status</th>
+                    </>
+                  ) : (
+                    <>
+                      <th className="px-3.5 py-2.5">Batch</th>
+                      <th className="px-3.5 py-2.5">Attendance</th>
+                      <th className="px-3.5 py-2.5">LMS Progress</th>
+                      <th className="px-3.5 py-2.5">Fee Status</th>
+                      <th className="px-3.5 py-2.5">Placement</th>
+                    </>
+                  )}
                   <th className="px-3.5 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loadStatus === 'loading' ? (
-                  <TableSkeleton columns={8} rows={6} />
+                  <TableSkeleton columns={isConsultant ? 6 : 8} rows={6} />
                 ) : filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-3.5 py-12 text-center text-slate-500">
+                    <td colSpan={isConsultant ? 6 : 8} className="px-3.5 py-12 text-center text-slate-500">
                       <Users className="h-10 w-10 mx-auto text-slate-300 mb-3" />
                       <h3 className="font-semibold text-slate-700 text-sm">
                         No students found matching your search
@@ -522,48 +588,76 @@ export default function StudentsListPage() {
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         <p className="font-semibold text-slate-800 text-xs">{stu.course_name}</p>
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <span className={`text-xs font-medium ${stu.batch_name ? 'text-slate-700' : 'text-slate-400 italic'}`}>
-                          {stu.batch_name || 'Batch not assigned'}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center space-x-1.5">
-                          <span className="font-bold text-slate-700 text-xs">{stu.attendance_percentage}%</span>
-                          <div className="w-12 bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${
-                                stu.attendance_percentage >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}
-                              style={{ width: `${stu.attendance_percentage}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center space-x-1.5">
-                          <span className="font-bold text-slate-700 text-xs">{stu.course_progress}%</span>
-                          <div className="w-12 bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-blue-600"
-                              style={{ width: `${stu.course_progress}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        {stu.outstanding_amount === 0 ? (
-                          <Badge variant="success" className="whitespace-nowrap font-medium text-[11px]">Paid in Full</Badge>
-                        ) : (
-                          <div>
-                            <p className="text-amber-700 font-bold text-xs leading-none">Due: {formatINR(stu.outstanding_amount)}</p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Paid: {formatINR(stu.paid_amount)}</p>
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <Badge variant="outline" className="whitespace-nowrap text-[11px]">{stu.placement_status}</Badge>
-                      </td>
+                      {isConsultant ? (
+                        <>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
+                            {stu.joining_date ? formatDate(stu.joining_date) : '—'}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
+                            {stu.counsellor_name || '—'}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            {(() => {
+                              const effectiveStatus = (stu as any).consultant_student_status || stu.status || 'Active';
+                              const badgeVariant =
+                                effectiveStatus === 'Active' || effectiveStatus === 'Placed' || effectiveStatus === 'Completed'
+                                  ? 'success'
+                                  : effectiveStatus === 'Inactive' || effectiveStatus === 'Removed'
+                                    ? 'danger'
+                                    : 'secondary';
+                              return (
+                                <Badge variant={badgeVariant} className="whitespace-nowrap text-[11px]">
+                                  {effectiveStatus}
+                                </Badge>
+                              );
+                            })()}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <span className={`text-xs font-medium ${stu.batch_name ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+                              {stu.batch_name || 'Batch not assigned'}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <div className="flex items-center space-x-1.5">
+                              <span className="font-bold text-slate-700 text-xs">{stu.attendance_percentage}%</span>
+                              <div className="w-12 bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${stu.attendance_percentage >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
+                                    }`}
+                                  style={{ width: `${stu.attendance_percentage}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <div className="flex items-center space-x-1.5">
+                              <span className="font-bold text-slate-700 text-xs">{stu.course_progress}%</span>
+                              <div className="w-12 bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-blue-600"
+                                  style={{ width: `${stu.course_progress}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            {stu.outstanding_amount === 0 ? (
+                              <Badge variant="success" className="whitespace-nowrap font-medium text-[11px]">Paid in Full</Badge>
+                            ) : (
+                              <div>
+                                <p className="text-amber-700 font-bold text-xs leading-none">Due: {formatINR(stu.outstanding_amount)}</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">Paid: {formatINR(stu.paid_amount)}</p>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <Badge variant="outline" className="whitespace-nowrap text-[11px]">{stu.placement_status}</Badge>
+                          </td>
+                        </>
+                      )}
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         <Link href={`/students/${stu.id}`}>
                           <Button

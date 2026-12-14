@@ -20,15 +20,20 @@ export interface CoursePlanTemplateItem {
 }
 
 /**
- * Authoritative 30-day SAP FICO + S/4HANA + Project Execution plan (excluding Sundays).
- * Total baseDays = 30 (GL: 2, AP: 5, AR: 5, CO: 5, S4 HANA: 8, Project Execution: 5).
+ * Authoritative 30-day SAP FICO + S/4HANA + Project Preparation plan (26 working days, excluding Sundays).
+ * Total baseDays = 26 (GL: 3, AP: 6, AR: 4, CO: 3, S4 HANA: 6, Project Preparation: 4).
  */
 export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
-  // Module 1: General Ledger (2 Days)
+  // Module 1: General Ledger (3 Days)
+  {
+    module: 'General Ledger',
+    topic: 'Enterprise Structure, Financial Accounting Global Settings, General Ledger Accounting',
+    baseDays: 1,
+  },
   {
     module: 'General Ledger',
     topic:
-      'Enterprise Structure, General Ledger Accounting New, Basic Controlling Area Basic Setting, GL Master Data & Transaction Data, Park, Hold and Reference Doc',
+      'Controlling Area Basic Setting, Accounting Concepts, GL Master Data & Transaction Data, Park, Hold and Reference Doc',
     baseDays: 1,
   },
   {
@@ -37,7 +42,7 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 2: Accounts Payable (5 Days)
+  // Module 2: Accounts Payable (6 Days)
   {
     module: 'Accounts Payable',
     topic: 'AP Configurations, AP Master Data & Transaction Data, Advance Payments',
@@ -45,17 +50,22 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   },
   {
     module: 'Accounts Payable',
-    topic: 'Reversals, Payment Terms and Cash Discounts, House Banking',
+    topic: 'Reversals, Payment Terms and Cash Discounts, House Banking, Automatic Payment Program',
     baseDays: 1,
   },
   {
     module: 'Accounts Payable',
-    topic: 'Automatic Payment Program, GST, WHT',
+    topic: 'GST / VAT / TAX, Withholding Tax / TDS',
     baseDays: 1,
   },
   {
     module: 'Accounts Payable',
-    topic: 'MM & FI-MM Integrations, Standard & MAV Configurations, P2P Cycle',
+    topic: 'MM Configurations & FI-MM Integrations, P2P Cycle',
+    baseDays: 1,
+  },
+  {
+    module: 'Accounts Payable',
+    topic: 'P2P Scenarios',
     baseDays: 1,
   },
   {
@@ -64,25 +74,20 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 3: Accounts Receivable (5 Days)
+  // Module 3: Accounts Receivable (4 Days)
   {
     module: 'Accounts Receivable',
-    topic: 'AR Configurations',
+    topic: 'AR Configurations, AR Master Data & Transaction Data, Advance Payments',
     baseDays: 1,
   },
   {
     module: 'Accounts Receivable',
-    topic: 'AR Master Data & Transaction Data, Advance Payments',
+    topic: 'Dunning, SD & FI SD Integrations',
     baseDays: 1,
   },
   {
     module: 'Accounts Receivable',
-    topic: 'Dunning',
-    baseDays: 1,
-  },
-  {
-    module: 'Accounts Receivable',
-    topic: 'SD & FI-SD Integrations, O2C Cycle',
+    topic: 'O2C Cycle',
     baseDays: 1,
   },
   {
@@ -91,20 +96,10 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 4: Controlling (5 Days)
+  // Module 4: Controlling (3 Days)
   {
     module: 'Controlling',
-    topic: 'Cost Element Accounting',
-    baseDays: 1,
-  },
-  {
-    module: 'Controlling',
-    topic: 'Cost Center Accounting',
-    baseDays: 1,
-  },
-  {
-    module: 'Controlling',
-    topic: 'Profit Center Accounting',
+    topic: 'Cost Element Accounting, Cost Center Accounting, Profit Center Accounting',
     baseDays: 1,
   },
   {
@@ -118,7 +113,7 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 5: S4 HANA (8 Days)
+  // Module 5: S4 HANA (6 Days)
   {
     module: 'S4 HANA',
     topic: 'GL Changes, Customer & Vendor Business Partner',
@@ -126,12 +121,22 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   },
   {
     module: 'S4 HANA',
-    topic: 'Asset Accounting',
-    baseDays: 5,
+    topic: 'House Banking & Fiori Apps',
+    baseDays: 1,
   },
   {
     module: 'S4 HANA',
-    topic: 'House Banking & Fiori Apps, Ledger & Currencies',
+    topic: 'Asset Accounting Configurations',
+    baseDays: 1,
+  },
+  {
+    module: 'S4 HANA',
+    topic: 'Asset Accounting Testing',
+    baseDays: 1,
+  },
+  {
+    module: 'S4 HANA',
+    topic: 'Ledger & Currencies',
     baseDays: 1,
   },
   {
@@ -140,56 +145,56 @@ export const SAP_FICO_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 6: Full Mock (5 Days)
+  // Module 6: Project Preparation (4 Days)
   {
-    module: 'Full Mock',
-    topic: 'Project Planning & Business Blue Print',
+    module: 'Project Preparation',
+    topic: 'Project Planning & Business Blue Print, KDS Preparation',
     baseDays: 1,
   },
   {
-    module: 'Full Mock',
-    topic: 'KDS Preparation',
-    baseDays: 1,
+    module: 'Project Preparation',
+    topic: 'Final Mock Preparation',
+    baseDays: 2,
   },
   {
-    module: 'Full Mock',
-    topic: 'Implementation Testing',
-    baseDays: 3,
+    module: 'Project Preparation',
+    topic: 'FINAL MOCK',
+    baseDays: 1,
   },
 ];
 
 /**
  * Authoritative 30-day SAP MM curriculum plan (Sundays excluded).
- * Total baseDays = 30 (Enterprise/FICO: 3, Procurement: 5, Inventory Mgmt: 7,
- * P2P/Physical Inv: 3, Special Procurement: 6, Release/Pricing: 4, Project/Docs: 2).
+ * Total baseDays = 30 (Enterprise/FICO: 4, Procurement: 5, Inventory Mgmt: 4,
+ * P2P/Physical Inv: 3, Special Procurement: 7, Release/Pricing: 4, Project/Docs: 3).
  */
 export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
-  // Module 1: Enterprise Structure & FICO Configurations (3 Days)
+  // Module 1: Enterprise Structure & FICO (4 Days)
   {
-    module: 'Enterprise Structure & FICO Configurations',
+    module: 'Enterprise Structure & FICO',
     topic: 'Introduction, Enterprise Structure',
     baseDays: 1,
   },
   {
-    module: 'Enterprise Structure & FICO Configurations',
-    topic: 'Material Master, FICO Configurations',
+    module: 'Enterprise Structure & FICO',
+    topic: 'Material Master',
     baseDays: 1,
   },
   {
-    module: 'Enterprise Structure & FICO Configurations',
-    topic: 'GL Creation, FICO Master Data, Vendor Master, Mock Interview',
+    module: 'Enterprise Structure & FICO',
+    topic: 'FICO Configurations, GL Creation, FICO Master Data',
+    baseDays: 1,
+  },
+  {
+    module: 'Enterprise Structure & FICO',
+    topic: 'Vendor Master, Mock Interview',
     baseDays: 1,
   },
 
   // Module 2: Procurement (5 Days)
   {
     module: 'Procurement',
-    topic: 'Purchase Requisition',
-    baseDays: 1,
-  },
-  {
-    module: 'Procurement',
-    topic: 'RFQ',
+    topic: 'Purchase Requisition, RFQ',
     baseDays: 1,
   },
   {
@@ -204,34 +209,29 @@ export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   },
   {
     module: 'Procurement',
-    topic: 'Purchase Order, Mock Interview',
+    topic: 'Purchase Order',
+    baseDays: 1,
+  },
+  {
+    module: 'Procurement',
+    topic: 'Mock Interview',
     baseDays: 1,
   },
 
-  // Module 3: Inventory Management (7 Days)
+  // Module 3: Inventory Management (4 Days)
   {
     module: 'Inventory Management',
     topic: 'FI-MM Integration',
-    baseDays: 2,
-  },
-  {
-    module: 'Inventory Management',
-    topic: 'Goods Receipt',
     baseDays: 1,
   },
   {
     module: 'Inventory Management',
-    topic: 'Goods Issue',
+    topic: 'Goods Receipt, Goods Issue',
     baseDays: 1,
   },
   {
     module: 'Inventory Management',
-    topic: 'Stock Transfer',
-    baseDays: 1,
-  },
-  {
-    module: 'Inventory Management',
-    topic: 'Transfer Posting',
+    topic: 'Stock Transfer, Transfer Posting',
     baseDays: 1,
   },
   {
@@ -243,12 +243,12 @@ export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   // Module 4: P2P Cycle Assignments & Physical Inventory (3 Days)
   {
     module: 'P2P Cycle Assignments & Physical Inventory',
-    topic: 'P2P Cycle (PR -> PO -> Goods Receipt -> Invoice Verification), Source List',
+    topic: 'P2P Cycle (PR -> PO -> Goods Receipt -> Invoice Verification)',
     baseDays: 1,
   },
   {
     module: 'P2P Cycle Assignments & Physical Inventory',
-    topic: 'Physical Inventory',
+    topic: 'Source List, Physical Inventory',
     baseDays: 1,
   },
   {
@@ -257,7 +257,7 @@ export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
     baseDays: 1,
   },
 
-  // Module 5: Special Procurement Process (6 Days)
+  // Module 5: Special Procurement Process (7 Days)
   {
     module: 'Special Procurement Process',
     topic: 'Sub Contracting',
@@ -285,41 +285,52 @@ export const SAP_MM_30_DAY_PLAN: CoursePlanTemplateItem[] = [
   },
   {
     module: 'Special Procurement Process',
-    topic: 'Split Valuation, Mock Interview',
+    topic: 'Split Valuation',
+    baseDays: 1,
+  },
+  {
+    module: 'Special Procurement Process',
+    topic: 'Mock Interview',
     baseDays: 1,
   },
 
   // Module 6: Release Procedure & Pricing Procedure (4 Days)
   {
     module: 'Release Procedure & Pricing Procedure',
-    topic: 'STO',
+    topic: 'Stock Transfer Order (STO)',
     baseDays: 1,
   },
   {
     module: 'Release Procedure & Pricing Procedure',
-    topic: 'Batch Management',
+    topic: 'Batch Management, Release Procedure',
     baseDays: 1,
   },
   {
     module: 'Release Procedure & Pricing Procedure',
-    topic: 'Release Procedure',
+    topic: 'Pricing Procedure',
     baseDays: 1,
   },
   {
     module: 'Release Procedure & Pricing Procedure',
-    topic: 'Pricing Procedure, Mock Interview',
+    topic: 'Mock Interview',
     baseDays: 1,
   },
 
-  // Module 7: Project & Documentation (2 Days)
+  // Module 7: Project & Documentation (3 Days)
   {
     module: 'Project & Documentation',
-    topic: 'Difference Between ECC & S4 HANA, SAP Tables',
+    topic: 'Difference Between ECC & S4 HANA',
     baseDays: 1,
   },
   {
     module: 'Project & Documentation',
-    topic: 'Landscape & Transport Request, Types of SAP Projects SDLC (ASAP & Activate Methodologies), Documentation (BBP/KDS etc), Final Mock',
+    topic:
+      'SAP Tables, Fiori Apps, Landscape & Transport Request, Types of SAP Projects SDLC (ASAP & Activate Methodologies), Documentation (BBP/KDS etc)',
+    baseDays: 1,
+  },
+  {
+    module: 'Project & Documentation',
+    topic: 'Final Mock',
     baseDays: 1,
   },
 ];

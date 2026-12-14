@@ -114,6 +114,7 @@ export default function StudentDetailsPage() {
 
   const [dashboardModules, setDashboardModules] = React.useState<CourseModule[]>([]);
   const [dashboardMocks, setDashboardMocks] = React.useState<ModuleMockInterview[]>([]);
+  const [consultantStudentStatus, setConsultantStudentStatus] = React.useState<string | null>(null);
 
   const studentRecordId = data?.student?.id as string | undefined;
   const studentCourseId = data?.student?.course_id as string | undefined;
@@ -953,9 +954,16 @@ export default function StudentDetailsPage() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-lg font-bold text-slate-900">{student.full_name}</h1>
-                  <Badge variant={student.status === 'Active' ? 'success' : 'secondary'}>
-                    {student.status}
-                  </Badge>
+                  {(() => {
+                    const effectiveStatus = consultantStudentStatus || student.status || 'Active';
+                    const badgeVariant =
+                      effectiveStatus === 'Active' || effectiveStatus === 'Placed' || effectiveStatus === 'Completed'
+                        ? 'success'
+                        : effectiveStatus === 'Inactive' || effectiveStatus === 'Removed'
+                        ? 'danger'
+                        : 'secondary';
+                    return <Badge variant={badgeVariant}>{effectiveStatus}</Badge>;
+                  })()}
                   {canEditStudent && (
                     <button
                       type="button"
@@ -1220,6 +1228,7 @@ export default function StudentDetailsPage() {
         canEditStudentFields={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'student'].includes(role || '')}
         canEditConsultantFields={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        onConsultantStatusChange={setConsultantStudentStatus}
       />
 
       {Boolean(0) && (

@@ -311,7 +311,6 @@ export function ExternalSapServerModal({
     const nextSys = matching[0] || null;
     setSystemId(nextSys?.id || '');
     if (nextSys?.default_client) setSapClient(nextSys.default_client);
-    setServerHost(nextSys?.server_host || '183.82.125.202');
     setInstanceNumber(nextSys?.instance_number || '');
     setSid(nextType === 'SAP_ECC' ? 'NSP' : 'A4H');
     applyServerFeeForPlan(nextType, nextMonths);
@@ -326,7 +325,6 @@ export function ExternalSapServerModal({
     setSystemId(nextSysId);
     const sys = systems.find((s) => s.id === nextSysId);
     if (sys?.default_client) setSapClient(sys.default_client);
-    if (sys?.server_host !== undefined) setServerHost(sys.server_host || '183.82.125.202');
     if (sys?.instance_number !== undefined) setInstanceNumber(sys.instance_number || '');
     setSid(serverType === 'SAP_ECC' ? 'NSP' : 'A4H');
   };

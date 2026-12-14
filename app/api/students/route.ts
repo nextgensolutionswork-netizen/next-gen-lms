@@ -10,6 +10,8 @@ import {
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import type { Student } from '@/types';
 
 export const runtime = 'nodejs';
@@ -102,6 +104,28 @@ export async function GET(request: NextRequest) {
 
       return { students, pagination, snapshot: lean ? undefined : snapshot };
     }, true, true);
+
+    if (isLiveSupabaseEnabled() && data.students.length > 0) {
+      try {
+        const db = createAdminClient();
+        const studentIds = data.students.map((s) => s.id).filter(Boolean);
+        const { data: profileStatuses } = await db
+          .from('student_dashboard_profiles')
+          .select('student_id, consultant_student_status')
+          .in('student_id', studentIds);
+        if (Array.isArray(profileStatuses) && profileStatuses.length > 0) {
+          const statusByStudentId = new Map(
+            profileStatuses
+              .filter((r: any) => r.student_id && r.consultant_student_status)
+              .map((r: any) => [r.student_id, r.consultant_student_status])
+          );
+          data.students = data.students.map((s) => {
+            const consultantStatus = statusByStudentId.get(s.id);
+            return consultantStatus ? ({ ...s, consultant_student_status: consultantStatus } as Student) : s;
+          });
+        }
+      } catch {}
+    }
 
     return NextResponse.json(
       {

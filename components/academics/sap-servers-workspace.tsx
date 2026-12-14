@@ -1882,7 +1882,6 @@ export function SapServersWorkspace({
                       const first = nextSystems[0];
                       setActivateSystemId(first?.id || '');
                       setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
-                      setActivateServerHost(first?.server_host || '183.82.125.202');
                       setActivateInstanceNumber(first?.instance_number || '');
                       setActivateSid(nextType === 'SAP_ECC' ? 'NSP' : 'A4H');
                     }}
@@ -1909,7 +1908,6 @@ export function SapServersWorkspace({
                             setActivateSystemId(nextId);
                             const sys = available.find((s) => s.id === nextId);
                             if (sys?.default_client) setActivateClient(sys.default_client);
-                            if (sys?.server_host !== undefined) setActivateServerHost(sys.server_host || '183.82.125.202');
                             if (sys?.instance_number !== undefined) setActivateInstanceNumber(sys.instance_number || '');
                             setActivateSid(activateServerType === 'SAP_ECC' ? 'NSP' : 'A4H');
                           }}

@@ -42,6 +42,7 @@ const STAFF_ONLY_FIELDS = [
   'support_time_slot',
   'shift_plan',
   'current_topic',
+  'consultant_student_status',
   'planned_start_date',
   'planned_end_date',
   'actual_start_date',
