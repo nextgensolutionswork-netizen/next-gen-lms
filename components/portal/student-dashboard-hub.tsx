@@ -1230,6 +1230,7 @@ export function StudentDashboardHub({
                             {mode === 'student' && canEditStudentFields ? (
                               <input
                                 type="date"
+                                min={item.planned_start_date || undefined}
                                 value={item.actual_start_date || ''}
                                 onChange={(e) => {
                                   const nextList = [...(profile.topic_schedule || [])];

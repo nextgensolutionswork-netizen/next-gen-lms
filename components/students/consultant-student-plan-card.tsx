@@ -179,6 +179,12 @@ export function ConsultantStudentPlanCard({
       toast.error('Invalid date range', msg);
       return;
     }
+    if (effectivePlannedStart && profile.actual_start_date && profile.actual_start_date < effectivePlannedStart) {
+      const msg = 'Actual Start Date cannot be earlier than Planned Start Date.';
+      setMessage({ type: 'error', text: msg });
+      toast.error('Invalid date range', msg);
+      return;
+    }
     if (profile.actual_start_date && profile.actual_end_date && profile.actual_end_date < profile.actual_start_date) {
       const msg = 'Actual End Date cannot be earlier than Actual Start Date.';
       setMessage({ type: 'error', text: msg });
@@ -188,6 +194,12 @@ export function ConsultantStudentPlanCard({
     for (const row of effectiveSchedule) {
       if (row.planned_start_date && row.planned_end_date && row.planned_end_date < row.planned_start_date) {
         const msg = `Planned End Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`;
+        setMessage({ type: 'error', text: msg });
+        toast.error('Invalid date range', msg);
+        return;
+      }
+      if (row.planned_start_date && row.actual_start_date && row.actual_start_date < row.planned_start_date) {
+        const msg = `Actual Start Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`;
         setMessage({ type: 'error', text: msg });
         toast.error('Invalid date range', msg);
         return;
@@ -435,6 +447,7 @@ export function ConsultantStudentPlanCard({
             <Input
               label="Actual Start Date"
               type="date"
+              min={profile.planned_start_date || undefined}
               value={profile.actual_start_date || ''}
               disabled={!canEdit}
               onChange={(e) => setProfile({ ...profile, actual_start_date: e.target.value })}
@@ -524,6 +537,7 @@ export function ConsultantStudentPlanCard({
                       <td className="px-2 py-1.5">
                         <input
                           type="date"
+                          min={row.planned_start_date || undefined}
                           value={row.actual_start_date || ''}
                           disabled={!canEdit}
                           onChange={(e) => updateTopicRow(idx, { actual_start_date: e.target.value })}

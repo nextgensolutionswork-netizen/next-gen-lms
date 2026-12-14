@@ -277,12 +277,18 @@ export async function upsertStudentDashboardProfile(
   if (merged.planned_start_date && merged.planned_end_date && merged.planned_end_date < merged.planned_start_date) {
     throw new Error('Planned End Date cannot be earlier than Planned Start Date.');
   }
+  if (merged.planned_start_date && merged.actual_start_date && merged.actual_start_date < merged.planned_start_date) {
+    throw new Error('Actual Start Date cannot be earlier than Planned Start Date.');
+  }
   if (merged.actual_start_date && merged.actual_end_date && merged.actual_end_date < merged.actual_start_date) {
     throw new Error('Actual End Date cannot be earlier than Actual Start Date.');
   }
   for (const row of merged.topic_schedule || []) {
     if (row.planned_start_date && row.planned_end_date && row.planned_end_date < row.planned_start_date) {
       throw new Error(`Planned End Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`);
+    }
+    if (row.planned_start_date && row.actual_start_date && row.actual_start_date < row.planned_start_date) {
+      throw new Error(`Actual Start Date for "${row.topic || 'topic'}" cannot be earlier than its Planned Start Date.`);
     }
     if (row.actual_start_date && row.actual_end_date && row.actual_end_date < row.actual_start_date) {
       throw new Error(`Actual End Date for "${row.topic || 'topic'}" cannot be earlier than its Actual Start Date.`);

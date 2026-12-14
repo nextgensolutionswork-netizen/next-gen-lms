@@ -7,11 +7,11 @@ export const COURSE_PLAN_DURATION_OPTIONS: Array<{
   multiplier: number;
   label: string;
 }> = [
-  { days: 30, multiplier: 1, label: '30 Days (Standard)' },
-  { days: 45, multiplier: 1.5, label: '45 Days (1.5x)' },
-  { days: 60, multiplier: 2, label: '60 Days (2x)' },
-  { days: 90, multiplier: 3, label: '90 Days (3x)' },
-];
+    { days: 30, multiplier: 1, label: '30 Days (Standard)' },
+    { days: 45, multiplier: 1.5, label: '45 Days (1.5x)' },
+    { days: 60, multiplier: 2, label: '60 Days (2x)' },
+    { days: 90, multiplier: 3, label: '90 Days (3x)' },
+  ];
 
 export interface CoursePlanTemplateItem {
   module: string;
