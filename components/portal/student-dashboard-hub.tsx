@@ -33,7 +33,9 @@ import { StudentFollowUpNotesCard } from '@/components/students/student-follow-u
 import { StudentConversationCard } from '@/components/students/student-conversation-card';
 import { useToast } from '@/components/ui/toast';
 import {
+  COURSE_PLAN_DURATION_OPTIONS,
   generateCoursePlanSchedule,
+  resolveCoursePlanTemplate,
   type CoursePlanDurationDays,
 } from '@/lib/data/course-plan-templates';
 import type {
@@ -259,6 +261,23 @@ export function StudentDashboardHub({
       setSaving(false);
     }
   };
+
+  const templateDayLabelByTopic = React.useMemo(() => {
+    const map = new Map<string, string>();
+    const tpl = resolveCoursePlanTemplate(courseName || student.course_id);
+    const durationMatch = String(profile?.course_duration || '').match(/\b(30|45|60|90)\b/);
+    const planDays = (durationMatch ? Number(durationMatch[1]) : 30) as CoursePlanDurationDays;
+    const mult = COURSE_PLAN_DURATION_OPTIONS.find((o) => o.days === planDays)?.multiplier || 1;
+    for (const item of tpl) {
+      if (typeof item.dayStart === 'number' && typeof item.dayEnd === 'number') {
+        const s = Math.round((item.dayStart - 1) * mult) + 1;
+        const e = Math.max(s, Math.round(item.dayEnd * mult));
+        const label = s === e ? `DAY ${s}` : `DAY ${s} & ${e}`;
+        map.set(`${item.module}::${item.topic}`.toLowerCase(), label);
+      }
+    }
+    return map;
+  }, [courseName, student.course_id, profile?.course_duration]);
 
   const handleSaveOverviewConsultantFields = async () => {
     if (!profile) return;
@@ -1183,7 +1202,13 @@ export function StudentDashboardHub({
                           <td className="px-4 py-2.5 font-semibold text-slate-800">
                             {idx + 1}. {item.topic}
                           </td>
-                          <td className="px-4 py-2.5">{item.days}</td>
+                          <td className="px-4 py-2.5 whitespace-nowrap font-medium text-slate-700">
+                            {item.day_label ||
+                              templateDayLabelByTopic.get(
+                                `${item.module || ''}::${item.topic || ''}`.toLowerCase()
+                              ) ||
+                              `DAY ${idx + 1}`}
+                          </td>
                           <td className="px-4 py-2.5 whitespace-nowrap">
                             {item.planned_start_date ? formatDateDdMmYyyy(item.planned_start_date) : '—'}
                           </td>
