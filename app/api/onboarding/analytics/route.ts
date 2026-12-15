@@ -44,14 +44,17 @@ export async function GET(request: NextRequest) {
       eligibleStaff = (await getEligibleOnboardingStaff()).filter((u) => tenantId(u) === tenantId(user));
     }
 
-    return NextResponse.json({
-      success: true,
-      kpis,
-      ...(staffPerformance ? { staffPerformance } : {}),
-      ...(typeof unbackfilledCount === 'number' ? { unbackfilledCount } : {}),
-      ...(eligibleStaff ? { eligibleStaff } : {}),
-    });
-    }, request.method === 'GET');
+    return NextResponse.json(
+      {
+        success: true,
+        kpis,
+        ...(staffPerformance ? { staffPerformance } : {}),
+        ...(typeof unbackfilledCount === 'number' ? { unbackfilledCount } : {}),
+        ...(eligibleStaff ? { eligibleStaff } : {}),
+      },
+      { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+    );
+    }, true, true);
   } catch (error: any) {
     console.error('[API /api/onboarding/analytics] GET error:', error);
     return NextResponse.json(

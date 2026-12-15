@@ -4,6 +4,7 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { clearPaymentTransactionHydrationCache } from '@/lib/services/payment-workflow-transaction';
 import type { UserProfile } from '@/types';
 
 export type DeletableModuleKey =
@@ -499,8 +500,19 @@ export async function executeSuperAdminDeletion(
       });
     }
     (store as any)[spec.storeKey] = list.filter((item) => !idSet.has(String(item.id)));
+    if (moduleKey === 'students') {
+      store.onboardingCases = (store.onboardingCases || []).filter(
+        (c) => !idSet.has(String(c.student_id))
+      );
+    } else if (moduleKey === 'admissions') {
+      store.onboardingCases = (store.onboardingCases || []).filter(
+        (c) => !idSet.has(String(c.admission_id))
+      );
+    }
     store.persist();
   }
+
+  clearPaymentTransactionHydrationCache();
 
   return {
     success: true,

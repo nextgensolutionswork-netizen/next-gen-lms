@@ -55,13 +55,16 @@ export async function GET(request: NextRequest) {
       kpis = await getOnboardingKpis(user);
     }
 
-    return NextResponse.json({
-      success: true,
-      count: cases.length,
-      cases,
-      ...(kpis ? { kpis } : {}),
-    });
-    }, request.method === 'GET');
+    return NextResponse.json(
+      {
+        success: true,
+        count: cases.length,
+        cases,
+        ...(kpis ? { kpis } : {}),
+      },
+      { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+    );
+    }, true, true);
   } catch (error: any) {
     console.error('[API /api/onboarding/cases] GET error:', error);
     return NextResponse.json(

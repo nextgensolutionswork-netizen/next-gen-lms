@@ -298,7 +298,23 @@ export async function getOnboardingCases(
   let cases: OnboardingCase[] = [];
 
   if (user.role === 'super_admin' || user.role === 'admin' || user.role === 'onboarding_team') {
-    cases = store.onboardingCases.filter((c) => tenantId(c) === tenantId(user));
+    const userTenant = tenantId(user);
+    if (isLiveSupabaseEnabled()) {
+      const tenantStudents = (store.students || []).filter((s) => tenantId(s) === userTenant);
+      const tenantAdmissions = (store.admissions || []).filter((a) => tenantId(a) === userTenant);
+      const validStudentIds = new Set(tenantStudents.map((s) => s.id));
+      const validAdmissionIds = new Set(tenantAdmissions.map((a) => a.id));
+
+      cases = store.onboardingCases.filter((c) => {
+        if (tenantId(c) !== userTenant) return false;
+        // Exclude orphaned onboarding cases whose student or admission was permanently deleted
+        if (c.student_id && !validStudentIds.has(c.student_id)) return false;
+        if (c.admission_id && !validAdmissionIds.has(c.admission_id)) return false;
+        return Boolean(c.student_id || c.admission_id);
+      });
+    } else {
+      cases = store.onboardingCases.filter((c) => tenantId(c) === userTenant);
+    }
   } else {
     // Default-deny for any other role
     return [];

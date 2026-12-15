@@ -814,6 +814,14 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   });
               }
               const validStudentIds = new Set(store.students.filter((s) => tenantId(s) === tenant).map((s) => s.id));
+              const validAdmissionIds = new Set(store.admissions.filter((a) => tenantId(a) === tenant).map((a) => a.id));
+              const isValidOnboardingLink = (c: any) => {
+                if (!c) return false;
+                if (c.student_id && !validStudentIds.has(c.student_id)) return false;
+                if (c.admission_id && !validAdmissionIds.has(c.admission_id)) return false;
+                return Boolean(c.student_id || c.admission_id);
+              };
+
               store.feeAccounts = store.feeAccounts.filter((fa) => tenantId(fa) !== tenant || validStudentIds.has(fa.student_id));
               store.studentFees = store.studentFees.filter((sf) => tenantId(sf) !== tenant || validStudentIds.has(sf.student_id));
               store.studentPayments = store.studentPayments.filter((sp) => tenantId(sp) !== tenant || validStudentIds.has(sp.student_id));
@@ -833,20 +841,25 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                 const seenLogicalKeys = new Set<string>();
                 const dedupedCases: any[] = [];
                 for (const c of store.onboardingCases || []) {
+                  if (tenantId(c) !== tenant) {
+                    dedupedCases.push(c);
+                    continue;
+                  }
                   const row =
                     liveOnbById.get(c.id) ||
                     (c.admission_id ? liveOnbByAdmId.get(c.admission_id) : undefined) ||
                     (c.student_id ? liveOnbByStuId.get(c.student_id) : undefined) ||
                     (c.case_number ? liveOnbByCaseNum.get(c.case_number) : undefined);
-                  let merged = c;
-                  if (row) {
-                    matchedDbIds.add(row.id);
-                    const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
-                    const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
-                    if (rowUpdated >= curUpdated) {
-                      merged = { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant };
-                    }
-                  }
+                  // Never retain snapshot-only onboarding cases that were deleted from DB or whose student/admission no longer exists
+                  if (!row) continue;
+                  matchedDbIds.add(row.id);
+                  const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+                  const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
+                  const merged =
+                    rowUpdated >= curUpdated
+                      ? { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant }
+                      : { ...row, ...c, tenant_id: row.tenant_id || c.tenant_id || tenant };
+                  if (!isValidOnboardingLink(merged)) continue;
                   const logicalKey = merged.admission_id || merged.student_id || merged.case_number || merged.id;
                   if (seenLogicalKeys.has(logicalKey)) continue;
                   seenLogicalKeys.add(logicalKey);
@@ -856,12 +869,16 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   if (matchedDbIds.has(row.id)) continue;
                   const logicalKey = row.admission_id || row.student_id || row.case_number || row.id;
                   if (seenLogicalKeys.has(logicalKey)) continue;
-                  if (validStudentIds.has(row.student_id)) {
+                  if (isValidOnboardingLink(row)) {
                     seenLogicalKeys.add(logicalKey);
                     dedupedCases.push({ ...row, tenant_id: row.tenant_id || tenant });
                   }
                 }
                 store.onboardingCases = dedupedCases;
+              } else {
+                store.onboardingCases = (store.onboardingCases || []).filter(
+                  (c) => tenantId(c) !== tenant || isValidOnboardingLink(c)
+                );
               }
             }
           } else {
