@@ -22,7 +22,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  Trash2,
 } from 'lucide-react';
+import { SuperAdminDeleteModal, type DeleteTargetRecord } from '@/components/ui/super-admin-delete-modal';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -267,6 +269,7 @@ export default function LeadsPage() {
   const [bulkCounsellorId, setBulkCounsellorId] = React.useState<string>('');
   const [bulkStage, setBulkStage] = React.useState<LeadStage>('Follow-up');
   const [isBulkProcessing, setIsBulkProcessing] = React.useState(false);
+  const [deleteTargets, setDeleteTargets] = React.useState<DeleteTargetRecord[]>([]);
 
   const [selectedLead, setSelectedLead] = React.useState<Lead | null>(null);
   React.useEffect(() => {
@@ -1743,6 +1746,27 @@ export default function LeadsPage() {
                 Update Stage
               </Button>
             </div>
+
+            {role === 'super_admin' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const targets = leads
+                    .filter((l) => selectedLeadIds.includes(l.id))
+                    .map((l) => ({
+                      id: l.id,
+                      label: l.full_name,
+                      sublabel: `${l.phone || ''} · ${l.stage}`.trim(),
+                    }));
+                  if (targets.length > 0) setDeleteTargets(targets);
+                }}
+                className="text-xs text-rose-600 border-rose-200 hover:bg-rose-50 gap-1"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Bulk Delete ({selectedLeadIds.length})
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -2001,6 +2025,25 @@ export default function LeadsPage() {
                                   Convert
                                 </Button>
                               )
+                            )}
+                            {role === 'super_admin' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  setDeleteTargets([
+                                    {
+                                      id: lead.id,
+                                      label: lead.full_name,
+                                      sublabel: `${lead.phone || ''} · ${lead.stage}`.trim(),
+                                    },
+                                  ])
+                                }
+                                className="h-7 px-2 text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
+                                title="Permanently Delete Lead (Super Admin)"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
                             )}
                           </div>
                         </td>
@@ -3200,6 +3243,18 @@ export default function LeadsPage() {
           }}
         />
       )}
+
+      <SuperAdminDeleteModal
+        open={deleteTargets.length > 0}
+        onClose={() => setDeleteTargets([])}
+        moduleKey="leads"
+        moduleLabel="CRM Lead"
+        targets={deleteTargets}
+        onDeleted={async () => {
+          setSelectedLeadIds([]);
+          await Promise.all([refreshLeads(), refreshAdmissions()]);
+        }}
+      />
     </div>
   );
 }

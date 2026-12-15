@@ -322,8 +322,14 @@ export async function GET(request: NextRequest) {
         const missingCounsellorIds = Array.from(
           new Set(admissions.filter((a) => a.counsellor_id && !a.counsellor_name?.trim()).map((a) => a.counsellor_id!))
         );
+        const courseIds = Array.from(
+          new Set(admissions.map((a) => a.course_id).filter(Boolean) as string[])
+        );
+        const batchIds = Array.from(
+          new Set(admissions.map((a) => a.batch_id).filter(Boolean) as string[])
+        );
 
-        const [stuRes, faRes, payRes, spRes, profRes] = await Promise.all([
+        const [stuRes, faRes, payRes, spRes, profRes, courseRes, batchRes] = await Promise.all([
           admIds.length > 0
             ? db.from('students').select('id,admission_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
@@ -339,6 +345,12 @@ export async function GET(request: NextRequest) {
           missingCounsellorIds.length > 0
             ? db.from('profiles').select('id,full_name').in('id', missingCounsellorIds)
             : Promise.resolve({ data: [], error: null }),
+          courseIds.length > 0
+            ? db.from('courses').select('id,course_name').in('id', courseIds)
+            : Promise.resolve({ data: [], error: null }),
+          batchIds.length > 0
+            ? db.from('batches').select('id,batch_name,mode').in('id', batchIds)
+            : Promise.resolve({ data: [], error: null }),
         ]);
 
         const linkedStudents = stuRes.data || [];
@@ -351,15 +363,28 @@ export async function GET(request: NextRequest) {
         const userNameById = new Map<string, string>(
           (profRes.data || []).filter((u: any) => u.id && u.full_name).map((u: any) => [u.id, u.full_name])
         );
+        const courseNameById = new Map<string, string>(
+          (courseRes.data || []).filter((c: any) => c.id && c.course_name).map((c: any) => [c.id, c.course_name])
+        );
+        const batchById = new Map<string, { batch_name?: string; mode?: string }>(
+          (batchRes.data || []).filter((b: any) => b.id).map((b: any) => [b.id, b])
+        );
 
         admissions = admissions.map((adm: any) => {
           const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
             students: linkedStudents as any[],
             feeAccounts: linkedFeeAccounts as any[],
           });
+          const linkedBatch = adm.batch_id ? batchById.get(adm.batch_id) : undefined;
           return stripSensitiveAdmissionFinancials(
             {
               ...adm,
+              course_name:
+                adm.course_name?.trim() ||
+                (adm.course_id ? courseNameById.get(adm.course_id) : undefined) ||
+                undefined,
+              batch_name: adm.batch_name?.trim() || linkedBatch?.batch_name || undefined,
+              training_mode: adm.training_mode || linkedBatch?.mode || undefined,
               effective_admission_date: first.ymd,
               counsellor_name:
                 adm.counsellor_name?.trim() ||

@@ -34,7 +34,9 @@ import {
   X,
   RefreshCw,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
+import { SuperAdminDeleteModal, type DeleteTargetRecord } from '@/components/ui/super-admin-delete-modal';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -101,6 +103,7 @@ import {
 export default function AdmissionsPage() {
   const router = useRouter();
   const { user, role, hasPermission, isLoading: isAuthLoading } = useAuth();
+  const [deleteTargets, setDeleteTargets] = React.useState<DeleteTargetRecord[]>([]);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [allAdmissions, setAllAdmissions] = React.useState<Admission[]>([]);
   const [hasLoadedOnce, setHasLoadedOnce] = React.useState(false);
@@ -787,7 +790,9 @@ export default function AdmissionsPage() {
                                   </span>
                                 )}
                                 <span className="text-[10px] text-slate-500 font-medium">
-                                  {batch.modeLabel}
+                                  {batch.modeLabel !== 'Mode unavailable'
+                                    ? batch.modeLabel
+                                    : adm.training_mode || batch.modeLabel}
                                 </span>
                               </div>
                             </td>
@@ -975,6 +980,25 @@ export default function AdmissionsPage() {
                               <User className="h-3.5 w-3.5" />
                             </Button>
                           </Link>
+                          {role === 'super_admin' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setDeleteTargets([
+                                  {
+                                    id: adm.id,
+                                    label: adm.student_name || adm.admission_number,
+                                    sublabel: `${adm.admission_number || ''} · ${adm.status}`.trim(),
+                                  },
+                                ])
+                              }
+                              className="h-7 w-7 p-0 text-rose-600 border-rose-200 hover:bg-rose-50"
+                              title="Permanently Delete Admission (Super Admin)"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1006,6 +1030,17 @@ export default function AdmissionsPage() {
           onSuccess={refreshList}
         />
       )}
+
+      <SuperAdminDeleteModal
+        open={deleteTargets.length > 0}
+        onClose={() => setDeleteTargets([])}
+        moduleKey="admissions"
+        moduleLabel="Admission"
+        targets={deleteTargets}
+        onDeleted={async () => {
+          await refreshList();
+        }}
+      />
     </div>
   );
 }

@@ -246,11 +246,11 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    if (authUser.role !== 'super_admin' && authUser.role !== 'admin') {
+    if (authUser.role !== 'super_admin') {
       return NextResponse.json(
         {
           success: false,
-          error: `Forbidden: Role '${authUser.role}' is not authorized to delete courses.`,
+          error: `Forbidden: Role '${authUser.role}' is not authorized to delete courses. Only Super Admin may delete records.`,
         },
         { status: 403 }
       );

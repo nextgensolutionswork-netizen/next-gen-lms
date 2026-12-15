@@ -428,7 +428,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // delete — block deletion if ANY allocation (pending, active, expired, or historical) references this system
+    // delete — exclusively restricted to Super Admin
+    if (actor.role !== 'super_admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only Super Admin can permanently delete SAP server systems.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const { systemId } = parsed.data;
     if (db) {
       const { data: existing, error: fetchErr } = await db

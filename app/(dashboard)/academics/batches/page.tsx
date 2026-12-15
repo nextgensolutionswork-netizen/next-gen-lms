@@ -575,19 +575,21 @@ export default function BatchesPage() {
                       >
                         <Edit3 className="h-3 w-3 mr-1" /> Edit
                       </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteBatch(b);
-                        }}
-                        disabled={b.current_enrolled > 0}
-                        title={b.current_enrolled > 0 ? 'Cannot delete batch with enrolled students' : 'Delete Batch'}
-                        className="text-xs h-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-40"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
+                      {role === 'super_admin' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteBatch(b);
+                          }}
+                          disabled={b.current_enrolled > 0}
+                          title={b.current_enrolled > 0 ? 'Cannot delete batch with enrolled students' : 'Delete Batch'}
+                          className="text-xs h-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>

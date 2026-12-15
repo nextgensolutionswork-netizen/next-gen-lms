@@ -128,7 +128,7 @@ export default function CoursesPage() {
     role === 'admin' ||
     role === 'super_admin' ||
     Boolean(role === 'trainer' && selectedCourse && canAccessCourse(user, selectedCourse.id));
-  const canDeleteCourse = role === 'admin' || role === 'super_admin';
+  const canDeleteCourse = role === 'super_admin';
   const canManageCurriculum = Boolean(
     selectedCourse &&
       (role === 'admin' ||
@@ -1016,6 +1016,7 @@ export default function CoursesPage() {
                             <Edit2 className="h-3 w-3 mr-1" />
                             Edit
                           </Button>
+                          {role === 'super_admin' && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1029,6 +1030,7 @@ export default function CoursesPage() {
                             <Trash2 className="h-3 w-3 mr-1" />
                             Delete
                           </Button>
+                          )}
                         </>
                       )}
 
@@ -1160,6 +1162,7 @@ export default function CoursesPage() {
                                 >
                                   <Edit2 className="h-3 w-3" />
                                 </Button>
+                                {role === 'super_admin' && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -1172,6 +1175,7 @@ export default function CoursesPage() {
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </Button>
+                                )}
                               </>
                             )}
                           </div>

@@ -152,7 +152,7 @@ export async function GET(request: NextRequest) {
       const db = createAdminClient();
       const [allocRes, stuRes] = await Promise.all([
         db.from('sap_server_allocations').select('*').order('created_at', { ascending: false }),
-        db.from('students').select('id, user_id, tenant_id, institute_id'),
+        db.from('students').select('id, user_id, email, phone, tenant_id, institute_id'),
       ]);
       if (allocRes.error) {
         return NextResponse.json({ success: false, error: 'Failed to load SAP allocations.' }, { status: 500 });
@@ -166,7 +166,13 @@ export async function GET(request: NextRequest) {
     const studentsById = new Map(students.map((s) => [s.id, s]));
     const visible = allocations
       .filter((alloc) => canActorAccessSapAllocation(actor, alloc, studentsById.get(alloc.student_id)))
-      .map(sanitizeAllocationListRow);
+      .map((alloc) => ({
+        ...sanitizeAllocationListRow(alloc),
+        student_email:
+          studentsById.get(alloc.student_id)?.email || (alloc as any).student_email || undefined,
+        student_phone:
+          studentsById.get(alloc.student_id)?.phone || (alloc as any).student_phone || undefined,
+      }));
 
     return NextResponse.json(
       { success: true, allocations: visible },

@@ -554,15 +554,17 @@ export default function VendorsPage() {
                               </>
                             )}
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDelete(v)}
-                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                            title="Delete / Soft-Archive Vendor"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {role === 'super_admin' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDelete(v)}
+                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                              title="Delete Vendor"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>

@@ -136,7 +136,7 @@ export async function DELETE(
 ) {
   try {
     const auth = await authenticateApiRequest(req, {
-      allowedRoles: [...STAFF_ROLES],
+      allowedRoles: ['super_admin'],
     });
     if (auth.errorResponse) return auth.errorResponse;
 

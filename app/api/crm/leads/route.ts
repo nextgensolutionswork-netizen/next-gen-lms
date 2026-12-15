@@ -3,6 +3,7 @@ import { auditLeadCourseMappings, createLead, getLeads, getLeadsPaginated, updat
 import { requireCrmActor } from '@/lib/auth/lead-access';
 import { authorizedLead } from '@/lib/services/lead-security';
 import { resolveLeadScope, scopeLeadQuery } from '@/lib/services/lead-security';
+import { executeSuperAdminDeletion, requireSuperAdminDeletion } from '@/lib/auth/super-admin-delete';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
@@ -140,18 +141,18 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = await requireSuperAdminDeletion(request);
+  if (auth.errorResponse) return auth.errorResponse;
   try {
-    const actor = await authorize(request);
-    const scope = await resolveLeadScope(actor);
-    if (!['super_admin', 'admin'].includes(scope.actor.role)) throw new Error('Forbidden: Management deletion required.');
-    const { leadId } = await request.json();
-    await authorizedLead(leadId, actor);
-    if (isLiveSupabaseEnabled()) {
-      const result = await scopeLeadQuery(createAdminClient().from('leads').delete().eq('id', leadId), scope).select('id');
-      if (result.error || !result.data?.length) throw new Error('CRM deletion failed.');
-    }
-    store.leads = store.leads.filter(l => l.id !== leadId);
-    store.persist();
-    return NextResponse.json({ success: true });
+    const body = await request.json().catch(() => ({}));
+    const ids = Array.isArray(body?.ids) ? body.ids : body?.leadId ? [body.leadId] : [];
+    const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason : 'Super Admin CRM lead deletion';
+    const result = await executeSuperAdminDeletion({
+      actor: auth.user,
+      moduleKey: 'leads',
+      ids,
+      reason,
+    });
+    return NextResponse.json(result);
   } catch (error) { return failure(error); }
 }

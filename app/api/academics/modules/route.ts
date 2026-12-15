@@ -294,6 +294,12 @@ export async function DELETE(request: NextRequest) {
     if (!authUser) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+    if (authUser.role !== 'super_admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only Super Admin can permanently delete course modules.' },
+        { status: 403 }
+      );
+    }
 
     const moduleId = request.nextUrl.searchParams.get('id') || '';
     if (!moduleId) {

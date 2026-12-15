@@ -22,7 +22,9 @@ import {
   Filter,
   RotateCcw,
   User,
+  Trash2,
 } from 'lucide-react';
+import { SuperAdminDeleteModal, type DeleteTargetRecord } from '@/components/ui/super-admin-delete-modal';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,6 +51,7 @@ import {
 
 export default function StudentsListPage() {
   const { user, role, hasPermission, isLoading: authLoading } = useAuth();
+  const [deleteTargets, setDeleteTargets] = React.useState<DeleteTargetRecord[]>([]);
   const canAccessStudents =
     role === 'super_admin' ||
     role === 'admin' ||
@@ -686,6 +689,25 @@ export default function StudentsListPage() {
                             <User className="h-3.5 w-3.5" />
                           </Button>
                         </Link>
+                        {role === 'super_admin' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setDeleteTargets([
+                                {
+                                  id: stu.id,
+                                  label: stu.full_name,
+                                  sublabel: `${stu.admission_number || stu.student_code || ''} · ${stu.status}`.trim(),
+                                },
+                              ])
+                            }
+                            className="h-7 w-7 p-0 ml-1 text-rose-600 border-rose-200 hover:bg-rose-50"
+                            title="Permanently Delete Student (Super Admin)"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -715,6 +737,17 @@ export default function StudentsListPage() {
           onSuccess={refreshList}
         />
       )}
+
+      <SuperAdminDeleteModal
+        open={deleteTargets.length > 0}
+        onClose={() => setDeleteTargets([])}
+        moduleKey="students"
+        moduleLabel="Student"
+        targets={deleteTargets}
+        onDeleted={async () => {
+          refreshList();
+        }}
+      />
     </div>
   );
 }

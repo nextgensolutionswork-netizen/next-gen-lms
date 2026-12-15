@@ -142,7 +142,7 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const auth = await authenticateApiRequest(request, {
-      allowedRoles: ['super_admin', 'admin', 'placement_coordinator'],
+      allowedRoles: ['super_admin'],
     });
 
     if (auth.errorResponse) {

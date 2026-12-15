@@ -601,14 +601,16 @@ export default function AssessmentsPage() {
                           >
                             <Edit3 className="h-3 w-3 mr-1" /> Edit
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDeleteQuiz(q)}
-                            className="text-xs h-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
+                          {role === 'super_admin' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleDeleteQuiz(q)}
+                              className="text-xs h-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          )}
                         </div>
                       </>
                     ) : isStudent ? (
@@ -692,15 +694,17 @@ export default function AssessmentsPage() {
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteQuestion(q.id)}
-                        className="h-6 w-6 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                        title="Delete Question"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {role === 'super_admin' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDeleteQuestion(q.id)}
+                          className="h-6 w-6 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                          title="Delete Question"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </div>
 
