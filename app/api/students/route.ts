@@ -187,6 +187,43 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      let counsellorAdmissionIds: string[] | null = null;
+      if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
+        const allowedIds = scope.counsellorIds || [actor.id];
+        const { data: admRows, error: admErr } = await db
+          .from('admissions')
+          .select('id')
+          .eq('tenant_id', scope.tenant)
+          .in('counsellor_id', allowedIds);
+        if (admErr) throw new Error('Unable to resolve counsellor student scope.');
+        counsellorAdmissionIds = (admRows || []).map((r: any) => String(r.id));
+        if (counsellorAdmissionIds.length === 0) {
+          return NextResponse.json(
+            {
+              success: true,
+              count: 0,
+              students: [],
+              ...(!isExport
+                ? {
+                    pagination: {
+                      page: 1,
+                      pageSize,
+                      totalItems: 0,
+                      totalPages: 1,
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                    },
+                  }
+                : {}),
+              ...(includeSummary
+                ? { summary: { total: 0, active: 0, inactive: 0, completed: 0, dueCount: 0 } }
+                : {}),
+            },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+      }
+
       const applyRoleAndScope = (query: any) => {
         let q = query.eq('tenant_id', scope.tenant);
         if (actor.role === 'student') {
@@ -195,9 +232,8 @@ export async function GET(request: NextRequest) {
           q = safeEmail
             ? q.or(`user_id.eq.${safeId},id.eq.${safeId},email.eq.${safeEmail}`)
             : q.or(`user_id.eq.${safeId},id.eq.${safeId}`);
-        } else if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
-          const allowedIds = scope.counsellorIds || [actor.id];
-          q = q.in('counsellor_id', allowedIds);
+        } else if ((actor.role === 'counsellor' || actor.role === 'counsellor_lead') && counsellorAdmissionIds) {
+          q = q.in('admission_id', counsellorAdmissionIds);
         } else if (actor.role === 'consultant') {
           const targetIds = consultantStatusStudentIds || Array.from(scope.consultantStudentIds || []);
           q = q.in('id', targetIds);
