@@ -13,6 +13,16 @@ const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: n
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
 const timedOutTenants = new Set<string>();
 
+export function clearPaymentTransactionHydrationCache(tenant?: string): void {
+  if (tenant) {
+    hydrationCacheByTenant.delete(tenant);
+    inflightHydrationByTenant.delete(tenant);
+  } else {
+    hydrationCacheByTenant.clear();
+    inflightHydrationByTenant.clear();
+  }
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toDeterministicUuid(prefix: string, tenant: string, rawId: string): string {
@@ -563,6 +573,40 @@ export function paymentTransactionDelta<T>(
   });
 }
 
+/** Fetch all rows from a Supabase table in 1,000-row pages so PostgREST row caps do not truncate normalized hydration. */
+export async function fetchPagedNormalizedRows(
+  buildQuery: () => any,
+  pageSize = 1000,
+): Promise<{ data: any[] | null; error: any }> {
+  const rows: any[] = [];
+  const seenIds = new Set<string>();
+  let from = 0;
+  while (true) {
+    const query = buildQuery();
+    if (!query || typeof query.range !== 'function') {
+      return await query;
+    }
+    const orderedQuery = typeof query.order === 'function' ? query.order('id', { ascending: true }) : query;
+    const { data, error } = await orderedQuery.range(from, from + pageSize - 1);
+    if (error) {
+      return { data: null, error };
+    }
+    const batch = Array.isArray(data) ? data : [];
+    for (const row of batch) {
+      if (row && typeof row.id === 'string') {
+        if (seenIds.has(row.id)) continue;
+        seenIds.add(row.id);
+      }
+      rows.push(row);
+    }
+    if (batch.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+  return { data: rows, error: null };
+}
+
 /** Serialize the local adapter; use compare-and-swap for cross-process PostgreSQL commits.
  * All financial effects, receipts, audits and in-app notifications commit in one row update.
  * A stale writer fails with 409; no partial ledger changes or external effects escape.
@@ -583,19 +627,19 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               ? db.from('profiles').select('*').or('tenant_id.eq.default,tenant_id.is.null')
               : db.from('profiles').select('*').eq('tenant_id', tenant),
             shouldHydrateNormalized
-              ? db.from('admissions').select('*').eq('tenant_id', tenant)
+              ? fetchPagedNormalizedRows(() => db.from('admissions').select('*').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant)
+              ? fetchPagedNormalizedRows(() => db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant)
+              ? fetchPagedNormalizedRows(() => db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant)
+              ? fetchPagedNormalizedRows(() => db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? db.from('onboarding_cases').select('*')
+              ? fetchPagedNormalizedRows(() => db.from('onboarding_cases').select('*'))
               : Promise.resolve({ data: null, error: null }),
           ]);
           const { data, error } = state;

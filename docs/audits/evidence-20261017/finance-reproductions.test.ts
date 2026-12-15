@@ -9,6 +9,7 @@ import {
   forwardApprovedPaymentToOnboarding,
   updateChecklistItem,
   completeOnboardingWorkflow,
+  getOnboardingCaseById,
 } from '@/lib/services/onboarding-service';
 import { StudentFee, UserProfile } from '@/types';
 
@@ -140,12 +141,12 @@ it('F06: voiding an installment payment restores installment paid balance and st
   expect(store.installments[0].paid_amount).toBe(0);
   expect(store.installments[0].status).toBe('Pending');
 });
-it('R01: reversal to zero paid correctly revokes onboarding financial clearance', () => {
+it('R01: reversal to zero paid correctly revokes onboarding financial clearance', async () => {
   const payment=fees.recordPayment({...input(),amount_paid:10000},counsellor.id);
   fees.verifyPayment(payment.id, accountant.id, undefined, enteredPaymentVerification(payment.id));
   const c=store.onboardingCases[0];
-  expect(c.checklist.fee_clearance_verification.completed).toBe(true);
+  expect((await getOnboardingCaseById(c.id, onboarding))?.financial_clearance?.is_cleared).toBe(true);
   fees.voidReceipt(store.receipts.find(r=>r.payment_id===payment.id)!.id,accountant.id,'Audit reversal');
   expect(fee.paid_amount).toBe(0);
-  expect(c.checklist.fee_clearance_verification.completed).toBe(false);
+  expect((await getOnboardingCaseById(c.id, onboarding))?.financial_clearance?.is_cleared).toBe(false);
 });

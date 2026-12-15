@@ -123,7 +123,7 @@ describe('TASK-04: Role Authorization Matrix & Authentication Security', () => {
 
     it('rejects open redirects in getSafeRedirectUrl (VSSO-018)', () => {
       expect(getSafeRedirectUrl('trainer', 'https://evil.example.com/phish')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('accountant', '//evil.example.com')).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', '//evil.example.com')).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('admin', 'javascript:alert(1)')).toBe('/dashboard');
       expect(getSafeRedirectUrl('trainer', '/accounts/approvals')).toBe('/academics/courses');
       expect(getSafeRedirectUrl('trainer', '/academics/batches')).toBe('/academics/batches');

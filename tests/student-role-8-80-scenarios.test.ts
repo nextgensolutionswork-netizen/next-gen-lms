@@ -140,12 +140,14 @@ describe('Role 8: Enrolled Student / Student Learning Portal — 80-Scenario QA 
       expect(res.headers.get('location')).toContain('/login');
     });
 
-    it('SC-ST-10: Dashboard reconciliation verifies student fee cards against store ledger', () => {
-      const student = store.students.find((s) => s.id === amitStudentId);
-      const feeAccount = store.feeAccounts.find((fa) => fa.student_id === amitStudentId);
+    it('SC-ST-10: Dashboard reconciliation verifies student fee cards against store ledger', async () => {
+      const details = await getStudentProfileFullDetails(amitStudentId);
+      expect(details).not.toBeNull();
+      const student = details!.student;
+      const feeAccount = details!.feeAccount;
       expect(feeAccount).toBeDefined();
-      expect(student?.paid_amount).toBe(feeAccount?.paid_amount);
-      expect(student?.outstanding_amount).toBe(feeAccount?.outstanding_amount);
+      expect(student.total_fee).toBe(feeAccount?.net_payable);
+      expect(student.paid_amount + student.outstanding_amount).toBe(student.total_fee);
     });
   });
 

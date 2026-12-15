@@ -7,15 +7,67 @@ import {
   resolveStudentScope,
   synchronizeStudentFromAdmission,
 } from '@/lib/auth/admission-access';
-import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { Student } from '@/types';
+import type { Admission, Student, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const STUDENT_LIST_COLUMNS = [
+  'id',
+  'user_id',
+  'admission_id',
+  'student_code',
+  'student_unique_id',
+  'admission_number',
+  'full_name',
+  'email',
+  'phone',
+  'alternate_phone',
+  'photo_url',
+  'profile_photo',
+  'course_id',
+  'batch_id',
+  'institute_id',
+  'institute_name',
+  'trainer_id',
+  'joining_date',
+  'status',
+  'total_fee',
+  'paid_amount',
+  'outstanding_amount',
+  'attendance_percentage',
+  'course_progress',
+  'placement_status',
+  'tenant_id',
+  'created_at',
+  'updated_at',
+].join(',');
+
+const STUDENT_ADMISSION_COLUMNS =
+  'id,admission_number,course_id,counsellor_id,counsellor_name,institute_id,institute_name,training_category,training_mode';
+
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,()]/g, ' ').trim();
+}
+
+function stripSensitiveFinancialFields(student: Student, role: UserProfile['role']): Student {
+  if (role === 'consultant' || role === 'trainer' || role === 'support' || role === 'placement_coordinator') {
+    const { total_fee: _tf, paid_amount: _pa, outstanding_amount: _oa, ...rest } = student as any;
+    return rest as Student;
+  }
+  return student;
+}
+
+function normalizePagination(pageParam: string | null, pageSizeParam: string | null) {
+  const rawPage = pageParam !== null ? Number(pageParam) : 1;
+  const rawSize = pageSizeParam !== null ? Number(pageSizeParam) : 25;
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(50, Math.floor(rawSize)) : 25;
+  return { page, pageSize };
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,32 +84,278 @@ export async function GET(request: NextRequest) {
     const batchId = searchParams.get('batch_id') || undefined;
     const status = searchParams.get('status') || undefined;
     const instituteId = searchParams.get('institute_id') || undefined;
-    const search = searchParams.get('search')?.trim().toLowerCase() || undefined;
-    const lean = searchParams.get('lean') === 'true';
-    const pageParam = searchParams.get('page');
-    const pageSizeParam = searchParams.get('page_size');
+    const search = searchParams.get('search')?.trim() || undefined;
+    const isExport = searchParams.get('export') === 'true';
+    const includeSummary = searchParams.get('include_summary') === 'true';
+    const { page: requestedPage, pageSize } = normalizePagination(
+      searchParams.get('page'),
+      searchParams.get('page_size')
+    );
 
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
     const scope = await resolveStudentScope(actor, teamMembers);
 
-    const data = await paymentTransaction(actor, async () => {
-      // 1. Reconcile admissions to students idempotently
-      store.reconcileAdmissionsAndStudents();
-      const snapshot = visibleWorkflowSnapshot(actor, teamMembers);
-      const admissionsById = new Map((snapshot.admissions || []).map((a) => [a.id, a]));
-      const admissionsByNumber = new Map(
-        (snapshot.admissions || []).filter((a) => a.admission_number).map((a) => [a.admission_number, a])
-      );
+    let students: Student[] = [];
+    let totalItems = 0;
+    let totalPages = 1;
+    let page = requestedPage;
+    let summary:
+      | {
+          totalStudents: number;
+          activeLearners: number;
+          inactiveLearners: number;
+          completedLearners: number;
+          feeDueAccounts: number;
+        }
+      | undefined;
+
+    if (isLiveSupabaseEnabled()) {
+      const db = createAdminClient();
+      store.reconcileAuthoritativeCourses();
       const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
 
-      let students: Student[] = (snapshot.students || [])
+      // Short-circuit roles with empty assigned sets before querying students
+      if (actor.role === 'consultant' && (!scope.consultantStudentIds || scope.consultantStudentIds.size === 0)) {
+        return NextResponse.json(
+          {
+            success: true,
+            count: 0,
+            students: [],
+            ...(!isExport
+              ? {
+                  pagination: {
+                    page: 1,
+                    pageSize,
+                    totalItems: 0,
+                    totalPages: 1,
+                    hasNextPage: false,
+                    hasPreviousPage: false,
+                  },
+                }
+              : {}),
+            ...(includeSummary
+              ? {
+                  summary: {
+                    totalStudents: 0,
+                    activeLearners: 0,
+                    inactiveLearners: 0,
+                    completedLearners: 0,
+                    feeDueAccounts: 0,
+                  },
+                }
+              : {}),
+          },
+          { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+        );
+      }
+
+      // Consultant status filter maps to student_dashboard_profiles.consultant_student_status
+      let consultantStatusStudentIds: string[] | null = null;
+      if (actor.role === 'consultant' && status && status !== 'All' && scope.consultantStudentIds?.size) {
+        const assignedIds = Array.from(scope.consultantStudentIds);
+        const { data: statusRows, error: statusErr } = await db
+          .from('student_dashboard_profiles')
+          .select('student_id, consultant_student_status')
+          .in('student_id', assignedIds);
+        if (statusErr) throw new Error('Unable to filter consultant student statuses.');
+        const statusMap = new Map<string, string>(
+          (statusRows || []).map((r: any) => [String(r.student_id), String(r.consultant_student_status || 'Active')])
+        );
+        consultantStatusStudentIds = assignedIds.filter((id) => (statusMap.get(id) || 'Active') === status);
+        if (consultantStatusStudentIds.length === 0) {
+          return NextResponse.json(
+            {
+              success: true,
+              count: 0,
+              students: [],
+              ...(!isExport
+                ? {
+                    pagination: {
+                      page: 1,
+                      pageSize,
+                      totalItems: 0,
+                      totalPages: 1,
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                    },
+                  }
+                : {}),
+            },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+      }
+
+      const applyRoleAndScope = (query: any) => {
+        let q = query.eq('tenant_id', scope.tenant);
+        if (actor.role === 'student') {
+          const safeId = sanitizePostgrestFilterValue(actor.id);
+          const safeEmail = sanitizePostgrestFilterValue(actor.email || '');
+          q = safeEmail
+            ? q.or(`user_id.eq.${safeId},id.eq.${safeId},email.eq.${safeEmail}`)
+            : q.or(`user_id.eq.${safeId},id.eq.${safeId}`);
+        } else if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
+          const allowedIds = scope.counsellorIds || [actor.id];
+          q = q.in('counsellor_id', allowedIds);
+        } else if (actor.role === 'consultant') {
+          const targetIds = consultantStatusStudentIds || Array.from(scope.consultantStudentIds || []);
+          q = q.in('id', targetIds);
+        } else if (actor.role === 'onboarding_team' && scope.onboardingStudentIds?.size) {
+          q = q.in('id', Array.from(scope.onboardingStudentIds));
+        } else if (actor.role === 'trainer' && Array.isArray(actor.assigned_course_ids) && actor.assigned_course_ids.length > 0) {
+          q = q.in('course_id', actor.assigned_course_ids);
+        }
+        if (
+          actor.role !== 'super_admin' &&
+          actor.role !== 'counsellor' &&
+          actor.role !== 'counsellor_lead' &&
+          actor.role !== 'student' &&
+          Array.isArray(actor.allowed_institutes) &&
+          actor.allowed_institutes.length > 0
+        ) {
+          q = q.in('institute_id', actor.allowed_institutes);
+        }
+        return q;
+      };
+
+      const applyQueryFilters = (query: any) => {
+        let q = applyRoleAndScope(query);
+        if (courseId && courseId !== 'All') q = q.eq('course_id', courseId);
+        if (batchId && batchId !== 'All') q = q.eq('batch_id', batchId);
+        if (status && status !== 'All' && actor.role !== 'consultant') q = q.eq('status', status);
+        if (instituteId && instituteId !== 'All') {
+          if (instituteId === 'unassigned') {
+            q = q.is('institute_id', null).is('institute_name', null);
+          } else {
+            const safeInst = sanitizePostgrestFilterValue(instituteId);
+            if (safeInst) q = q.or(`institute_id.eq.${safeInst},institute_name.eq.${safeInst}`);
+          }
+        }
+        if (search) {
+          const safeSearch = sanitizePostgrestFilterValue(search);
+          if (safeSearch) {
+            q = q.or(
+              `full_name.ilike.%${safeSearch}%,student_code.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%`
+            );
+          }
+        }
+        return q;
+      };
+
+      if (isExport) {
+        const exportRows: Student[] = [];
+        for (let offset = 0; ; offset += 1000) {
+          const res = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS))
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(offset, offset + 999);
+          if (res.error) throw new Error('Unable to export student directory.');
+          exportRows.push(...((res.data || []) as Student[]));
+          if (!res.data || res.data.length < 1000) break;
+        }
+        students = exportRows;
+        totalItems = students.length;
+      } else {
+        const offset = (requestedPage - 1) * pageSize;
+        const res = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS, { count: 'exact' }))
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (res.error) throw new Error('Unable to load student directory.');
+
+        totalItems = typeof res.count === 'number' ? res.count : (res.data || []).length;
+        totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        page = Math.min(requestedPage, totalPages);
+
+        if (page !== requestedPage && totalItems > 0) {
+          const clampedOffset = (page - 1) * pageSize;
+          const retry = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS))
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(clampedOffset, clampedOffset + pageSize - 1);
+          if (retry.error) throw new Error('Unable to load student directory.');
+          students = (retry.data || []) as Student[];
+        } else {
+          students = (res.data || []) as Student[];
+        }
+      }
+
+      if (includeSummary) {
+        const [totalRes, activeRes, inactiveRes, completedRes, dueRes] = await Promise.all([
+          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })),
+          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Active'),
+          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Inactive'),
+          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Completed'),
+          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).gt('outstanding_amount', 0),
+        ]);
+        summary = {
+          totalStudents: totalRes.count ?? totalItems,
+          activeLearners: activeRes.count ?? 0,
+          inactiveLearners: inactiveRes.count ?? 0,
+          completedLearners: completedRes.count ?? 0,
+          feeDueAccounts: dueRes.count ?? 0,
+        };
+      }
+
+      // Page-scoped enrichment (only for the <= 25 / <= 50 rows on the current page)
+      if (students.length > 0) {
+        const pageStudentIds = students.map((s) => s.id).filter(Boolean);
+        const pageAdmissionIds = Array.from(new Set(students.map((s) => s.admission_id).filter(Boolean)));
+        const [profileResult, admResult] = await Promise.all([
+          db
+            .from('student_dashboard_profiles')
+            .select('student_id, consultant_student_status')
+            .in('student_id', pageStudentIds),
+          pageAdmissionIds.length > 0
+            ? db.from('admissions').select(STUDENT_ADMISSION_COLUMNS).in('id', pageAdmissionIds)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        const statusByStudentId = new Map<string, string>(
+          (profileResult.data || [])
+            .filter((r: any) => r.student_id && r.consultant_student_status)
+            .map((r: any) => [String(r.student_id), String(r.consultant_student_status)])
+        );
+        const admissionsById = new Map<string, Admission>(
+          ((admResult.data || []) as Admission[]).map((a) => [a.id, a])
+        );
+
+        students = students.map((s) => {
+          const linkedAdmission = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
+          const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const consultantStatus = statusByStudentId.get(s.id);
+          const withStatus = consultantStatus
+            ? ({ ...synced, consultant_student_status: consultantStatus } as Student)
+            : synced;
+          return stripSensitiveFinancialFields(withStatus, actor.role);
+        });
+      }
+    } else {
+      // Test / in-memory store mode (zero GET-time reconciliation side effects)
+      const admissionsById = new Map((store.admissions || []).map((a) => [a.id, a]));
+      const admissionsByNumber = new Map(
+        (store.admissions || []).filter((a) => a.admission_number).map((a) => [a.admission_number, a])
+      );
+      const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
+      const statusByStudentId = new Map(
+        (store.studentDashboardProfiles || [])
+          .filter((p) => p.student_id && p.consultant_student_status)
+          .map((p) => [p.student_id, p.consultant_student_status])
+      );
+
+      let scoped = (store.students || [])
         .map((s) => {
           const linkedAdmission =
             admissionsById.get(s.admission_id) ||
             (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
-          return synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const consultantStatus = statusByStudentId.get(s.id);
+          return consultantStatus
+            ? ({ ...synced, consultant_student_status: consultantStatus } as Student)
+            : synced;
         })
         .filter((s) => {
           const linkedAdmission =
@@ -66,74 +364,85 @@ export async function GET(request: NextRequest) {
           return canAccessStudent(scope, s, linkedAdmission);
         });
 
-      // 2. Query parameter filters
-      if (courseId && courseId !== 'All') {
-        students = students.filter((s) => s.course_id === courseId);
+      if (includeSummary) {
+        summary = {
+          totalStudents: scoped.length,
+          activeLearners: scoped.filter(
+            (s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Active'
+          ).length,
+          inactiveLearners: scoped.filter(
+            (s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Inactive'
+          ).length,
+          completedLearners: scoped.filter(
+            (s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed'
+          ).length,
+          feeDueAccounts: scoped.filter((s) => (s.outstanding_amount || 0) > 0).length,
+        };
       }
-      if (batchId && batchId !== 'All') {
-        students = students.filter((s) => s.batch_id === batchId);
-      }
+
+      if (courseId && courseId !== 'All') scoped = scoped.filter((s) => s.course_id === courseId);
+      if (batchId && batchId !== 'All') scoped = scoped.filter((s) => s.batch_id === batchId);
       if (status && status !== 'All') {
-        students = students.filter((s) => s.status === status);
+        scoped = scoped.filter((s) =>
+          actor.role === 'consultant'
+            ? ((s as any).consultant_student_status || s.status || 'Active') === status
+            : s.status === status
+        );
       }
       if (instituteId && instituteId !== 'All') {
-        students = students.filter((s) => s.institute_id === instituteId);
+        scoped = scoped.filter((s) =>
+          instituteId === 'unassigned'
+            ? !s.institute_id && !s.institute_name
+            : s.institute_id === instituteId || s.institute_name === instituteId
+        );
       }
       if (search) {
-        students = students.filter(
+        const q = search.toLowerCase();
+        scoped = scoped.filter(
           (s) =>
-            s.full_name?.toLowerCase().includes(search) ||
-            s.student_code?.toLowerCase().includes(search) ||
-            s.student_unique_id?.toLowerCase().includes(search) ||
-            s.admission_number?.toLowerCase().includes(search) ||
-            s.email?.toLowerCase().includes(search) ||
-            (s.phone != null && String(s.phone).toLowerCase().includes(search))
+            s.full_name?.toLowerCase().includes(q) ||
+            s.student_code?.toLowerCase().includes(q) ||
+            s.student_unique_id?.toLowerCase().includes(q) ||
+            s.admission_number?.toLowerCase().includes(q) ||
+            s.email?.toLowerCase().includes(q) ||
+            (s.phone != null && String(s.phone).toLowerCase().includes(q))
         );
       }
 
-      const totalItems = students.length;
-      let pagination: { page: number; pageSize: number; totalItems: number; totalPages: number } | undefined;
-      if (pageParam !== null || pageSizeParam !== null) {
-        const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 25));
-        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-        const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
-        const startIndex = (page - 1) * pageSize;
-        students = students.slice(startIndex, startIndex + pageSize);
-        pagination = { page, pageSize, totalItems, totalPages };
+      scoped.sort((a, b) => {
+        const cmp = (b.created_at || '').localeCompare(a.created_at || '');
+        return cmp !== 0 ? cmp : (a.id || '').localeCompare(b.id || '');
+      });
+
+      totalItems = scoped.length;
+      if (isExport) {
+        students = scoped.map((s) => stripSensitiveFinancialFields(s, actor.role));
+      } else {
+        totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        page = Math.min(requestedPage, totalPages);
+        const start = (page - 1) * pageSize;
+        students = scoped.slice(start, start + pageSize).map((s) => stripSensitiveFinancialFields(s, actor.role));
       }
-
-      return { students, pagination, snapshot: lean ? undefined : snapshot };
-    }, true, true);
-
-    if (isLiveSupabaseEnabled() && data.students.length > 0) {
-      try {
-        const db = createAdminClient();
-        const studentIds = data.students.map((s) => s.id).filter(Boolean);
-        const { data: profileStatuses } = await db
-          .from('student_dashboard_profiles')
-          .select('student_id, consultant_student_status')
-          .in('student_id', studentIds);
-        if (Array.isArray(profileStatuses) && profileStatuses.length > 0) {
-          const statusByStudentId = new Map(
-            profileStatuses
-              .filter((r: any) => r.student_id && r.consultant_student_status)
-              .map((r: any) => [r.student_id, r.consultant_student_status])
-          );
-          data.students = data.students.map((s) => {
-            const consultantStatus = statusByStudentId.get(s.id);
-            return consultantStatus ? ({ ...s, consultant_student_status: consultantStatus } as Student) : s;
-          });
-        }
-      } catch {}
     }
 
     return NextResponse.json(
       {
         success: true,
-        count: data.pagination ? data.pagination.totalItems : data.students.length,
-        students: data.students,
-        ...(data.pagination ? { pagination: data.pagination } : {}),
-        ...(data.snapshot ? { snapshot: data.snapshot } : {}),
+        count: totalItems,
+        students,
+        ...(!isExport
+          ? {
+              pagination: {
+                page,
+                pageSize,
+                totalItems,
+                totalPages,
+                hasNextPage: page < totalPages,
+                hasPreviousPage: page > 1,
+              },
+            }
+          : {}),
+        ...(summary ? { summary } : {}),
       },
       {
         headers: {

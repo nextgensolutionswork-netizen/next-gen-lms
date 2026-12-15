@@ -289,19 +289,23 @@ describe('TASK-01: Production Data Integrity & Prevention of Deleted Data Restor
             };
           }
           if (table === 'profiles') {
+            const profilesRes = Promise.resolve({
+              data: [{ id: 'usr-admin', role: 'admin', tenant_id: 'default' }],
+              error: null,
+            });
             return {
               select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({
-                  data: [{ id: 'usr-admin', role: 'admin', tenant_id: 'default' }],
-                  error: null,
-                }),
+                eq: vi.fn().mockReturnValue(profilesRes),
+                or: vi.fn().mockReturnValue(profilesRes),
               }),
             };
           }
           // The authoritative Postgres tables return empty []
+          const emptyRes = Promise.resolve({ data: [], error: null });
           return {
             select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+              eq: vi.fn().mockReturnValue(emptyRes),
+              or: vi.fn().mockReturnValue(emptyRes),
             }),
           };
         }),

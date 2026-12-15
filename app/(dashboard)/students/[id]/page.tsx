@@ -11,8 +11,12 @@ import {
 } from '@/lib/services/payment-entry-rules';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { StudentFeeStatement } from '@/components/accounts/student-fee-statement';
+const StudentFeeStatement = dynamic(
+  () => import('@/components/accounts/student-fee-statement').then((m) => m.StudentFeeStatement),
+  { ssr: false }
+);
 import { useParams } from 'next/navigation';
 import {
   User,
@@ -52,7 +56,10 @@ import { Modal } from '@/components/ui/modal';
 import { FileUpload } from '@/components/ui/file-upload';
 import { store } from '@/lib/services/data-store';
 import { getStudentProfileFullDetails } from '@/lib/services/student-service';
-import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
+const StudentFollowUpNotesCard = dynamic(
+  () => import('@/components/students/student-follow-up-notes-card').then((m) => m.StudentFollowUpNotesCard),
+  { ssr: false }
+);
 import { formatINR, formatDate, formatDateDdMmYyyy, formatDateTime } from '@/lib/utils/formatters';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 import { PhoneInput } from '@/components/ui/phone-input';

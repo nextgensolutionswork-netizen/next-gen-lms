@@ -11,14 +11,15 @@ import {
   ADMISSION_READ_ROLES,
   ADMISSION_WRITE_ROLES,
   assertAdmissionAccess,
+  canAccessAdmission,
   resolveAdmissionScope,
   resolveCounsellorTeamMembers,
   validateAdmissionRegistrationOwnership,
 } from '@/lib/auth/admission-access';
-import { validateCounsellorAssignment } from '@/lib/services/counsellor-service';
+import { resolveCanonicalCounsellorId, validateCounsellorAssignment } from '@/lib/services/counsellor-service';
 import { resolveValidatedConsultant } from '@/lib/services/consultant-service';
 import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
-import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import { DashboardPeriod, isDateInPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
@@ -26,7 +27,7 @@ import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { UserProfile } from '@/types';
+import type { Admission, UserProfile } from '@/types';
 
 async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
   if (!staffId || !isLiveSupabaseEnabled()) return;
@@ -126,6 +127,47 @@ const schema = z.object({
   lean: z.boolean().optional(),
 }).passthrough();
 
+const ADMISSION_LIST_COLUMNS = [
+  'id',
+  'tenant_id',
+  'institute_id',
+  'institute_name',
+  'admission_number',
+  'student_unique_id',
+  'student_name',
+  'phone',
+  'alternate_phone',
+  'email',
+  'course_id',
+  'training_mode',
+  'training_category',
+  'batch_id',
+  'trainer_id',
+  'admission_date',
+  'course_fee',
+  'discount',
+  'net_payable',
+  'payment_plan',
+  'counsellor_id',
+  'counsellor_name',
+  'lead_id',
+  'status',
+  'created_at',
+  'updated_at',
+].join(',');
+
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,()]/g, ' ').trim();
+}
+
+function stripSensitiveAdmissionFinancials(adm: Admission, role: UserProfile['role']): Admission {
+  if (role === 'onboarding_team' || role === 'trainer' || role === 'consultant' || role === 'support' || role === 'placement_coordinator') {
+    const { course_fee: _cf, discount: _d, net_payable: _np, ...rest } = adm as any;
+    return rest as Admission;
+  }
+  return adm;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
@@ -133,51 +175,319 @@ export async function GET(request: NextRequest) {
       throw new Error('Forbidden: Admission access required.');
     }
 
-    const lean = request.nextUrl.searchParams.get('lean') === 'true';
+    const sp = request.nextUrl.searchParams;
+    const isExport = sp.get('export') === 'true';
+    const statusFilter = sp.get('status') || undefined;
+    const instituteFilter = sp.get('institute_id') || undefined;
+    const counsellorFilter = sp.get('counsellor_id') || undefined;
+    const courseFilter = sp.get('course_id') || undefined;
+    const trainingModeFilter = sp.get('training_mode') || undefined;
+    const trainingCategoryFilter = sp.get('training_category') || undefined;
+    const search = sp.get('search')?.trim() || undefined;
+    const periodParam = (sp.get('period') || 'all').toLowerCase() as DashboardPeriod;
+    const dateFrom = sp.get('from') || undefined;
+    const dateTo = sp.get('to') || undefined;
+
+    const rawPage = sp.get('page') !== null ? Number(sp.get('page')) : 1;
+    const rawPageSize = sp.get('page_size') !== null ? Number(sp.get('page_size')) : 25;
+    const requestedPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(50, Math.floor(rawPageSize)) : 25;
+
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+    let onboardingStudentIds: Set<string> | undefined;
+    if (actor.role === 'onboarding_team') {
+      if (isLiveSupabaseEnabled()) {
+        const { data: onbRows } = await createAdminClient()
+          .from('onboarding_cases')
+          .select('student_id, admission_id')
+          .eq('tenant_id', tenantId(actor));
+        onboardingStudentIds = new Set(
+          (onbRows || []).flatMap((c: any) => [c.student_id, c.admission_id].filter(Boolean))
+        );
+      } else {
+        onboardingStudentIds = new Set(
+          (store.onboardingCases || [])
+            .filter((c) => tenantId(c) === tenantId(actor))
+            .flatMap((c) => [c.student_id, c.admission_id].filter(Boolean))
+        );
+      }
+    }
+    const scope = await resolveAdmissionScope(actor, teamMembers, onboardingStudentIds);
 
-    const snapshot = await paymentTransaction(
-      actor,
-      () => {
-        const visible = visibleWorkflowSnapshot(actor, teamMembers);
-        const userNameById = new Map(
-          (store.users || []).filter((u) => u.full_name).map((u) => [u.id, u.full_name])
-        );
-        const unifiedPayments = unifyDualLedgerPayments(
-          visible.payments || [],
-          visible.studentPayments || [],
-          {
-            students: visible.students || [],
-            feeAccounts: visible.feeAccounts || [],
-            receipts: visible.receipts || [],
+    let admissions: Admission[] = [];
+    let totalItems = 0;
+    let totalPages = 1;
+    let page = requestedPage;
+
+    if (isLiveSupabaseEnabled()) {
+      const db = createAdminClient();
+      const applyScopeAndFilters = (query: any) => {
+        let q = query.eq('tenant_id', scope.tenant);
+        if (actor.role === 'counsellor' || actor.role === 'counsellor_lead') {
+          const allowedIds = scope.counsellorIds || [actor.id];
+          q = q.in('counsellor_id', allowedIds);
+        } else if (actor.role === 'student') {
+          const safeId = sanitizePostgrestFilterValue(actor.id);
+          const safeEmail = sanitizePostgrestFilterValue(actor.email || '');
+          q = safeEmail
+            ? q.or(`student_id.eq.${safeId},email.eq.${safeEmail}`)
+            : q.eq('student_id', safeId);
+        } else if (actor.role === 'onboarding_team' && scope.onboardingStudentIds?.size) {
+          q = q.in('id', Array.from(scope.onboardingStudentIds));
+        }
+        if (
+          actor.role !== 'super_admin' &&
+          actor.role !== 'counsellor' &&
+          actor.role !== 'counsellor_lead' &&
+          actor.role !== 'student' &&
+          Array.isArray(actor.allowed_institutes) &&
+          actor.allowed_institutes.length > 0
+        ) {
+          q = q.in('institute_id', actor.allowed_institutes);
+        }
+
+        if (statusFilter && statusFilter !== 'All') q = q.eq('status', statusFilter);
+        if (courseFilter && courseFilter !== 'All') q = q.eq('course_id', courseFilter);
+        if (trainingModeFilter && trainingModeFilter !== 'All') q = q.eq('training_mode', trainingModeFilter);
+        if (trainingCategoryFilter && trainingCategoryFilter !== 'All') q = q.eq('training_category', trainingCategoryFilter);
+        if (counsellorFilter && counsellorFilter !== 'All') {
+          if (counsellorFilter === 'Unassigned') {
+            q = q.is('counsellor_id', null);
+          } else {
+            q = q.eq('counsellor_id', counsellorFilter);
           }
+        }
+        if (instituteFilter && instituteFilter !== 'All') {
+          if (instituteFilter === 'unassigned') {
+            q = q.is('institute_id', null).is('institute_name', null);
+          } else {
+            const safeInst = sanitizePostgrestFilterValue(instituteFilter);
+            if (safeInst) q = q.or(`institute_id.eq.${safeInst},institute_name.eq.${safeInst}`);
+          }
+        }
+        if (dateFrom) q = q.gte('admission_date', dateFrom);
+        if (dateTo) q = q.lte('admission_date', dateTo);
+        if (search) {
+          const safeSearch = sanitizePostgrestFilterValue(search);
+          if (safeSearch) {
+            q = q.or(
+              `student_name.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%`
+            );
+          }
+        }
+        return q;
+      };
+
+      if (isExport || (periodParam && periodParam !== 'all')) {
+        const allRows: Admission[] = [];
+        for (let offset = 0; ; offset += 1000) {
+          const res = await applyScopeAndFilters(db.from('admissions').select(ADMISSION_LIST_COLUMNS))
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(offset, offset + 999);
+          if (res.error) throw new Error(`Failed to load admissions: ${res.error.message || 'Database error'}`);
+          allRows.push(...((res.data || []) as Admission[]));
+          if (!res.data || res.data.length < 1000) break;
+        }
+        admissions = allRows;
+      } else {
+        const offset = (requestedPage - 1) * pageSize;
+        const res = await applyScopeAndFilters(db.from('admissions').select(ADMISSION_LIST_COLUMNS, { count: 'exact' }))
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (res.error) throw new Error(`Failed to load admissions: ${res.error.message || 'Database error'}`);
+
+        totalItems = typeof res.count === 'number' ? res.count : (res.data || []).length;
+        totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        page = Math.min(requestedPage, totalPages);
+
+        if (page !== requestedPage && totalItems > 0) {
+          const clampedOffset = (page - 1) * pageSize;
+          const retry = await applyScopeAndFilters(db.from('admissions').select(ADMISSION_LIST_COLUMNS))
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(clampedOffset, clampedOffset + pageSize - 1);
+          if (retry.error) throw new Error(`Failed to load admissions: ${retry.error.message || 'Database error'}`);
+          admissions = (retry.data || []) as Admission[];
+        } else {
+          admissions = (res.data || []) as Admission[];
+        }
+      }
+
+      if (admissions.length > 0) {
+        const admIds = admissions.map((a) => a.id).filter(Boolean);
+        const studentIds = Array.from(new Set(admissions.map((a) => a.student_id).filter(Boolean) as string[]));
+        const missingCounsellorIds = Array.from(
+          new Set(admissions.filter((a) => a.counsellor_id && !a.counsellor_name?.trim()).map((a) => a.counsellor_id!))
         );
-        visible.admissions = (visible.admissions || []).map((adm: any) => {
+
+        const [stuRes, faRes, payRes, spRes, profRes] = await Promise.all([
+          admIds.length > 0
+            ? db.from('students').select('id,admission_id').in('admission_id', admIds)
+            : Promise.resolve({ data: [], error: null }),
+          admIds.length > 0
+            ? db.from('fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
+            : Promise.resolve({ data: [], error: null }),
+          studentIds.length > 0
+            ? db.from('payments').select('id,student_id,fee_account_id,amount,payment_date,status,created_at,tenant_id').in('student_id', studentIds)
+            : Promise.resolve({ data: [], error: null }),
+          studentIds.length > 0
+            ? db.from('student_payments').select('id,student_id,fee_id,enrollment_id,amount_paid,payment_date,status,verification_status,created_at,tenant_id').in('student_id', studentIds)
+            : Promise.resolve({ data: [], error: null }),
+          missingCounsellorIds.length > 0
+            ? db.from('profiles').select('id,full_name').in('id', missingCounsellorIds)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        const linkedStudents = stuRes.data || [];
+        const linkedFeeAccounts = faRes.data || [];
+        const unifiedPayments = unifyDualLedgerPayments(
+          (payRes.data || []) as any[],
+          (spRes.data || []) as any[],
+          { students: linkedStudents as any[], feeAccounts: linkedFeeAccounts as any[] }
+        );
+        const userNameById = new Map<string, string>(
+          (profRes.data || []).filter((u: any) => u.id && u.full_name).map((u: any) => [u.id, u.full_name])
+        );
+
+        admissions = admissions.map((adm: any) => {
           const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
-            students: visible.students || [],
-            feeAccounts: visible.feeAccounts || [],
+            students: linkedStudents as any[],
+            feeAccounts: linkedFeeAccounts as any[],
           });
-          return {
+          return stripSensitiveAdmissionFinancials(
+            {
+              ...adm,
+              effective_admission_date: first.ymd,
+              counsellor_name:
+                adm.counsellor_name?.trim() ||
+                (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
+                undefined,
+            },
+            actor.role
+          );
+        });
+      }
+
+      if (periodParam && periodParam !== 'all') {
+        const customRange = dateFrom && dateTo ? { startDate: dateFrom, endDate: dateTo } : null;
+        admissions = admissions.filter((a: any) => a.effective_admission_date && isDateInPeriod(a.effective_admission_date, periodParam, customRange));
+        totalItems = admissions.length;
+        if (!isExport) {
+          totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+          page = Math.min(requestedPage, totalPages);
+          const start = (page - 1) * pageSize;
+          admissions = admissions.slice(start, start + pageSize);
+        }
+      }
+    } else {
+      const userNameById = new Map(
+        (store.users || []).filter((u) => u.full_name).map((u) => [u.id, u.full_name])
+      );
+      let scoped = (store.admissions || []).filter((a) => canAccessAdmission(scope, a));
+
+      if (statusFilter && statusFilter !== 'All') scoped = scoped.filter((a) => a.status === statusFilter);
+      if (courseFilter && courseFilter !== 'All') scoped = scoped.filter((a) => a.course_id === courseFilter);
+      if (trainingModeFilter && trainingModeFilter !== 'All') scoped = scoped.filter((a) => a.training_mode === trainingModeFilter);
+      if (trainingCategoryFilter && trainingCategoryFilter !== 'All') scoped = scoped.filter((a) => a.training_category === trainingCategoryFilter);
+      if (counsellorFilter && counsellorFilter !== 'All') {
+        if (counsellorFilter === 'Unassigned') {
+          scoped = scoped.filter((a) => !a.counsellor_id || a.counsellor_id.trim() === '');
+        } else {
+          const canonical = resolveCanonicalCounsellorId(counsellorFilter) || counsellorFilter;
+          scoped = scoped.filter((a) => a.counsellor_id === counsellorFilter || a.counsellor_id === canonical);
+        }
+      }
+      if (instituteFilter && instituteFilter !== 'All') {
+        scoped = scoped.filter((a) =>
+          instituteFilter === 'unassigned'
+            ? !a.institute_id && !a.institute_name
+            : a.institute_id === instituteFilter || a.institute_name === instituteFilter
+        );
+      }
+      if (dateFrom) scoped = scoped.filter((a) => (a.admission_date || '') >= dateFrom);
+      if (dateTo) scoped = scoped.filter((a) => (a.admission_date || '') <= dateTo);
+      if (search) {
+        const q = search.toLowerCase();
+        scoped = scoped.filter(
+          (a) =>
+            a.student_name?.toLowerCase().includes(q) ||
+            a.admission_number?.toLowerCase().includes(q) ||
+            a.email?.toLowerCase().includes(q) ||
+            a.phone?.toLowerCase().includes(q) ||
+            a.student_unique_id?.toLowerCase().includes(q)
+        );
+      }
+
+      scoped.sort((a, b) => {
+        const cmp = (b.created_at || '').localeCompare(a.created_at || '');
+        return cmp !== 0 ? cmp : (a.id || '').localeCompare(b.id || '');
+      });
+
+      const unifiedPayments = unifyDualLedgerPayments(
+        store.payments || [],
+        store.studentPayments || [],
+        { students: store.students || [], feeAccounts: store.feeAccounts || [], receipts: store.receipts || [] }
+      );
+
+      if (periodParam && periodParam !== 'all') {
+        const customRange = dateFrom && dateTo ? { startDate: dateFrom, endDate: dateTo } : null;
+        scoped = scoped.filter((adm) => {
+          const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
+            students: store.students || [],
+            feeAccounts: store.feeAccounts || [],
+          });
+          return first.ymd ? isDateInPeriod(first.ymd, periodParam, customRange) : false;
+        });
+      }
+
+      totalItems = scoped.length;
+      let pageSlice = scoped;
+      if (!isExport) {
+        totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        page = Math.min(requestedPage, totalPages);
+        const start = (page - 1) * pageSize;
+        pageSlice = scoped.slice(start, start + pageSize);
+      }
+
+      admissions = pageSlice.map((adm: any) => {
+        const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
+          students: store.students || [],
+          feeAccounts: store.feeAccounts || [],
+        });
+        return stripSensitiveAdmissionFinancials(
+          {
             ...adm,
             effective_admission_date: first.ymd,
             counsellor_name:
               adm.counsellor_name?.trim() ||
               (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
               undefined,
-          };
-        });
-        return visible;
-      },
-      true,
-      true
-    );
+          },
+          actor.role
+        );
+      });
+    }
 
     return NextResponse.json(
       {
         success: true,
-        ...(lean ? {} : { snapshot }),
-        admissions: snapshot.admissions || [],
+        count: totalItems,
+        admissions,
+        ...(!isExport
+          ? {
+              pagination: {
+                page,
+                pageSize,
+                totalItems,
+                totalPages,
+                hasNextPage: page < totalPages,
+                hasPreviousPage: page > 1,
+              },
+            }
+          : {}),
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
@@ -187,12 +497,12 @@ export async function GET(request: NextRequest) {
       ? 401
       : message.startsWith('Forbidden') || message.includes('Access denied')
         ? 403
-        : /database|unavailable|failed to retrieve|bootstrap/i.test(message)
+        : /database|unavailable|failed to load|failed to retrieve|bootstrap/i.test(message)
           ? 503
           : 500;
     return NextResponse.json(
       { success: false, error: message },
-      { status }
+      { status, headers: { 'Cache-Control': 'private, no-store' } }
     );
   }
 }
@@ -360,7 +670,25 @@ export async function PATCH(request: NextRequest) {
     const targetTenant = tenantId(actor);
     const teamMembers =
       actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
-    const scope = await resolveAdmissionScope(actor, teamMembers);
+    let onboardingStudentIds: Set<string> | undefined;
+    if (actor.role === 'onboarding_team') {
+      if (isLiveSupabaseEnabled()) {
+        const { data: onbRows } = await createAdminClient()
+          .from('onboarding_cases')
+          .select('student_id, admission_id')
+          .eq('tenant_id', tenantId(actor));
+        onboardingStudentIds = new Set(
+          (onbRows || []).flatMap((c: any) => [c.student_id, c.admission_id].filter(Boolean))
+        );
+      } else {
+        onboardingStudentIds = new Set(
+          (store.onboardingCases || [])
+            .filter((c) => tenantId(c) === tenantId(actor))
+            .flatMap((c) => [c.student_id, c.admission_id].filter(Boolean))
+        );
+      }
+    }
+    const scope = await resolveAdmissionScope(actor, teamMembers, onboardingStudentIds);
 
     const data = await paymentTransaction(actor, async () => {
       const admission = (store.admissions || []).find(

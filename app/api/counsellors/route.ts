@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
       const adminClient = createAdminClient();
       const { data: profiles, error } = await adminClient
         .from('profiles')
-        .select('*')
+        .select('id, email, full_name, role, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids, branch_id')
         .eq('is_active', true)
         .order('full_name', { ascending: true });
 

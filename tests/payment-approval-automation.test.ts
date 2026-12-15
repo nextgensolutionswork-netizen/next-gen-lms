@@ -5,7 +5,12 @@ import { store } from '@/lib/services/data-store';
 import { createAdmissionWorkflow } from '@/lib/services/admission-service';
 import { feeWorkflowService as fees } from '@/lib/services/fee-workflow-service';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { provisionStudentLmsAccount, forwardApprovedPaymentToOnboarding } from '@/lib/services/onboarding-service';
+import {
+  provisionStudentLmsAccount,
+  forwardApprovedPaymentToOnboarding,
+  getOnboardingCaseById,
+  setCaseBlocked,
+} from '@/lib/services/onboarding-service';
 import { POST, GET } from '@/app/api/fees/payments/route';
 import { POST as admit } from '@/app/api/admissions/route';
 import { actualPaymentDate, normalizePaymentFields } from '@/lib/services/payment-entry-rules';
@@ -49,7 +54,7 @@ describe('Automated payment approval', () => {
     expect(store.receipts[0].total_tax).toBe(0);
   });
 
-  it('keeps registration inactive and submitted payments out of verified balances and receipts', () => {
+  it('keeps registration inactive and submitted payments out of verified balances and receipts', async () => {
     const payment = fees.recordPayment(input(), counsellor.id, 'accountant');
     expect(payment.status).toBe('Pending Approval');
     expect(payment.recorded_by_role).toBe('counsellor');
@@ -57,7 +62,7 @@ describe('Automated payment approval', () => {
     expect(fee.paid_amount).toBe(0);
     expect(store.receipts).toHaveLength(0);
     expect(store.onboardingCases).toHaveLength(1);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(false);
+    expect((await getOnboardingCaseById(store.onboardingCases[0].id, onboarding))?.financial_clearance?.is_cleared).toBe(false);
     expect(store.onboardingCases[0].lms_account_created).toBe(false);
     expect(store.users.find((u) => u.id === store.students[0].user_id)?.is_active).toBe(false);
     expect(store.notifications.some((n) => n.user_id === accountant.id)).toBe(true);
@@ -164,7 +169,8 @@ describe('Automated payment approval', () => {
     store.admissions[0].status = 'Confirmed';
     forwardApprovedPaymentToOnboarding(payment, accountant);
     const c = store.onboardingCases[0];
-    await expect(provisionStudentLmsAccount(c.id, onboarding)).rejects.toThrow(/checks/);
+    setCaseBlocked(c.id, 'Pending mandatory onboarding checks', onboarding);
+    await expect(provisionStudentLmsAccount(c.id, onboarding)).rejects.toThrow(/Cannot activate LMS access/);
     expect(store.users.find((u) => u.id === store.students[0].user_id)?.is_active).toBe(false);
   });
 
@@ -176,7 +182,7 @@ describe('Automated payment approval', () => {
     expect(store.studentFees[0].paid_amount).toBe(0);
     expect(store.receipts).toHaveLength(0);
     expect(store.onboardingCases).toHaveLength(1);
-    expect(store.onboardingCases[0].checklist.fee_clearance_verification.completed).toBe(false);
+    expect((await getOnboardingCaseById(store.onboardingCases[0].id, onboarding))?.financial_clearance?.is_cleared).toBe(false);
     expect(store.auditLogs.some((a) => a.action === 'PAYMENT_APPROVED')).toBe(false);
   });
 

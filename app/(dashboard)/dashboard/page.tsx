@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Users,
@@ -37,13 +38,20 @@ import {
   DateRange,
   formatDisplayDateRange,
 } from '@/lib/utils/dashboard-metrics';
-import { CustomDateRangePicker } from '@/components/ui/custom-date-range-picker';
 import { FilterBarSkeleton } from '@/components/ui/skeleton';
 import {
   DashboardEnhancementsSection,
   useDashboardEnhancements,
 } from '@/components/dashboard/dashboard-enhancements-section';
-import { CourseReconciliationChart } from '@/components/dashboard/course-reconciliation-chart';
+
+const CustomDateRangePicker = dynamic(
+  () => import('@/components/ui/custom-date-range-picker').then((m) => m.CustomDateRangePicker),
+  { ssr: false }
+);
+const CourseReconciliationChart = dynamic(
+  () => import('@/components/dashboard/course-reconciliation-chart').then((m) => m.CourseReconciliationChart),
+  { ssr: false }
+);
 
 export default function DashboardPage() {
   const { role, user } = useAuth();

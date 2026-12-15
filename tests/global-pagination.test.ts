@@ -67,7 +67,7 @@ describe('Global Pagination Implementation', () => {
       'app/(dashboard)/accounts/receipts/page.tsx',
       'app/(dashboard)/accounts/dues/page.tsx',
       'app/(dashboard)/accounts/expenses/page.tsx',
-      'app/(dashboard)/academics/sap-servers/page.tsx',
+      'components/academics/sap-servers-workspace.tsx',
       'app/(dashboard)/academics/courses/page.tsx',
       'app/(dashboard)/academics/batches/page.tsx',
       'app/(dashboard)/academics/attendance/page.tsx',
@@ -87,11 +87,36 @@ describe('Global Pagination Implementation', () => {
     }
   });
 
-  it('supports optional server-side pagination on GET /api/crm/leads and GET /api/audit-logs', () => {
+  it('supports server-side pagination on GET /api/crm/leads and GET /api/audit-logs', async () => {
     const crmApiSrc = fs.readFileSync(path.join(root, 'app/api/crm/leads/route.ts'), 'utf8');
     expect(crmApiSrc).toContain("request.nextUrl.searchParams.get('page')");
     expect(crmApiSrc).toContain("request.nextUrl.searchParams.get('page_size')");
-    expect(crmApiSrc).toContain('pagination: { page, pageSize, totalItems, totalPages }');
+    expect(crmApiSrc).toContain('getLeadsPaginated(');
+
+    const { GET: getCrmLeads } = await import('@/app/api/crm/leads/route');
+    const { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, generateAuthCookieSignature, getAuthCookieSecret } = await import('@/lib/security/auth-cookie');
+    const { NextRequest } = await import('next/server');
+    const payload = encodeURIComponent(
+      JSON.stringify({ id: 'usr-admin', email: 'admin@next-generpsolutions.com', role: 'admin', tenant_id: 'default', is_active: true })
+    );
+    const sig = await generateAuthCookieSignature(payload, getAuthCookieSecret());
+    const crmRes = await getCrmLeads(
+      new NextRequest('http://localhost:3000/api/crm/leads?page=1&page_size=25', {
+        headers: { cookie: `${AUTH_COOKIE_NAME}=${payload}; ${AUTH_SIG_COOKIE_NAME}=${sig}` },
+      })
+    );
+    expect(crmRes.status).toBe(200);
+    const crmJson = await crmRes.json();
+    expect(crmJson.pagination).toEqual(
+      expect.objectContaining({
+        page: 1,
+        pageSize: 25,
+        totalItems: expect.any(Number),
+        totalPages: expect.any(Number),
+        hasNextPage: expect.any(Boolean),
+        hasPreviousPage: expect.any(Boolean),
+      })
+    );
 
     const auditApiSrc = fs.readFileSync(path.join(root, 'app/api/audit-logs/route.ts'), 'utf8');
     expect(auditApiSrc).toContain("req.nextUrl.searchParams.get('page')");

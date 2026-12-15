@@ -153,7 +153,7 @@ describe('Login Security & Credential Protection Tests', () => {
       expect(res.headers.get('location')).toBe('http://localhost:3000/portal');
     });
 
-    it('redirects accountant role to /accounts/fees with 303 upon successful form POST', async () => {
+    it('redirects accountant role to /accounts/approvals with 303 upon successful form POST', async () => {
       const formData = new URLSearchParams();
       formData.append('email', 'accounts@next-generpsolutions.com');
       formData.append('password', 'AccountsPass#2026');
@@ -170,7 +170,7 @@ describe('Login Security & Credential Protection Tests', () => {
 
       const res = await loginPostHandler(req);
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('http://localhost:3000/accounts/fees');
+      expect(res.headers.get('location')).toBe('http://localhost:3000/accounts/approvals');
     });
 
     it('redirects invalid credentials back to /login?error=invalid_credentials without secret leakage', async () => {

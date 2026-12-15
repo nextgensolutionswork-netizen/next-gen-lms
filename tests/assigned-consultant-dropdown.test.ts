@@ -324,8 +324,8 @@ describe('Assigned Consultant Dropdown & Persistence', () => {
       expect(source).not.toContain('Priya Nair');
       expect(source).not.toContain('Vikram Rao');
       expect(source).not.toContain('Neha Patel');
-      expect(source).toContain('No active consultants available.');
       expect(source).toContain('fetchAuthoritativeConsultants');
     }
+    expect(hub).toContain('No active consultants available.');
   });
 });

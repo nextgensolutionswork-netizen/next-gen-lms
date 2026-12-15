@@ -53,7 +53,7 @@ describe('CRM Leads — Converted Records Sorting', () => {
         } as Lead)),
       ];
 
-      const allSorted = await getLeads({}, sa);
+      const allSorted = await getLeads({}, { ...sa, is_active: true, tenant_id: sa.tenant_id || 'default' });
       expect(allSorted).toHaveLength(14);
       expect(allSorted.slice(0, 12).every((l) => l.stage !== 'Converted')).toBe(true);
       expect(allSorted.slice(12).map((l) => l.id)).toEqual(['conv-1', 'conv-2']);

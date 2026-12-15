@@ -27,7 +27,7 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
   });
 
   it('SA-001: SAP servers page loads authoritative API data on mount and supports Pending Allocation filter', () => {
-    const sapSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/academics/sap-servers/page.tsx'), 'utf8');
+    const sapSrc = fs.readFileSync(path.join(root, 'components/academics/sap-servers-workspace.tsx'), 'utf8');
     expect(sapSrc).toContain("fetch('/api/academics/sap-allocations'");
     expect(sapSrc).toContain("fetch('/api/students'");
     expect(sapSrc).toContain("id: 'Pending Allocation'");
@@ -137,7 +137,7 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
     expect(sapServiceSrc).toContain("fetch('/api/academics/sap-allocations'");
     expect(sapServiceSrc).toContain("credentials: 'same-origin'");
 
-    const sapPageSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/academics/sap-servers/page.tsx'), 'utf8');
+    const sapPageSrc = fs.readFileSync(path.join(root, 'components/academics/sap-servers-workspace.tsx'), 'utf8');
     expect(sapPageSrc).toContain('isLoading: authLoading');
     expect(sapPageSrc).toContain('if (authLoading) return;');
     expect(sapPageSrc).toContain('Failed to Load SAP Server Infrastructure');

@@ -58,7 +58,7 @@ export const paymentWorkflowClient = {
     return refreshTask;
   },
   async refreshAdmissions() {
-    const data = await request(undefined, '/api/admissions?lean=true');
+    const data = await request(undefined, '/api/admissions?export=true');
     if (data.snapshot?.admissions) {
       store.admissions = [...data.snapshot.admissions];
     } else if (Array.isArray(data.admissions)) {

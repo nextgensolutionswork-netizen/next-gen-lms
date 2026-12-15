@@ -380,6 +380,16 @@ describe('User Management — Multiple Course Scope Assignment', () => {
         } as any,
       ];
 
+      store.onboardingCases = [
+        ...(store.onboardingCases || []),
+        {
+          id: 'onb-assigned-01',
+          tenant_id: 'default',
+          student_id: 'stu-assigned-01',
+          status: 'completed',
+        } as any,
+      ];
+
       const scope = await resolveStudentScope(consultant);
       const assignedStudent = { id: 'stu-assigned-01', course_id: 'crs-fico-01', tenant_id: 'default' } as any;
       const unassignedSameCourse = { id: 'stu-unassigned-02', course_id: 'crs-fico-01', tenant_id: 'default' } as any;

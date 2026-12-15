@@ -6,6 +6,8 @@ import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import {
   forwardApprovedPaymentToOnboarding,
   provisionStudentLmsAccount,
+  getOnboardingCaseById,
+  setCaseBlocked,
 } from '@/lib/services/onboarding-service';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { UserProfile, StudentFee, Admission, Student } from '@/types';
@@ -451,7 +453,7 @@ describe('Automated Student Fee Payment Approval Workflow (Steps 1–4)', () => 
   // STEP 4: NEXT WORKFLOW — ONBOARDING FORWARDING & GATED LMS ACCESS
   // =========================================================================
   describe('Step 4 — Automated Onboarding Forwarding & Strict LMS Access Gating', () => {
-    it('automatically forwards eligible student to onboarding team upon payment approval', () => {
+    it('automatically forwards eligible student to onboarding team upon payment approval', async () => {
       // Admission is Confirmed / Approved
       expect(testAdmission.status).toBe('Confirmed');
 
@@ -485,9 +487,10 @@ describe('Automated Student Fee Payment Approval Workflow (Steps 1–4)', () => 
       expect(onboardingCase.assigned_staff_id).toBe(onboardingSpecialist.id);
       expect(onboardingCase.assigned_staff_name).toBe(onboardingSpecialist.full_name);
 
-      // Fee clearance checklist item automatically marked completed
-      expect(onboardingCase.checklist.fee_clearance_verification.completed).toBe(true);
-      expect(onboardingCase.checklist.fee_clearance_verification.completed_by).toBe(accountant.id);
+      // Financial clearance automatically satisfied upon verified payment
+      const caseDetails = await getOnboardingCaseById(onboardingCase.id, onboardingSpecialist);
+      expect(caseDetails?.financial_clearance?.is_cleared).toBe(true);
+      expect(caseDetails?.financial_clearance?.paid_amount).toBeGreaterThanOrEqual(15000);
 
       // Onboarding team notified
       expect(
@@ -526,10 +529,11 @@ describe('Automated Student Fee Payment Approval Workflow (Steps 1–4)', () => 
       const studentUser = store.users.find((u) => u.id === testStudent.user_id);
       expect(studentUser?.is_active).toBe(false);
 
-      // Attempting to provision LMS account before mandatory checklist items throws error
+      // Attempting to provision LMS account while blocked or with unverified docs throws error
+      setCaseBlocked(onboardingCase.id, 'Mandatory onboarding checks pending', onboardingSpecialist);
       await expect(
         provisionStudentLmsAccount(onboardingCase.id, onboardingSpecialist)
-      ).rejects.toThrow(/Cannot activate LMS access until/i);
+      ).rejects.toThrow(/Cannot activate LMS access/i);
 
       // Student remains inactive
       expect(studentUser?.is_active).toBe(false);

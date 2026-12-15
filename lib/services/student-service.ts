@@ -5,6 +5,102 @@ import { createClient as createSessionClient } from '@/lib/supabase/client';
 import { mergeWorkflowSnapshot } from './payment-workflow-state';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
 
+export interface StudentListFilters {
+  course_id?: string;
+  batch_id?: string;
+  status?: string;
+  institute_id?: string;
+  search?: string;
+}
+
+export interface StudentPaginationMeta {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface StudentDirectorySummary {
+  totalStudents: number;
+  activeLearners: number;
+  inactiveLearners: number;
+  completedLearners: number;
+  feeDueAccounts: number;
+}
+
+export interface PaginatedStudentsResult {
+  students: Student[];
+  pagination: StudentPaginationMeta;
+  summary?: StudentDirectorySummary;
+}
+
+export async function getStudentsPaginated(
+  filters?: StudentListFilters,
+  pagination?: { page?: number; pageSize?: number; includeSummary?: boolean },
+  signal?: AbortSignal
+): Promise<PaginatedStudentsResult> {
+  const rawPage = Number(pagination?.page);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const rawSize = Number(pagination?.pageSize);
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(50, Math.floor(rawSize)) : 25;
+
+  if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    if (pagination?.includeSummary) params.set('include_summary', 'true');
+    if (filters?.course_id && filters.course_id !== 'All') params.set('course_id', filters.course_id);
+    if (filters?.batch_id && filters.batch_id !== 'All') params.set('batch_id', filters.batch_id);
+    if (filters?.status && filters.status !== 'All') params.set('status', filters.status);
+    if (filters?.institute_id && filters.institute_id !== 'All') params.set('institute_id', filters.institute_id);
+    if (filters?.search?.trim()) params.set('search', filters.search.trim());
+
+    const res = await fetch(`/api/students?${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !Array.isArray(json.students)) {
+      throw new Error(json.error || 'Unable to load authorized students. Please retry.');
+    }
+    store.students = json.students;
+    return {
+      students: json.students,
+      pagination: json.pagination || {
+        page,
+        pageSize,
+        totalItems: json.students.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+      summary: json.summary,
+    };
+  }
+
+  const all = await getStudents(filters, signal);
+  const totalItems = all.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const clampedPage = Math.min(page, totalPages);
+  const start = (clampedPage - 1) * pageSize;
+  return {
+    students: all.slice(start, start + pageSize),
+    pagination: {
+      page: clampedPage,
+      pageSize,
+      totalItems,
+      totalPages,
+      hasNextPage: clampedPage < totalPages,
+      hasPreviousPage: clampedPage > 1,
+    },
+  };
+}
+
 export async function getStudents(filters?: {
   course_id?: string;
   batch_id?: string;
@@ -12,7 +108,7 @@ export async function getStudents(filters?: {
   search?: string;
 }, signal?: AbortSignal): Promise<Student[]> {
   if (typeof window !== 'undefined' && typeof window.location !== 'undefined' && window.location?.origin) {
-    const res = await fetch('/api/students?lean=true', {
+    const res = await fetch('/api/students?export=true', {
       method: 'GET',
       cache: 'no-store',
       credentials: 'same-origin',

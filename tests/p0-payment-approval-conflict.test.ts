@@ -251,25 +251,29 @@ describe('P0 Hotfix: Accountant Payment Verification Conflict & Financial Transa
     vi.spyOn(dbModule, 'isLiveSupabaseEnabled').mockReturnValue(true);
 
     const makeDb = (rpcError: { code: string; message: string }) => ({
-      from: vi.fn((table: string) => ({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            maybeSingle: vi.fn().mockResolvedValue({ data: { revision: 54, snapshot: {} }, error: null }),
-            then: (resolve: (v: unknown) => void) =>
-              resolve({
-                data:
-                  table === 'profiles'
-                    ? [ACCOUNTANT, COUNSELLOR]
-                    : table === 'admissions'
-                      ? store.admissions
-                      : table === 'students'
-                        ? store.students
-                        : [],
-                error: null,
-              }),
+      from: vi.fn((table: string) => {
+        const result = {
+          maybeSingle: vi.fn().mockResolvedValue({ data: { revision: 54, snapshot: {} }, error: null }),
+          then: (resolve: (v: unknown) => void) =>
+            resolve({
+              data:
+                table === 'profiles'
+                  ? [ACCOUNTANT, COUNSELLOR]
+                  : table === 'admissions'
+                    ? store.admissions
+                    : table === 'students'
+                      ? store.students
+                      : [],
+              error: null,
+            }),
+        };
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue(result),
+            or: vi.fn().mockReturnValue(result),
           }),
-        }),
-      })),
+        };
+      }),
       rpc: vi.fn().mockResolvedValue({ data: null, error: rpcError }),
     });
 

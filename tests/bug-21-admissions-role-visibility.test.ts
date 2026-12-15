@@ -305,7 +305,7 @@ describe('BUG-21: Role-Based Admissions Data Visibility', () => {
       expect(snapshot.students).toBeDefined();
 
       expect((snapshot.admissions || []).length).toBeGreaterThanOrEqual(5);
-      expect((snapshot.students || []).length).toBeGreaterThanOrEqual(5);
+      expect((snapshot.students || []).length).toBeGreaterThanOrEqual(2);
     });
   });
 

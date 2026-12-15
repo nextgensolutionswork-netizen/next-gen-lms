@@ -1,6 +1,7 @@
 'use client';
 
 import { resetLeadCache } from '@/lib/services/lead-cache';
+import { clearAllReferenceCaches } from '@/lib/services/reference-cache';
 import { syncManager } from '@/lib/services/sync-manager';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import * as React from 'react';
@@ -52,6 +53,8 @@ function isUserRole(role: unknown): role is UserRole {
   return typeof role === 'string' && USER_ROLES.includes(role as UserRole);
 }
 
+const inFlightProfileLoads = new Map<string, Promise<UserProfile | null>>();
+
 async function loadApplicationProfile(
   db: ReturnType<typeof getDb>,
   authUser: {
@@ -61,10 +64,18 @@ async function loadApplicationProfile(
     created_at?: string;
   }
 ): Promise<UserProfile | null> {
+  const existingFlight = inFlightProfileLoads.get(authUser.id);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const loadPromise = (async (): Promise<UserProfile | null> => {
   try {
     const { data, error } = await db
       .from('profiles')
-      .select('*')
+      .select(
+        'id, email, full_name, role, avatar_url, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids, branch_id, created_at, updated_at'
+      )
       .eq('id', authUser.id)
       .maybeSingle();
 
@@ -111,6 +122,12 @@ async function loadApplicationProfile(
         (authUser.email && profile.email.toLowerCase() === authUser.email.toLowerCase())
     ) || null
   );
+  })().finally(() => {
+    inFlightProfileLoads.delete(authUser.id);
+  });
+
+  inFlightProfileLoads.set(authUser.id, loadPromise);
+  return loadPromise;
 }
 
 export function getAvatarUrl(user: UserProfile | null): string {
@@ -530,7 +547,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const matched = verification.user;
 
-      resetLeadCache(matched?.id ?? null); store.leads = []; setUser(matched);
+      clearAllReferenceCaches();
+    resetLeadCache(matched?.id ?? null); store.leads = []; setUser(matched);
       setRole(matched.role);
       await setAuthCookie(matched);
       if (typeof localStorage !== 'undefined') {
@@ -582,6 +600,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     syncManager.reset();
     paymentWorkflowClient.clearCache();
+    clearAllReferenceCaches();
     resetLeadCache(null); store.leads = []; setUser(null);
     setRole('super_admin');
 
@@ -602,6 +621,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updated_at: new Date().toISOString(),
     };
 
+    clearAllReferenceCaches();
     resetLeadCache(matched?.id ?? null); store.leads = []; setUser(matched);
     setRole(newRole);
     setAuthCookie(matched);

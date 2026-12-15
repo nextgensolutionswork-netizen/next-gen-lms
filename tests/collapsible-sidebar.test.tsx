@@ -101,7 +101,7 @@ describe('Collapsible Sidebar', () => {
       expect(html).not.toContain('aria-label="Expand sidebar"');
     });
 
-    it('renders the desktop reopen button when sidebarCollapsed is true and onToggleSidebar is provided', () => {
+    it('renders the mobile navigation trigger and Sign Out button when sidebarCollapsed is true', () => {
       const onToggle = vi.fn();
       const html = renderToString(
         <Header
@@ -113,12 +113,12 @@ describe('Collapsible Sidebar', () => {
         />
       );
 
-      expect(html).toContain('aria-label="Expand sidebar"');
-      expect(html).toContain('title="Expand sidebar"');
-      expect(html).toContain('hidden lg:flex');
+      expect(html).toContain('aria-label="Open navigation"');
+      expect(html).toContain('lg:hidden');
+      expect(html).toContain('Sign Out');
     });
 
-    it('preserves top header elements (search bar, verify certificate, portal, notifications)', () => {
+    it('preserves top mobile header elements (brand, notifications, sign out)', () => {
       const html = renderToString(
         <Header
           currentRole="admin"
@@ -128,7 +128,7 @@ describe('Collapsible Sidebar', () => {
         />
       );
 
-      expect(html).toContain('Search students, admissions, leads, receipts, batches...');
+      expect(html).toContain('NEXT-GEN ERP');
       expect(html).toContain('Notifications');
       expect(html).toContain('Sign Out');
     });

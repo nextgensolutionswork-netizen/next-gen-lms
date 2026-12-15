@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   CalendarClock,
@@ -27,8 +28,16 @@ import type {
   ModuleEnrollmentSlice,
   OutstandingStudentRow,
 } from '@/lib/services/dashboard-enhancements-service';
-import { DashboardDrilldownModal, type DrilldownConfig } from './dashboard-drilldown-modal';
-import { ModuleEnrollmentPieChart } from './module-enrollment-pie-chart';
+import type { DrilldownConfig } from './dashboard-drilldown-modal';
+
+const DashboardDrilldownModal = dynamic(
+  () => import('./dashboard-drilldown-modal').then((m) => m.DashboardDrilldownModal),
+  { ssr: false }
+);
+const ModuleEnrollmentPieChart = dynamic(
+  () => import('./module-enrollment-pie-chart').then((m) => m.ModuleEnrollmentPieChart),
+  { ssr: false }
+);
 
 export interface DashboardEnhancementsState {
   data: DashboardEnhancementsPayload | null;
@@ -41,27 +50,44 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
   const [data, setData] = React.useState<DashboardEnhancementsPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
+  const reqSeqRef = React.useRef(0);
 
   const reload = React.useCallback(async () => {
     if (!userId) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++reqSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/dashboard/enhancements', { cache: 'no-store' });
+      const res = await fetch('/api/dashboard/enhancements', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success || !json?.data) {
         throw new Error(json?.error || `Failed to load dashboard insights (${res.status})`);
       }
-      setData(json.data as DashboardEnhancementsPayload);
+      if (reqId === reqSeqRef.current) {
+        setData(json.data as DashboardEnhancementsPayload);
+      }
     } catch (err: any) {
+      if (err?.name === 'AbortError' || reqId !== reqSeqRef.current) return;
       setError(err?.message || 'Unable to load dashboard insights.');
     } finally {
-      setLoading(false);
+      if (reqId === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [userId]);
 
   React.useEffect(() => {
     void reload();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [reload]);
 
   return { data, loading, error, reload };
@@ -786,7 +812,9 @@ export function DashboardEnhancementsSection({
         </>
       )}
 
-      <DashboardDrilldownModal config={drilldown} onClose={() => setDrilldown(null)} />
+      {Boolean(drilldown) && (
+        <DashboardDrilldownModal config={drilldown} onClose={() => setDrilldown(null)} />
+      )}
 
       {rejoinTarget && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">

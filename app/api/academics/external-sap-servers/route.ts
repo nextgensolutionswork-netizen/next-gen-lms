@@ -8,6 +8,7 @@ import { store } from '@/lib/services/data-store';
 import {
   createExternalSapServer,
   listExternalSapServers,
+  listExternalSapServersPaginated,
   sanitizeExternalSapServerForList,
 } from '@/lib/services/external-sap-server-service';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
@@ -187,6 +188,29 @@ export async function GET(req: NextRequest) {
       }
 
       return NextResponse.json({ success: true, match: null });
+    }
+
+    const hasPaginationParams =
+      req.nextUrl.searchParams.has('page') ||
+      req.nextUrl.searchParams.has('limit') ||
+      req.nextUrl.searchParams.has('search') ||
+      req.nextUrl.searchParams.has('server_type') ||
+      req.nextUrl.searchParams.has('status') ||
+      req.nextUrl.searchParams.has('verification_status');
+
+    if (hasPaginationParams && req.nextUrl.searchParams.get('all') !== 'true') {
+      const result = await listExternalSapServersPaginated(activeTenant, {
+        page: Number(req.nextUrl.searchParams.get('page') || 1),
+        limit: Number(req.nextUrl.searchParams.get('limit') || 25),
+        search: req.nextUrl.searchParams.get('search') || undefined,
+        serverType: req.nextUrl.searchParams.get('server_type') || undefined,
+        status: req.nextUrl.searchParams.get('status') || undefined,
+        verificationStatus: req.nextUrl.searchParams.get('verification_status') || undefined,
+      });
+      return NextResponse.json({
+        success: true,
+        ...result,
+      });
     }
 
     const records = await listExternalSapServers(activeTenant);

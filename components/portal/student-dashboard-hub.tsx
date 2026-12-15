@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import {
   LayoutDashboard,
   User,
@@ -12,6 +13,7 @@ import {
   Clock,
   AlertCircle,
   MessageSquare,
+  Ticket,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,11 +28,30 @@ import {
   fetchAuthoritativeConsultants,
   type EligibleConsultantOption,
 } from '@/lib/services/consultant-service';
-import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
-import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
-import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
-import { StudentFollowUpNotesCard } from '@/components/students/student-follow-up-notes-card';
-import { StudentConversationCard } from '@/components/students/student-conversation-card';
+const ConsultantStudentPlanCard = dynamic(
+  () => import('@/components/students/consultant-student-plan-card').then((m) => m.ConsultantStudentPlanCard),
+  { ssr: false }
+);
+const StudentMockInterviewsCard = dynamic(
+  () => import('@/components/students/student-mock-interviews-card').then((m) => m.StudentMockInterviewsCard),
+  { ssr: false }
+);
+const MockInterviewSlotsCard = dynamic(
+  () => import('@/components/academics/mock-interview-slots-card').then((m) => m.MockInterviewSlotsCard),
+  { ssr: false }
+);
+const StudentFollowUpNotesCard = dynamic(
+  () => import('@/components/students/student-follow-up-notes-card').then((m) => m.StudentFollowUpNotesCard),
+  { ssr: false }
+);
+const StudentConversationCard = dynamic(
+  () => import('@/components/students/student-conversation-card').then((m) => m.StudentConversationCard),
+  { ssr: false }
+);
+const StudentRaiseTicketCard = dynamic(
+  () => import('@/components/students/student-raise-ticket-card').then((m) => m.StudentRaiseTicketCard),
+  { ssr: false }
+);
 import { useToast } from '@/components/ui/toast';
 import {
   COURSE_PLAN_DURATION_OPTIONS,
@@ -65,7 +86,8 @@ type DashboardSubTab =
   | 'course_plan'
   | 'mock_interview'
   | 'follow_up_notes'
-  | 'conversation';
+  | 'conversation'
+  | 'raise_ticket';
 
 function getRatingInfo(pct: number | null | undefined): {
   score: number;
@@ -423,6 +445,7 @@ export function StudentDashboardHub({
     { id: 'mock_interview', label: 'Mock Interview', icon: <Award className="h-3.5 w-3.5" /> },
     { id: 'follow_up_notes', label: 'Follow-up Notes', icon: <MessageSquare className="h-3.5 w-3.5" /> },
     { id: 'conversation', label: 'Conversation', icon: <MessageSquare className="h-3.5 w-3.5" /> },
+    { id: 'raise_ticket', label: 'Raise a Ticket', icon: <Ticket className="h-3.5 w-3.5" /> },
   ];
 
   if (loading) {
@@ -1467,6 +1490,11 @@ export function StudentDashboardHub({
       {/* TAB 7: CONVERSATION (AUTO-SYNCED TWO-WAY STUDENT & CONSULTANT CHAT) */}
       {activeTab === 'conversation' && (
         <StudentConversationCard studentId={student.id} mode={mode} />
+      )}
+
+      {/* TAB 8: RAISE A TICKET (SUPPORT & DOUBT TICKETING) */}
+      {activeTab === 'raise_ticket' && (
+        <StudentRaiseTicketCard studentId={student.id} mode={mode} modules={sortedModules} />
       )}
     </div>
   );

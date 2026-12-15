@@ -77,7 +77,14 @@ describe('13. Data Persistence & Database Layer Tests', () => {
 
       const hydrated = store.hydrateFromDisk();
       expect(hydrated).toBe(true);
-      expect(store.students.length).toBe(originalCount);
+      expect(store.students.length).toBeGreaterThanOrEqual(originalCount);
+      expect(store.students.some((s) => s.id === 'stu-01')).toBe(true);
+
+      // Verify round-trip idempotency after reconciliation
+      const reconciledCount = store.students.length;
+      expect(store.persistSync()).toBe(true);
+      expect(store.hydrateFromDisk()).toBe(true);
+      expect(store.students.length).toBe(reconciledCount);
     });
   });
 

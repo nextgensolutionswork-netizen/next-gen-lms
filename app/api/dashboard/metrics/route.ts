@@ -1,11 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getLeads } from '@/lib/services/crm-service';
-import { CRM_ROLES } from '@/lib/auth/lead-access';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
-import { store } from '@/lib/services/data-store';
-import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
-import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
-import { resolveCounsellorTeamMembers } from '@/lib/auth/admission-access';
+import { loadDashboardRelationalData } from '@/lib/services/dashboard-data-loader';
 import {
   DashboardPeriod,
   DateRange,
@@ -16,8 +11,6 @@ import {
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import { getInstitutes } from '@/lib/services/institute-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
-import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
-import { createAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -87,87 +80,14 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    const teamMembersPromise =
-      actor.role === 'counsellor_lead' ? resolveCounsellorTeamMembers(actor) : Promise.resolve(undefined);
-
-    const unavailableModules: string[] = [];
-    const db = isLiveSupabaseEnabled() ? createAdminClient() : null;
-
-    const [scopedSnapshot, supabaseCatalogResults, leads] = await Promise.all([
-      teamMembersPromise.then((teamMembers) =>
-        paymentTransaction(
-          actor,
-          () => visibleWorkflowSnapshot(actor, teamMembers),
-          true,
-          true
-        )
-      ),
-      db
-        ? Promise.all([
-            db.from('courses').select('*'),
-            db.from('batches').select('*'),
-            db.from('batch_students').select('batch_id, student_id, status'),
-            db.from('expenses').select('*').eq('tenant_id', actor.tenant_id || 'default'),
-            db.from('job_openings').select('*'),
-          ])
-        : Promise.resolve(null),
-      CRM_ROLES.includes(actor.role)
-        ? getLeads({}, actor).catch((leadErr: any) => {
-            console.error('[DashboardMetricsAPI] leads query failed:', leadErr?.message || leadErr);
-            unavailableModules.push('leads');
-            return [] as any[];
-          })
-        : Promise.resolve([] as any[]),
-    ]);
-
-    // Reconcile data stores
-    store.reconcileDualLedgers();
-
-    // Hydrate authoritative courses, batches, batch_students, expenses, and job_openings when live Supabase is enabled
-    let liveCourses = store.courses || [];
-    let liveBatches = store.batches || [];
-    let liveBatchStudents: any[] = (store as any).batchStudents || [];
-    let liveExpenses = store.expenses || [];
-    let liveJobOpenings = store.jobOpenings || [];
-
-    if (supabaseCatalogResults) {
-      const [coursesRes, batchesRes, batchStudentsRes, expensesRes, jobsRes] = supabaseCatalogResults;
-      // Critical financial & catalog queries must fail loudly (never silently return 0)
-      if (coursesRes.error) {
-        console.error('[DashboardMetricsAPI] courses query failed:', coursesRes.error.message);
-        throw new Error('Database unavailable: Failed to load courses.');
-      }
-      if (expensesRes.error) {
-        console.error('[DashboardMetricsAPI] expenses query failed:', expensesRes.error.message);
-        throw new Error('Database unavailable: Failed to load expenses.');
-      }
-      if (Array.isArray(coursesRes.data) && coursesRes.data.length > 0) liveCourses = coursesRes.data as any[];
-      liveExpenses = (expensesRes.data || []) as any[];
-
-      // Non-critical operational modules degrade gracefully without breaking financial dashboard
-      if (batchesRes.error) {
-        console.error('[DashboardMetricsAPI] batches query failed:', batchesRes.error.message);
-        unavailableModules.push('batches');
-        liveBatches = [];
-      } else {
-        liveBatches = (batchesRes.data || []) as any[];
-      }
-
-      if (batchStudentsRes.error) {
-        console.error('[DashboardMetricsAPI] batch_students query failed:', batchStudentsRes.error.message);
-        liveBatchStudents = [];
-      } else {
-        liveBatchStudents = (batchStudentsRes.data || []) as any[];
-      }
-
-      if (jobsRes.error) {
-        console.error('[DashboardMetricsAPI] job_openings query failed:', jobsRes.error.message);
-        unavailableModules.push('job_openings');
-        liveJobOpenings = [];
-      } else {
-        liveJobOpenings = (jobsRes.data || []) as any[];
-      }
-    }
+    const dashboardData = await loadDashboardRelationalData(actor, {
+      includeCourses: true,
+      includeBatches: true,
+      includeExpenses: true,
+      includeJobs: true,
+      includeSapAllocations: true,
+      includeLeads: true,
+    });
 
     const tenantId = actor.tenant_id;
     const filterTenant = <T extends Record<string, any>>(records: readonly T[]): T[] => {
@@ -176,6 +96,16 @@ export async function GET(request: NextRequest) {
     };
 
     const liveInstitutes = getInstitutes();
+    const {
+      courses: liveCourses,
+      batches: liveBatches,
+      batchStudents: liveBatchStudents,
+      expenses: liveExpenses,
+      jobOpenings: liveJobOpenings,
+      sapAllocations: liveSapAllocations,
+      leads,
+      unavailableModules,
+    } = dashboardData;
 
     const aggregated = computeExecutiveDashboardMetrics({
       period,
@@ -186,18 +116,18 @@ export async function GET(request: NextRequest) {
       timeZone,
       institutes: liveInstitutes,
       courses: liveCourses,
-      students: scopedSnapshot.students || [],
-      admissions: scopedSnapshot.admissions || [],
-      feeAccounts: scopedSnapshot.feeAccounts || [],
-      payments: scopedSnapshot.payments || [],
-      studentPayments: scopedSnapshot.studentPayments || [],
-      studentFees: scopedSnapshot.studentFees || [],
-      receipts: scopedSnapshot.receipts || [],
+      students: dashboardData.students,
+      admissions: dashboardData.admissions,
+      feeAccounts: dashboardData.feeAccounts,
+      payments: dashboardData.payments,
+      studentPayments: dashboardData.studentPayments,
+      studentFees: dashboardData.studentFees,
+      receipts: dashboardData.receipts,
       expenses: filterTenant(liveExpenses),
       leads,
       batches: liveBatches,
       batchStudents: liveBatchStudents,
-      sapAllocations: store.sapAllocations || [],
+      sapAllocations: liveSapAllocations,
       jobOpenings: liveJobOpenings,
     });
 

@@ -15,6 +15,74 @@ export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
 
+    if (isLiveSupabaseEnabled()) {
+      const admin = createAdminClient();
+      const normalizedEmail = actor.email?.trim().toLowerCase();
+      let matched: Student | null = null;
+
+      const { data: byUser } = await admin
+        .from('students')
+        .select('*')
+        .eq('user_id', actor.id)
+        .maybeSingle();
+      if (byUser) {
+        matched = byUser as Student;
+      } else if (normalizedEmail) {
+        const { data: byEmail } = await admin
+          .from('students')
+          .select('*')
+          .ilike('email', normalizedEmail)
+          .maybeSingle();
+        if (byEmail) matched = byEmail as Student;
+      }
+
+      if (!matched && actor.role !== 'student') {
+        const { data: firstStudent } = await admin
+          .from('students')
+          .select('*')
+          .eq('tenant_id', actor.tenant_id || 'default')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (firstStudent) matched = firstStudent as Student;
+      }
+
+      if (!matched) {
+        return NextResponse.json(
+          { success: true, student: null, course: null },
+          { headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+
+      const [admRes, courseRes] = await Promise.all([
+        matched.admission_id
+          ? admin.from('admissions').select('*').eq('id', matched.admission_id).maybeSingle()
+          : matched.admission_number
+            ? admin.from('admissions').select('*').eq('admission_number', matched.admission_number).maybeSingle()
+            : Promise.resolve({ data: null }),
+        matched.course_id
+          ? admin.from('courses').select('*').eq('id', matched.course_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+
+      const linkedAdmission = (admRes.data || undefined) as any;
+      let course = (courseRes.data || null) as any;
+      if (!course && linkedAdmission?.course_id) {
+        const { data: admCourse } = await admin
+          .from('courses')
+          .select('*')
+          .eq('id', linkedAdmission.course_id)
+          .maybeSingle();
+        course = admCourse || null;
+      }
+
+      const syncedStudent = synchronizeStudentFromAdmission(matched, linkedAdmission, course || undefined);
+      return NextResponse.json(
+        { success: true, student: syncedStudent, course },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
     const data = await paymentTransaction(actor, async () => {
       store.reconcileAdmissionsAndStudents();
 

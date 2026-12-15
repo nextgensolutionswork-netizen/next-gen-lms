@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auditLeadCourseMappings, createLead, getLeads, updateLeadDetails, updateLeadStage } from '@/lib/services/crm-service';
+import { auditLeadCourseMappings, createLead, getLeads, getLeadsPaginated, updateLeadDetails, updateLeadStage } from '@/lib/services/crm-service';
 import { requireCrmActor } from '@/lib/auth/lead-access';
 import { authorizedLead } from '@/lib/services/lead-security';
 import { resolveLeadScope, scopeLeadQuery } from '@/lib/services/lead-security';
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     if (leadId) return NextResponse.json({ success: true, lead: await authorizedLead(leadId, actor) }, { headers: { 'Cache-Control': 'private, no-store' } });
     const stage = request.nextUrl.searchParams.get('stage') || undefined;
     const search = request.nextUrl.searchParams.get('search') || undefined;
-    const leads = await getLeads({
+    const filters = {
       stage: stage as any,
       search,
       counsellor_id: request.nextUrl.searchParams.get('counsellor_id') || undefined,
@@ -49,32 +49,36 @@ export async function GET(request: NextRequest) {
       training_preference: request.nextUrl.searchParams.get('training_preference') || undefined,
       lead_source: request.nextUrl.searchParams.get('lead_source') || undefined,
       institute_id: request.nextUrl.searchParams.get('institute_id') || undefined,
-    } as any, actor);
+    } as any;
     if (request.nextUrl.searchParams.get('audit_courses') === 'true') {
+      const leads = await getLeads(filters, actor);
       return NextResponse.json(
         { success: true, audit: auditLeadCourseMappings(leads, store.courses) },
         { headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
-    const pageParam = request.nextUrl.searchParams.get('page');
-    const pageSizeParam = request.nextUrl.searchParams.get('page_size');
-    if (pageParam !== null || pageSizeParam !== null) {
-      const pageSize = Math.min(100, Math.max(1, Number(pageSizeParam) || 10));
-      const totalItems = leads.length;
-      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-      const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
-      const startIndex = (page - 1) * pageSize;
-      const pagedLeads = leads.slice(startIndex, startIndex + pageSize);
+    if (request.nextUrl.searchParams.get('export') === 'true') {
+      const leads = await getLeads(filters, actor);
       return NextResponse.json(
-        {
-          success: true,
-          leads: pagedLeads,
-          pagination: { page, pageSize, totalItems, totalPages },
-        },
+        { success: true, leads },
         { headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
-    return NextResponse.json({ success: true, leads }, { headers: { 'Cache-Control': 'private, no-store' } });
+    const pageParam = request.nextUrl.searchParams.get('page');
+    const pageSizeParam = request.nextUrl.searchParams.get('page_size');
+    const parsedPage = pageParam !== null ? Number(pageParam) : 1;
+    const parsedPageSize = pageSizeParam !== null ? Number(pageSizeParam) : 25;
+    const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
+    const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize >= 1 ? Math.min(50, Math.floor(parsedPageSize)) : 25;
+    const result = await getLeadsPaginated(filters, actor, { page, pageSize });
+    return NextResponse.json(
+      {
+        success: true,
+        leads: result.leads,
+        pagination: result.pagination,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err: any) {
     return failure(err);
   }

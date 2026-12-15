@@ -32,11 +32,11 @@ describe('BUG-SA-03: Student Fee Balance Mismatch Reconciliation', () => {
       studentPayments,
     });
 
-    // Authoritative figures
+    // Authoritative figures (stu-01 seed: ₹40,000 payable, ₹25,000 verified paid, ₹15,000 outstanding)
     expect(authFin.totalPayable).toBe(40000);
-    expect(authFin.paidAmount).toBe(40000);
-    expect(authFin.outstandingDue).toBe(0);
-    expect(authFin.isFinanciallyCleared).toBe(true);
+    expect(authFin.paidAmount).toBe(25000);
+    expect(authFin.outstandingDue).toBe(15000);
+    expect(authFin.isFinanciallyCleared).toBe(false);
   });
 
   it('guarantees header and finance ledger yield identical fee balance for stu-01 without hardcoded values', async () => {
@@ -62,11 +62,11 @@ describe('BUG-SA-03: Student Fee Balance Mismatch Reconciliation', () => {
 
     // Both must match perfectly
     expect(headerFeeDue).toBe(ledgerOutstandingDue);
-    expect(headerFeeDue).toBe(0);
-    expect(ledgerVerifiedPaid).toBe(40000);
+    expect(headerFeeDue).toBe(15000);
+    expect(ledgerVerifiedPaid).toBe(25000);
 
     // Profile record itself must also reflect the reconciled status
-    expect(details.student.outstanding_amount).toBe(0);
-    expect(details.student.paid_amount).toBe(40000);
+    expect(details.student.outstanding_amount).toBe(15000);
+    expect(details.student.paid_amount).toBe(25000);
   });
 });

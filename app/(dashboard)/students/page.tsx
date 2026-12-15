@@ -2,6 +2,7 @@
 import Image from 'next/image';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Users,
@@ -26,9 +27,12 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
-import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
-import { BulkImportModal } from '@/components/bulk-import-modal';
+const BulkImportModal = dynamic(
+  () => import('@/components/bulk-import-modal').then((m) => m.BulkImportModal),
+  { ssr: false }
+);
 import { store } from '@/lib/services/data-store';
 import { Student } from '@/types';
 import { formatINR, formatDate, exportToCSV } from '@/lib/utils/formatters';
@@ -36,7 +40,12 @@ import { getCanonicalPhoneDigits } from '@/lib/utils/phone-validation';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
 import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
-import { getStudents } from '@/lib/services/student-service';
+import {
+  getStudents,
+  getStudentsPaginated,
+  StudentDirectorySummary,
+  StudentPaginationMeta,
+} from '@/lib/services/student-service';
 
 export default function StudentsListPage() {
   const { user, role, hasPermission, isLoading: authLoading } = useAuth();
@@ -56,14 +65,12 @@ export default function StudentsListPage() {
   const canExport = role === 'super_admin' || role === 'admin' || role === 'consultant' || hasPermission('students:export');
   const canImport = role === 'super_admin' || role === 'admin' || hasPermission('students:write');
 
-  const loadStudents = React.useCallback((signal: AbortSignal) => getStudents(undefined, signal), []);
-  const { data, status: loadStatus, error: loadError, reload } = useRecordLoad<Student[]>(
-    !authLoading && user?.id && canAccessStudents ? user.id : null, loadStudents
-  );
-  const allStudents = React.useMemo(() => data || [], [data]);
-  const isInitialLoading = loadStatus === 'loading' && !data;
-  const isRefreshing = loadStatus === 'loading' && Boolean(data);
   const [search, setSearch] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+  React.useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [courseFilter, setCourseFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
@@ -72,67 +79,50 @@ export default function StudentsListPage() {
 
   // Pagination State (default 25 records per page)
   const { page: currentPage, pageSize, setPage: setCurrentPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 25 });
+  const [paginationMeta, setPaginationMeta] = React.useState<StudentPaginationMeta>({
+    page: 1,
+    pageSize: 25,
+    totalItems: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+  const [directorySummary, setDirectorySummary] = React.useState<StudentDirectorySummary | null>(null);
+
+  const loadStudents = React.useCallback(
+    async (signal: AbortSignal) => {
+      const res = await getStudentsPaginated(
+        {
+          course_id: courseFilter,
+          batch_id: batchFilter,
+          status: statusFilter,
+          institute_id: instituteFilter,
+          search: debouncedSearch,
+        },
+        { page: currentPage, pageSize, includeSummary: true },
+        signal
+      );
+      if (!signal.aborted) {
+        setPaginationMeta(res.pagination);
+        if (res.summary) setDirectorySummary(res.summary);
+      }
+      return res.students;
+    },
+    [courseFilter, batchFilter, statusFilter, instituteFilter, debouncedSearch, currentPage, pageSize]
+  );
+  const { data, status: loadStatus, error: loadError, reload } = useRecordLoad<Student[]>(
+    !authLoading && user?.id && canAccessStudents ? user.id : null,
+    loadStudents
+  );
+  const allStudents = React.useMemo(() => data || [], [data]);
+  const isInitialLoading = loadStatus === 'loading' && !data;
+  const isRefreshing = loadStatus === 'loading' && Boolean(data);
 
   const refreshList = () => {
     void reload();
   };
 
-  // Full filtered dataset (all matching students, not limited to current page)
-  const filteredStudents = React.useMemo(() => {
-    let list = [...allStudents];
-
-    if (courseFilter !== 'All') {
-      list = list.filter((s) => s.course_id === courseFilter);
-    }
-    if (batchFilter !== 'All') {
-      list = list.filter((s) => s.batch_id === batchFilter);
-    }
-    if (statusFilter !== 'All') {
-      list = list.filter((s) =>
-        isConsultant
-          ? ((s as any).consultant_student_status || s.status || 'Active') === statusFilter
-          : s.status === statusFilter
-      );
-    }
-    if (instituteFilter !== 'All') {
-      list = list.filter((s) => matchesInstituteFilter(s, instituteFilter));
-    }
-
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      const cleanDigits = q.replace(/\D/g, '');
-      list = list.filter((s) => {
-        if (!s) return false;
-        const fullName = s.full_name ? String(s.full_name).toLowerCase() : '';
-        const studentCode = s.student_code ? String(s.student_code).toLowerCase() : '';
-        const studentUniqueId = s.student_unique_id ? String(s.student_unique_id).toLowerCase() : '';
-        const admNumber = s.admission_number ? String(s.admission_number).toLowerCase() : '';
-        const email = s.email ? String(s.email).toLowerCase() : '';
-        const courseName = s.course_name ? String(s.course_name).toLowerCase() : '';
-        const batchName = s.batch_name ? String(s.batch_name).toLowerCase() : '';
-        const phoneRaw = s.phone != null ? String(s.phone).toLowerCase() : '';
-        const phoneDigits = phoneRaw.replace(/\D/g, '');
-        const altPhoneRaw = s.alternate_phone != null ? String(s.alternate_phone).toLowerCase() : '';
-        const altPhoneDigits = altPhoneRaw.replace(/\D/g, '');
-
-        return (
-          fullName.includes(q) ||
-          studentCode.includes(q) ||
-          studentUniqueId.includes(q) ||
-          admNumber.includes(q) ||
-          email.includes(q) ||
-          courseName.includes(q) ||
-          batchName.includes(q) ||
-          (phoneRaw.length > 0 && phoneRaw.includes(q)) ||
-          (cleanDigits.length > 0 && phoneDigits.includes(cleanDigits)) ||
-          (altPhoneRaw.length > 0 && altPhoneRaw.includes(q)) ||
-          (cleanDigits.length > 0 && altPhoneDigits.includes(cleanDigits))
-        );
-      });
-    }
-
-    return list;
-  }, [allStudents, courseFilter, batchFilter, statusFilter, instituteFilter, search, isConsultant]);
+  const filteredStudents = allStudents;
 
   // Reset page to 1 when filters change
   const isFirstFilterRun = React.useRef(true);
@@ -142,12 +132,18 @@ export default function StudentsListPage() {
       return;
     }
     resetPage();
-  }, [search, courseFilter, batchFilter, statusFilter, instituteFilter, resetPage]);
+  }, [debouncedSearch, courseFilter, batchFilter, statusFilter, instituteFilter, resetPage]);
 
-  // Pagination computations
+  // Pagination computations (driven by server metadata)
   const paged = React.useMemo(
-    () => paginateItems(filteredStudents, currentPage, pageSize),
-    [filteredStudents, currentPage, pageSize]
+    () => ({
+      items: filteredStudents,
+      page: paginationMeta.page,
+      pageSize: paginationMeta.pageSize,
+      totalItems: paginationMeta.totalItems,
+      totalPages: paginationMeta.totalPages,
+    }),
+    [filteredStudents, paginationMeta]
   );
   const paginatedStudents = paged.items;
 
@@ -158,18 +154,35 @@ export default function StudentsListPage() {
   }, [courseFilter]);
 
   // Export full filtered dataset (not just the current page)
-  const handleExportCSV = () => {
+  const handleExportCSV = async () => {
     if (!canExport) {
       alert('Access Denied: You do not have permission to export student records.');
       return;
     }
 
-    if (filteredStudents.length === 0) {
+    let exportRows = filteredStudents;
+    try {
+      const params = new URLSearchParams({ export: 'true' });
+      if (courseFilter !== 'All') params.set('course_id', courseFilter);
+      if (batchFilter !== 'All') params.set('batch_id', batchFilter);
+      if (statusFilter !== 'All') params.set('status', statusFilter);
+      if (instituteFilter !== 'All') params.set('institute_id', instituteFilter);
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      const res = await fetch(`/api/students?${params.toString()}`, { cache: 'no-store', credentials: 'same-origin' });
+      const json = await res.json();
+      if (res.ok && json?.success && Array.isArray(json.students)) {
+        exportRows = json.students;
+      }
+    } catch {
+      // Fall back to currently loaded students on transient failure
+    }
+
+    if (exportRows.length === 0) {
       alert('No students match the current filters to export.');
       return;
     }
 
-    const exportData = filteredStudents.map((s) =>
+    const exportData = exportRows.map((s) =>
       isConsultant
         ? {
           'Student Unique ID': s.student_unique_id || s.student_code || 'N/A',
@@ -241,7 +254,7 @@ export default function StudentsListPage() {
             <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
           ) : (
             <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
-              {filteredStudents.length} Students
+              {paged.totalItems} Students
             </Badge>
           )}
           {isRefreshing && (
@@ -277,10 +290,10 @@ export default function StudentsListPage() {
                   size="sm"
                   onClick={handleExportCSV}
                   className="text-xs flex items-center space-x-1"
-                  title={`Export all ${filteredStudents.length} filtered students to CSV`}
+                  title={`Export all ${paged.totalItems} filtered students to CSV`}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Export CSV ({filteredStudents.length})</span>
+                  <span>Export CSV ({paged.totalItems})</span>
                 </Button>
               )}
               <Button
@@ -313,12 +326,13 @@ export default function StudentsListPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Card className="p-3.5 border-l-4 border-l-[#0A6ED1] shadow-xs">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Students</p>
-            <p className="text-xl font-bold text-slate-900 mt-0.5">{allStudents.length}</p>
+            <p className="text-xl font-bold text-slate-900 mt-0.5">{directorySummary?.totalStudents ?? paged.totalItems}</p>
           </Card>
           <Card className="p-3.5 border-l-4 border-l-emerald-500 shadow-xs">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Learners</p>
             <p className="text-xl font-bold text-emerald-700 mt-0.5">
-              {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Active').length}
+              {directorySummary?.activeLearners ??
+                allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Active').length}
             </p>
           </Card>
           {isConsultant ? (
@@ -326,13 +340,15 @@ export default function StudentsListPage() {
               <Card className="p-3.5 border-l-4 border-l-rose-500 shadow-xs">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Inactive</p>
                 <p className="text-xl font-bold text-rose-700 mt-0.5">
-                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Inactive').length}
+                  {directorySummary?.inactiveLearners ??
+                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Inactive').length}
                 </p>
               </Card>
               <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
                 <p className="text-xl font-bold text-blue-700 mt-0.5">
-                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
+                  {directorySummary?.completedLearners ??
+                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
                 </p>
               </Card>
             </>
@@ -341,13 +357,14 @@ export default function StudentsListPage() {
               <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
                 <p className="text-xl font-bold text-blue-700 mt-0.5">
-                  {allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
+                  {directorySummary?.completedLearners ??
+                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
                 </p>
               </Card>
               <Card className="p-3.5 border-l-4 border-l-amber-500 shadow-xs">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fee Due Accounts</p>
                 <p className="text-xl font-bold text-amber-700 mt-0.5">
-                  {allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
+                  {directorySummary?.feeDueAccounts ?? allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
                 </p>
               </Card>
             </>
@@ -682,19 +699,22 @@ export default function StudentsListPage() {
             page={paged.page}
             pageSize={paged.pageSize}
             totalItems={paged.totalItems}
+            pageSizeOptions={[25, 50]}
             onPageChange={setCurrentPage}
-            onPageSizeChange={setPageSize}
+            onPageSizeChange={(size) => setPageSize(Math.min(50, Math.max(25, size)))}
             itemLabel="students"
           />
         </CardContent>
       </Card>
 
-      <BulkImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        defaultEntity="students"
-        onSuccess={refreshList}
-      />
+      {isImportModalOpen && (
+        <BulkImportModal
+          isOpen={true}
+          onClose={() => setIsImportModalOpen(false)}
+          defaultEntity="students"
+          onSuccess={refreshList}
+        />
+      )}
     </div>
   );
 }

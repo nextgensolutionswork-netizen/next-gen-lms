@@ -284,6 +284,364 @@ export function auditLeadCourseMappings(
 export interface LeadFilters {
   stage?: LeadStage | 'All'; counsellor_id?: string; course_id?: string; search?: string;
   created_by?: string; from?: string; to?: string; team_id?: string; training_preference?: string; lead_source?: string;
+  institute_id?: string;
+}
+
+export interface LeadPaginationParams {
+  page?: number;
+  pageSize?: number;
+}
+
+export interface LeadPaginationMeta {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface PaginatedLeadsResult {
+  leads: Lead[];
+  pagination: LeadPaginationMeta;
+}
+
+const LEAD_LIST_COLUMNS = [
+  'id',
+  'created_by',
+  'tenant_id',
+  'institute_id',
+  'institute_name',
+  'lead_code',
+  'full_name',
+  'country_code',
+  'phone',
+  'whatsapp_country_code',
+  'whatsapp_number',
+  'email',
+  'interested_course_id',
+  'current_status',
+  'education',
+  'experience_years',
+  'dob',
+  'address',
+  'training_preference',
+  'lead_source',
+  'campaign',
+  'counsellor_id',
+  'demo_preference',
+  'demo_date',
+  'follow_up_date',
+  'notes',
+  'stage',
+  'created_at',
+  'updated_at',
+].join(',');
+
+const LEAD_ADMISSION_COLUMNS = 'id,lead_id,admission_number,email,course_id,status,tenant_id';
+
+function sanitizePostgrestFilterValue(raw: string): string {
+  return raw.replace(/[,()]/g, ' ').trim();
+}
+
+function resolveMatchingCourseIds(courseIdFilter: string): string[] {
+  const matches = (store.courses || [])
+    .filter((c) => c.id === courseIdFilter || matchesCourseId(c.id, courseIdFilter))
+    .map((c) => c.id);
+  return matches.length > 0 ? Array.from(new Set([courseIdFilter, ...matches])) : [courseIdFilter];
+}
+
+function enrichLeadRows(leads: Lead[], admissions: Admission[]): Lead[] {
+  store.reconcileAuthoritativeCourses();
+  const reconciled = reconcileLeadsWithAdmissions(
+    leads.map((l) => ({ ...l })),
+    admissions
+  );
+  for (const lead of reconciled) {
+    (lead as any).conversion_info = classifyLeadConversion(lead, admissions);
+    const resolved = resolveLeadCourseFromMaster(lead.interested_course_id, store.courses);
+    if (resolved.status === 'Valid') {
+      lead.interested_course_id = resolved.course_id!;
+      lead.interested_course_name = resolved.course_name;
+    } else {
+      lead.interested_course_name = undefined;
+    }
+  }
+  return reconciled;
+}
+
+function normalizePaginationParams(pagination?: LeadPaginationParams): { page: number; pageSize: number } {
+  const rawSize = Number(pagination?.pageSize);
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(50, Math.floor(rawSize)) : 25;
+  const rawPage = Number(pagination?.page);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  return { page, pageSize };
+}
+
+export async function getLeadsPaginated(
+  filters: LeadFilters = {},
+  actor?: UserProfile,
+  pagination?: LeadPaginationParams,
+  signal?: AbortSignal
+): Promise<PaginatedLeadsResult> {
+  const { page: requestedPage, pageSize } = normalizePaginationParams(pagination);
+  if (typeof window !== 'undefined') {
+    const token = leadCacheToken();
+    const entries = Object.entries({
+      ...filters,
+      page: String(requestedPage),
+      page_size: String(pageSize),
+    }).filter(([, v]) => Boolean(v) && v !== 'All') as [string, string][];
+    if (filters.stage === 'All') entries.push(['stage', 'All']);
+    const params = new URLSearchParams(entries);
+    try {
+      const response = await fetch('/api/crm/leads?' + params, { cache: 'no-store', signal });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Lead access denied.');
+      cacheLeads(result.leads, token);
+      store.leads = result.leads;
+      return {
+        leads: result.leads,
+        pagination: result.pagination || {
+          page: requestedPage,
+          pageSize,
+          totalItems: result.leads.length,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    } catch (error) {
+      if ((error as any)?.name !== 'AbortError' && token === leadCacheToken()) {
+        cacheLeads([], token);
+        store.leads = [];
+      }
+      throw error;
+    }
+  }
+
+  requireCrmActor(actor);
+  const scope = await resolveLeadScope(actor);
+  const teamIds = filters.team_id ? await teamCreators(filters.team_id, scope) : null;
+
+  if (teamIds !== null && teamIds.length === 0) {
+    return {
+      leads: [],
+      pagination: {
+        page: 1,
+        pageSize,
+        totalItems: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    };
+  }
+
+  if (!isLiveSupabaseEnabled()) {
+    store.reconcileAuthoritativeCourses();
+    const tenantAdms = (store.admissions || []).filter(
+      (a) => (a.tenant_id || 'default') === scope.actor.tenant_id
+    );
+    const filtered = enrichLeadRows(
+      store.leads.filter((l) => canAccessLead(scope, l)),
+      tenantAdms
+    )
+      .filter((l) =>
+        (!teamIds || Boolean(l.created_by && teamIds.includes(l.created_by))) &&
+        (!filters.stage || filters.stage === 'All' || l.stage === filters.stage) &&
+        (!filters.training_preference || filters.training_preference === 'All' || l.training_preference === filters.training_preference) &&
+        (!filters.lead_source || filters.lead_source === 'All' || l.lead_source === filters.lead_source) &&
+        (!filters.counsellor_id || l.counsellor_id === filters.counsellor_id) &&
+        (!filters.created_by || l.created_by === filters.created_by) &&
+        (!filters.course_id || l.interested_course_id === filters.course_id || matchesCourseId(l.interested_course_id, filters.course_id)) &&
+        (!filters.institute_id || filters.institute_id === 'All' || (filters.institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === filters.institute_id || l.institute_name === filters.institute_id))) &&
+        (!filters.from || l.created_at.slice(0, 10) >= filters.from) &&
+        (!filters.to || l.created_at.slice(0, 10) <= filters.to) &&
+        (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some((v) => (v || '').toLowerCase().includes(filters.search!.toLowerCase())))
+      )
+      .sort(compareLeadsConvertedLast);
+
+    const totalItems = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const page = Math.min(requestedPage, totalPages);
+    const startIndex = (page - 1) * pageSize;
+    return {
+      leads: filtered.slice(startIndex, startIndex + pageSize),
+      pagination: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    };
+  }
+
+  const db = createAdminClient();
+  store.reconcileAuthoritativeCourses();
+  const courseIds = filters.course_id ? resolveMatchingCourseIds(filters.course_id) : null;
+
+  const applyFilters = (baseQuery: any) => {
+    let q = scopeLeadQuery(baseQuery, scope);
+    if (teamIds) q = q.in('created_by', teamIds);
+    if (filters.training_preference && filters.training_preference !== 'All') {
+      q = q.eq('training_preference', filters.training_preference);
+    }
+    if (filters.lead_source && filters.lead_source !== 'All') {
+      q = q.eq('lead_source', filters.lead_source);
+    }
+    if (filters.counsellor_id) q = q.eq('counsellor_id', filters.counsellor_id);
+    if (filters.created_by) q = q.eq('created_by', filters.created_by);
+    if (courseIds) {
+      q = courseIds.length === 1 ? q.eq('interested_course_id', courseIds[0]) : q.in('interested_course_id', courseIds);
+    }
+    if (filters.institute_id && filters.institute_id !== 'All') {
+      if (filters.institute_id === 'unassigned') {
+        q = q.is('institute_id', null).is('institute_name', null);
+      } else {
+        const safeInst = sanitizePostgrestFilterValue(filters.institute_id);
+        if (safeInst) q = q.or(`institute_id.eq.${safeInst},institute_name.eq.${safeInst}`);
+      }
+    }
+    if (filters.from) q = q.gte('created_at', filters.from);
+    if (filters.to) q = q.lte('created_at', `${filters.to}T23:59:59.999Z`);
+    if (filters.search && filters.search.trim()) {
+      const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+      if (safeSearch) {
+        q = q.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,lead_code.ilike.%${safeSearch}%`);
+      }
+    }
+    return q;
+  };
+
+  let rawLeads: Lead[] = [];
+  let totalItems = 0;
+  let page = requestedPage;
+  let totalPages = 1;
+
+  if (filters.stage && filters.stage !== 'All') {
+    const offset = (requestedPage - 1) * pageSize;
+    const res = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+      .eq('stage', filters.stage)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (res.error) throw new Error('CRM query unavailable.');
+    totalItems = typeof res.count === 'number' ? res.count : (res.data || []).length;
+    totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    page = Math.min(requestedPage, totalPages);
+    if (page !== requestedPage && totalItems > 0) {
+      const clampedOffset = (page - 1) * pageSize;
+      const retry = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
+        .eq('stage', filters.stage)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(clampedOffset, clampedOffset + pageSize - 1);
+      if (retry.error) throw new Error('CRM query unavailable.');
+      rawLeads = (retry.data || []) as Lead[];
+    } else {
+      rawLeads = (res.data || []) as Lead[];
+    }
+  } else {
+    // Converted-last deterministic pagination: unconverted first (newest first), then Converted (newest first).
+    const offset = (requestedPage - 1) * pageSize;
+    const unconvRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+      .neq('stage', 'Converted')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (unconvRes.error) throw new Error('CRM query unavailable.');
+    const unconvertedCount = typeof unconvRes.count === 'number' ? unconvRes.count : (unconvRes.data || []).length;
+    const unconvertedRows = (unconvRes.data || []) as Lead[];
+
+    let convertedCount = 0;
+    let convertedRows: Lead[] = [];
+    if (unconvertedRows.length === pageSize) {
+      const convCountRes = await applyFilters(db.from('leads').select('id', { count: 'exact', head: true }))
+        .eq('stage', 'Converted');
+      if (convCountRes.error) throw new Error('CRM query unavailable.');
+      convertedCount = typeof convCountRes.count === 'number' ? convCountRes.count : 0;
+    } else {
+      const remaining = pageSize - unconvertedRows.length;
+      const convOffset = Math.max(0, offset - unconvertedCount);
+      const convRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+        .eq('stage', 'Converted')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(convOffset, convOffset + remaining - 1);
+      if (convRes.error) throw new Error('CRM query unavailable.');
+      convertedCount = typeof convRes.count === 'number' ? convRes.count : (convRes.data || []).length;
+      convertedRows = (convRes.data || []) as Lead[];
+    }
+
+    totalItems = unconvertedCount + convertedCount;
+    totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    page = Math.min(requestedPage, totalPages);
+
+    if (page !== requestedPage && totalItems > 0) {
+      const clampedOffset = (page - 1) * pageSize;
+      const uSlice = clampedOffset < unconvertedCount
+        ? await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
+            .neq('stage', 'Converted')
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(clampedOffset, clampedOffset + pageSize - 1)
+        : { data: [], error: null };
+      if (uSlice.error) throw new Error('CRM query unavailable.');
+      const uRows = (uSlice.data || []) as Lead[];
+      let cRows: Lead[] = [];
+      if (uRows.length < pageSize && convertedCount > 0) {
+        const cOffset = Math.max(0, clampedOffset - unconvertedCount);
+        const cSlice = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
+          .eq('stage', 'Converted')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(cOffset, cOffset + (pageSize - uRows.length) - 1);
+        if (cSlice.error) throw new Error('CRM query unavailable.');
+        cRows = (cSlice.data || []) as Lead[];
+      }
+      rawLeads = [...uRows, ...cRows];
+    } else {
+      rawLeads = [...unconvertedRows, ...convertedRows];
+    }
+  }
+
+  let pageAdmissions: Admission[] = [];
+  if (rawLeads.length > 0) {
+    const pageLeadIds = rawLeads.map((l) => l.id).filter(Boolean);
+    const pageEmails = Array.from(new Set(rawLeads.map((l) => l.email).filter(Boolean)));
+    const admQueries: PromiseLike<any>[] = [
+      db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('lead_id', pageLeadIds),
+    ];
+    if (pageEmails.length > 0) {
+      admQueries.push(
+        db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('email', pageEmails)
+      );
+    }
+    const admResults = await Promise.all(admQueries);
+    const admMap = new Map<string, Admission>();
+    for (const admRes of admResults) {
+      if (admRes.error) throw new Error('CRM admissions lookup unavailable.');
+      for (const adm of (admRes.data || []) as Admission[]) {
+        admMap.set(adm.id, adm);
+      }
+    }
+    pageAdmissions = Array.from(admMap.values());
+  }
+
+  return {
+    leads: enrichLeadRows(rawLeads, pageAdmissions),
+    pagination: {
+      page,
+      pageSize,
+      totalItems,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    },
+  };
 }
 
 export function compareLeadsConvertedLast(a: Lead, b: Lead): number {

@@ -90,7 +90,21 @@ describe('13. Excel Export Engine & Meta/Google Ads CSV Import Integration', () 
         'Tanvi,Kulkarni,tanvi.kulkarni@ads-test.com,+91 99887 76691,Q1_Admissions_Drive,Ad_03,crs-fico-01',
       ].join('\n');
 
-      const result = await executeBulkImport('leads', leadsCsv, 'usr-counsellor-01', 'Priya Counsellor');
+      const result = await executeBulkImport(
+        'leads',
+        leadsCsv,
+        'usr-counsellor',
+        'Ananya Desai',
+        {},
+        {
+          id: 'usr-counsellor',
+          full_name: 'Ananya Desai',
+          email: 'counsellor@next-generpsolutions.com',
+          role: 'counsellor',
+          tenant_id: 'default',
+          is_active: true,
+        } as any
+      );
 
       expect(result.success).toBe(true);
       expect(result.importedCount).toBe(1);

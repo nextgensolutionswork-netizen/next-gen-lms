@@ -1,5 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { uploadFile, StorageBucket, STORAGE_BUCKETS, validateFile } from '@/lib/services/storage-service';
+import fs from 'fs/promises';
+import path from 'path';
+import os from 'os';
+import {
+  generateStoragePath,
+  StorageBucket,
+  STORAGE_BUCKETS,
+  validateFile,
+} from '@/lib/services/storage-service';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, validateCsrfOrigin, getClientIp } from '@/lib/security/rate-limiter';
 
 export async function POST(request: NextRequest) {
@@ -73,18 +83,68 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    const storagePath = generateStoragePath(bucket, file.name, entityId);
+    const mimeType = file.type || 'application/octet-stream';
 
-    const result = await uploadFile({
-      bucket,
-      file: buffer,
-      fileName: file.name,
-      contentType: file.type,
-      entityId,
-    });
+    if (isLiveSupabaseEnabled()) {
+      try {
+        const admin = createAdminClient();
+        const isPublic = STORAGE_BUCKETS[bucket].public;
+        let { data, error } = await admin.storage
+          .from(bucket)
+          .upload(storagePath, buffer, {
+            contentType: mimeType,
+            upsert: true,
+          });
+
+        if (
+          error &&
+          (/bucket\s*not\s*found/i.test(error.message || '') ||
+            (error as any)?.statusCode === '404' ||
+            (error as any)?.status === 404)
+        ) {
+          await admin.storage.createBucket(bucket, { public: isPublic });
+          const retry = await admin.storage
+            .from(bucket)
+            .upload(storagePath, buffer, {
+              contentType: mimeType,
+              upsert: true,
+            });
+          data = retry.data;
+          error = retry.error;
+        }
+
+        if (!error && data) {
+          const url = `/api/storage/${bucket}/${data.path}`;
+
+          return NextResponse.json({
+            success: true,
+            url,
+            path: data.path,
+            fileName: file.name,
+            size: file.size,
+            mimeType,
+            isMock: false,
+          });
+        }
+      } catch (err: any) {
+        console.warn(`Admin Supabase upload to [${bucket}] failed, falling back to local storage:`, err?.message || err);
+      }
+    }
+
+    // Local storage fallback so /api/storage/[bucket]/[...path] can serve the uploaded file
+    const localFile = path.resolve(os.tmpdir(), 'next-gen-lms-storage', bucket, ...storagePath.split('/'));
+    await fs.mkdir(path.dirname(localFile), { recursive: true });
+    await fs.writeFile(localFile, buffer);
 
     return NextResponse.json({
       success: true,
-      ...result,
+      url: `/api/storage/${bucket}/${storagePath}`,
+      path: storagePath,
+      fileName: file.name,
+      size: file.size,
+      mimeType,
+      isMock: true,
     });
   } catch (err: any) {
     console.error('File upload API error:', err);

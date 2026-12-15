@@ -7,11 +7,14 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     return Object.assign(task, { maybeSingle: () => task });
   } }) }),
 }) }));
-import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { clearPaymentTransactionHydrationCache, paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { store } from '@/lib/services/data-store';
 import type { UserProfile } from '@/types';
 const actor = { id: 'reader', tenant_id: 'read-test', role: 'accountant', is_active: true } as UserProfile;
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  clearPaymentTransactionHydrationCache();
+});
 
 it('fails closed for fresh financial statements when committed state cannot be read', async () => {
   mocks.query.mockImplementation((table) => Promise.resolve(table === 'profiles'

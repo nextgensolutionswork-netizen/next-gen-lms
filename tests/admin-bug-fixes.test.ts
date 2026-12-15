@@ -202,10 +202,10 @@ describe('Role 2 Admin Defect Resolution (BUG-AD-001 through BUG-AD-004)', () =>
       expect(body.student.id).toBe('stu-01');
       expect(body.student.full_name).toBe('Amit Gupta');
 
-      // Financial reconciliation check
+      // Financial reconciliation check (stu-01 seed has ₹25,000 paid across 2 installments, ₹15,000 upcoming)
       expect(body.student.total_fee).toBe(40000);
-      expect(body.student.paid_amount).toBe(40000);
-      expect(body.student.outstanding_amount).toBe(0);
+      expect(body.student.paid_amount).toBe(25000);
+      expect(body.student.outstanding_amount).toBe(15000);
       expect(body.feeAccount).toBeDefined();
       expect(body.feeAccount.net_payable).toBe(40000);
     });

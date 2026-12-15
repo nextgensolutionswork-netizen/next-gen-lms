@@ -1,3 +1,4 @@
+import { clearPaymentTransactionHydrationCache } from '@/lib/services/payment-workflow-transaction';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as getAdmissionsRoute } from '@/app/api/admissions/route';
@@ -158,6 +159,7 @@ function makeSupabaseMock(options: { admError?: string } = {}) {
 describe('Admissions Visibility & CRM Conversion Classification (Production-Shaped)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearPaymentTransactionHydrationCache();
     store.admissions = [];
     store.students = [];
     store.leads = [];

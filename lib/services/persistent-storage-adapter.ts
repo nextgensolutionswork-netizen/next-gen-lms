@@ -209,8 +209,9 @@ export class PersistentStorageAdapter {
       }
 
       // 2. Fallback to process.cwd() data/institute_store.json if primary does not exist (e.g. Lambda cold start)
+      // Skip this fallback under isolated test storage so tests start from deterministic in-memory seed data.
       const p = getPathModule();
-      if (p && typeof process !== 'undefined' && typeof process.cwd === 'function') {
+      if (!process.env.LMS_TEST_STORAGE_DIR && p && typeof process !== 'undefined' && typeof process.cwd === 'function') {
         const baselineFile = p.join(process.cwd(), 'data', 'institute_store.json');
         if (baselineFile !== STORAGE_FILE && fs.existsSync(baselineFile)) {
           const raw = fs.readFileSync(baselineFile, 'utf-8');

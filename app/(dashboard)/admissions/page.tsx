@@ -8,6 +8,7 @@ import {
 } from '@/lib/services/payment-entry-rules';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,19 +39,27 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
-import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { FileUpload } from '@/components/ui/file-upload';
 import { Modal } from '@/components/ui/modal';
-import { NewAdmissionModal } from '@/components/admissions/new-admission-modal';
+const NewAdmissionModal = dynamic(
+  () => import('@/components/admissions/new-admission-modal').then((m) => m.NewAdmissionModal),
+  { ssr: false }
+);
 import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
 import { store } from '@/lib/services/data-store';
 import { Admission, AdmissionStatus, Lead } from '@/types';
-import { createAdmissionWorkflow, getAdmissions, validateFeeDueDate } from '@/lib/services/admission-service';
+import {
+  AdmissionPaginationMeta,
+  createAdmissionWorkflow,
+  getAdmissionsPaginated,
+  validateFeeDueDate,
+} from '@/lib/services/admission-service';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
-import { isDateInPeriod, type DashboardPeriod, type DateRange } from '@/lib/utils/dashboard-metrics';
+import { type DashboardPeriod, type DateRange } from '@/lib/utils/dashboard-metrics';
 import { getCourses, createBatch } from '@/lib/services/academics-service';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import {
@@ -98,6 +107,11 @@ export default function AdmissionsPage() {
   const [isFetching, setIsFetching] = React.useState(false);
   const [loadError, setLoadError] = React.useState<AdmissionsErrorInfo | null>(null);
   const [search, setSearch] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+  React.useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
   const [counsellorFilter, setCounsellorFilter] = React.useState<string>('All');
@@ -109,6 +123,7 @@ export default function AdmissionsPage() {
   const [showMoreFilters, setShowMoreFilters] = React.useState(false);
 
   const requestGenerationRef = React.useRef(0);
+  const admissionsAbortRef = React.useRef<AbortController | null>(null);
   const isMountedRef = React.useRef(true);
   const sessionKey = `${user?.id ?? 'anon'}:${user?.role ?? 'none'}`;
   const sessionKeyRef = React.useRef(sessionKey);
@@ -121,29 +136,21 @@ export default function AdmissionsPage() {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      admissionsAbortRef.current?.abort();
     };
   }, []);
 
-  const admissions = React.useMemo(
-    () =>
-      filterAdmissions(allAdmissions, { search, statusFilter }).filter((a) => {
-        if (!matchesInstituteFilter(a, instituteFilter)) return false;
-        if (counsellorFilter === 'Unassigned') {
-          if (a.counsellor_id && a.counsellor_id.trim() !== '') return false;
-        } else if (counsellorFilter !== 'All') {
-          if (a.counsellor_id !== counsellorFilter) return false;
-        }
-        if (periodFilter !== 'all') {
-          const effectiveDate = (a as any).effective_admission_date;
-          if (!effectiveDate) return false;
-          return isDateInPeriod(effectiveDate, periodFilter, customDateRange);
-        }
-        return true;
-      }),
-    [allAdmissions, search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange]
-  );
+  const admissions = allAdmissions;
   const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'All' || instituteFilter !== 'All' || counsellorFilter !== 'All' || periodFilter !== 'all');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination({ defaultPageSize: 25 });
+  const [paginationMeta, setPaginationMeta] = React.useState<AdmissionPaginationMeta>({
+    page: 1,
+    pageSize: 25,
+    totalItems: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
   const isFirstFilterRun = React.useRef(true);
   React.useEffect(() => {
     if (isFirstFilterRun.current) {
@@ -151,10 +158,16 @@ export default function AdmissionsPage() {
       return;
     }
     resetPage();
-  }, [search, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange, resetPage]);
+  }, [debouncedSearch, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange, resetPage]);
   const pagedAdmissions = React.useMemo(
-    () => paginateItems(admissions, page, pageSize),
-    [admissions, page, pageSize]
+    () => ({
+      items: admissions,
+      page: paginationMeta.page,
+      pageSize: paginationMeta.pageSize,
+      totalItems: paginationMeta.totalItems,
+      totalPages: paginationMeta.totalPages,
+    }),
+    [admissions, paginationMeta]
   );
 
   const canAccessAdmissions =
@@ -186,8 +199,26 @@ export default function AdmissionsPage() {
     return map;
   }, [authoritativeCounsellors]);
 
-  const handleExportCSV = () => {
-    const exportData = admissions.map((adm) => ({
+  const handleExportCSV = async () => {
+    let exportRows = admissions;
+    try {
+      const params = new URLSearchParams({ export: 'true' });
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (statusFilter !== 'All') params.set('status', statusFilter);
+      if (instituteFilter !== 'All') params.set('institute_id', instituteFilter);
+      if (counsellorFilter !== 'All') params.set('counsellor_id', counsellorFilter);
+      if (periodFilter !== 'all') params.set('period', periodFilter);
+      if (customDateRange?.startDate) params.set('from', customDateRange.startDate);
+      if (customDateRange?.endDate) params.set('to', customDateRange.endDate);
+      const res = await fetch(`/api/admissions?${params.toString()}`, { cache: 'no-store', credentials: 'same-origin' });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.admissions)) {
+        exportRows = data.admissions;
+      }
+    } catch {
+      // Fall back to currently loaded rows on transient error
+    }
+    const exportData = exportRows.map((adm) => ({
       'Admission Number': adm.admission_number,
       'Student Name': adm.student_name,
       'Counsellor Name': adm.counsellor_name || counsellorMap.get(adm.counsellor_id || '')?.full_name || 'Not Assigned',
@@ -265,27 +296,41 @@ export default function AdmissionsPage() {
       return;
     }
 
+    admissionsAbortRef.current?.abort();
+    const controller = new AbortController();
+    admissionsAbortRef.current = controller;
     const requestId = ++requestGenerationRef.current;
     const expectedSessionKey = sessionKeyRef.current;
     setIsFetching(true);
 
     try {
-      void paymentWorkflowClient.refresh().catch(() => null);
-      const fetchedList = await getAdmissions(user);
-      let list = fetchedList;
-      if (user.role === 'counsellor') {
-        const canonicalId = resolveCanonicalCounsellorId(user.id) || user.id;
-        list = list.filter((a) => a.counsellor_id === user.id || a.counsellor_id === canonicalId);
-      }
+      const fetched = await getAdmissionsPaginated(
+        user,
+        {
+          search: debouncedSearch,
+          status: statusFilter,
+          institute_id: instituteFilter,
+          counsellor_id: counsellorFilter,
+          period: periodFilter,
+          from: customDateRange?.startDate,
+          to: customDateRange?.endDate,
+        },
+        { page, pageSize },
+        controller.signal
+      );
 
-      if (!isMountedRef.current || requestId !== requestGenerationRef.current || sessionKeyRef.current !== expectedSessionKey) {
+      if (controller.signal.aborted || !isMountedRef.current || requestId !== requestGenerationRef.current || sessionKeyRef.current !== expectedSessionKey) {
         return;
       }
 
-      setAllAdmissions(list);
+      setAllAdmissions(fetched.admissions);
+      setPaginationMeta(fetched.pagination);
       setHasLoadedOnce(true);
       setLoadError(null);
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       if (!isMountedRef.current || requestId !== requestGenerationRef.current || sessionKeyRef.current !== expectedSessionKey) {
         return;
       }
@@ -296,11 +341,11 @@ export default function AdmissionsPage() {
         setAllAdmissions([]);
       }
     } finally {
-      if (isMountedRef.current && requestId === requestGenerationRef.current && sessionKeyRef.current === expectedSessionKey) {
+      if (!controller.signal.aborted && isMountedRef.current && requestId === requestGenerationRef.current && sessionKeyRef.current === expectedSessionKey) {
         setIsFetching(false);
       }
     }
-  }, [isAuthLoading, user]);
+  }, [isAuthLoading, user, debouncedSearch, statusFilter, instituteFilter, counsellorFilter, periodFilter, customDateRange, page, pageSize]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -942,22 +987,25 @@ export default function AdmissionsPage() {
             page={pagedAdmissions.page}
             pageSize={pagedAdmissions.pageSize}
             totalItems={pagedAdmissions.totalItems}
+            pageSizeOptions={[25, 50]}
             onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+            onPageSizeChange={(size) => setPageSize(Math.min(50, Math.max(25, size)))}
             itemLabel="admissions"
           />
         </CardContent>
       </Card>
 
-      <NewAdmissionModal
-        isOpen={isNewModalOpen && Boolean(urlConvertLead)}
-        onClose={() => {
-          setIsNewModalOpen(false);
-          setUrlConvertLead(null);
-        }}
-        initialLead={urlConvertLead}
-        onSuccess={refreshList}
-      />
+      {isNewModalOpen && Boolean(urlConvertLead) && (
+        <NewAdmissionModal
+          isOpen={true}
+          onClose={() => {
+            setIsNewModalOpen(false);
+            setUrlConvertLead(null);
+          }}
+          initialLead={urlConvertLead}
+          onSuccess={refreshList}
+        />
+      )}
     </div>
   );
 }

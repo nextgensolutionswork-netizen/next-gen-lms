@@ -12,10 +12,29 @@ import {
 } from '@/lib/services/admission-calculation-service';
 import { DashboardPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 
+const POSTGREST_PAGE_SIZE = 1000;
+
+async function fetchAllPaged(
+  buildQuery: (from: number, to: number) => any
+): Promise<{ data: any[]; error: any }> {
+  const allRows: any[] = [];
+  let from = 0;
+  while (true) {
+    const to = from + POSTGREST_PAGE_SIZE - 1;
+    const res = await buildQuery(from, to);
+    if (res?.error) return { data: [], error: res.error };
+    const batch = Array.isArray(res?.data) ? res.data : [];
+    allRows.push(...batch);
+    if (batch.length < POSTGREST_PAGE_SIZE) break;
+    from += POSTGREST_PAGE_SIZE;
+  }
+  return { data: allRows, error: null };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const scope = await resolveLeadScope(await authenticatePaymentRequest(request));
-    const leads = await getLeads(Object.fromEntries(request.nextUrl.searchParams), scope.actor);
+    let leads: any[] = [];
     let users = store.users.filter(u => u.tenant_id === scope.actor.tenant_id && (!scope.creatorIds || scope.creatorIds.includes(u.id)))
       .map(u => ({ id: u.id, full_name: u.full_name }));
     let teams: { id: string; name: string; memberIds: string[] }[] = [];
@@ -28,31 +47,70 @@ export async function GET(request: NextRequest) {
       : 'all';
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
-      let q = db.from('profiles').select('id,full_name').eq('tenant_id', scope.actor.tenant_id!);
-      if (scope.creatorIds) q = q.in('id', scope.creatorIds);
-      const [result, admResult, payResult, spResult] = await Promise.all([
+      const actorTenant = scope.actor.tenant_id!;
+      const hasEmptyScope = Array.isArray(scope.creatorIds) && scope.creatorIds.length === 0;
+      let q = db.from('profiles').select('id,full_name').eq('tenant_id', actorTenant);
+      if (scope.creatorIds) {
+        q = q.in('id', scope.creatorIds);
+      }
+      const leadsPromise = hasEmptyScope
+        ? Promise.resolve({ data: [] as any[], error: null })
+        : fetchAllPaged((from, to) => {
+            let lq = db
+              .from('leads')
+              .select('id,tenant_id,counsellor_id,created_by,stage,follow_up_date,institute_id,created_at,canonical_phone,email,interested_course_id')
+              .eq('tenant_id', actorTenant)
+              .order('id', { ascending: true })
+              .range(from, to);
+            if (scope.creatorIds && scope.creatorIds.length > 0) {
+              const quoted = scope.creatorIds.map((id) => `"${id}"`).join(',');
+              lq = lq.or(`counsellor_id.in.(${quoted}),created_by.in.(${quoted})`);
+            }
+            return lq;
+          });
+      const admPromise = fetchAllPaged((from, to) =>
+        db
+          .from('admissions')
+          .select('id,tenant_id,counsellor_id,status,admission_date,lead_id,email,course_id,phone,created_at')
+          .eq('tenant_id', actorTenant)
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
+      const payPromise = fetchAllPaged((from, to) =>
+        db
+          .from('payments')
+          .select('id,tenant_id,student_id,amount,status,verification_status,payment_date,created_at')
+          .eq('tenant_id', actorTenant)
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
+      const [result, leadsResult, admResult, payResult] = await Promise.all([
         q,
-        db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!),
-        db.from('payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
-        db.from('student_payments').select('*').eq('tenant_id', scope.actor.tenant_id!),
+        leadsPromise,
+        admPromise,
+        payPromise,
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
+      if (leadsResult.error) throw new Error('CRM leads lookup unavailable.');
       if (admResult.error) throw new Error('CRM admissions lookup unavailable.');
       users = result.data || [];
-      admissions = admResult.data || [];
-      payments = payResult.data || [];
-      studentPayments = spResult.data || [];
+      leads = (leadsResult.data || []) as any[];
+      admissions = (admResult.data || []) as any[];
+      payments = (payResult.data || []) as any[];
+      studentPayments = [];
       if (scope.actor.role !== 'counsellor') {
-        let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', scope.actor.tenant_id!);
+        let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', actorTenant);
         if (scope.creatorIds) tq = tq.eq('leader_id', scope.actor.id);
         const tr = await tq;
         if (tr.error) throw new Error('CRM teams unavailable.');
         if (tr.data?.length) {
-          const mr = await db.from('crm_team_members').select('team_id,member_id').eq('tenant_id', scope.actor.tenant_id!).in('team_id', tr.data.map(t => t.id));
+          const mr = await db.from('crm_team_members').select('team_id,member_id').eq('tenant_id', actorTenant).in('team_id', tr.data.map(t => t.id));
           if (mr.error) throw new Error('CRM teams unavailable.');
           teams = tr.data.map(t => ({ id: t.id, name: t.name, memberIds: [...new Set([t.leader_id, ...(mr.data || []).filter(m => m.team_id === t.id).map(m => m.member_id)])] }));
         }
       }
+    } else {
+      leads = await getLeads(Object.fromEntries(request.nextUrl.searchParams), scope.actor);
     }
     const unifiedPayments = unifyDualLedgerPayments(payments, studentPayments);
     const resolvedConfirmed = resolveConfirmedAdmissions(admissions, unifiedPayments);

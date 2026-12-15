@@ -281,7 +281,7 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
   describe('Safe Redirect & Deep Link Boundary Handling (getSafeRedirectUrl)', () => {
     it('returns default role route when redirectTo is missing, empty, or not a string', () => {
       expect(getSafeRedirectUrl('student', null)).toBe('/portal');
-      expect(getSafeRedirectUrl('accountant', undefined)).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', undefined)).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('super_admin', '')).toBe('/dashboard');
       expect(getSafeRedirectUrl('trainer', '   ')).toBe('/academics/courses');
     });
@@ -324,7 +324,7 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
       expect(getSafeRedirectUrl('admin', '/users')).toBe('/users');
 
       // Non-admins denied and fall back to their role workspace
-      expect(getSafeRedirectUrl('accountant', '/settings')).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', '/settings')).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('trainer', '/audit-logs')).toBe('/academics/courses');
       expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/crm/leads');
       expect(getSafeRedirectUrl('support', '/settings')).toBe('/support');
@@ -333,7 +333,7 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
     it('enforces super-admin only boundary for /todos probe console', () => {
       expect(getSafeRedirectUrl('super_admin', '/todos')).toBe('/todos');
       expect(getSafeRedirectUrl('admin', '/todos')).toBe('/dashboard');
-      expect(getSafeRedirectUrl('accountant', '/todos')).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', '/todos')).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('trainer', '/todos')).toBe('/academics/courses');
       expect(getSafeRedirectUrl('student', '/todos')).toBe('/portal');
     });
@@ -355,7 +355,7 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
     });
 
     it('prevents redirection to internal API endpoints', () => {
-      expect(getSafeRedirectUrl('accountant', '/api/settings')).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', '/api/settings')).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('trainer', '/api/courses')).toBe('/academics/courses');
     });
   });

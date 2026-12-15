@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import {
   createGatewayOrder,
   verifyRazorpayPaymentSignature,
@@ -16,8 +18,34 @@ import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 describe('10. Razorpay / Cashfree Gateway & Webhook Reconciliation Tests', () => {
   const secretKey = 'test_secret_key_123456';
   const webhookSecret = 'test_webhook_secret_654321';
+  let initialSnapshot: {
+    admissions: any[];
+    students: any[];
+    feeAccounts: any[];
+    payments: any[];
+    studentPayments: any[];
+    receipts: any[];
+  };
+
+  beforeAll(() => {
+    initialSnapshot = {
+      admissions: structuredClone(store.admissions),
+      students: structuredClone(store.students),
+      feeAccounts: structuredClone(store.feeAccounts),
+      payments: structuredClone(store.payments),
+      studentPayments: structuredClone(store.studentPayments),
+      receipts: structuredClone(store.receipts),
+    };
+  });
 
   beforeEach(() => {
+    store.admissions = structuredClone(initialSnapshot.admissions);
+    store.students = structuredClone(initialSnapshot.students);
+    store.feeAccounts = structuredClone(initialSnapshot.feeAccounts);
+    store.payments = structuredClone(initialSnapshot.payments);
+    store.studentPayments = structuredClone(initialSnapshot.studentPayments);
+    store.receipts = structuredClone(initialSnapshot.receipts);
+
     // Ensure test student fee account has predictable balance
     const feeAccount = store.feeAccounts[0];
     if (feeAccount) {
@@ -25,6 +53,14 @@ describe('10. Razorpay / Cashfree Gateway & Webhook Reconciliation Tests', () =>
       feeAccount.paid_amount = 40000;
       feeAccount.outstanding_amount = 35000;
       feeAccount.status = 'Partially Paid';
+    }
+    // Cancel any pending 200ms debounced save from a prior test and clear the worker's snapshot file
+    // so route-level store.hydrateFromDisk() cannot overwrite this test's clean fixture state.
+    store.persistSync();
+    const storageDir = process.env.LMS_TEST_STORAGE_DIR;
+    if (storageDir) {
+      const storeFile = path.join(storageDir, 'institute_store.json');
+      if (fs.existsSync(storeFile)) fs.unlinkSync(storeFile);
     }
   });
 

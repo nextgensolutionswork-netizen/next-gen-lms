@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Server,
@@ -70,10 +71,14 @@ import {
 } from '@/lib/utils/sap-server-catalog';
 import { SapServerAllocation, SapServerSystem, Student } from '@/types';
 import { formatDate } from '@/lib/utils/formatters';
-import {
-  ExternalSapServerModal,
-  ExternalSapServerTable,
-} from '@/components/academics/external-sap-server-section';
+const ExternalSapServerModal = dynamic(
+  () => import('@/components/academics/external-sap-server-section').then((m) => m.ExternalSapServerModal),
+  { ssr: false }
+);
+const ExternalSapServerTable = dynamic(
+  () => import('@/components/academics/external-sap-server-section').then((m) => m.ExternalSapServerTable),
+  { ssr: false }
+);
 import type { ExternalSapServerRecord } from '@/lib/services/external-sap-server-service';
 
 export function SapServersWorkspace({
@@ -2187,21 +2192,23 @@ export function SapServersWorkspace({
         );
       })()}
 
-      <ExternalSapServerModal
-        isOpen={isExternalModalOpen}
-        onClose={() => setIsExternalModalOpen(false)}
-        systems={systems}
-        existingRecords={externalRecords}
-        userRole={role}
-        onCreated={(rec) => {
-          setExternalRecords((prev) => [rec, ...prev]);
-          setShowExternalTab(true);
-          setStatusMessage({
-            type: 'success',
-            text: `External SAP server access created for ${rec.student_name} and sent to Accounts & Finance for verification.`,
-          });
-        }}
-      />
+      {isExternalModalOpen && (
+        <ExternalSapServerModal
+          isOpen={true}
+          onClose={() => setIsExternalModalOpen(false)}
+          systems={systems}
+          existingRecords={externalRecords}
+          userRole={role}
+          onCreated={(rec) => {
+            setExternalRecords((prev) => [rec, ...prev]);
+            setShowExternalTab(true);
+            setStatusMessage({
+              type: 'success',
+              text: `External SAP server access created for ${rec.student_name} and sent to Accounts & Finance for verification.`,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

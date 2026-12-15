@@ -4,6 +4,7 @@ import { useDataSync } from '@/lib/hooks/use-data-sync';
 
 import { getRoleLabel } from '@/lib/utils/role-labels';
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -26,21 +27,28 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
-import { Pagination, paginateItems } from '@/components/ui/pagination';
+import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { PhoneInput } from '@/components/ui/phone-input';
-import { BulkImportModal } from '@/components/bulk-import-modal';
-import { NewAdmissionModal } from '@/components/admissions/new-admission-modal';
+const BulkImportModal = dynamic(
+  () => import('@/components/bulk-import-modal').then((m) => m.BulkImportModal),
+  { ssr: false }
+);
+const NewAdmissionModal = dynamic(
+  () => import('@/components/admissions/new-admission-modal').then((m) => m.NewAdmissionModal),
+  { ssr: false }
+);
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage, LeadCurrentStatus, LeadTrainingPreference, LeadSource, Course, Admission } from '@/types';
 import { getCourses, createBatch } from '@/lib/services/academics-service';
 import { formatCourseOptionLabel, formatBatchOptionLabel } from '@/lib/utils/course-batch-display';
 import {
-  getLeads,
+  getLeadsPaginated,
+  LeadPaginationMeta,
   createLead,
   updateLeadStage,
   updateLeadDetails,
@@ -106,7 +114,15 @@ export default function LeadsPage() {
   const router = useRouter();
   const { user, role, hasPermission, isLoading: isAuthLoading } = useAuth();
   const toast = useToast();
-  const [leadSnapshot, setLeadSnapshot] = React.useState<{ owner?: string; rows: Lead[] }>({ rows: [] });
+  const [leadSnapshot, setLeadSnapshot] = React.useState<{
+    owner?: string;
+    rows: Lead[];
+    pagination: LeadPaginationMeta;
+  }>({
+    rows: [],
+    pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+  });
+  const leadsAbortRef = React.useRef<AbortController | null>(null);
   const leads = React.useMemo(
     () => (leadSnapshot.owner === user?.id ? leadSnapshot.rows : []),
     [leadSnapshot, user?.id]
@@ -155,7 +171,16 @@ export default function LeadsPage() {
     dateTo,
     resetPage,
   ]);
-  const pagedLeads = React.useMemo(() => paginateItems(leads, page, pageSize), [leads, page, pageSize]);
+  const pagedLeads = React.useMemo(() => {
+    const p = leadSnapshot.owner === user?.id ? leadSnapshot.pagination : undefined;
+    return {
+      items: leads,
+      page: p?.page ?? page,
+      pageSize: p?.pageSize ?? pageSize,
+      totalItems: p?.totalItems ?? leads.length,
+      totalPages: p?.totalPages ?? 1,
+    };
+  }, [leads, leadSnapshot, user?.id, page, pageSize]);
   const [activeInstitutes, setActiveInstitutes] = React.useState<InstituteBrand[]>(() => getInstitutes({ activeOnly: true }));
   const [instituteId, setInstituteId] = React.useState<string>('');
   const [instituteError, setInstituteError] = React.useState<string>('');
@@ -299,8 +324,34 @@ export default function LeadsPage() {
     role === 'admin' ||
     hasPermission('crm:read');
 
-  const handleExportCSV = () => {
-    const exportData = leads.map((l) => ({
+  const handleExportCSV = async () => {
+    let exportRows = leads;
+    try {
+      const params = new URLSearchParams(
+        Object.entries({
+          export: 'true',
+          stage: selectedStage,
+          search: debouncedSearch.trim(),
+          created_by: creatorFilter,
+          counsellor_id: salespersonFilter,
+          course_id: courseFilter,
+          from: dateFrom,
+          to: dateTo,
+          team_id: teamFilter,
+          training_preference: selectedTrainingMode === 'All' ? '' : selectedTrainingMode,
+          lead_source: selectedSource === 'All' ? '' : selectedSource,
+          institute_id: selectedInstituteFilter === 'All' ? '' : selectedInstituteFilter,
+        }).filter(([, v]) => Boolean(v)) as [string, string][]
+      );
+      const res = await fetch('/api/crm/leads?' + params.toString(), { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.leads)) {
+        exportRows = data.leads;
+      }
+    } catch {
+      // Fall back to currently loaded leads if export request fails transiently
+    }
+    const exportData = exportRows.map((l) => ({
       'Lead Code': l.lead_code,
       'Full Name': l.full_name,
       'Institute': formatInstituteLabel(l.institute_name),
@@ -580,35 +631,47 @@ export default function LeadsPage() {
     if (isAuthLoading || !user?.id) {
       return;
     }
+    leadsAbortRef.current?.abort();
+    const controller = new AbortController();
+    leadsAbortRef.current = controller;
     setIsLoading(true);
     try {
-      const fetched = await getLeads({
-        stage: selectedStage as LeadStage,
-        search: debouncedSearch.trim() || undefined,
-        created_by: creatorFilter,
-        counsellor_id: salespersonFilter,
-        course_id: courseFilter,
-        from: dateFrom,
-        to: dateTo,
-        team_id: teamFilter,
-      });
+      const fetched = await getLeadsPaginated(
+        {
+          stage: selectedStage as LeadStage,
+          search: debouncedSearch.trim() || undefined,
+          created_by: creatorFilter,
+          counsellor_id: salespersonFilter,
+          course_id: courseFilter,
+          from: dateFrom,
+          to: dateTo,
+          team_id: teamFilter,
+          training_preference: selectedTrainingMode === 'All' ? undefined : selectedTrainingMode,
+          lead_source: selectedSource === 'All' ? undefined : selectedSource,
+          institute_id: selectedInstituteFilter === 'All' ? undefined : selectedInstituteFilter,
+        },
+        undefined,
+        { page, pageSize },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
       setLeadSnapshot({
         owner: user?.id,
-        rows: fetched.filter(
-          (l) =>
-            (selectedTrainingMode === 'All' || l.training_preference === selectedTrainingMode) &&
-            (selectedSource === 'All' || l.lead_source === selectedSource) &&
-            (selectedInstituteFilter === 'All' ||
-              (selectedInstituteFilter === 'unassigned'
-                ? !l.institute_id && !l.institute_name
-                : l.institute_id === selectedInstituteFilter || l.institute_name === selectedInstituteFilter))
-        ),
+        rows: fetched.leads,
+        pagination: fetched.pagination,
       });
-    } catch {
-      setLeadSnapshot({ owner: user?.id, rows: [] });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      setLeadSnapshot({
+        owner: user?.id,
+        rows: [],
+        pagination: { page: 1, pageSize, totalItems: 0, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+      });
     } finally {
-      setIsLoading(false);
-      setInitialLoaded(true);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+        setInitialLoaded(true);
+      }
     }
   }, [
     isAuthLoading,
@@ -624,6 +687,8 @@ export default function LeadsPage() {
     dateFrom,
     dateTo,
     teamFilter,
+    page,
+    pageSize,
   ]);
 
   React.useEffect(() => {
@@ -995,7 +1060,7 @@ export default function LeadsPage() {
 
       // Optimistically update the local row
       setLeadSnapshot((prev) => ({
-        owner: prev.owner,
+        ...prev,
         rows: prev.rows.map((r) => (r.id === updatedLead.id ? updatedLead : r)),
       }));
 
@@ -1950,8 +2015,9 @@ export default function LeadsPage() {
             page={pagedLeads.page}
             pageSize={pagedLeads.pageSize}
             totalItems={pagedLeads.totalItems}
+            pageSizeOptions={[25, 50]}
             onPageChange={setPage}
-            onPageSizeChange={setPageSize}
+            onPageSizeChange={(size) => setPageSize(Math.min(50, Math.max(25, size)))}
             itemLabel="leads"
           />
         </CardContent>
@@ -3115,21 +3181,25 @@ export default function LeadsPage() {
         </Modal>
       )}
 
-      <BulkImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        defaultEntity="leads"
-        onSuccess={refreshLeads}
-      />
+      {isImportModalOpen && (
+        <BulkImportModal
+          isOpen={true}
+          onClose={() => setIsImportModalOpen(false)}
+          defaultEntity="leads"
+          onSuccess={refreshLeads}
+        />
+      )}
 
-      <NewAdmissionModal
-        isOpen={!!convertTargetLead}
-        onClose={() => setConvertTargetLead(null)}
-        initialLead={convertTargetLead}
-        onSuccess={async () => {
-          await Promise.all([refreshLeads(), refreshAdmissions()]);
-        }}
-      />
+      {Boolean(convertTargetLead) && (
+        <NewAdmissionModal
+          isOpen={true}
+          onClose={() => setConvertTargetLead(null)}
+          initialLead={convertTargetLead}
+          onSuccess={async () => {
+            await Promise.all([refreshLeads(), refreshAdmissions()]);
+          }}
+        />
+      )}
     </div>
   );
 }

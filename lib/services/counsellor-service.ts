@@ -1,6 +1,7 @@
 import { UserProfile, UserRole } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { isUserActive, hasPermission } from '@/lib/auth/rbac';
+import { getOrFetchScopedReferenceData } from '@/lib/services/reference-cache';
 
 export const CANONICAL_COUNSELLOR_ID_MAP: Record<string, string> = {
   'usr-counsellor': '44444444-4444-4444-4444-444444444444',
@@ -222,22 +223,37 @@ export function isStaleDemoCounsellor(c: { id?: string; email?: string; full_nam
 /**
  * Loads authoritative admissions counsellors from the server API or store fallback.
  */
-export async function fetchAuthoritativeCounsellors(tenant = 'default'): Promise<EligibleCounsellorOption[]> {
+export async function fetchAuthoritativeCounsellors(
+  tenant = 'default',
+  scope?: { userId?: string | null; role?: string | null }
+): Promise<EligibleCounsellorOption[]> {
   if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch(`/api/counsellors?tenant=${encodeURIComponent(tenant)}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.counsellors)) {
-          return data.counsellors.filter((c: any) => !isStaleDemoCounsellor(c));
+    const fetcher = async (): Promise<EligibleCounsellorOption[]> => {
+      try {
+        const res = await fetch(`/api/counsellors?tenant=${encodeURIComponent(tenant)}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && Array.isArray(data.counsellors)) {
+            return data.counsellors.filter((c: any) => !isStaleDemoCounsellor(c));
+          }
         }
+      } catch (err) {
+        console.warn('[counsellor-service] fetchAuthoritativeCounsellors failed:', err);
       }
-    } catch (err) {
-      console.warn('[counsellor-service] fetchAuthoritativeCounsellors failed:', err);
-    }
-    return [];
+      return [];
+    };
+
+    return getOrFetchScopedReferenceData(
+      {
+        dataset: 'counsellors',
+        tenantId: tenant,
+        userId: scope?.userId,
+        role: scope?.role,
+      },
+      fetcher
+    );
   }
 
   // Server-side / test fallback: load from store only in non-browser test context

@@ -404,7 +404,7 @@ describe('Platform, Operations, Support & Admin Test Suite (Modules 22-35)', () 
       expect(getSafeRedirectUrl('super_admin', '/settings')).toBe('/settings');
       expect(getSafeRedirectUrl('admin', '/settings')).toBe('/settings');
       expect(getSafeRedirectUrl('trainer', '/settings')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('accountant', '/audit-logs')).toBe('/accounts/fees');
+      expect(getSafeRedirectUrl('accountant', '/audit-logs')).toBe('/accounts/approvals');
       expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/crm/leads');
     });
 

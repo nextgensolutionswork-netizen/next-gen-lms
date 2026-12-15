@@ -102,6 +102,102 @@ export function getNextAdmissionSequence(year = new Date().getFullYear()): numbe
   return nextSeq;
 }
 
+export interface AdmissionListFilters {
+  search?: string;
+  status?: string;
+  institute_id?: string;
+  counsellor_id?: string;
+  course_id?: string;
+  training_mode?: string;
+  training_category?: string;
+  period?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface AdmissionPaginationMeta {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface PaginatedAdmissionsResult {
+  admissions: Admission[];
+  pagination: AdmissionPaginationMeta;
+}
+
+export async function getAdmissionsPaginated(
+  actor?: UserProfile,
+  filters?: AdmissionListFilters,
+  pagination?: { page?: number; pageSize?: number },
+  signal?: AbortSignal
+): Promise<PaginatedAdmissionsResult> {
+  const rawPage = Number(pagination?.page);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const rawSize = Number(pagination?.pageSize);
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(50, Math.floor(rawSize)) : 25;
+
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    if (filters?.search?.trim()) params.set('search', filters.search.trim());
+    if (filters?.status && filters.status !== 'All') params.set('status', filters.status);
+    if (filters?.institute_id && filters.institute_id !== 'All') params.set('institute_id', filters.institute_id);
+    if (filters?.counsellor_id && filters.counsellor_id !== 'All') params.set('counsellor_id', filters.counsellor_id);
+    if (filters?.course_id && filters.course_id !== 'All') params.set('course_id', filters.course_id);
+    if (filters?.training_mode && filters.training_mode !== 'All') params.set('training_mode', filters.training_mode);
+    if (filters?.training_category && filters.training_category !== 'All') params.set('training_category', filters.training_category);
+    if (filters?.period && filters.period !== 'all') params.set('period', filters.period);
+    if (filters?.from) params.set('from', filters.from);
+    if (filters?.to) params.set('to', filters.to);
+
+    const res = await fetch(`/api/admissions?${params.toString()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !Array.isArray(json.admissions)) {
+      throw new Error(json.error || `Failed to load admissions (${res.status})`);
+    }
+    store.admissions = json.admissions;
+    return {
+      admissions: json.admissions,
+      pagination: json.pagination || {
+        page,
+        pageSize,
+        totalItems: json.admissions.length,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    };
+  }
+
+  const all = await getAdmissions(actor);
+  const totalItems = all.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const clampedPage = Math.min(page, totalPages);
+  const start = (clampedPage - 1) * pageSize;
+  return {
+    admissions: all.slice(start, start + pageSize),
+    pagination: {
+      page: clampedPage,
+      pageSize,
+      totalItems,
+      totalPages,
+      hasNextPage: clampedPage < totalPages,
+      hasPreviousPage: clampedPage > 1,
+    },
+  };
+}
+
 export async function getAdmissions(actor?: UserProfile): Promise<Admission[]> {
   if (typeof window !== 'undefined') {
     const { paymentWorkflowClient } = await import('./payment-workflow-client');

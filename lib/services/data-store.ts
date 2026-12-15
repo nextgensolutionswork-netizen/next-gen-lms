@@ -1974,6 +1974,7 @@ class InstituteDataStore {
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
       notes: 'Initial admission installment',
+      status: 'Success',
       created_at: '2026-01-25T10:15:00Z',
     },
     {
@@ -1993,6 +1994,7 @@ class InstituteDataStore {
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
       notes: 'Second installment clear',
+      status: 'Success',
       created_at: '2026-02-24T11:45:00Z',
     },
     {
@@ -2012,6 +2014,7 @@ class InstituteDataStore {
       collected_by: 'usr-accounts',
       collected_by_name: 'Suresh Kumar',
       notes: 'First installment payment',
+      status: 'Success',
       created_at: '2026-02-02T11:20:00Z',
     },
   ];
