@@ -180,8 +180,7 @@ export async function GET(req: NextRequest) {
 
         let ticketQuery = db
           .from('student_doubts')
-          .select('*')
-          .eq('tenant_id', actorTenant);
+          .select('*');
         if (assignedIds) {
           ticketQuery = ticketQuery.in('student_id', assignedIds);
         }
@@ -387,7 +386,7 @@ export async function GET(req: NextRequest) {
       (t) => t.status === 'Resolved' || t.status === 'Closed'
     ).length;
     const openTicketsCount = filteredTickets.filter(
-      (t) => t.status === 'Open' || t.status === 'Assigned'
+      (t) => t.status === 'Open' || t.status === 'Assigned' || t.status === 'Reopened'
     ).length;
     const inProgressTicketsCount = filteredTickets.filter(
       (t) => t.status === 'In Progress'
