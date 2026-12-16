@@ -83,7 +83,7 @@ export function Sidebar({
   const canAccessFinancialManagement = isAccountant;
   const isTrainer = isSuperAdmin || isAdmin || currentRole === 'trainer';
   const isPlacement = hasPermission('placements:read') || hasPermission('placement:read');
-  const isSupport = hasPermission('doubts:read') && currentRole !== 'student';
+  const isSupport = isSuperAdmin || isAdmin || currentRole === 'support' || currentRole === 'trainer';
   const isOnboarding = hasPermission('onboarding:read');
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
@@ -316,14 +316,6 @@ export function Sidebar({
                   <Ticket className="h-4 w-4 text-cyan-400 shrink-0" />
                   <div className="flex-1 flex items-center justify-between min-w-0">
                     <span className="truncate">Ticketing</span>
-                    {unreadTicketCount > 0 && (
-                      <span
-                        data-testid="sidebar-ticketing-unread"
-                        className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold bg-rose-500 text-white"
-                      >
-                        {unreadTicketCount}
-                      </span>
-                    )}
                   </div>
                 </Link>
               </>
@@ -433,7 +425,7 @@ export function Sidebar({
         )}
 
         {/* SAP Lab Servers & Allocations shortcuts for Support and Onboarding Team */}
-        {!isTrainer && (isSupport || isOnboarding) && (
+        {!isTrainer && (currentRole === 'support' || isOnboarding) && (
           <>
             <Link
               href="/academics/sap-servers"

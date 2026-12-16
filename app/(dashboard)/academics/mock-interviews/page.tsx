@@ -40,7 +40,6 @@ import type {
   MockInterviewRubricScores,
   MockInterviewSlot,
   MockInterviewStatus,
-  MockInterviewSlot,
   ModuleMockInterview,
   Student,
 } from '@/types';
@@ -117,19 +116,11 @@ export default function ModuleMockInterviewsPage() {
           .then((r) => r.json())
           .catch(() => null),
       ]);
-      const [intRes, slotsRes] = await Promise.all([
-        fetch('/api/academics/mock-interviews', { cache: 'no-store' })
-          .then((r) => r.json())
-          .catch(() => null),
-        fetch('/api/academics/mock-interview-slots', { cache: 'no-store' })
-          .then((r) => r.json())
-          .catch(() => null),
-      ]);
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
       if (slotsRes?.success && Array.isArray(slotsRes.slots)) {
-        setBookedSlots(slotsRes.slots.filter((s: MockInterviewSlot) => s.status === 'Booked'));
+        setSlots(slotsRes.slots);
       }
       if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
         setServerAssignedCourseIds(intRes.assignedCourseIds);
@@ -177,7 +168,7 @@ export default function ModuleMockInterviewsPage() {
           setInterviews(intRes.interviews);
         }
         if (slotsRes?.success && Array.isArray(slotsRes.slots)) {
-          setBookedSlots(slotsRes.slots.filter((s: MockInterviewSlot) => s.status === 'Booked'));
+          setSlots(slotsRes.slots);
         }
         if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
           setServerAssignedCourseIds(intRes.assignedCourseIds);
@@ -349,32 +340,25 @@ export default function ModuleMockInterviewsPage() {
       .filter((m) => matchesCourseId(m.course_id, matchedStudent.course_id))
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
 
-    // Item 14: Pre-fill COURSE MODULE * from the student's booked slot topic
-    const studentBookedSlot = bookedSlots
-      .filter((s) => s.booked_student_id === student.id && s.status === 'Booked')
-      .sort((a, b) => (b.slot_date || '').localeCompare(a.slot_date || ''))[0];
-
     let bookedMod: CourseModule | undefined;
-    if (studentBookedSlot) {
-      if (studentBookedSlot.module_id) {
-        bookedMod =
-          studentModules.find((m) => m.id === studentBookedSlot.module_id) ||
-          allModules.find((m) => m.id === studentBookedSlot.module_id);
-      }
-      if (!bookedMod && studentBookedSlot.mock_topic) {
-        const topicLower = studentBookedSlot.mock_topic.trim().toLowerCase();
-        bookedMod =
-          studentModules.find(
-            (m) =>
-              m.title.trim().toLowerCase() === topicLower ||
-              formatModuleTitle(m.title).toLowerCase() === topicLower
-          ) ||
-          allModules.find(
-            (m) =>
-              m.title.trim().toLowerCase() === topicLower ||
-              formatModuleTitle(m.title).toLowerCase() === topicLower
-          );
-      }
+    if (slot.module_id) {
+      bookedMod =
+        studentModules.find((m) => m.id === slot.module_id) ||
+        allModules.find((m) => m.id === slot.module_id);
+    }
+    if (!bookedMod && slot.mock_topic) {
+      const topicLower = slot.mock_topic.trim().toLowerCase();
+      bookedMod =
+        studentModules.find(
+          (m) =>
+            m.title.trim().toLowerCase() === topicLower ||
+            formatModuleTitle(m.title).toLowerCase() === topicLower
+        ) ||
+        allModules.find(
+          (m) =>
+            m.title.trim().toLowerCase() === topicLower ||
+            formatModuleTitle(m.title).toLowerCase() === topicLower
+        );
     }
 
     const selectedMod = effectiveModuleId
@@ -383,8 +367,8 @@ export default function ModuleMockInterviewsPage() {
       : undefined;
 
     const mod =
-      (slot.module_id ? allModules.find((m) => m.id === slot.module_id) : null) ||
-      (selectedModuleId ? studentModules.find((m) => m.id === selectedModuleId) : null) ||
+      bookedMod ||
+      selectedMod ||
       studentModules[0] ||
       filteredModules[0];
 
@@ -392,10 +376,10 @@ export default function ModuleMockInterviewsPage() {
       student: matchedStudent,
       moduleId: mod?.id || slot.module_id || '',
       moduleTitle: mod?.title || slot.mock_topic || 'Mock Interview',
+      mode: 'evaluate',
     });
     setEvalStatus('Cleared');
     setEvalScore('');
-    setEvalTopics(slot.mock_topic || mod?.title || '');
     setEvalRubric({ ...DEFAULT_RUBRIC_SCORES });
     setEvalDate(slot.slot_date || new Date().toISOString().slice(0, 10));
     setEvalRemarks('');
