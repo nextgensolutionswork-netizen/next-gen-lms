@@ -18,6 +18,7 @@ const StudentFeeStatement = dynamic(
   { ssr: false }
 );
 import { useParams } from 'next/navigation';
+import { DetailPageSkeleton, AppErrorState } from '@/components/ui/app-design-system';
 import {
   User,
   GraduationCap,
@@ -298,9 +299,9 @@ export default function StudentDetailsPage() {
     });
   }, [data]);
 
-  if (!authLoading && !user) return <p role="alert">Please sign in to view this student profile.</p>;
-  if (loadStatus === 'loading') return <p role="status" className="p-8 text-center">Loading student profile…</p>;
-  if (loadStatus === 'error') return <div className="p-8 text-center space-y-3"><p role="alert">{loadError}</p><Button onClick={() => void reloadData()}>Retry loading profile</Button></div>;
+  if (!authLoading && !user) return <AppErrorState title="Authentication Required" message="Please sign in to view this student profile." />;
+  if (loadStatus === 'loading') return <DetailPageSkeleton />;
+  if (loadStatus === 'error') return <AppErrorState title="Unable to load student profile" message={loadError || 'Unable to load student record.'} onRetry={() => void reloadData()} />;
   if (loadStatus === 'missing' || !data?.student) {
     return (
       <div className="p-8 text-center">

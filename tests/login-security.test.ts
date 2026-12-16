@@ -170,7 +170,7 @@ describe('Login Security & Credential Protection Tests', () => {
 
       const res = await loginPostHandler(req);
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('http://localhost:3000/accounts/approvals');
+      expect(res.headers.get('location')).toBe('http://localhost:3000/dashboard');
     });
 
     it('redirects invalid credentials back to /login?error=invalid_credentials without secret leakage', async () => {

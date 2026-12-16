@@ -125,3 +125,10 @@ body {
   min-width: 0;
   max-width: 100%;
 }
+@media (max-width: 639px) {
+  .dashboard-content .w-80,
+  .dashboard-content .w-72,
+  .dashboard-content .w-64 {
+    max-width: 100%;
+  }
+}

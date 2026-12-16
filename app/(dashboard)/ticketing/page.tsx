@@ -3,7 +3,6 @@
 import * as React from 'react';
 import {
   Ticket,
-  Search,
   RefreshCw,
   MessageSquare,
   Send,
@@ -21,8 +20,20 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import {
+  AppPageContainer,
+  AppPageHeader,
+  AppStatCard,
+  AppFilterBar,
+  AppSearchInput,
+  AppSelect,
+  AppStatusBadge,
+  AppEmptyState,
+  AppLoadingState,
+  APP_UI_TOKENS,
+  type StatAccent,
+} from '@/components/ui/app-design-system';
 import { FileUpload } from '@/components/ui/file-upload';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -317,12 +328,20 @@ export default function ConsultantTicketingPage() {
     setStatusFilter('All');
   };
 
-  const summaryCards = [
+  const summaryCards: Array<{
+    label: string;
+    value: number;
+    icon: typeof Ticket;
+    accent: StatAccent;
+    active: boolean;
+    onClick: () => void;
+  }> = [
     {
       label: 'Total Tickets',
       value: summary.total,
       icon: Ticket,
-      tone: 'text-[#0A6ED1] bg-blue-50 border-blue-200',
+      accent: 'sap',
+      active: statusFilter === 'All' && priorityFilter === 'All',
       onClick: () => {
         setStatusFilter('All');
         setPriorityFilter('All');
@@ -332,21 +351,24 @@ export default function ConsultantTicketingPage() {
       label: 'Open Tickets',
       value: summary.open,
       icon: AlertTriangle,
-      tone: 'text-rose-700 bg-rose-50 border-rose-200',
+      accent: 'rose',
+      active: statusFilter === 'Open',
       onClick: () => setStatusFilter('Open'),
     },
     {
       label: 'In Progress',
       value: summary.in_progress,
       icon: Clock,
-      tone: 'text-sky-700 bg-sky-50 border-sky-200',
+      accent: 'blue',
+      active: statusFilter === 'In Progress',
       onClick: () => setStatusFilter('In Progress'),
     },
     {
       label: 'Resolved',
       value: summary.resolved,
       icon: CheckCircle2,
-      tone: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+      accent: 'emerald',
+      active: statusFilter === 'Resolved',
       onClick: () => setStatusFilter('Resolved'),
     },
   ];
@@ -360,160 +382,143 @@ export default function ConsultantTicketingPage() {
     statusFilter !== 'All';
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-            <Ticket className="h-6 w-6 text-[#0A6ED1]" />
-            <span>Consultant Ticketing Desk</span>
-            {summary.unread > 0 && (
-              <Badge variant="danger" className="text-xs">
-                {summary.unread} Unread
-              </Badge>
-            )}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage and resolve support tickets raised by your assigned students.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => fetchTickets(true)}
-          disabled={refreshing}
-          className="gap-1.5 self-start sm:self-auto"
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+    <AppPageContainer>
+      <AppPageHeader
+        title="Consultant Ticketing Desk"
+        description="Manage and resolve support tickets raised by your assigned students."
+        icon={Ticket}
+        badge={
+          summary.unread > 0 ? (
+            <Badge variant="danger" className="text-xs">
+              {summary.unread} Unread
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fetchTickets(true)}
+            disabled={refreshing}
+            className="gap-1.5"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        }
+      />
 
       {/* 4 Dynamic Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.label}
-              type="button"
-              onClick={card.onClick}
-              className={`text-left p-3.5 rounded-xl border transition-all hover:shadow-sm ${card.tone}`}
-            >
-              <div className="flex items-center justify-between gap-1 mb-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider opacity-85 truncate">
-                  {card.label}
-                </span>
-                <Icon className="h-4 w-4 shrink-0 opacity-80" />
-              </div>
-              <div className="text-2xl font-bold tabular-nums">{card.value}</div>
-            </button>
-          );
-        })}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {summaryCards.map((card) => (
+          <AppStatCard
+            key={card.label}
+            label={card.label}
+            value={card.value}
+            icon={card.icon}
+            accent={card.accent}
+            active={card.active}
+            onClick={card.onClick}
+          />
+        ))}
       </div>
 
       {/* Search & Filters */}
-      <Card>
-        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm font-semibold flex items-center gap-2 text-slate-800">
-            <Filter className="h-4 w-4 text-[#0A6ED1]" />
+      <AppFilterBar className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+            <Filter className="h-3.5 w-3.5 text-[#0A6ED1]" />
             <span>Search &amp; Filters</span>
-          </CardTitle>
+          </div>
           {hasActiveFilters && (
             <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="text-xs gap-1 h-7">
               <X className="h-3.5 w-3.5" />
               Clear Filters
             </Button>
           )}
-        </CardHeader>
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Student Name, Student ID, Ticket #..."
-                className="pl-8 text-xs"
-              />
-            </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <AppSearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Student Name, Student ID, Ticket #..."
+          />
 
-            <select
-              value={courseFilter}
-              onChange={(e) => setCourseFilter(e.target.value)}
-              aria-label="Filter by Course"
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-            >
-              <option value="All">All Courses</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+          <AppSelect
+            value={courseFilter}
+            onChange={(e) => setCourseFilter(e.target.value)}
+            aria-label="Filter by Course"
+            className="sm:w-full"
+          >
+            <option value="All">All Courses</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </AppSelect>
 
-            <select
-              value={moduleFilter}
-              onChange={(e) => setModuleFilter(e.target.value)}
-              aria-label="Filter by Module"
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-            >
-              <option value="All">All Modules</option>
-              {modules.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+          <AppSelect
+            value={moduleFilter}
+            onChange={(e) => setModuleFilter(e.target.value)}
+            aria-label="Filter by Module"
+            className="sm:w-full"
+          >
+            <option value="All">All Modules</option>
+            {modules.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </AppSelect>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              aria-label="Filter by Category"
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-            >
-              <option value="All">All Categories</option>
-              {CATEGORY_OPTIONS.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+          <AppSelect
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by Category"
+            className="sm:w-full"
+          >
+            <option value="All">All Categories</option>
+            {CATEGORY_OPTIONS.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </AppSelect>
 
-            <select
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              aria-label="Filter by Priority"
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-            >
-              <option value="All">All Priorities</option>
-              {PRIORITY_OPTIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
+          <AppSelect
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            aria-label="Filter by Priority"
+            className="sm:w-full"
+          >
+            <option value="All">All Priorities</option>
+            {PRIORITY_OPTIONS.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </AppSelect>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter by Status"
-              className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-            >
-              <option value="All">All Statuses</option>
-              {STATUS_OPTIONS.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </div>
-        </CardContent>
-      </Card>
+          <AppSelect
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by Status"
+            className="sm:w-full"
+          >
+            <option value="All">All Statuses</option>
+            {STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </AppSelect>
+        </div>
+      </AppFilterBar>
 
       {/* Ticket Register Table */}
-      <Card>
+      <Card className="overflow-hidden shadow-xs">
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
           <CardTitle className="text-base font-semibold text-slate-900">
             Ticket Register ({tickets.length})
@@ -521,18 +526,29 @@ export default function ConsultantTicketingPage() {
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <div className="py-12 text-center text-sm text-slate-500 animate-pulse">
-              Loading tickets...
-            </div>
+            <AppLoadingState rows={5} columns={6} label="Loading tickets..." />
           ) : tickets.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              No tickets match your current criteria.
-            </div>
+            <AppEmptyState
+              icon={Ticket}
+              title="No tickets match your current criteria"
+              description={
+                hasActiveFilters
+                  ? 'Try adjusting or clearing your search filters.'
+                  : 'Tickets raised by your assigned students will appear here.'
+              }
+              action={
+                hasActiveFilters ? (
+                  <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    Clear Filters
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                  <tr className={APP_UI_TOKENS.tableHeaderRow}>
                     <th className="py-3 px-3 whitespace-nowrap">Student Name</th>
                     <th className="py-3 px-3 whitespace-nowrap">Course</th>
                     <th className="py-3 px-3 whitespace-nowrap">Module / Topic</th>
@@ -545,7 +561,7 @@ export default function ConsultantTicketingPage() {
                   {tickets.map((ticket) => (
                     <tr
                       key={ticket.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
+                      className={`${APP_UI_TOKENS.tableRow} ${
                         ticket.unread_for_consultant ? 'bg-blue-50/30' : ''
                       }`}
                     >
@@ -570,9 +586,7 @@ export default function ConsultantTicketingPage() {
                         {ticket.title}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <Badge variant={getStatusVariant(ticket.status)} className="text-[10px]">
-                          {ticket.status}
-                        </Badge>
+                        <AppStatusBadge status={ticket.status} />
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -709,6 +723,7 @@ export default function ConsultantTicketingPage() {
               <div className="flex justify-end">
                 <Button
                   type="button"
+                  variant="sap"
                   size="sm"
                   onClick={handleUpdateStatus}
                   disabled={updatingStatus}
@@ -842,6 +857,7 @@ export default function ConsultantTicketingPage() {
                 </Button>
                 <Button
                   type="submit"
+                  variant="sap"
                   size="sm"
                   disabled={submittingReply || !replyMessage.trim()}
                   className="gap-1.5"
@@ -887,6 +903,6 @@ export default function ConsultantTicketingPage() {
           </div>
         )}
       </Modal>
-    </div>
+    </AppPageContainer>
   );
 }

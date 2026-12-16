@@ -281,9 +281,9 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
   describe('Safe Redirect & Deep Link Boundary Handling (getSafeRedirectUrl)', () => {
     it('returns default role route when redirectTo is missing, empty, or not a string', () => {
       expect(getSafeRedirectUrl('student', null)).toBe('/portal');
-      expect(getSafeRedirectUrl('accountant', undefined)).toBe('/accounts/approvals');
+      expect(getSafeRedirectUrl('accountant', undefined)).toBe('/dashboard');
       expect(getSafeRedirectUrl('super_admin', '')).toBe('/dashboard');
-      expect(getSafeRedirectUrl('trainer', '   ')).toBe('/academics/courses');
+      expect(getSafeRedirectUrl('trainer', '   ')).toBe('/dashboard');
     });
 
     it('honors valid deep links for authorized roles and preserves query parameters & hashes', () => {
@@ -310,8 +310,7 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
     });
 
     it('enforces onboarding team isolation boundary', () => {
-      expect(getSafeRedirectUrl('onboarding_team', '/dashboard')).toBe('/onboarding');
-      expect(getSafeRedirectUrl('onboarding_team', '/accounts/fees')).toBe('/onboarding');
+      expect(getSafeRedirectUrl('onboarding_team', '/accounts/fees')).toBe('/dashboard');
       expect(getSafeRedirectUrl('onboarding_team', '/onboarding')).toBe('/onboarding');
       expect(getSafeRedirectUrl('onboarding_team', '/onboarding/tasks?id=123')).toBe('/onboarding/tasks?id=123');
     });
@@ -324,17 +323,17 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
       expect(getSafeRedirectUrl('admin', '/users')).toBe('/users');
 
       // Non-admins denied and fall back to their role workspace
-      expect(getSafeRedirectUrl('accountant', '/settings')).toBe('/accounts/approvals');
-      expect(getSafeRedirectUrl('trainer', '/audit-logs')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/crm/leads');
+      expect(getSafeRedirectUrl('accountant', '/settings')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/audit-logs')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/dashboard');
       expect(getSafeRedirectUrl('support', '/settings')).toBe('/support');
     });
 
     it('enforces super-admin only boundary for /todos probe console', () => {
       expect(getSafeRedirectUrl('super_admin', '/todos')).toBe('/todos');
       expect(getSafeRedirectUrl('admin', '/todos')).toBe('/dashboard');
-      expect(getSafeRedirectUrl('accountant', '/todos')).toBe('/accounts/approvals');
-      expect(getSafeRedirectUrl('trainer', '/todos')).toBe('/academics/courses');
+      expect(getSafeRedirectUrl('accountant', '/todos')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/todos')).toBe('/dashboard');
       expect(getSafeRedirectUrl('student', '/todos')).toBe('/portal');
     });
 
@@ -348,15 +347,15 @@ describe('15. Global Auth Context (useAuth & AuthProvider) Tests', () => {
     });
 
     it('prevents redirect loops back to /login or /', () => {
-      expect(getSafeRedirectUrl('trainer', '/login')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('trainer', '/login?redirectTo=/dashboard')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('trainer', '/login/reset')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('trainer', '/')).toBe('/academics/courses');
+      expect(getSafeRedirectUrl('trainer', '/login')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/login?redirectTo=/dashboard')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/login/reset')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/')).toBe('/dashboard');
     });
 
     it('prevents redirection to internal API endpoints', () => {
-      expect(getSafeRedirectUrl('accountant', '/api/settings')).toBe('/accounts/approvals');
-      expect(getSafeRedirectUrl('trainer', '/api/courses')).toBe('/academics/courses');
+      expect(getSafeRedirectUrl('accountant', '/api/settings')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('trainer', '/api/courses')).toBe('/dashboard');
     });
   });
 });

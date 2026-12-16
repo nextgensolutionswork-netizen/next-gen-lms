@@ -74,9 +74,32 @@ export default function DashboardLayout({
 
   if (isLoading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">
-        <p role="status">Loading your workspace…</p>
-      </main>
+      <div className="flex min-h-screen bg-slate-50 text-slate-900 font-sans">
+        <aside className="hidden lg:flex w-64 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex-col p-4 space-y-4">
+          <div className="h-12 w-full rounded-lg bg-slate-800 animate-pulse" />
+          <div className="space-y-2 pt-2">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="h-9 w-full rounded-lg bg-slate-800/80 animate-pulse" />
+            ))}
+          </div>
+        </aside>
+        <main className="flex-1 min-w-0 p-4 space-y-6" role="status" aria-label="Loading workspace">
+          <div className="h-8 w-56 rounded-lg bg-slate-200 animate-pulse" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="h-20 rounded-xl bg-white border border-slate-200 p-3.5 animate-pulse space-y-2">
+                <div className="h-3 w-24 bg-slate-200 rounded" />
+                <div className="h-6 w-12 bg-slate-200 rounded" />
+              </div>
+            ))}
+          </div>
+          <div className="h-64 rounded-xl bg-white border border-slate-200 p-4 animate-pulse space-y-3">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div key={idx} className="h-8 w-full bg-slate-100 rounded" />
+            ))}
+          </div>
+        </main>
+      </div>
     );
   }
 

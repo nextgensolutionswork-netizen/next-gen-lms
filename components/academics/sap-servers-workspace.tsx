@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { TableSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import { getCanonicalPhoneDigits } from '@/lib/utils/phone-validation';
@@ -1233,8 +1234,12 @@ export function SapServersWorkspace({
           <Card>
             <CardContent className="p-0">
               {isLoading ? (
-                <div className="p-12 text-center text-xs text-slate-500">
-                  Loading authoritative SAP server allocations...
+                <div className="overflow-x-auto" role="status" aria-label="Loading SAP server allocations">
+                  <table className="w-full text-left border-collapse">
+                    <tbody>
+                      <TableSkeleton columns={7} rows={6} />
+                    </tbody>
+                  </table>
                 </div>
               ) : loadError ? (
                 <div className="p-12 text-center">

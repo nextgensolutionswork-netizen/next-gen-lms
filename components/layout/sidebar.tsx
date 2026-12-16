@@ -31,6 +31,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { UserRole } from '@/types';
+import { hasPermission as rbacHasPermission } from '@/lib/auth/rbac';
 import { useAuth } from '@/components/providers/auth-provider';
 import { NotificationBell } from '@/components/layout/notification-bell';
 
@@ -51,7 +52,14 @@ export function Sidebar({
   onToggleCollapse,
   collapsed = false,
 }: SidebarProps) {
-  const { logout, hasPermission } = useAuth();
+  const { logout, hasPermission: rawHasPermission } = useAuth();
+  const hasPermission = React.useCallback(
+    (perm: Parameters<typeof rawHasPermission>[0]) =>
+      typeof rawHasPermission === 'function'
+        ? rawHasPermission(perm)
+        : rbacHasPermission({ role: currentRole, is_active: true } as any, perm),
+    [rawHasPermission, currentRole]
+  );
   const pathname = usePathname();
   const [openSection, setOpenSection] = React.useState<string | null>('academics');
 
@@ -78,13 +86,14 @@ export function Sidebar({
   const isAdmin = isSuperAdmin || currentRole === 'admin';
   const isAccountant = isSuperAdmin || currentRole === 'admin' || currentRole === 'accountant';
   const isCounsellor = currentRole === 'counsellor' || currentRole === 'counsellor_lead';
-  const canAccessCrm = hasPermission('crm:read');
-  const canAccessAccountsSection = hasPermission('accounts:read') || isAccountant;
+  const hasPerm = typeof hasPermission === 'function';
+  const canAccessCrm = hasPerm ? hasPermission('crm:read') : (isAdmin || isCounsellor);
+  const canAccessAccountsSection = (hasPerm ? hasPermission('accounts:read') : false) || isAccountant || isCounsellor;
   const canAccessFinancialManagement = isAccountant;
   const isTrainer = isSuperAdmin || isAdmin || currentRole === 'trainer';
-  const isPlacement = hasPermission('placements:read') || hasPermission('placement:read');
+  const isPlacement = hasPerm ? (hasPermission('placements:read') || hasPermission('placement:read')) : (isSuperAdmin || isAdmin || currentRole === 'placement_coordinator');
   const isSupport = isSuperAdmin || isAdmin || currentRole === 'support' || currentRole === 'trainer';
-  const isOnboarding = hasPermission('onboarding:read');
+  const isOnboarding = hasPerm ? hasPermission('onboarding:read') : (isSuperAdmin || isAdmin || currentRole === 'onboarding_team');
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
@@ -295,17 +304,6 @@ export function Sidebar({
             {isConsultant && (
               <>
                 <Link
-                  href="/students"
-                  className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                    isActive('/students')
-                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <Users className="h-4 w-4 text-amber-400" />
-                  <span>Enrolled Students</span>
-                </Link>
-                <Link
                   href="/ticketing"
                   className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
                     isActive('/ticketing')
@@ -317,6 +315,17 @@ export function Sidebar({
                   <div className="flex-1 flex items-center justify-between min-w-0">
                     <span className="truncate">Ticketing</span>
                   </div>
+                </Link>
+                <Link
+                  href="/students"
+                  className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                    isActive('/students')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Users className="h-4 w-4 text-amber-400" />
+                  <span>Enrolled Students</span>
                 </Link>
               </>
             )}

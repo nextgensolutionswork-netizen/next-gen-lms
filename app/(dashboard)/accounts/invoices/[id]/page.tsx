@@ -13,6 +13,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DetailPageSkeleton } from '@/components/ui/app-design-system';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
 import type { InvoiceData } from '@/lib/services/invoice-pdf-service';
@@ -67,11 +68,7 @@ export default function InvoiceViewPage() {
   }
 
   if (status === 'loading') {
-    return (
-      <div className="p-12 text-center text-sm text-slate-500">
-        Loading official institutional invoice…
-      </div>
-    );
+    return <DetailPageSkeleton />;
   }
 
   if (status === 'error' || !invoice) {

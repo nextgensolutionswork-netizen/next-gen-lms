@@ -159,12 +159,12 @@ describe('BUG-23: Remove Preset Role Accounts from LMS Login Page', () => {
     const allNineRoles: { role: UserRole; expectedHome: string }[] = [
       { role: 'super_admin', expectedHome: '/dashboard' },
       { role: 'admin', expectedHome: '/dashboard' },
-      { role: 'accountant', expectedHome: '/accounts/approvals' },
-      { role: 'counsellor', expectedHome: '/crm/leads' },
-      { role: 'trainer', expectedHome: '/academics/courses' },
+      { role: 'accountant', expectedHome: '/dashboard' },
+      { role: 'counsellor', expectedHome: '/dashboard' },
+      { role: 'trainer', expectedHome: '/dashboard' },
       { role: 'placement_coordinator', expectedHome: '/placement' },
       { role: 'support', expectedHome: '/support' },
-      { role: 'onboarding_team', expectedHome: '/onboarding' },
+      { role: 'onboarding_team', expectedHome: '/dashboard' },
       { role: 'student', expectedHome: '/portal' },
     ];
 
@@ -188,9 +188,9 @@ describe('BUG-23: Remove Preset Role Accounts from LMS Login Page', () => {
       const adminRedirect = getSafeRedirectUrl('super_admin', '/settings/audit');
       expect(adminRedirect).toBe('/settings/audit');
 
-      // Accountant cannot access CRM leads, redirects safely to accounts
+      // Accountant cannot access CRM leads, redirects safely to default dashboard
       const accountantRedirect = getSafeRedirectUrl('accountant', '/crm/leads');
-      expect(accountantRedirect).toBe('/accounts/approvals');
+      expect(accountantRedirect).toBe('/dashboard');
     });
   });
 });

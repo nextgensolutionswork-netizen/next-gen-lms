@@ -29,6 +29,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/skeleton';
+import { AppErrorState } from '@/components/ui/app-design-system';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
 const BulkImportModal = dynamic(
@@ -221,9 +222,28 @@ export default function StudentsListPage() {
     exportToCSV(`sap_enrolled_students_${new Date().toISOString().slice(0, 10)}`, exportData);
   };
 
-  if (!authLoading && !user) return <p role="alert">Please sign in to view students.</p>;
-  if (canAccessStudents && loadStatus === 'loading') return <p role="status">Loading student directory…</p>;
-  if (canAccessStudents && loadStatus === 'error') return <div className="space-y-3"><p role="alert">{loadError}</p><Button onClick={() => void reload()}>Retry loading students</Button></div>;
+  if (!authLoading && !user) {
+    return (
+      <AppErrorState
+        title="Authentication Required"
+        message="Please sign in to view the student directory."
+      />
+    );
+  }
+  if (canAccessStudents && loadStatus === 'error' && !data) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Student Directory</h1>
+        </div>
+        <AppErrorState
+          title="Unable to load student directory"
+          message={loadError || 'Unable to retrieve student records.'}
+          onRetry={() => void reload()}
+        />
+      </div>
+    );
+  }
   if (!canAccessStudents) {
     return (
       <div className="max-w-md mx-auto my-16 text-center space-y-4">

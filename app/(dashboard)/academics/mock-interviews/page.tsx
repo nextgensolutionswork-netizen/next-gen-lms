@@ -142,6 +142,7 @@ export default function ModuleMockInterviewsPage() {
 
   React.useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     void getCourses()
       .then((loadedCourses) => {
         if (active) setCourses(loadedCourses);
@@ -157,13 +158,13 @@ export default function ModuleMockInterviewsPage() {
         if (active) setAllStudents(store.students || []);
       });
     Promise.all([
-      fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()),
-      fetch('/api/academics/mock-interview-slots', { cache: 'no-store' })
+      fetch('/api/academics/mock-interviews', { cache: 'no-store', signal: controller.signal }).then((r) => r.json()),
+      fetch('/api/academics/mock-interview-slots', { cache: 'no-store', signal: controller.signal })
         .then((r) => r.json())
         .catch(() => null),
     ])
       .then(([intRes, slotsRes]) => {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         if (intRes?.success && Array.isArray(intRes.interviews)) {
           setInterviews(intRes.interviews);
         }
@@ -180,13 +181,15 @@ export default function ModuleMockInterviewsPage() {
         );
       })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error('Failed to load mock interviews:', err);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !controller.signal.aborted) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
@@ -474,7 +477,7 @@ export default function ModuleMockInterviewsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-xl font-bold text-slate-900">Mock Interviews</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Mock Interviews</h1>
           {!loading && (
             <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
               {rosterRows.length} Students

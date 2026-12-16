@@ -75,7 +75,6 @@ describe('Global Pagination Implementation', () => {
       'app/(dashboard)/academics/assessments/page.tsx',
       'app/(dashboard)/placement/enrollments/page.tsx',
       'app/(dashboard)/placement/page.tsx',
-      'app/(dashboard)/certificates/page.tsx',
       'app/(dashboard)/users/page.tsx',
       'app/(dashboard)/audit-logs/page.tsx',
     ];

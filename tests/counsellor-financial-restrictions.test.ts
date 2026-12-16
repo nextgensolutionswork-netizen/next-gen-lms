@@ -168,19 +168,19 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
   // 3. RBAC ROUTE VALIDATION & REDIRECT SAFETY
   // =========================================================================
   describe('RBAC getSafeRedirectUrl Boundary Validation', () => {
-    it('rejects /accounts/approvals for Counsellor and safely falls back to /crm/leads', () => {
+    it('rejects /accounts/approvals for Counsellor and safely falls back to /dashboard', () => {
       const redirect = getSafeRedirectUrl('counsellor', '/accounts/approvals');
-      expect(redirect).toBe('/crm/leads');
+      expect(redirect).toBe('/dashboard');
     });
 
-    it('rejects /accounts/reports for Counsellor and safely falls back to /crm/leads', () => {
+    it('rejects /accounts/reports for Counsellor and safely falls back to /dashboard', () => {
       const redirect = getSafeRedirectUrl('counsellor', '/accounts/reports');
-      expect(redirect).toBe('/crm/leads');
+      expect(redirect).toBe('/dashboard');
     });
 
     it('rejects sub-paths of /accounts/approvals for Counsellor', () => {
       const redirect = getSafeRedirectUrl('counsellor', '/accounts/approvals?desk=payments');
-      expect(redirect).toBe('/crm/leads');
+      expect(redirect).toBe('/dashboard');
     });
 
     it('allows /accounts/fees for Counsellor', () => {
@@ -188,9 +188,9 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
       expect(redirect).toBe('/accounts/fees');
     });
 
-    it('redirects removed /accounts/payments for Counsellor to /crm/leads in getSafeRedirectUrl', () => {
+    it('redirects removed /accounts/payments for Counsellor to /dashboard in getSafeRedirectUrl', () => {
       const redirect = getSafeRedirectUrl('counsellor', '/accounts/payments');
-      expect(redirect).toBe('/crm/leads');
+      expect(redirect).toBe('/dashboard');
     });
 
     it('allows /accounts/receipts/:id for Counsellor', () => {
@@ -294,10 +294,10 @@ describe('Counsellor Role Financial Restrictions & Boundary Enforcement', () => 
     it('BUG-CO-003: getSafeRedirectUrl permits Counsellor access to /accounts/dues', () => {
       expect(getSafeRedirectUrl('counsellor', '/accounts/dues')).toBe('/accounts/dues');
       expect(getSafeRedirectUrl('counsellor', '/accounts/fees')).toBe('/accounts/fees');
-      expect(getSafeRedirectUrl('counsellor', '/accounts/payments')).toBe('/crm/leads');
-      expect(getSafeRedirectUrl('counsellor', '/accounts/approvals')).toBe('/crm/leads');
-      expect(getSafeRedirectUrl('counsellor', '/accounts/expenses')).toBe('/crm/leads');
-      expect(getSafeRedirectUrl('counsellor', '/accounts/reports')).toBe('/crm/leads');
+      expect(getSafeRedirectUrl('counsellor', '/accounts/payments')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('counsellor', '/accounts/approvals')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('counsellor', '/accounts/expenses')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('counsellor', '/accounts/reports')).toBe('/dashboard');
     });
   });
 });

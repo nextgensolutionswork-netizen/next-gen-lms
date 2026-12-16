@@ -218,7 +218,15 @@ export default function DashboardPage() {
   const [totalUpcomingDueAmount, setTotalUpcomingDueAmount] = React.useState<number>(0);
   const [upcomingDuesLoading, setUpcomingDuesLoading] = React.useState<boolean>(true);
 
+  const canViewUpcomingDues = Boolean(
+    user && !isRestrictedExecRole && ['super_admin', 'admin', 'accountant', 'counsellor'].includes(role)
+  );
+
   const fetchUpcomingDues = React.useCallback(async () => {
+    if (!canViewUpcomingDues) {
+      setUpcomingDuesLoading(false);
+      return;
+    }
     try {
       const res = await fetch('/api/fees/upcoming-dues');
       if (res.ok) {
@@ -233,13 +241,12 @@ export default function DashboardPage() {
     } catch {}
 
     setUpcomingDuesLoading(false);
-  }, []);
+  }, [canViewUpcomingDues]);
 
   React.useEffect(() => {
-    void (async () => {
-      await fetchUpcomingDues();
-    })();
-  }, [fetchUpcomingDues]);
+    if (!canViewUpcomingDues) return;
+    void fetchUpcomingDues();
+  }, [canViewUpcomingDues, fetchUpcomingDues]);
 
   if (isConsultantRole) {
     return <ConsultantDashboard />;
@@ -512,7 +519,10 @@ export default function DashboardPage() {
                 Unable to load institute performance.
               </div>
             ) : isMetricsLoading && !metricsResponse ? (
-              <div className="text-xs text-slate-400 py-2">Loading breakdown...</div>
+              <div className="space-y-2 py-2 animate-pulse" aria-hidden="true">
+                <div className="h-4 w-full bg-slate-100 rounded" />
+                <div className="h-4 w-5/6 bg-slate-100 rounded" />
+              </div>
             ) : instituteBreakdown.length === 0 ? (
               <div className="text-xs text-slate-500 py-2">No collections or admissions recorded for this period.</div>
             ) : (
@@ -893,8 +903,10 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3 flex-1 flex flex-col justify-between">
             {upcomingDuesLoading ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
-                Loading upcoming dues...
+              <div className="space-y-2.5 py-4 animate-pulse" aria-hidden="true">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div key={idx} className="h-12 w-full bg-slate-100 rounded-lg" />
+                ))}
               </div>
             ) : upcomingDues.length === 0 ? (
               <div className="py-10 text-center space-y-2 my-auto">

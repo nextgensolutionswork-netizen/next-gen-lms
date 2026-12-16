@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Batch, BatchTransferAudit, Student, Course, UserProfile } from '@/types';
@@ -1172,10 +1173,12 @@ export default function BatchesPage() {
           )}
 
           {isRosterLoading ? (
-            <div className="text-center py-10 bg-slate-50 border border-slate-200 rounded-xl">
-              <div className="inline-block animate-spin rounded-full h-7 w-7 border-2 border-blue-600 border-t-transparent mb-2" />
-              <p className="font-semibold text-slate-700">Loading cohort roster...</p>
-              <p className="text-[11px] text-slate-400 mt-1">Retrieving authoritative student enrollments</p>
+            <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white" role="status" aria-label="Loading cohort roster">
+              <table className="w-full text-left border-collapse">
+                <tbody>
+                  <TableSkeleton columns={5} rows={5} />
+                </tbody>
+              </table>
             </div>
           ) : rosterError ? (
             <div className="text-center py-8 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 p-4">

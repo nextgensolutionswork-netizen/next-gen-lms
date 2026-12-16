@@ -15,6 +15,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DetailPageSkeleton, AppErrorState } from '@/components/ui/app-design-system';
 import { mergeWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
 import { formatINR, formatDate, formatDateTime } from '@/lib/utils/formatters';
@@ -51,9 +52,9 @@ export default function ReceiptPrintPage() {
     !authLoading && user?.id && id ? `${user.id}:${id}` : null, loadReceipt
   );
 
-  if (!authLoading && !user) return <p role="alert">Please sign in to view this receipt.</p>;
-  if (status === 'loading') return <p role="status" className="p-8 text-center">Loading authorized receipt…</p>;
-  if (status === 'error') return <div className="p-8 text-center space-y-3"><p role="alert">{error}</p><Button onClick={() => void reload()}>Retry loading receipt</Button></div>;
+  if (!authLoading && !user) return <AppErrorState title="Authentication Required" message="Please sign in to view this receipt." />;
+  if (status === 'loading') return <DetailPageSkeleton />;
+  if (status === 'error') return <AppErrorState title="Unable to load receipt" message={error || 'Unable to load authorized receipt.'} onRetry={() => void reload()} />;
 
   // Nonexistent receipt: return clear 404 empty state, NEVER fall back to another receipt
   if (!receipt) {

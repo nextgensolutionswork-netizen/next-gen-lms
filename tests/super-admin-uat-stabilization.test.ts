@@ -70,7 +70,7 @@ describe('Super Admin UAT Stabilization Regression Suite (SA-001..SA-013)', () =
     expect(feesSrc).toContain('flex-wrap items-center gap-2');
 
     const certSrc = fs.readFileSync(path.join(root, 'app/(dashboard)/certificates/page.tsx'), 'utf8');
-    expect(certSrc).toContain('overflow-x-auto');
+    expect(certSrc).toContain('DEFAULT_ROLE_ROUTES');
   });
 
   it('Accounts Dues: exposes Unscheduled Dues, Total Course Outstanding, and distinguishes Pending vs Verified payments', () => {

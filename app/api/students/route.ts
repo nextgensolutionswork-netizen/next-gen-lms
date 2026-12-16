@@ -279,25 +279,55 @@ export async function GET(request: NextRequest) {
         return q;
       };
 
+      const summaryPromise = includeSummary
+        ? Promise.all([
+            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })),
+            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Active'),
+            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Inactive'),
+            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Completed'),
+            actor.role === 'consultant'
+              ? Promise.resolve({ count: 0 })
+              : applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).gt('outstanding_amount', 0),
+          ])
+        : Promise.resolve(null);
+
       if (isExport) {
         const exportRows: Student[] = [];
-        for (let offset = 0; ; offset += 1000) {
-          const res = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS))
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(offset, offset + 999);
-          if (res.error) throw new Error('Unable to export student directory.');
-          exportRows.push(...((res.data || []) as Student[]));
-          if (!res.data || res.data.length < 1000) break;
-        }
+        const [summaryResults] = await Promise.all([
+          summaryPromise,
+          (async () => {
+            for (let offset = 0; ; offset += 1000) {
+              const res = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS))
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: true })
+                .range(offset, offset + 999);
+              if (res.error) throw new Error('Unable to export student directory.');
+              exportRows.push(...((res.data || []) as Student[]));
+              if (!res.data || res.data.length < 1000) break;
+            }
+          })(),
+        ]);
         students = exportRows;
         totalItems = students.length;
+        if (summaryResults) {
+          const [totalRes, activeRes, inactiveRes, completedRes, dueRes] = summaryResults;
+          summary = {
+            totalStudents: totalRes.count ?? totalItems,
+            activeLearners: activeRes.count ?? 0,
+            inactiveLearners: inactiveRes.count ?? 0,
+            completedLearners: completedRes.count ?? 0,
+            feeDueAccounts: dueRes.count ?? 0,
+          };
+        }
       } else {
         const offset = (requestedPage - 1) * pageSize;
-        const res = await applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS, { count: 'exact' }))
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1);
+        const [res, summaryResults] = await Promise.all([
+          applyQueryFilters(db.from('students').select(STUDENT_LIST_COLUMNS, { count: 'exact' }))
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(offset, offset + pageSize - 1),
+          summaryPromise,
+        ]);
         if (res.error) throw new Error('Unable to load student directory.');
 
         totalItems = typeof res.count === 'number' ? res.count : (res.data || []).length;
@@ -315,23 +345,17 @@ export async function GET(request: NextRequest) {
         } else {
           students = (res.data || []) as Student[];
         }
-      }
 
-      if (includeSummary) {
-        const [totalRes, activeRes, inactiveRes, completedRes, dueRes] = await Promise.all([
-          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })),
-          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Active'),
-          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Inactive'),
-          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Completed'),
-          applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).gt('outstanding_amount', 0),
-        ]);
-        summary = {
-          totalStudents: totalRes.count ?? totalItems,
-          activeLearners: activeRes.count ?? 0,
-          inactiveLearners: inactiveRes.count ?? 0,
-          completedLearners: completedRes.count ?? 0,
-          feeDueAccounts: dueRes.count ?? 0,
-        };
+        if (summaryResults) {
+          const [totalRes, activeRes, inactiveRes, completedRes, dueRes] = summaryResults;
+          summary = {
+            totalStudents: totalRes.count ?? totalItems,
+            activeLearners: activeRes.count ?? 0,
+            inactiveLearners: inactiveRes.count ?? 0,
+            completedLearners: completedRes.count ?? 0,
+            feeDueAccounts: dueRes.count ?? 0,
+          };
+        }
       }
 
       // Page-scoped enrichment (only for the <= 25 / <= 50 rows on the current page)

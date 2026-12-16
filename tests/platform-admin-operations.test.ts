@@ -395,17 +395,17 @@ describe('Platform, Operations, Support & Admin Test Suite (Modules 22-35)', () 
     it('strictly restricts /todos diagnostic probe console to super_admin', () => {
       expect(getSafeRedirectUrl('super_admin', '/todos')).toBe('/todos');
       expect(getSafeRedirectUrl('admin', '/todos')).toBe('/dashboard');
-      expect(getSafeRedirectUrl('trainer', '/todos')).toBe('/academics/courses');
+      expect(getSafeRedirectUrl('trainer', '/todos')).toBe('/dashboard');
       expect(getSafeRedirectUrl('student', '/todos')).toBe('/portal');
-      expect(getSafeRedirectUrl('counsellor', '/todos')).toBe('/crm/leads');
+      expect(getSafeRedirectUrl('counsellor', '/todos')).toBe('/dashboard');
     });
 
     it('strictly restricts admin settings and audit logs to super_admin and admin', () => {
       expect(getSafeRedirectUrl('super_admin', '/settings')).toBe('/settings');
       expect(getSafeRedirectUrl('admin', '/settings')).toBe('/settings');
-      expect(getSafeRedirectUrl('trainer', '/settings')).toBe('/academics/courses');
-      expect(getSafeRedirectUrl('accountant', '/audit-logs')).toBe('/accounts/approvals');
-      expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/crm/leads');
+      expect(getSafeRedirectUrl('trainer', '/settings')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('accountant', '/audit-logs')).toBe('/dashboard');
+      expect(getSafeRedirectUrl('counsellor', '/users')).toBe('/dashboard');
     });
 
     it('prevents open redirect attacks by rejecting external protocols and domains', () => {

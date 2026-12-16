@@ -1722,7 +1722,10 @@ export default function OnboardingPage() {
               </h4>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 max-h-48 overflow-y-auto">
                 {auditLoading ? (
-                  <p className="text-slate-400 text-center py-2 text-xs">Loading activity logs...</p>
+                  <div className="space-y-2 py-1 animate-pulse" aria-hidden="true">
+                    <div className="h-6 w-full bg-white rounded border border-slate-200" />
+                    <div className="h-6 w-full bg-white rounded border border-slate-200" />
+                  </div>
                 ) : caseAuditLogs.length === 0 ? (
                   <p className="text-slate-400 text-center py-2 text-xs">No audit events recorded yet.</p>
                 ) : (

@@ -761,7 +761,10 @@ export default function AuditLogsPage() {
                   Unified Record Timeline ({selectedLog.record_id})
                 </h4>
                 {isLoadingHistory ? (
-                  <p className="text-slate-500">Loading timeline…</p>
+                  <div className="space-y-1.5 animate-pulse" aria-hidden="true">
+                    <div className="h-6 w-full bg-white rounded border border-slate-200" />
+                    <div className="h-6 w-full bg-white rounded border border-slate-200" />
+                  </div>
                 ) : recordHistory.length === 0 ? (
                   <p className="text-slate-400">No additional timeline events found.</p>
                 ) : (
