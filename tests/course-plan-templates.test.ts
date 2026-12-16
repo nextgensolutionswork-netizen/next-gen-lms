@@ -6,7 +6,7 @@ import {
 } from '@/lib/data/course-plan-templates';
 
 describe('Course Plan vs Actual Schedule Generator', () => {
-  it('covers 26 working days across all 6 modules in 30-day FICO template', () => {
+  it('covers 26 working days across all modules including Project Preparation and Full Mock in 30-day FICO template', () => {
     const maxDay = Math.max(...SAP_FICO_30_DAY_PLAN.map((item) => item.dayEnd || 0));
     expect(maxDay).toBe(26);
     const modules = Array.from(new Set(SAP_FICO_30_DAY_PLAN.map((i) => i.module)));
@@ -17,6 +17,7 @@ describe('Course Plan vs Actual Schedule Generator', () => {
       'Controlling',
       'S4 HANA',
       'Project Preparation',
+      'Full Mock',
     ]);
   });
 

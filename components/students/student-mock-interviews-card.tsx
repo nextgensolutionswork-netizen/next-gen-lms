@@ -21,7 +21,9 @@ import { matchesCourseId, getCourses, getModulesForCourse } from '@/lib/services
 import {
   DEFAULT_RUBRIC_SCORES,
   MockRubricFields,
+  isRubricComplete,
 } from '@/components/academics/mock-rubric-fields';
+import { formatModuleTitle } from '@/lib/utils/module-labels';
 import type {
   CourseModule,
   MockInterviewRubricScores,
@@ -60,7 +62,6 @@ export function StudentMockInterviewsCard({
   const [selectedModule, setSelectedModule] = React.useState<CourseModule | null>(null);
   const [evalStatus, setEvalStatus] = React.useState<MockInterviewStatus>('Cleared');
   const [evalScore, setEvalScore] = React.useState('');
-  const [evalTopics, setEvalTopics] = React.useState('');
   const [evalRubric, setEvalRubric] = React.useState<MockInterviewRubricScores>(DEFAULT_RUBRIC_SCORES);
   const [evalDate, setEvalDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [evalRemarks, setEvalRemarks] = React.useState('');
@@ -145,7 +146,6 @@ export function StudentMockInterviewsCard({
     setSelectedModule(mod);
     setEvalStatus('Cleared');
     setEvalScore('');
-    setEvalTopics(mod.title || '');
     setEvalRubric({ ...DEFAULT_RUBRIC_SCORES });
     setEvalDate(new Date().toISOString().slice(0, 10));
     setEvalRemarks('');
@@ -157,6 +157,10 @@ export function StudentMockInterviewsCard({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedModule) return;
+    if (!isRubricComplete(evalRubric)) {
+      setFormError('Please enter all 8 evaluation parameters (0–5 each).');
+      return;
+    }
     if (!evalRemarks.trim()) {
       setFormError('Please enter remarks for the student.');
       return;
@@ -175,7 +179,7 @@ export function StudentMockInterviewsCard({
           batch_id: batchId || null,
           status: evalStatus,
           score: evalScore.trim() === '' ? null : Number(evalScore),
-          topics: evalTopics.trim() || null,
+          topics: formatModuleTitle(selectedModule.title) || null,
           rubric_scores: evalRubric,
           remarks: evalRemarks.trim(),
           internal_notes: evalInternalNotes.trim() || null,
@@ -280,7 +284,7 @@ export function StudentMockInterviewsCard({
                     return (
                       <tr key={mod.id} className="hover:bg-slate-50/60">
                         <td className="px-4 py-3 font-medium text-slate-800">
-                          {mod.order_index}. {mod.title}
+                          {mod.order_index}. {formatModuleTitle(mod.title)}
                         </td>
                         <td className="px-4 py-3">
                           <Badge variant={STATUS_BADGE_VARIANT[status]}>{status}</Badge>
@@ -325,7 +329,7 @@ export function StudentMockInterviewsCard({
                                 className="text-[11px] h-7 px-2.5 bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
                               >
                                 <Plus className="h-3 w-3 mr-1" />
-                                {modRecords.length > 0 ? 'Log Attempt' : 'Evaluate'}
+                                Evaluate
                               </Button>
                             )}
                           </div>
@@ -349,7 +353,7 @@ export function StudentMockInterviewsCard({
         <form onSubmit={handleSave} className="space-y-4">
           {selectedModule && (
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
-              Module {selectedModule.order_index}: {selectedModule.title}
+              Module {selectedModule.order_index}: {formatModuleTitle(selectedModule.title)}
             </div>
           )}
           {formError && (
@@ -396,8 +400,6 @@ export function StudentMockInterviewsCard({
             </div>
           </div>
           <MockRubricFields
-            topics={evalTopics}
-            onTopicsChange={setEvalTopics}
             rubric={evalRubric}
             onChange={setEvalRubric}
           />

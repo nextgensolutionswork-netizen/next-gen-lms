@@ -14,21 +14,19 @@ export const MAX_MOCK_INTERVIEWS_PER_STUDENT = 10;
 
 export function computeRubricTotal(rubric?: Partial<MockInterviewRubricScores> | null): number | null {
   if (!rubric) return null;
-  const keys: Array<keyof MockInterviewRubricScores> = [
-    'communication',
-    'subject',
-    'configuration',
-    'master_data',
-    'transaction',
-    'reports',
-    'business_process',
-    'realtime_scenario',
-    'accounting_entry',
-    'confidence_level',
+  const rawValues: Array<[string, unknown]> = [
+    ['communication', rubric.communication],
+    ['business_process', rubric.business_process],
+    ['configuration', rubric.configuration],
+    ['master_data', rubric.master_data],
+    ['transaction_data', rubric.transaction_data ?? rubric.transaction],
+    ['t_codes', rubric.t_codes],
+    ['entries', rubric.entries ?? rubric.accounting_entry],
+    ['tables', rubric.tables],
   ];
   let sum = 0;
-  for (const k of keys) {
-    const val = Number(rubric[k] ?? 0);
+  for (const [k, raw] of rawValues) {
+    const val = raw === '' || raw === undefined || raw === null ? 0 : Number(raw);
     if (Number.isNaN(val) || val < 0 || val > 5) {
       throw new Error(`Rubric parameter "${k}" must be between 0 and 5.`);
     }
@@ -178,7 +176,7 @@ export async function recordModuleMockInterview(
     input.score !== undefined && input.score !== null
       ? Number(input.score)
       : totalScore !== null
-      ? Math.round((totalScore / 50) * 100)
+      ? Math.round((totalScore / 40) * 100)
       : null;
 
   const newRecord: ModuleMockInterview = {

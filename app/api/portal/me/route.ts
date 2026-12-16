@@ -20,20 +20,16 @@ export async function GET(request: NextRequest) {
       const normalizedEmail = actor.email?.trim().toLowerCase();
       let matched: Student | null = null;
 
-      const { data: byUser } = await admin
-        .from('students')
-        .select('*')
-        .eq('user_id', actor.id)
-        .maybeSingle();
-      if (byUser) {
-        matched = byUser as Student;
-      } else if (normalizedEmail) {
-        const { data: byEmail } = await admin
-          .from('students')
-          .select('*')
-          .ilike('email', normalizedEmail)
-          .maybeSingle();
-        if (byEmail) matched = byEmail as Student;
+      const [byUserRes, byEmailRes] = await Promise.all([
+        admin.from('students').select('*').eq('user_id', actor.id).maybeSingle(),
+        normalizedEmail
+          ? admin.from('students').select('*').ilike('email', normalizedEmail).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+      if (byUserRes.data) {
+        matched = byUserRes.data as Student;
+      } else if (byEmailRes.data) {
+        matched = byEmailRes.data as Student;
       }
 
       if (!matched && actor.role !== 'student') {

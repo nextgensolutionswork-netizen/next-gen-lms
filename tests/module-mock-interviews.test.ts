@@ -125,7 +125,7 @@ describe('Module-Wise Mock Interviews & Consultant Role', () => {
     ).rejects.toThrow('Score must be between 0 and 100.');
   });
 
-  it('computes 10-parameter rubric total / 50, enforces max 10 mocks, and isolates student vs consultant dashboard fields', async () => {
+  it('computes 8-parameter rubric total / 40, enforces max 10 mocks, and isolates student vs consultant dashboard fields', async () => {
     const rec = await recordModuleMockInterview(
       {
         student_id: 'stu-01',
@@ -135,22 +135,20 @@ describe('Module-Wise Mock Interviews & Consultant Role', () => {
         status: 'Not Cleared',
         rubric_scores: {
           communication: 2,
-          subject: 2,
+          business_process: 2,
           configuration: 3,
           master_data: 3,
-          transaction: 3,
-          reports: 3,
-          business_process: 0,
-          realtime_scenario: 0,
-          accounting_entry: 5,
-          confidence_level: 2,
+          transaction_data: 3,
+          t_codes: 2,
+          entries: 2,
+          tables: 1,
         },
         remarks: 'Practice scenario handling and remock after 3 days.',
       },
       consultantActor
     );
-    expect(rec.total_score).toBe(23);
-    expect(rec.score).toBe(46);
+    expect(rec.total_score).toBe(18);
+    expect(rec.score).toBe(45);
 
     // Enforce max 10 mocks in total per student
     for (let i = 2; i <= 10; i++) {

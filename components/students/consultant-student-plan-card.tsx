@@ -13,6 +13,7 @@ import {
 import {
   COURSE_PLAN_DURATION_OPTIONS,
   generateCoursePlanSchedule,
+  normalizeTopicSchedule,
   resolveCoursePlanTemplate,
   type CoursePlanDurationDays,
 } from '@/lib/data/course-plan-templates';
@@ -130,7 +131,10 @@ export function ConsultantStudentPlanCard({
       .then((res) => res.json())
       .then((data) => {
         if (active && data?.success && data.profile) {
-          setProfile(data.profile);
+          setProfile({
+            ...data.profile,
+            topic_schedule: normalizeTopicSchedule(data.profile.topic_schedule || []),
+          });
           savedStartDateRef.current = data.profile.planned_start_date || '';
           const match = String(data.profile.course_duration || '').match(/\b(30|45|60|90)\b/);
           if (match) {
@@ -215,6 +219,10 @@ export function ConsultantStudentPlanCard({
       setSaving(true);
       setMessage(null);
       const inProgressTopic = effectiveSchedule.find((t) => t.status === 'In Progress')?.topic;
+      const completedTopics = effectiveSchedule.filter((t) => t.status === 'Completed');
+      const lastCompletedTopic =
+        completedTopics.length > 0 ? completedTopics[completedTopics.length - 1]?.topic : undefined;
+      const derivedCurrentTopic = inProgressTopic ?? lastCompletedTopic ?? profile.current_topic;
       const res = await fetch(
         `/api/students/${encodeURIComponent(studentId)}/dashboard-profile`,
         {
@@ -226,7 +234,7 @@ export function ConsultantStudentPlanCard({
             consultant_name: profile.consultant_name,
             support_time_slot: profile.support_time_slot,
             shift_plan: profile.shift_plan,
-            current_topic: inProgressTopic ?? profile.current_topic,
+            current_topic: derivedCurrentTopic,
             planned_start_date: effectivePlannedStart,
             planned_end_date: effectivePlannedEnd,
             actual_start_date: profile.actual_start_date,
@@ -321,11 +329,14 @@ export function ConsultantStudentPlanCard({
     const list = [...(profile.topic_schedule || [])];
     list[index] = { ...list[index], ...patch };
     const inProgressTopic = list.find((t) => t.status === 'In Progress')?.topic;
+    const completedTopics = list.filter((t) => t.status === 'Completed');
+    const lastCompletedTopic =
+      completedTopics.length > 0 ? completedTopics[completedTopics.length - 1]?.topic : '';
     setProfile({
       ...profile,
       topic_schedule: list,
       ...(patch.status !== undefined || patch.topic !== undefined
-        ? { current_topic: inProgressTopic || '' }
+        ? { current_topic: inProgressTopic || lastCompletedTopic || '' }
         : {}),
     });
   };

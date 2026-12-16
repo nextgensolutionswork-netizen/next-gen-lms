@@ -30,12 +30,15 @@ import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac
 import {
   DEFAULT_RUBRIC_SCORES,
   MockRubricFields,
+  isRubricComplete,
 } from '@/components/academics/mock-rubric-fields';
 import { MockInterviewSlotsCard } from '@/components/academics/mock-interview-slots-card';
+import { formatModuleTitle } from '@/lib/utils/module-labels';
 import type {
   Course,
   CourseModule,
   MockInterviewRubricScores,
+  MockInterviewSlot,
   MockInterviewStatus,
   MockInterviewSlot,
   ModuleMockInterview,
@@ -71,16 +74,16 @@ export default function ModuleMockInterviewsPage() {
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [search, setSearch] = React.useState('');
 
-  // Evaluation Modal state
+  // Evaluation / Log Attempt Modal state
   const [evalModalOpen, setEvalModalOpen] = React.useState(false);
   const [evalTarget, setEvalTarget] = React.useState<{
     student: Student;
     moduleId: string;
     moduleTitle: string;
+    mode: 'evaluate' | 'log_attempt';
   } | null>(null);
   const [evalStatus, setEvalStatus] = React.useState<MockInterviewStatus>('Cleared');
   const [evalScore, setEvalScore] = React.useState<string>('');
-  const [evalTopics, setEvalTopics] = React.useState<string>('');
   const [evalRubric, setEvalRubric] = React.useState<MockInterviewRubricScores>(DEFAULT_RUBRIC_SCORES);
   const [evalDate, setEvalDate] = React.useState<string>(() => new Date().toISOString().slice(0, 10));
   const [evalRemarks, setEvalRemarks] = React.useState<string>('');
@@ -114,11 +117,19 @@ export default function ModuleMockInterviewsPage() {
           .then((r) => r.json())
           .catch(() => null),
       ]);
+      const [intRes, slotsRes] = await Promise.all([
+        fetch('/api/academics/mock-interviews', { cache: 'no-store' })
+          .then((r) => r.json())
+          .catch(() => null),
+        fetch('/api/academics/mock-interview-slots', { cache: 'no-store' })
+          .then((r) => r.json())
+          .catch(() => null),
+      ]);
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
       }
       if (slotsRes?.success && Array.isArray(slotsRes.slots)) {
-        setSlots(slotsRes.slots);
+        setBookedSlots(slotsRes.slots.filter((s: MockInterviewSlot) => s.status === 'Booked'));
       }
       if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
         setServerAssignedCourseIds(intRes.assignedCourseIds);
@@ -154,12 +165,19 @@ export default function ModuleMockInterviewsPage() {
       .catch(() => {
         if (active) setAllStudents(store.students || []);
       });
-    fetch('/api/academics/mock-interviews', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((intRes) => {
+    Promise.all([
+      fetch('/api/academics/mock-interviews', { cache: 'no-store' }).then((r) => r.json()),
+      fetch('/api/academics/mock-interview-slots', { cache: 'no-store' })
+        .then((r) => r.json())
+        .catch(() => null),
+    ])
+      .then(([intRes, slotsRes]) => {
         if (!active) return;
         if (intRes?.success && Array.isArray(intRes.interviews)) {
           setInterviews(intRes.interviews);
+        }
+        if (slotsRes?.success && Array.isArray(slotsRes.slots)) {
+          setBookedSlots(slotsRes.slots.filter((s: MockInterviewSlot) => s.status === 'Booked'));
         }
         if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
           setServerAssignedCourseIds(intRes.assignedCourseIds);
@@ -330,6 +348,40 @@ export default function ModuleMockInterviewsPage() {
     const studentModules = allModules
       .filter((m) => matchesCourseId(m.course_id, matchedStudent.course_id))
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+
+    // Item 14: Pre-fill COURSE MODULE * from the student's booked slot topic
+    const studentBookedSlot = bookedSlots
+      .filter((s) => s.booked_student_id === student.id && s.status === 'Booked')
+      .sort((a, b) => (b.slot_date || '').localeCompare(a.slot_date || ''))[0];
+
+    let bookedMod: CourseModule | undefined;
+    if (studentBookedSlot) {
+      if (studentBookedSlot.module_id) {
+        bookedMod =
+          studentModules.find((m) => m.id === studentBookedSlot.module_id) ||
+          allModules.find((m) => m.id === studentBookedSlot.module_id);
+      }
+      if (!bookedMod && studentBookedSlot.mock_topic) {
+        const topicLower = studentBookedSlot.mock_topic.trim().toLowerCase();
+        bookedMod =
+          studentModules.find(
+            (m) =>
+              m.title.trim().toLowerCase() === topicLower ||
+              formatModuleTitle(m.title).toLowerCase() === topicLower
+          ) ||
+          allModules.find(
+            (m) =>
+              m.title.trim().toLowerCase() === topicLower ||
+              formatModuleTitle(m.title).toLowerCase() === topicLower
+          );
+      }
+    }
+
+    const selectedMod = effectiveModuleId
+      ? studentModules.find((m) => m.id === effectiveModuleId) ||
+        filteredModules.find((m) => m.id === effectiveModuleId)
+      : undefined;
+
     const mod =
       (slot.module_id ? allModules.find((m) => m.id === slot.module_id) : null) ||
       (selectedModuleId ? studentModules.find((m) => m.id === selectedModuleId) : null) ||
@@ -375,6 +427,10 @@ export default function ModuleMockInterviewsPage() {
       setFormError('Please select a module for this evaluation.');
       return;
     }
+    if (!isRubricComplete(evalRubric)) {
+      setFormError('Please enter all 8 evaluation parameters (0–5 each).');
+      return;
+    }
     if (!evalRemarks.trim()) {
       setFormError('Please enter remarks or feedback for the student.');
       return;
@@ -401,7 +457,7 @@ export default function ModuleMockInterviewsPage() {
           batch_id: evalTarget.student.batch_id || null,
           status: evalStatus,
           score: evalScore.trim() === '' ? null : Number(evalScore),
-          topics: evalTopics.trim() || null,
+          topics: evalTarget.moduleTitle || null,
           rubric_scores: evalRubric,
           remarks: evalRemarks.trim(),
           internal_notes: evalInternalNotes.trim() || null,
@@ -568,11 +624,17 @@ export default function ModuleMockInterviewsPage() {
                 className="w-full text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-slate-800"
               >
                 <option value="">All Modules</option>
-                {filteredModules.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.order_index}. {m.title}
-                  </option>
-                ))}
+                {filteredModules.map((m) => {
+                  const formatted = formatModuleTitle(m.title);
+                  const label = /^s4\s*hana$/i.test(m.title.trim())
+                    ? formatted
+                    : `${m.order_index}. ${formatted}`;
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {label}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -616,11 +678,15 @@ export default function ModuleMockInterviewsPage() {
         onEvaluateSlot={openEvalModalFromSlot}
       />
 
-      {/* Evaluation Modal */}
+      {/* Evaluation / Log Attempt Modal */}
       <Modal
         isOpen={evalModalOpen}
         onClose={() => setEvalModalOpen(false)}
-        title={evalTarget ? `Mock Interview: ${evalTarget.student.full_name}` : 'Log Mock Interview'}
+        title={
+          evalTarget
+            ? `${evalTarget.mode === 'log_attempt' ? 'Log Attempt' : 'Evaluate Mock Interview'}: ${evalTarget.student.full_name}`
+            : 'Mock Interview'
+        }
       >
         <form onSubmit={handleSaveEvaluation} className="space-y-4">
           {evalTarget && (
@@ -635,7 +701,7 @@ export default function ModuleMockInterviewsPage() {
                     const mod = allModules.find((m) => m.id === e.target.value);
                     setEvalTarget((prev) =>
                       prev
-                        ? { ...prev, moduleId: e.target.value, moduleTitle: mod?.title || '' }
+                        ? { ...prev, moduleId: e.target.value, moduleTitle: mod ? formatModuleTitle(mod.title) : '' }
                         : null
                     );
                   }}
@@ -650,7 +716,7 @@ export default function ModuleMockInterviewsPage() {
                     const list = matched.length > 0 ? matched : [...allModules].sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
                     return list.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.order_index}. {m.title}
+                        {m.order_index}. {formatModuleTitle(m.title)}
                       </option>
                     ));
                   })()}
@@ -710,8 +776,6 @@ export default function ModuleMockInterviewsPage() {
           </div>
 
           <MockRubricFields
-            topics={evalTopics}
-            onTopicsChange={setEvalTopics}
             rubric={evalRubric}
             onChange={setEvalRubric}
           />
@@ -753,7 +817,11 @@ export default function ModuleMockInterviewsPage() {
               disabled={submitting}
               className="bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
             >
-              {submitting ? 'Saving...' : 'Save Mock Interview'}
+              {submitting
+                ? 'Saving...'
+                : evalTarget?.mode === 'log_attempt'
+                ? 'Log Attempt'
+                : 'Save Evaluation'}
             </Button>
           </div>
         </form>

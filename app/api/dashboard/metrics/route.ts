@@ -11,9 +11,13 @@ import {
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import { getInstitutes } from '@/lib/services/institute-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const DASHBOARD_METRICS_CACHE_TTL_MS = 15_000;
+const dashboardMetricsCache = new Map<string, { payload: any; expiresAt: number }>();
 
 function safeAmount(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -80,6 +84,19 @@ export async function GET(request: NextRequest) {
       };
     }
 
+    const liveMode = isLiveSupabaseEnabled() && !process.env.VITEST;
+    const cacheKey = `${actor.tenant_id || 'default'}:${actor.id}:${actor.role}:${period}:${startDate || ''}:${endDate || ''}:${courseId}:${instituteId}`;
+    if (liveMode) {
+      const cached = dashboardMetricsCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return NextResponse.json(cached.payload, {
+          headers: {
+            'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+          },
+        });
+      }
+    }
+
     const dashboardData = await loadDashboardRelationalData(actor, {
       includeCourses: true,
       includeBatches: true,
@@ -133,8 +150,7 @@ export async function GET(request: NextRequest) {
 
     const boundaries = getPeriodDateBoundaries(period, customRange, new Date(), timeZone);
 
-    return NextResponse.json(
-      {
+    const responsePayload = {
         success: true,
         period,
         dateRange: {
@@ -191,7 +207,13 @@ export async function GET(request: NextRequest) {
         recentVerifiedCollections: aggregated.recentVerifiedCollections,
         recentAdmissions: aggregated.periodAdmissions.slice(0, 5),
         recentExpenses: aggregated.periodExpensesList.slice(0, 5),
-      },
+    };
+    if (liveMode) {
+      if (dashboardMetricsCache.size > 200) dashboardMetricsCache.clear();
+      dashboardMetricsCache.set(cacheKey, { payload: responsePayload, expiresAt: Date.now() + DASHBOARD_METRICS_CACHE_TTL_MS });
+    }
+    return NextResponse.json(
+      responsePayload,
       {
         headers: {
           'Cache-Control': 'private, no-cache, no-store, must-revalidate',
