@@ -52,11 +52,17 @@ const CourseReconciliationChart = dynamic(
   () => import('@/components/dashboard/course-reconciliation-chart').then((m) => m.CourseReconciliationChart),
   { ssr: false }
 );
+const ConsultantDashboard = dynamic(
+  () => import('@/components/dashboard/consultant-dashboard').then((m) => m.ConsultantDashboard),
+  { ssr: false }
+);
 
 export default function DashboardPage() {
   const { role, user } = useAuth();
   const isSalesRole = role === 'counsellor' || role === 'counsellor_lead';
-  const enhancementsState = useDashboardEnhancements(user?.id);
+  const isConsultantRole = role === 'consultant' || role === 'trainer';
+  const isRestrictedExecRole = isConsultantRole || role === 'student';
+  const enhancementsState = useDashboardEnhancements(isRestrictedExecRole ? undefined : user?.id);
   const [filterPeriod, setFilterPeriod] = React.useState<DashboardPeriod>('month');
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isCustomPickerOpen, setIsCustomPickerOpen] = React.useState<boolean>(false);
@@ -69,7 +75,7 @@ export default function DashboardPage() {
   const abortControllerRef = React.useRef<AbortController | null>(null);
 
   const loadDashboardData = React.useCallback(() => {
-    if (!user) return;
+    if (!user || isRestrictedExecRole) return;
     if (filterPeriod === 'custom' && (!customDateRange?.startDate || !customDateRange?.endDate)) return;
 
     abortControllerRef.current?.abort();
@@ -110,7 +116,7 @@ export default function DashboardPage() {
         setDashboardError(err?.message || 'Unable to load authoritative dashboard records. Please retry.');
         setIsMetricsLoading(false);
       });
-  }, [user, filterPeriod, customDateRange, filterCourse, filterInstitute]);
+  }, [user, isRestrictedExecRole, filterPeriod, customDateRange, filterCourse, filterInstitute]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -224,6 +230,10 @@ export default function DashboardPage() {
     })();
   }, [fetchUpcomingDues]);
 
+  if (isConsultantRole) {
+    return <ConsultantDashboard />;
+  }
+
   if (role === 'student') {
     return (
       <div className="p-8 max-w-xl mx-auto text-center space-y-4">
@@ -246,7 +256,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       {/* Global Filter Bar */}
-      {role !== 'consultant' && (isMetricsLoading && !metricsResponse ? (
+      {isMetricsLoading && !metricsResponse ? (
         <FilterBarSkeleton pills={6} controls={2} />
       ) : (
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs text-xs">
@@ -355,7 +365,7 @@ export default function DashboardPage() {
           </Button>
         </div>
       </div>
-      ))}
+      )}
 
       {/* Database / API Error Banner */}
       {dashboardError && (
