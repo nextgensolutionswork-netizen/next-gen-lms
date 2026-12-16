@@ -3,12 +3,6 @@
 import * as React from 'react';
 import {
   Users,
-  CheckCircle2,
-  PauseCircle,
-  XCircle,
-  ArrowLeftRight,
-  Flag,
-  Briefcase,
   Trophy,
   Mic,
   Headphones,
@@ -197,66 +191,6 @@ export function ConsultantDashboard() {
     });
   }, []);
 
-  const sc = data?.statusCounts || {};
-  const topKpis = [
-    {
-      label: 'Total Students',
-      value: data?.totalStudents ?? 0,
-      icon: Users,
-      bg: 'bg-blue-50/80 border-blue-200',
-      iconColor: 'text-blue-600',
-    },
-    {
-      label: 'Active',
-      value: sc.Active ?? 0,
-      icon: CheckCircle2,
-      bg: 'bg-emerald-50/80 border-emerald-200',
-      iconColor: 'text-emerald-600',
-    },
-    {
-      label: 'Inactive',
-      value: sc.Inactive ?? 0,
-      icon: PauseCircle,
-      bg: 'bg-amber-50/80 border-amber-200',
-      iconColor: 'text-amber-600',
-    },
-    {
-      label: 'Removed',
-      value: sc.Removed ?? 0,
-      icon: XCircle,
-      bg: 'bg-rose-50/80 border-rose-200',
-      iconColor: 'text-rose-600',
-    },
-    {
-      label: 'Reassigned',
-      value: sc.Reassigned ?? 0,
-      icon: ArrowLeftRight,
-      bg: 'bg-violet-50/80 border-violet-200',
-      iconColor: 'text-violet-600',
-    },
-    {
-      label: 'Completed',
-      value: sc.Completed ?? 0,
-      icon: Flag,
-      bg: 'bg-teal-50/80 border-teal-200',
-      iconColor: 'text-teal-600',
-    },
-    {
-      label: 'Placements',
-      value: sc.Placements ?? 0,
-      icon: Briefcase,
-      bg: 'bg-sky-50/80 border-sky-200',
-      iconColor: 'text-sky-600',
-    },
-    {
-      label: 'Placed',
-      value: sc.Placed ?? 0,
-      icon: Trophy,
-      bg: 'bg-lime-50/80 border-lime-200',
-      iconColor: 'text-green-600',
-    },
-  ];
-
   const statusSlices = (data?.studentStatusDistribution || []).map((item) => ({
     label: item.status,
     value: item.count,
@@ -315,7 +249,7 @@ export function ConsultantDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white p-3 rounded-xl border border-slate-200 shadow-xs text-xs">
           <div>
             <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
-              Module / Course
+              Course
             </label>
             <select
               value={courseId}
@@ -323,7 +257,7 @@ export function ConsultantDashboard() {
               disabled={loading}
               className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 disabled:opacity-60"
             >
-              <option value="All">All Modules</option>
+              <option value="All">All Courses</option>
               {(data?.filters.courses || []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -358,9 +292,9 @@ export function ConsultantDashboard() {
               disabled={loading}
               className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 disabled:opacity-60"
             >
-              <option value="week">This Week (Mon - Sun)</option>
-              <option value="month">This Month</option>
               <option value="today">Today</option>
+              <option value="week">This Week</option>
+              <option value="month">This Month</option>
               <option value="all">All Time</option>
             </select>
           </div>
@@ -375,29 +309,6 @@ export function ConsultantDashboard() {
           </Button>
         </div>
       )}
-
-      {/* Top Student Status KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-        {topKpis.map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <div
-              key={kpi.label}
-              className={`rounded-xl border px-3 py-2.5 flex items-center gap-2.5 shadow-2xs ${kpi.bg}`}
-            >
-              <Icon className={`h-5 w-5 shrink-0 ${kpi.iconColor}`} />
-              <div className="min-w-0">
-                {loading && !data ? (
-                  <div className="h-5 w-8 bg-slate-200 rounded animate-pulse mb-0.5" />
-                ) : (
-                  <p className="text-lg font-bold text-slate-900 leading-tight">{kpi.value}</p>
-                )}
-                <p className="text-[11px] font-medium text-slate-600 truncate">{kpi.label}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
 
       {/* Row 1: 1. Student Status Distribution | 2. Mock Interview Summary | 3. Support Ticket Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -476,7 +387,7 @@ export function ConsultantDashboard() {
                   </table>
                 </div>
 
-                <div className="sm:col-span-5 flex flex-col items-center gap-2.5">
+                <div className="sm:col-span-5 flex flex-col items-center justify-center gap-2">
                   <DonutChart
                     slices={[
                       {
@@ -492,47 +403,10 @@ export function ConsultantDashboard() {
                     ]}
                     centerValue={`${mockSummary?.passRateThisWeek ?? 0}%`}
                     centerLabel="Pass Rate"
-                    size={96}
-                    strokeWidth={12}
+                    size={112}
+                    strokeWidth={14}
                   />
-                  <div className="w-full space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-slate-50 border border-slate-200">
-                      <span className="flex items-center gap-1 text-slate-600">
-                        <Hourglass className="h-3 w-3 text-slate-500" />
-                        Open Slots
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {mockSummary?.pendingConfirmation ?? 0}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-slate-50 border border-slate-200">
-                      <span className="flex items-center gap-1 text-slate-600">
-                        <FileCheck className="h-3 w-3 text-blue-600" />
-                        Pending Eval
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {mockSummary?.pendingEvaluation ?? 0}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-slate-50 border border-slate-200">
-                      <span className="flex items-center gap-1 text-slate-600">
-                        <RotateCcw className="h-3 w-3 text-amber-600" />
-                        Re-Mock
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {mockSummary?.pendingReMock ?? 0}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-slate-50 border border-slate-200">
-                      <span className="flex items-center gap-1 text-slate-600">
-                        <CalendarCheck className="h-3 w-3 text-emerald-600" />
-                        Upcoming
-                      </span>
-                      <span className="font-bold text-slate-900">
-                        {mockSummary?.upcomingMocks ?? 0}
-                      </span>
-                    </div>
-                  </div>
+                  <span className="text-[11px] font-medium text-slate-500">This Week</span>
                 </div>
               </div>
             )}

@@ -2007,7 +2007,13 @@ export interface StudentDashboardProfile {
   updated_at: string;
 }
 
-export type MockInterviewSlotStatus = 'Available' | 'Booked' | 'Completed' | 'Cancelled';
+export type MockInterviewSlotStatus =
+  | 'Available'
+  | 'Booked'
+  | 'Pending'
+  | 'Completed'
+  | 'Absent'
+  | 'Cancelled';
 
 export interface MockInterviewSlot {
   id: string;

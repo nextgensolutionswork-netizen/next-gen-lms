@@ -64,7 +64,13 @@ export async function listMockInterviewSlots(
     );
   }
 
-  return rows;
+  return rows.map((row) => {
+    const match = typeof row.notes === 'string' ? row.notes.match(/\[STATUS:(Pending|Absent)\]/) : null;
+    if (match) {
+      return { ...row, status: match[1] as MockInterviewSlotStatus };
+    }
+    return row;
+  });
 }
 
 export async function createMockInterviewSlot(
@@ -370,8 +376,35 @@ export async function updateMockInterviewSlot(
       .eq('tenant_id', activeTenant)
       .select('*')
       .maybeSingle();
+
+    if (error && (updates.status === 'Pending' || updates.status === 'Absent')) {
+      // Fallback if DB check constraint hasn't been widened yet: store Pending/Absent marker in notes
+      const fallbackPayload = {
+        ...payload,
+        status: 'Booked',
+        notes: `[STATUS:${updates.status}]`,
+      };
+      const retry = await admin
+        .from('mock_interview_slots')
+        .update(fallbackPayload)
+        .eq('id', slotId)
+        .eq('tenant_id', activeTenant)
+        .select('*')
+        .maybeSingle();
+      if (!retry.error && retry.data) {
+        return { ...(retry.data as MockInterviewSlot), status: updates.status };
+      }
+    }
+
     if (error || !data) {
       throw new Error(error?.message || 'Mock interview slot not found.');
+    }
+    if (updates.status === 'Completed' && typeof (data as any).notes === 'string' && (data as any).notes.startsWith('[STATUS:')) {
+      await admin
+        .from('mock_interview_slots')
+        .update({ notes: null })
+        .eq('id', slotId)
+        .eq('tenant_id', activeTenant);
     }
     return data as MockInterviewSlot;
   }

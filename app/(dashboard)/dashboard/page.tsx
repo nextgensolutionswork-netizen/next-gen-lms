@@ -56,12 +56,23 @@ const ConsultantDashboard = dynamic(
   () => import('@/components/dashboard/consultant-dashboard').then((m) => m.ConsultantDashboard),
   { ssr: false }
 );
+const AccountantDashboard = dynamic(
+  () => import('@/components/dashboard/accountant-dashboard').then((m) => m.AccountantDashboard),
+  { ssr: false }
+);
+const OnboardingDashboard = dynamic(
+  () => import('@/components/dashboard/onboarding-dashboard').then((m) => m.OnboardingDashboard),
+  { ssr: false }
+);
 
 export default function DashboardPage() {
   const { role, user } = useAuth();
   const isSalesRole = role === 'counsellor' || role === 'counsellor_lead';
   const isConsultantRole = role === 'consultant' || role === 'trainer';
-  const isRestrictedExecRole = isConsultantRole || role === 'student';
+  const isAccountantOnly = role === 'accountant';
+  const isOnboardingOnly = role === 'onboarding_team';
+  const isRestrictedExecRole =
+    isConsultantRole || isAccountantOnly || isOnboardingOnly || role === 'student';
   const enhancementsState = useDashboardEnhancements(isRestrictedExecRole ? undefined : user?.id);
   const [filterPeriod, setFilterPeriod] = React.useState<DashboardPeriod>('month');
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
@@ -232,6 +243,14 @@ export default function DashboardPage() {
 
   if (isConsultantRole) {
     return <ConsultantDashboard />;
+  }
+
+  if (isAccountantOnly) {
+    return <AccountantDashboard />;
+  }
+
+  if (isOnboardingOnly) {
+    return <OnboardingDashboard />;
   }
 
   if (role === 'student') {

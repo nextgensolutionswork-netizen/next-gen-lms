@@ -764,7 +764,7 @@ export default function UsersPage() {
                           ) : u.role === 'onboarding_team' ? (
                             <span className="text-teal-700 font-medium text-xs">Student Onboarding & LMS Activation</span>
                           ) : u.role === 'consultant' ? (
-                            <span className="text-indigo-700 font-medium text-xs">Module Mock Interviews & Student Tracking</span>
+                            <span className="text-indigo-700 font-medium text-xs">Mock Interviews &amp; Student Tracking</span>
                           ) : u.role === 'placement_coordinator' ? (
                             <span className="text-purple-700 font-medium text-xs">Job Openings & Placements</span>
                           ) : u.role === 'counsellor' ? (

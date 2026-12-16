@@ -388,14 +388,14 @@ export function canAssignOnboardingStaff(user: UserProfile | null | undefined): 
 export const DEFAULT_ROLE_ROUTES: Record<UserRole, string> = {
   super_admin: '/dashboard',
   admin: '/dashboard',
-  accountant: '/accounts/approvals',
-  counsellor: '/crm/leads',
-        counsellor_lead: '/crm/leads',
-  trainer: '/academics/courses',
+  accountant: '/dashboard',
+  counsellor: '/dashboard',
+  counsellor_lead: '/dashboard',
+  trainer: '/dashboard',
   placement_coordinator: '/placement',
   support: '/support',
-  onboarding_team: '/onboarding',
-  consultant: '/academics/mock-interviews',
+  onboarding_team: '/dashboard',
+  consultant: '/dashboard',
   student: '/portal',
 };
 

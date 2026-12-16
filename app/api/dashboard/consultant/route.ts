@@ -234,24 +234,41 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Build filter option lists from courses table + assigned students
+    // Build filter option lists restricted to the 3 FICO courses
+    const ALLOWED_COURSE_NAMES = [
+      'FICO Direct Placement',
+      'FICO Training To Placement',
+      'SAP FICO PERSONAL TRAINING',
+    ] as const;
     const allInstitutes = getInstitutes({ activeOnly: true });
     const courseOptionMap = new Map<string, string>();
-    for (const c of coursesList) {
-      if (c.id && c.course_name) {
-        courseOptionMap.set(c.id, c.course_name);
+    for (const targetName of ALLOWED_COURSE_NAMES) {
+      const matched =
+        coursesList.find(
+          (c) => c.course_name?.trim().toLowerCase() === targetName.toLowerCase()
+        ) ||
+        students.find(
+          (s) => s.course_name?.trim().toLowerCase() === targetName.toLowerCase()
+        );
+      if (matched && 'id' in matched && matched.course_name) {
+        const cId = 'course_id' in matched ? matched.course_id : matched.id;
+        if (cId) {
+          courseOptionMap.set(cId, targetName);
+          continue;
+        }
       }
-    }
-    for (const s of students) {
-      if (s.course_id && s.course_name && !courseOptionMap.has(s.course_id)) {
-        courseOptionMap.set(s.course_id, s.course_name);
-      }
+      courseOptionMap.set(targetName, targetName);
     }
 
     // Apply top-bar filters to students
     const filteredStudents = students.filter((s) => {
-      if (courseFilter !== 'All' && (s.course_id || '') !== courseFilter) {
-        return false;
+      if (courseFilter !== 'All') {
+        const matchesId = (s.course_id || '') === courseFilter;
+        const matchesName =
+          (s.course_name || '').trim().toLowerCase() === courseFilter.trim().toLowerCase();
+        if (!matchesId && !matchesName) {
+          return false;
+        }
       }
       if (trainingModeFilter !== 'All') {
         const modeVal = (s as any).training_mode || 'Online';
@@ -292,7 +309,7 @@ export async function GET(req: NextRequest) {
       percentage: totalStudents > 0 ? Math.round(((statusCounts[label] || 0) / totalStudents) * 100) : 0,
     }));
 
-    // 2. Mock Interview Summary (Today vs This Week + Pass Rate + Queue Counts)
+    // 2. Mock Interview Summary (Today vs This Week + Pass Rate)
     const filteredInterviews = interviews.filter(
       (i) => !i.student_id || filteredStudentIdSet.has(i.student_id)
     );
@@ -303,101 +320,62 @@ export async function GET(req: NextRequest) {
     const isToday = (ymd: string) => ymd === todayYmd;
     const isThisWeek = (ymd: string) => ymd >= weekBounds.startYmd && ymd <= weekBounds.endYmd;
 
-    const slotsBookedToday = filteredSlots.filter(
-      (sl) => sl.booked_student_id && isToday(toYmd(sl.booked_at || sl.slot_date))
-    ).length;
-    const slotsBookedWeek = filteredSlots.filter(
-      (sl) => sl.booked_student_id && isThisWeek(toYmd(sl.booked_at || sl.slot_date))
-    ).length;
-
-    const scheduledToday = filteredSlots.filter(
-      (sl) => sl.status === 'Booked' && isToday(toYmd(sl.slot_date))
-    ).length;
-    const scheduledWeek = filteredSlots.filter(
-      (sl) => sl.status === 'Booked' && isThisWeek(toYmd(sl.slot_date))
-    ).length;
-
     const evaluatedStatuses = new Set(['Cleared', 'Reattempt', 'Not Cleared']);
-    const completedToday = filteredInterviews.filter(
-      (i) => evaluatedStatuses.has(i.status) && isToday(toYmd(i.interview_date))
-    ).length;
-    const completedWeek = filteredInterviews.filter(
-      (i) => evaluatedStatuses.has(i.status) && isThisWeek(toYmd(i.interview_date))
-    ).length;
 
-    const passedToday = filteredInterviews.filter(
-      (i) => i.status === 'Cleared' && isToday(toYmd(i.interview_date))
-    ).length;
-    const passedWeek = filteredInterviews.filter(
-      (i) => i.status === 'Cleared' && isThisWeek(toYmd(i.interview_date))
-    ).length;
+    const pendingToday =
+      filteredInterviews.filter((i) => i.status === 'Pending' && isToday(toYmd(i.interview_date)))
+        .length +
+      filteredSlots.filter((sl) => sl.status === 'Booked' && isToday(toYmd(sl.slot_date))).length;
+    const pendingWeek =
+      filteredInterviews.filter(
+        (i) => i.status === 'Pending' && isThisWeek(toYmd(i.interview_date))
+      ).length +
+      filteredSlots.filter((sl) => sl.status === 'Booked' && isThisWeek(toYmd(sl.slot_date)))
+        .length;
 
-    const remockToday = filteredInterviews.filter(
+    const reattemptToday = filteredInterviews.filter(
       (i) => i.status === 'Reattempt' && isToday(toYmd(i.interview_date))
     ).length;
-    const remockWeek = filteredInterviews.filter(
+    const reattemptWeek = filteredInterviews.filter(
       (i) => i.status === 'Reattempt' && isThisWeek(toYmd(i.interview_date))
     ).length;
 
-    const cancelledToday = filteredSlots.filter(
-      (sl) => sl.status === 'Cancelled' && isToday(toYmd(sl.slot_date))
+    const clearedToday = filteredInterviews.filter(
+      (i) => i.status === 'Cleared' && isToday(toYmd(i.interview_date))
     ).length;
-    const cancelledWeek = filteredSlots.filter(
-      (sl) => sl.status === 'Cancelled' && isThisWeek(toYmd(sl.slot_date))
+    const clearedWeek = filteredInterviews.filter(
+      (i) => i.status === 'Cleared' && isThisWeek(toYmd(i.interview_date))
     ).length;
 
-    const noShowToday = filteredInterviews.filter(
+    const notClearedToday = filteredInterviews.filter(
+      (i) => i.status === 'Not Cleared' && isToday(toYmd(i.interview_date))
+    ).length;
+    const notClearedWeek = filteredInterviews.filter(
+      (i) => i.status === 'Not Cleared' && isThisWeek(toYmd(i.interview_date))
+    ).length;
+
+    const absentToday = filteredInterviews.filter(
       (i) => i.status === 'Absent' && isToday(toYmd(i.interview_date))
     ).length;
-    const noShowWeek = filteredInterviews.filter(
+    const absentWeek = filteredInterviews.filter(
       (i) => i.status === 'Absent' && isThisWeek(toYmd(i.interview_date))
     ).length;
 
+    const completedWeek = filteredInterviews.filter(
+      (i) => evaluatedStatuses.has(i.status) && isThisWeek(toYmd(i.interview_date))
+    ).length;
     const passRateThisWeek =
-      completedWeek > 0 ? Math.round((passedWeek / completedWeek) * 100) : 0;
-
-    // Pending Re-Mock: latest attempt per (student_id, module_id) that is 'Reattempt'
-    const latestByStudentModule = new Map<string, ModuleMockInterview>();
-    for (const iv of filteredInterviews) {
-      const key = `${iv.student_id}::${iv.module_id}`;
-      const existing = latestByStudentModule.get(key);
-      if (
-        !existing ||
-        (iv.attempt_number || 1) > (existing.attempt_number || 1) ||
-        (iv.created_at || '') > (existing.created_at || '')
-      ) {
-        latestByStudentModule.set(key, iv);
-      }
-    }
-    const pendingReMockCount = Array.from(latestByStudentModule.values()).filter(
-      (iv) => iv.status === 'Reattempt'
-    ).length;
-
-    const pendingConfirmationCount = filteredSlots.filter(
-      (sl) => sl.status === 'Available' && toYmd(sl.slot_date) >= todayYmd
-    ).length;
-    const pendingEvaluationCount = filteredSlots.filter(
-      (sl) => sl.status === 'Booked'
-    ).length;
-    const upcomingMocksCount = filteredSlots.filter(
-      (sl) => sl.status === 'Booked' && toYmd(sl.slot_date) >= todayYmd
-    ).length;
+      completedWeek > 0 ? Math.round((clearedWeek / completedWeek) * 100) : 0;
 
     const mockInterviewSummary = {
       rows: [
-        { label: 'Requests Received', today: slotsBookedToday, week: slotsBookedWeek },
-        { label: 'Scheduled', today: scheduledToday, week: scheduledWeek },
-        { label: 'Completed', today: completedToday, week: completedWeek },
-        { label: 'Passed', today: passedToday, week: passedWeek },
-        { label: 'Re-Mock Required', today: remockToday, week: remockWeek },
-        { label: 'Cancelled', today: cancelledToday, week: cancelledWeek },
-        { label: 'Student No-Show', today: noShowToday, week: noShowWeek },
+        { label: 'Pending', today: pendingToday, week: pendingWeek },
+        { label: 'Reattempt', today: reattemptToday, week: reattemptWeek },
+        { label: 'Cleared', today: clearedToday, week: clearedWeek },
+        { label: 'Not Cleared', today: notClearedToday, week: notClearedWeek },
+        { label: 'Absent', today: absentToday, week: absentWeek },
       ],
       passRateThisWeek,
-      pendingConfirmation: pendingConfirmationCount,
-      pendingEvaluation: pendingEvaluationCount,
-      pendingReMock: pendingReMockCount,
-      upcomingMocks: upcomingMocksCount,
     };
 
     // 3. Support Ticket Summary

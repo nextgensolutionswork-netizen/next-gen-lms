@@ -37,6 +37,7 @@ import type {
   CourseModule,
   MockInterviewRubricScores,
   MockInterviewStatus,
+  MockInterviewSlot,
   ModuleMockInterview,
   Student,
 } from '@/types';
@@ -54,6 +55,7 @@ export default function ModuleMockInterviewsPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [interviews, setInterviews] = React.useState<ModuleMockInterview[]>([]);
+  const [slots, setSlots] = React.useState<MockInterviewSlot[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -104,11 +106,19 @@ export default function ModuleMockInterviewsPage() {
         .then((loadedStudents) => setAllStudents(loadedStudents))
         .catch(() => setAllStudents(store.students || []));
 
-      const intRes = await fetch('/api/academics/mock-interviews', { cache: 'no-store' })
-        .then((r) => r.json())
-        .catch(() => null);
+      const [intRes, slotsRes] = await Promise.all([
+        fetch('/api/academics/mock-interviews', { cache: 'no-store' })
+          .then((r) => r.json())
+          .catch(() => null),
+        fetch('/api/academics/mock-interview-slots', { cache: 'no-store' })
+          .then((r) => r.json())
+          .catch(() => null),
+      ]);
       if (intRes?.success && Array.isArray(intRes.interviews)) {
         setInterviews(intRes.interviews);
+      }
+      if (slotsRes?.success && Array.isArray(slotsRes.slots)) {
+        setSlots(slotsRes.slots);
       }
       if (intRes?.success && Array.isArray(intRes.assignedCourseIds)) {
         setServerAssignedCourseIds(intRes.assignedCourseIds);
@@ -247,6 +257,20 @@ export default function ModuleMockInterviewsPage() {
         const effectiveStatus: MockInterviewStatus = latest?.status || 'Pending';
         const modulePct = effectiveModuleId ? getModuleCompletionPct(student.id, effectiveModuleId) : student.course_progress || 0;
 
+        const selectedModTitle = effectiveModuleId
+          ? (allModules.find((m) => m.id === effectiveModuleId)?.title || '').trim().toLowerCase()
+          : '';
+        const hasCompletedSlot = slots.some((sl) => {
+          if (sl.status !== 'Completed' || sl.booked_student_id !== student.id) return false;
+          if (!effectiveModuleId) return true;
+          if (sl.module_id && sl.module_id === effectiveModuleId) return true;
+          if (selectedModTitle && (sl.mock_topic || '').trim().toLowerCase().includes(selectedModTitle)) {
+            return true;
+          }
+          return false;
+        });
+        const canEvaluate = hasCompletedSlot || moduleRecords.length > 0;
+
         return {
           student,
           modulePct,
@@ -254,6 +278,7 @@ export default function ModuleMockInterviewsPage() {
           attemptsCount: moduleRecords.length,
           allRecords: moduleRecords,
           effectiveStatus,
+          canEvaluate,
         };
       })
       .filter((row) => statusFilter === 'All' || row.effectiveStatus === statusFilter);
@@ -265,6 +290,8 @@ export default function ModuleMockInterviewsPage() {
     effectiveModuleId,
     search,
     interviews,
+    slots,
+    allModules,
     statusFilter,
     getModuleCompletionPct,
   ]);
@@ -282,24 +309,43 @@ export default function ModuleMockInterviewsPage() {
     return { total, cleared, notCleared, pending };
   }, [rosterRows]);
 
-  const openEvalModal = (student: Student) => {
+  const openEvalModalFromSlot = (slot: MockInterviewSlot) => {
+    if (!slot.booked_student_id) return;
+    const matchedStudent =
+      allStudents.find((s) => s.id === slot.booked_student_id) ||
+      ({
+        id: slot.booked_student_id,
+        full_name: slot.booked_student_name || 'Student',
+        course_id: slot.course_id || effectiveCourseId || '',
+        email: '',
+        phone: '',
+        student_code: '',
+        admission_number: '',
+        admission_id: '',
+        user_id: '',
+        status: 'Active',
+        created_at: slot.created_at,
+      } as Student);
+
     const studentModules = allModules
-      .filter((m) => matchesCourseId(m.course_id, student.course_id))
+      .filter((m) => matchesCourseId(m.course_id, matchedStudent.course_id))
       .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
     const mod =
+      (slot.module_id ? allModules.find((m) => m.id === slot.module_id) : null) ||
       (selectedModuleId ? studentModules.find((m) => m.id === selectedModuleId) : null) ||
       studentModules[0] ||
       filteredModules[0];
+
     setEvalTarget({
-      student,
-      moduleId: mod?.id || '',
-      moduleTitle: mod?.title || 'Select Module',
+      student: matchedStudent,
+      moduleId: mod?.id || slot.module_id || '',
+      moduleTitle: mod?.title || slot.mock_topic || 'Mock Interview',
     });
     setEvalStatus('Cleared');
     setEvalScore('');
-    setEvalTopics(mod?.title || '');
+    setEvalTopics(slot.mock_topic || mod?.title || '');
     setEvalRubric({ ...DEFAULT_RUBRIC_SCORES });
-    setEvalDate(new Date().toISOString().slice(0, 10));
+    setEvalDate(slot.slot_date || new Date().toISOString().slice(0, 10));
     setEvalRemarks('');
     setEvalInternalNotes('');
     setFormError('');
@@ -388,7 +434,7 @@ export default function ModuleMockInterviewsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-xl font-bold text-slate-900">Module Mock Interviews</h1>
+          <h1 className="text-xl font-bold text-slate-900">Mock Interviews</h1>
           {!loading && (
             <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
               {rosterRows.length} Students
@@ -562,145 +608,13 @@ export default function ModuleMockInterviewsPage() {
         </CardContent>
       </Card>
 
-      {/* Consultant Slot Timings & Mock Topics */}
+      {/* Mock overview */}
       <MockInterviewSlotsCard
         mode="staff"
         courseId={selectedCourseId || undefined}
         modules={filteredModules}
+        onEvaluateSlot={openEvalModalFromSlot}
       />
-
-      {/* Student Roster & Evaluation Table */}
-      <Card>
-        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-[#0A6ED1]" />
-            <CardTitle className="text-sm font-bold text-slate-800">
-              {selectedModuleObj ? `Module: ${selectedModuleObj.title}` : 'Student Mock Interview Roster'}
-            </CardTitle>
-          </div>
-          <span className="text-xs text-slate-500">
-            Logged in as <span className="font-semibold text-slate-700">{user?.full_name || 'Staff'}</span>
-          </span>
-        </CardHeader>
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <tbody className="divide-y divide-slate-100">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded mb-1" /><div className="h-2.5 w-20 bg-slate-100 rounded" /></td>
-                      <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
-                      <td className="px-4 py-3"><div className="h-3 w-20 bg-slate-200 rounded" /></td>
-                      <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
-                      <td className="px-4 py-3"><div className="h-3.5 w-12 bg-slate-200 rounded" /></td>
-                      <td className="px-4 py-3"><div className="h-3.5 w-10 bg-slate-200 rounded" /></td>
-                      <td className="px-4 py-3"><div className="h-3.5 w-36 bg-slate-200 rounded" /></td>
-                      <td className="px-4 py-3 text-right"><div className="h-7 w-20 bg-slate-200 rounded ml-auto" /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : rosterRows.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No students match the selected course, batch, module, or status filters.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Module Progress</th>
-                    <th className="px-4 py-3">Latest Status</th>
-                    <th className="px-4 py-3">Score</th>
-                    <th className="px-4 py-3">Attempts</th>
-                    <th className="px-4 py-3">Latest Remarks</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {rosterRows.map(({ student, modulePct, latest, attemptsCount, allRecords, effectiveStatus }) => (
-                    <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/students/${student.id}`}
-                          className="font-semibold text-[#0A6ED1] hover:underline block"
-                        >
-                          {student.full_name}
-                        </Link>
-                        <span className="text-[11px] text-slate-500">{student.student_code}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2 min-w-[110px]">
-                          <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                modulePct >= 80 ? 'bg-emerald-500' : modulePct >= 40 ? 'bg-blue-500' : 'bg-amber-500'
-                              }`}
-                              style={{ width: `${modulePct}%` }}
-                            />
-                          </div>
-                          <span className="text-[11px] font-semibold text-slate-700 w-8 text-right">{modulePct}%</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant={STATUS_BADGE_VARIANT[effectiveStatus]}>{effectiveStatus}</Badge>
-                        {latest?.interview_date && (
-                          <div className="text-[10px] text-slate-400 mt-1">{formatDate(latest.interview_date)}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-medium text-slate-700">
-                        {latest?.score !== null && latest?.score !== undefined ? `${latest.score}/100` : '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                          {attemptsCount}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 max-w-[260px]">
-                        {latest?.remarks ? (
-                          <div>
-                            <p className="text-slate-700 line-clamp-2">{latest.remarks}</p>
-                            {latest.evaluated_by_name && (
-                              <p className="text-[10px] text-slate-400 mt-0.5">By {latest.evaluated_by_name}</p>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic">No remarks yet</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openHistoryModal(student, allRecords)}
-                            disabled={allRecords.length === 0}
-                            className="text-[11px] h-7 px-2"
-                          >
-                            <History className="h-3 w-3 mr-1" />
-                            History
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => openEvalModal(student)}
-                            className="text-[11px] h-7 px-2.5 bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
-                          >
-                            <Plus className="h-3 w-3 mr-1" />
-                            {attemptsCount > 0 ? 'Log Attempt' : 'Evaluate'}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {/* Evaluation Modal */}
       <Modal

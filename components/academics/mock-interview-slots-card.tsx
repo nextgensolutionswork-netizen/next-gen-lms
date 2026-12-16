@@ -5,8 +5,6 @@ import {
   Calendar,
   Clock,
   Plus,
-  Trash2,
-  CheckCircle2,
   XCircle,
   BookOpen,
 } from 'lucide-react';
@@ -55,6 +53,7 @@ interface MockInterviewSlotsCardProps {
   courseId?: string;
   modules?: CourseModule[];
   maxMocksReached?: boolean;
+  onEvaluateSlot?: (slot: MockInterviewSlot) => void;
 }
 
 export function MockInterviewSlotsCard({
@@ -63,6 +62,7 @@ export function MockInterviewSlotsCard({
   courseId,
   modules = [],
   maxMocksReached = false,
+  onEvaluateSlot,
 }: MockInterviewSlotsCardProps) {
   const [slots, setSlots] = React.useState<MockInterviewSlot[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -384,35 +384,24 @@ export function MockInterviewSlotsCard({
     }
   };
 
-  const handleMarkCompleted = async (slotId: string) => {
+  const handleUpdateSlotStatus = async (
+    slotId: string,
+    nextStatus: 'Completed' | 'Pending' | 'Absent'
+  ) => {
     setFeedback(null);
     try {
       const res = await fetch(`/api/academics/mock-interview-slots/${encodeURIComponent(slotId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ status: 'Completed' }),
+        body: JSON.stringify({ status: nextStatus }),
       });
       const json = await res.json();
-      if (!res.ok || !json?.success) throw new Error(json?.error || 'Failed to update slot.');
+      if (!res.ok || !json?.success) throw new Error(json?.error || 'Failed to update slot status.');
+      setFeedback({ type: 'success', text: `Slot status updated to ${nextStatus}.` });
       await loadSlots();
     } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'Unable to update slot.' });
-    }
-  };
-
-  const handleDeleteSlot = async (slotId: string) => {
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/academics/mock-interview-slots/${encodeURIComponent(slotId)}`, {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.success) throw new Error(json?.error || 'Failed to delete slot.');
-      await loadSlots();
-    } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'Unable to delete slot.' });
+      setFeedback({ type: 'error', text: err?.message || 'Unable to update slot status.' });
     }
   };
 
@@ -422,7 +411,7 @@ export function MockInterviewSlotsCard({
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-[#0A6ED1]" />
           <CardTitle className="text-sm font-bold text-slate-900">
-            {mode === 'student' ? 'Mock Interview Slot Booking' : 'Consultant Slot Timings & Mock Topics'}
+            {mode === 'student' ? 'Mock Interview Slot Booking' : 'Mock overview'}
           </CardTitle>
           <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
             {availableSlots.length} Open Slots
@@ -548,9 +537,9 @@ export function MockInterviewSlotsCard({
                         variant={
                           slot.status === 'Completed'
                             ? 'success'
-                            : slot.status === 'Booked'
+                            : slot.status === 'Booked' || slot.status === 'Pending'
                             ? 'info'
-                            : slot.status === 'Cancelled'
+                            : slot.status === 'Absent' || slot.status === 'Cancelled'
                             ? 'danger'
                             : 'secondary'
                         }
@@ -572,29 +561,43 @@ export function MockInterviewSlotsCard({
                         </Button>
                       )}
                       {mode === 'staff' && (
-                        <div className="inline-flex items-center gap-1">
-                          {slot.status === 'Booked' && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void handleMarkCompleted(slot.id)}
-                              className="h-7 px-2 text-[11px] text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                            >
-                              <CheckCircle2 className="h-3 w-3 mr-1" />
-                              Complete
-                            </Button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {slot.booked_student_id ? (
+                            <>
+                              <select
+                                aria-label="Update mock status"
+                                value={
+                                  slot.status === 'Completed' || slot.status === 'Absent'
+                                    ? slot.status
+                                    : 'Pending'
+                                }
+                                onChange={(e) =>
+                                  void handleUpdateSlotStatus(
+                                    slot.id,
+                                    e.target.value as 'Completed' | 'Pending' | 'Absent'
+                                  )
+                                }
+                                className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-800"
+                              >
+                                <option value="Pending">Pending</option>
+                                <option value="Completed">Completed</option>
+                                <option value="Absent">Absent</option>
+                              </select>
+                              {slot.status === 'Completed' && onEvaluateSlot && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => onEvaluateSlot(slot)}
+                                  className="h-7 px-2.5 text-[11px] bg-[#0A6ED1] hover:bg-[#0859ab] text-white"
+                                >
+                                  <Plus className="h-3 w-3 mr-1" />
+                                  Evaluate
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">Awaiting booking</span>
                           )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleDeleteSlot(slot.id)}
-                            className="h-7 px-2 text-[11px] text-rose-600 hover:bg-rose-50"
-                            title="Delete slot"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
                         </div>
                       )}
                     </td>

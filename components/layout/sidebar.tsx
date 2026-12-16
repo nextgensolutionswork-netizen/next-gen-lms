@@ -50,7 +50,7 @@ export function Sidebar({
   onToggleCollapse,
   collapsed = false,
 }: SidebarProps) {
-  const { logout } = useAuth();
+  const { logout, hasPermission } = useAuth();
   const pathname = usePathname();
   const [openSection, setOpenSection] = React.useState<string | null>('academics');
 
@@ -75,18 +75,25 @@ export function Sidebar({
   // RBAC Menu Filtering
   const isSuperAdmin = currentRole === 'super_admin';
   const isAdmin = isSuperAdmin || currentRole === 'admin';
-  const isAccountant = isSuperAdmin || isAdmin || currentRole === 'accountant';
+  const isAccountant = isSuperAdmin || currentRole === 'admin' || currentRole === 'accountant';
   const isCounsellor = currentRole === 'counsellor' || currentRole === 'counsellor_lead';
-  const canAccessCrm = isAdmin || isCounsellor;
-  const canAccessAccountsSection = isAccountant || isCounsellor;
+  const canAccessCrm = hasPermission('crm:read');
+  const canAccessAccountsSection = hasPermission('accounts:read') || isAccountant;
   const canAccessFinancialManagement = isAccountant;
   const isTrainer = isSuperAdmin || isAdmin || currentRole === 'trainer';
-  const isPlacement = isSuperAdmin || isAdmin || currentRole === 'placement_coordinator';
-  const isSupport = isSuperAdmin || isAdmin || currentRole === 'support' || currentRole === 'trainer';
-  const isOnboarding = isSuperAdmin || isAdmin || currentRole === 'onboarding_team';
+  const isPlacement = hasPermission('placements:read') || hasPermission('placement:read');
+  const isSupport = hasPermission('doubts:read') && currentRole !== 'student';
+  const isOnboarding = hasPermission('onboarding:read');
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
+  const hasDashboardAccess =
+    isAdmin ||
+    isAccountant ||
+    isCounsellor ||
+    isConsultant ||
+    currentRole === 'trainer' ||
+    isOnboardingOnly;
 
   return (
     <aside className={`w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-screen sticky top-0 ${className}`}>
@@ -159,8 +166,8 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Main Dashboard (Hidden for onboarding-only and student roles) */}
-        {!isOnboardingOnly && !isStudent && (
+        {/* Main Dashboard (Only for roles with a dashboard view) */}
+        {hasDashboardAccess && !isStudent && (
           <Link
             href="/dashboard"
             className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
@@ -230,8 +237,8 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Admissions (Sales, Accountant, Admin, Super Admin) */}
-        {(isCounsellor || isAccountant) && (
+        {/* Admissions (Only roles with admissions:read or students:read in Admissions section) */}
+        {(hasPermission('admissions:read') || (isAccountant && hasPermission('students:read'))) && (
           <div>
             <button
               onClick={() => toggleSection('admissions')}
@@ -245,22 +252,26 @@ export function Sidebar({
             </button>
             {openSection === 'admissions' && (
               <div className="pl-9 pr-2 py-1 space-y-1">
-                <Link
-                  href="/admissions"
-                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                    isActive('/admissions') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Admissions List
-                </Link>
-                <Link
-                  href="/students"
-                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                    isActive('/students') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Enrolled Students
-                </Link>
+                {hasPermission('admissions:read') && (
+                  <Link
+                    href="/admissions"
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/admissions') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Admissions List
+                  </Link>
+                )}
+                {hasPermission('students:read') && (
+                  <Link
+                    href="/students"
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/students') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Enrolled Students
+                  </Link>
+                )}
               </div>
             )}
           </div>
@@ -278,7 +289,7 @@ export function Sidebar({
               }`}
             >
               <CheckCircle className="h-4 w-4 text-indigo-400" />
-              <span>Module Mock Interviews</span>
+              <span>Mock Interviews</span>
             </Link>
             {isConsultant && (
               <Link
@@ -372,7 +383,7 @@ export function Sidebar({
                     isActive('/academics/mock-interviews') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Module Mock Interviews
+                  Mock Interviews
                 </Link>
                 <Link
                   href="/academics/sap-servers"
@@ -397,8 +408,8 @@ export function Sidebar({
           </div>
         )}
 
-        {/* SAP Lab Servers & Allocations shortcuts for Support, Onboarding Team, and Accounts Team */}
-        {!isTrainer && (isSupport || isOnboarding || isAccountant) && (
+        {/* SAP Lab Servers & Allocations shortcuts for Support and Onboarding Team */}
+        {!isTrainer && (isSupport || isOnboarding) && (
           <>
             <Link
               href="/academics/sap-servers"
@@ -453,53 +464,61 @@ export function Sidebar({
                   </Link>
                 )}
 
-                {/* Student Payment Due Dates: Preserved for Counsellor and Finance staff */}
-                <Link
-                  href="/accounts/dues"
-                  prefetch={false}
-                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                    isActive('/accounts/dues') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Student Payment Due Dates
-                </Link>
+                {/* Student Payment Due Dates */}
+                {hasPermission('accounts:read') && (
+                  <Link
+                    href="/accounts/dues"
+                    prefetch={false}
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/accounts/dues') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Student Payment Due Dates
+                  </Link>
+                )}
 
-                {/* Student Fee Ledger: Preserved for Counsellor and Finance staff */}
-                <Link
-                  href="/accounts/fees"
-                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                    isActive('/accounts/fees') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Student Fee Ledger
-                </Link>
+                {/* Student Fee Ledger */}
+                {hasPermission('accounts:read') && (
+                  <Link
+                    href="/accounts/fees"
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/accounts/fees') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Student Fee Ledger
+                  </Link>
+                )}
                 
-                {/* Expenses & Vendors: Accounts and Admin only */}
+                {/* Expenses & Vendors */}
                 {canAccessFinancialManagement && (
                   <>
-                    <Link
-                      href="/accounts/expenses"
-                      prefetch={false}
-                      className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                        isActive('/accounts/expenses') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Expenses & Approvals
-                    </Link>
-                    <Link
-                      href="/accounts/vendors"
-                      prefetch={false}
-                      className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                        isActive('/accounts/vendors') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Vendors
-                    </Link>
+                    {hasPermission('expenses:read') && (
+                      <Link
+                        href="/accounts/expenses"
+                        prefetch={false}
+                        className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                          isActive('/accounts/expenses') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Expenses & Approvals
+                      </Link>
+                    )}
+                    {hasPermission('vendors:read') && (
+                      <Link
+                        href="/accounts/vendors"
+                        prefetch={false}
+                        className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                          isActive('/accounts/vendors') ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Vendors
+                      </Link>
+                    )}
                   </>
                 )}
 
-                {/* Financial Analytics: Super Admin, Admin, and Accounts only. Hidden for Counsellors */}
-                {canAccessFinancialManagement && (
+                {/* Financial Analytics */}
+                {canAccessFinancialManagement && hasPermission('reports:read') && (
                   <Link
                     href="/accounts/reports"
                     prefetch={false}
@@ -570,35 +589,23 @@ export function Sidebar({
           </Link>
         )}
 
-        {/* Certificates */}
-        {!isOnboardingOnly && !isStudent && (
-          <Link
-            href="/certificates"
-            prefetch={false}
-            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-              isActive('/certificates') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <CheckCircle className="h-4 w-4 text-amber-400" />
-            <span>Certificates</span>
-          </Link>
-        )}
-
         {/* Admin Tools */}
         {isAdmin && (
           <div className="pt-2 border-t border-slate-800 space-y-1">
-            <Link
-              href="/users"
-              prefetch={false}
-              className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/users') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-            >
-              <Users className="h-4 w-4 text-slate-400" />
-              <span>Staff & Roles</span>
-            </Link>
+            {(hasPermission('users:read') || hasPermission('users:manage')) && (
+              <Link
+                href="/users"
+                prefetch={false}
+                className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                  isActive('/users') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Users className="h-4 w-4 text-slate-400" />
+                <span>Staff & Roles</span>
+              </Link>
+            )}
 
-            {isSuperAdmin && (
+            {isSuperAdmin && hasPermission('audit:read') && (
               <Link
                 href="/audit-logs"
                 prefetch={false}
@@ -611,16 +618,18 @@ export function Sidebar({
               </Link>
             )}
 
-            <Link
-              href="/settings"
-              prefetch={false}
-              className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                isActive('/settings') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-            >
+            {hasPermission('settings:manage') && (
+              <Link
+                href="/settings"
+                prefetch={false}
+                className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                  isActive('/settings') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
               <Settings className="h-4 w-4 text-slate-400" />
               <span>Institute Settings</span>
             </Link>
+            )}
           </div>
         )}
       </nav>

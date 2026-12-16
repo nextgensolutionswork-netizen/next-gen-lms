@@ -921,7 +921,6 @@ export default function StudentDetailsPage() {
     { id: 'payments', label: 'Payments' },
     { id: 'receipts', label: 'Receipts' },
     { id: 'finance', label: 'Finance & Ledger' },
-    { id: 'certificates', label: 'Certificates' },
     { id: 'placement', label: 'Placement' },
     { id: 'documents', label: 'Documents' },
     { id: 'activity', label: 'Activity' },
