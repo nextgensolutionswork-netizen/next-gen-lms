@@ -57,6 +57,20 @@ function getStatusVariant(status: DoubtStatus): 'success' | 'info' | 'warning' |
   }
 }
 
+function formatPriorityLabel(priority: DoubtPriority): string {
+  switch (priority) {
+    case 'Urgent':
+      return 'P1';
+    case 'Medium':
+      return 'P2';
+    case 'Low':
+      return 'P3';
+    case 'High':
+      return 'P1';
+    default:
+      return priority;
+  }
+}
 function getPriorityVariant(priority: DoubtPriority): 'success' | 'info' | 'warning' | 'danger' | 'secondary' {
   switch (priority) {
     case 'Urgent':
@@ -90,6 +104,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
   // New ticket form state
   const [title, setTitle] = React.useState('');
   const [selectedModule, setSelectedModule] = React.useState('');
+  const [priority, setPriority] = React.useState<'P1' | 'P2' | 'P3'>('P2');
   const [sapTcode, setSapTcode] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [attachmentUrl, setAttachmentUrl] = React.useState('');
@@ -99,6 +114,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [replyText, setReplyText] = React.useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = React.useState<string | null>(null);
+  const [closingId, setClosingId] = React.useState<string | null>(null);
 
   const fetchTickets = React.useCallback(
     async (showSpinner = false) => {
@@ -149,6 +165,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
           action: 'create',
           title: title.trim(),
           category: derivedCategory,
+          priority,
           module_name: selectedModule,
           sap_tcode: sapTcode.trim() || undefined,
           description: description.trim(),
@@ -164,6 +181,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
       setExpandedId(data.ticket.id);
       setTitle('');
       setSelectedModule('');
+      setPriority('P2');
       setSapTcode('');
       setDescription('');
       setAttachmentUrl('');
@@ -219,6 +237,42 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
     }
   };
 
+  const handleCloseTicket = async (ticketId: string) => {
+    setClosingId(ticketId);
+    try {
+      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'close',
+          doubt_id: ticketId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Failed to close ticket.');
+      }
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticketId
+            ? {
+                ...t,
+                status: 'Closed',
+                status_history: data.status_history || t.status_history,
+                updated_at: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+      toast.success('Ticket closed', 'Your support ticket has been closed.');
+    } catch (err: any) {
+      toast.error('Unable to close ticket', err?.message || 'Please try again.');
+    } finally {
+      setClosingId(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Raise a Ticket Form */}
@@ -241,7 +295,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Issue <span className="text-rose-500">*</span>
+                  Issue Type <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={title}
@@ -250,7 +304,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                   required
                 >
                   <option value="" disabled>
-                    Select Issue...
+                    Select Issue Type...
                   </option>
                   <option value="Subject related">Subject related</option>
                   <option value="Server related">Server related</option>
@@ -278,7 +332,23 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                 </select>
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Priority <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as 'P1' | 'P2' | 'P3')}
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  required
+                >
+                  <option value="P1">P1 (Urgent)</option>
+                  <option value="P2">P2 (Medium)</option>
+                  <option value="P3">P3 (Low)</option>
+                </select>
+              </div>
+
+              <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
                   SAP T-Code (Optional)
                 </label>
@@ -367,7 +437,43 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
               {tickets.map((ticket) => {
                 const isExpanded = expandedId === ticket.id;
                 const isClosed = ticket.status === 'Closed';
-                return (
+                const handleCloseTicket = async (ticketId: string) => {
+    setClosingId(ticketId);
+    try {
+      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'close',
+          doubt_id: ticketId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Failed to close ticket.');
+      }
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticketId
+            ? {
+                ...t,
+                status: 'Closed',
+                status_history: data.status_history || t.status_history,
+                updated_at: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+      toast.success('Ticket closed', 'Your support ticket has been closed.');
+    } catch (err: any) {
+      toast.error('Unable to close ticket', err?.message || 'Please try again.');
+    } finally {
+      setClosingId(null);
+    }
+  };
+
+  return (
                   <div
                     key={ticket.id}
                     className="border border-slate-200 rounded-xl bg-slate-50/50 overflow-hidden"
@@ -386,7 +492,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                             {ticket.status}
                           </Badge>
                           <Badge variant={getPriorityVariant(ticket.priority)} className="text-[10px]">
-                            {ticket.priority}
+                            {formatPriorityLabel(ticket.priority)}
                           </Badge>
                           <Badge variant="outline" className="text-[10px]">
                             {ticket.category}
@@ -445,7 +551,43 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                               ]
                           ).map((msg) => {
                             const isStudentMsg = msg.sender_role === 'student';
-                            return (
+                            const handleCloseTicket = async (ticketId: string) => {
+    setClosingId(ticketId);
+    try {
+      const res = await fetch(`/api/students/${encodeURIComponent(studentId)}/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'close',
+          doubt_id: ticketId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Failed to close ticket.');
+      }
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticketId
+            ? {
+                ...t,
+                status: 'Closed',
+                status_history: data.status_history || t.status_history,
+                updated_at: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+      toast.success('Ticket closed', 'Your support ticket has been closed.');
+    } catch (err: any) {
+      toast.error('Unable to close ticket', err?.message || 'Please try again.');
+    } finally {
+      setClosingId(null);
+    }
+  };
+
+  return (
                               <div
                                 key={msg.id}
                                 className={`p-2.5 rounded-lg border text-xs ${
@@ -483,7 +625,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                         </div>
 
                         {!isClosed && (
-                          <div className="flex items-center gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
                             <Input
                               value={replyText[ticket.id] || ''}
                               onChange={(e) =>
@@ -496,7 +638,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                                 }
                               }}
                               placeholder="Write a follow-up reply..."
-                              className="text-xs flex-1"
+                              className="text-xs flex-1 min-w-[180px]"
                             />
                             <Button
                               type="button"
@@ -509,6 +651,17 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                             >
                               <Send className="h-3.5 w-3.5" />
                               {replyingId === ticket.id ? 'Sending...' : 'Reply'}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={closingId === ticket.id}
+                              onClick={() => handleCloseTicket(ticket.id)}
+                              className="gap-1.5 shrink-0 border-slate-300 text-slate-700 hover:bg-slate-100"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {closingId === ticket.id ? 'Closing...' : 'Close Ticket'}
                             </Button>
                           </div>
                         )}

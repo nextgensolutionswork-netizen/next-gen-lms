@@ -142,7 +142,6 @@ export default function ConsultantTicketingPage() {
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [replyMessage, setReplyMessage] = React.useState('');
   const [replyAttachmentUrl, setReplyAttachmentUrl] = React.useState('');
-  const [replyStatusOverride, setReplyStatusOverride] = React.useState<string>('');
   const [submittingReply, setSubmittingReply] = React.useState(false);
 
   // Status & Resolution update state
@@ -199,7 +198,6 @@ export default function ConsultantTicketingPage() {
       setResolutionRemarks(ticket.resolution_notes || '');
       setReplyMessage('');
       setReplyAttachmentUrl('');
-      setReplyStatusOverride('');
       setDetailLoading(true);
       try {
         const res = await fetch(`/api/ticketing/${encodeURIComponent(ticket.id)}?mark_read=true`, {
@@ -238,7 +236,6 @@ export default function ConsultantTicketingPage() {
           action: 'reply',
           message: replyMessage.trim(),
           attachment_url: replyAttachmentUrl || undefined,
-          status: replyStatusOverride || undefined,
         }),
       });
       const data = await res.json();
@@ -249,7 +246,6 @@ export default function ConsultantTicketingPage() {
       setEditStatus(data.ticket.status);
       setReplyMessage('');
       setReplyAttachmentUrl('');
-      setReplyStatusOverride('');
       toast.success('Reply sent', `Response added to ${selectedTicket.ticket_number}.`);
       window.dispatchEvent(new Event('ticketing:updated'));
       fetchTickets(true);
@@ -825,32 +821,13 @@ export default function ConsultantTicketingPage() {
                 className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]/20 focus:border-[#0A6ED1]"
                 required
               />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Set Status After Reply (Optional)
-                  </label>
-                  <select
-                    value={replyStatusOverride}
-                    onChange={(e) => setReplyStatusOverride(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-slate-800"
-                  >
-                    <option value="">Auto (In Progress)</option>
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <FileUpload
-                  bucket="doubt-attachments"
-                  label="Attachment (Optional)"
-                  entityId={selectedTicket.student_id}
-                  value={replyAttachmentUrl}
-                  onChange={setReplyAttachmentUrl}
-                />
-              </div>
+              <FileUpload
+                bucket="doubt-attachments"
+                label="Attachment (Optional)"
+                entityId={selectedTicket.student_id}
+                value={replyAttachmentUrl}
+                onChange={setReplyAttachmentUrl}
+              />
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setSelectedTicket(null)}>
                   Close

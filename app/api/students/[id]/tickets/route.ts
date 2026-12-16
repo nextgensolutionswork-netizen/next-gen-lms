@@ -44,6 +44,31 @@ const VALID_CATEGORIES: DoubtCategory[] = [
 
 const VALID_PRIORITIES: DoubtPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
 
+function normalizePriorityInput(raw: unknown): DoubtPriority {
+  if (typeof raw !== 'string') return 'Medium';
+  const trimmed = raw.trim().toUpperCase();
+  if (trimmed === 'P1' || trimmed === 'URGENT') return 'Urgent';
+  if (trimmed === 'P2' || trimmed === 'MEDIUM') return 'Medium';
+  if (trimmed === 'P3' || trimmed === 'LOW') return 'Low';
+  if (VALID_PRIORITIES.includes(raw as DoubtPriority)) return raw as DoubtPriority;
+  return 'Medium';
+}
+
+function getNextAscendingTicketNumber(existingNumbers: Array<string | null | undefined>): string {
+  let maxNum = 999;
+  for (const num of existingNumbers) {
+    if (!num) continue;
+    const match = String(num).match(/(\d+)$/);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed) && parsed >= 1000 && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+  return `TIC-${maxNum + 1}`;
+}
+
 async function resolveOwnStudentId(actor: any): Promise<string | null> {
   const normalizedEmail = actor.email?.trim().toLowerCase();
   const found = (store.students || []).find(
@@ -172,8 +197,110 @@ export async function POST(
     }
 
     const body = await req.json();
-    const action = body?.action === 'reply' ? 'reply' : 'create';
+    const action =
+      body?.action === 'reply'
+        ? 'reply'
+        : body?.action === 'close'
+        ? 'close'
+        : 'create';
     const now = new Date().toISOString();
+
+    if (action === 'close') {
+      const doubtId = typeof body?.doubt_id === 'string' ? body.doubt_id.trim() : '';
+      if (!doubtId) {
+        return NextResponse.json(
+          { success: false, error: 'Ticket ID is required.' },
+          { status: 400 }
+        );
+      }
+      const actorName = auth.user.full_name || auth.user.email || 'Student';
+
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const { data: existing, error: fetchErr } = await db
+          .from('student_doubts')
+          .select('id, student_id, ticket_number, title, status, assigned_to_id, status_history')
+          .eq('id', doubtId)
+          .eq('student_id', id)
+          .maybeSingle();
+
+        if (fetchErr || !existing) {
+          return NextResponse.json({ success: false, error: 'Ticket not found.' }, { status: 404 });
+        }
+
+        const existingHistory: DoubtStatusHistoryEntry[] = Array.isArray(existing.status_history)
+          ? existing.status_history
+          : [];
+        const updatedHistory =
+          existing.status !== 'Closed'
+            ? [
+                ...existingHistory,
+                {
+                  id: randomUUID(),
+                  from_status: existing.status as DoubtStatus,
+                  to_status: 'Closed' as DoubtStatus,
+                  changed_by_id: auth.user.id,
+                  changed_by_name: actorName,
+                  changed_by_role: auth.user.role,
+                  remarks: 'Closed by student',
+                  changed_at: now,
+                },
+              ]
+            : existingHistory;
+
+        const { error: updErr } = await db
+          .from('student_doubts')
+          .update({
+            status: 'Closed',
+            status_history: updatedHistory,
+            updated_at: now,
+          })
+          .eq('id', doubtId);
+
+        if (updErr) throw new Error(updErr.message || 'Failed to close ticket.');
+
+        if (existing.assigned_to_id) {
+          await createInAppNotification({
+            userId: existing.assigned_to_id,
+            title: `Ticket ${existing.ticket_number || ''} closed`,
+            message: `${actorName} closed "${existing.title || 'support ticket'}".`,
+            type: 'Info',
+            link: `/ticketing?ticket=${doubtId}`,
+          });
+        }
+
+        return NextResponse.json({ success: true, status: 'Closed', status_history: updatedHistory });
+      }
+
+      const idx = store.doubts.findIndex((d) => d.id === doubtId && d.student_id === id);
+      if (idx === -1) {
+        return NextResponse.json({ success: false, error: 'Ticket not found.' }, { status: 404 });
+      }
+      const prevStatus = store.doubts[idx].status;
+      if (prevStatus !== 'Closed') {
+        store.doubts[idx].status = 'Closed';
+        store.doubts[idx].updated_at = now;
+        store.doubts[idx].status_history = [
+          ...(store.doubts[idx].status_history || []),
+          {
+            id: randomUUID(),
+            from_status: prevStatus,
+            to_status: 'Closed',
+            changed_by_id: auth.user.id,
+            changed_by_name: actorName,
+            changed_by_role: auth.user.role,
+            remarks: 'Closed by student',
+            changed_at: now,
+          },
+        ];
+        store.persist();
+      }
+      return NextResponse.json({
+        success: true,
+        status: 'Closed',
+        status_history: store.doubts[idx].status_history || [],
+      });
+    }
 
     if (action === 'reply') {
       const doubtId = typeof body?.doubt_id === 'string' ? body.doubt_id.trim() : '';
@@ -337,9 +464,7 @@ export async function POST(
     const category: DoubtCategory = VALID_CATEGORIES.includes(body?.category)
       ? body.category
       : 'General Query';
-    const priority: DoubtPriority = VALID_PRIORITIES.includes(body?.priority)
-      ? body.priority
-      : 'Medium';
+    const priority: DoubtPriority = normalizePriorityInput(body?.priority);
     const moduleName =
       typeof body?.module_name === 'string' && body.module_name.trim()
         ? body.module_name.trim()
@@ -426,12 +551,13 @@ export async function POST(
         ? ('support' as const)
         : null;
 
-      const { count } = await db
+      const { data: existingTicketRows } = await db
         .from('student_doubts')
-        .select('id', { count: 'exact', head: true });
+        .select('ticket_number');
 
-      const seq = (count ?? 0) + 1;
-      const ticketNumber = `DBT-${new Date().getFullYear()}-${String(seq).padStart(3, '0')}-${Math.floor(100 + Math.random() * 900)}`;
+      const ticketNumber = getNextAscendingTicketNumber(
+        (existingTicketRows || []).map((r: any) => r.ticket_number)
+      );
       const doubtId = randomUUID();
       const msgId = randomUUID();
 
@@ -549,8 +675,9 @@ export async function POST(
       : supportUser
       ? ('support' as const)
       : undefined;
-    const count = (store.doubts?.length || 0) + 1;
-    const ticketNumber = `DBT-${new Date().getFullYear()}-${String(count).padStart(3, '0')}`;
+    const ticketNumber = getNextAscendingTicketNumber(
+      (store.doubts || []).map((d) => d.ticket_number)
+    );
     const doubtId = randomUUID();
 
     const initialMessage: DoubtMessage = {

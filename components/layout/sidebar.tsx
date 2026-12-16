@@ -97,6 +97,47 @@ export function Sidebar({
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
+  const [openTicketCount, setOpenTicketCount] = React.useState<number>(0);
+
+  React.useEffect(() => {
+    if (!isConsultant) return;
+    let active = true;
+
+    const loadTicketCount = async () => {
+      try {
+        const res = await fetch('/api/ticketing?count_only=true', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const count =
+          typeof data?.summary?.open === 'number'
+            ? data.summary.open
+            : typeof data?.unreadCount === 'number'
+            ? data.unreadCount
+            : 0;
+        if (active) {
+          setOpenTicketCount(count);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    loadTicketCount();
+    const handleRefresh = () => {
+      loadTicketCount();
+    };
+    window.addEventListener('ticketing:updated', handleRefresh);
+    const interval = setInterval(loadTicketCount, 30000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('ticketing:updated', handleRefresh);
+      clearInterval(interval);
+    };
+  }, [isConsultant, pathname]);
   const hasDashboardAccess =
     isAdmin ||
     isAccountant ||
@@ -314,6 +355,14 @@ export function Sidebar({
                   <Ticket className="h-4 w-4 text-cyan-400 shrink-0" />
                   <div className="flex-1 flex items-center justify-between min-w-0">
                     <span className="truncate">Ticketing</span>
+                    {openTicketCount > 0 && (
+                      <span
+                        data-testid="sidebar-ticketing-count"
+                        className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold bg-rose-500 text-white"
+                      >
+                        {openTicketCount}
+                      </span>
+                    )}
                   </div>
                 </Link>
                 <Link
