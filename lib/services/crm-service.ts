@@ -372,7 +372,7 @@ function enrichLeadRows(leads: Lead[], admissions: Admission[]): Lead[] {
 
 function normalizePaginationParams(pagination?: LeadPaginationParams): { page: number; pageSize: number } {
   const rawSize = Number(pagination?.pageSize);
-  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(50, Math.floor(rawSize)) : 25;
+  const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(100, Math.floor(rawSize)) : 25;
   const rawPage = Number(pagination?.page);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
   return { page, pageSize };
@@ -546,34 +546,50 @@ export async function getLeadsPaginated(
     }
   } else {
     // Converted-last deterministic pagination: unconverted first (newest first), then Converted (newest first).
+    // Execute unconverted + converted queries in parallel to eliminate sequential round-trips.
     const offset = (requestedPage - 1) * pageSize;
-    const unconvRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+    const unconvPromise = applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
       .neq('stage', 'Converted')
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .range(offset, offset + pageSize - 1);
+
+    const convPromise =
+      requestedPage === 1
+        ? applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+            .eq('stage', 'Converted')
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(0, pageSize - 1)
+        : applyFilters(db.from('leads').select('id', { count: 'exact', head: true }))
+            .eq('stage', 'Converted');
+
+    const [unconvRes, convHeadOrPageRes] = await Promise.all([unconvPromise, convPromise]);
     if (unconvRes.error) throw new Error('CRM query unavailable.');
+    if (convHeadOrPageRes.error) throw new Error('CRM query unavailable.');
+
     const unconvertedCount = typeof unconvRes.count === 'number' ? unconvRes.count : (unconvRes.data || []).length;
     const unconvertedRows = (unconvRes.data || []) as Lead[];
+    const convertedCount =
+      typeof convHeadOrPageRes.count === 'number'
+        ? convHeadOrPageRes.count
+        : (convHeadOrPageRes.data || []).length;
 
-    let convertedCount = 0;
     let convertedRows: Lead[] = [];
-    if (unconvertedRows.length === pageSize) {
-      const convCountRes = await applyFilters(db.from('leads').select('id', { count: 'exact', head: true }))
-        .eq('stage', 'Converted');
-      if (convCountRes.error) throw new Error('CRM query unavailable.');
-      convertedCount = typeof convCountRes.count === 'number' ? convCountRes.count : 0;
-    } else {
+    if (unconvertedRows.length < pageSize && convertedCount > 0) {
       const remaining = pageSize - unconvertedRows.length;
-      const convOffset = Math.max(0, offset - unconvertedCount);
-      const convRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
-        .eq('stage', 'Converted')
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: true })
-        .range(convOffset, convOffset + remaining - 1);
-      if (convRes.error) throw new Error('CRM query unavailable.');
-      convertedCount = typeof convRes.count === 'number' ? convRes.count : (convRes.data || []).length;
-      convertedRows = (convRes.data || []) as Lead[];
+      if (requestedPage === 1) {
+        convertedRows = ((convHeadOrPageRes.data || []) as Lead[]).slice(0, remaining);
+      } else {
+        const convOffset = Math.max(0, offset - unconvertedCount);
+        const convRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
+          .eq('stage', 'Converted')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(convOffset, convOffset + remaining - 1);
+        if (convRes.error) throw new Error('CRM query unavailable.');
+        convertedRows = (convRes.data || []) as Lead[];
+      }
     }
 
     totalItems = unconvertedCount + convertedCount;

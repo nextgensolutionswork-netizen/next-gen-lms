@@ -11,10 +11,9 @@ import {
   resolveConfirmedAdmissions,
 } from '@/lib/services/admission-calculation-service';
 import { DashboardPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import { getCachedCrmSummary, setCachedCrmSummary } from '@/lib/services/crm-summary-cache';
 
 const POSTGREST_PAGE_SIZE = 1000;
-const CRM_SUMMARY_CACHE_TTL_MS = 15_000;
-const crmSummaryCache = new Map<string, { payload: any; expiresAt: number }>();
 
 async function fetchAllPaged(
   buildQuery: (from: number, to: number) => any
@@ -43,6 +42,14 @@ export async function GET(request: NextRequest) {
     let admissions = store.admissions;
     let payments = store.payments || [];
     let studentPayments = store.studentPayments || [];
+    let courses: any[] = (store.courses || []).map((c: any) => ({
+      id: c.id,
+      course_name: c.course_name,
+      course_code: c.course_code,
+      price: c.price,
+      status: c.status,
+      category: c.category,
+    }));
     const rawPeriod = (request.nextUrl.searchParams.get('period') || 'all').toLowerCase();
     const period: DashboardPeriod = ['today', 'week', 'month', 'last_month', 'all'].includes(rawPeriod)
       ? (rawPeriod as DashboardPeriod)
@@ -51,9 +58,9 @@ export async function GET(request: NextRequest) {
     const useSummaryCache = liveMode && !process.env.VITEST;
     const cacheKey = `${scope.actor.tenant_id || 'default'}:${scope.actor.id}:${scope.actor.role}:${period}`;
     if (useSummaryCache) {
-      const cached = crmSummaryCache.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        return NextResponse.json(cached.payload, { headers: { 'Cache-Control': 'private, no-store' } });
+      const cached = getCachedCrmSummary(cacheKey);
+      if (cached) {
+        return NextResponse.json(cached, { headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
     if (liveMode) {
@@ -95,11 +102,16 @@ export async function GET(request: NextRequest) {
           .order('id', { ascending: true })
           .range(from, to)
       );
-      const [result, leadsResult, admResult, payResult] = await Promise.all([
+      const coursesPromise = db
+        .from('courses')
+        .select('id,course_name,course_code,price,status,category')
+        .order('course_name', { ascending: true });
+      const [result, leadsResult, admResult, payResult, coursesResult] = await Promise.all([
         q,
         leadsPromise,
         admPromise,
         payPromise,
+        coursesPromise,
       ]);
       if (result.error) throw new Error('CRM staff lookup unavailable.');
       if (leadsResult.error) throw new Error('CRM leads lookup unavailable.');
@@ -108,6 +120,9 @@ export async function GET(request: NextRequest) {
       leads = (leadsResult.data || []) as any[];
       admissions = (admResult.data || []) as any[];
       payments = (payResult.data || []) as any[];
+      if (!coursesResult.error && Array.isArray(coursesResult.data) && coursesResult.data.length > 0) {
+        courses = coursesResult.data;
+      }
       studentPayments = [];
       if (scope.actor.role !== 'counsellor') {
         let tq = db.from('crm_teams').select('id,name,leader_id').eq('tenant_id', actorTenant);
@@ -156,7 +171,7 @@ export async function GET(request: NextRequest) {
         integrityErrors: uIntegrity,
       };
     });
-    const responsePayload = { success: true, users, teams, performance, metrics: {
+    const responsePayload = { success: true, users, teams, courses, performance, metrics: {
       total: leads.length, new: leads.filter(l => l.stage === 'New').length,
       followups: leads.filter(l => Boolean(l.follow_up_date)).length,
       pending: leads.filter(l => !['Converted', 'Enrolled', 'Lost', 'Not Interested'].includes(l.stage)).length,
@@ -170,8 +185,7 @@ export async function GET(request: NextRequest) {
       activeAdmissionRatio: leads.length ? Math.round(activeConversions / leads.length * 100) : 0,
     } };
     if (useSummaryCache) {
-      if (crmSummaryCache.size > 200) crmSummaryCache.clear();
-      crmSummaryCache.set(cacheKey, { payload: responsePayload, expiresAt: Date.now() + CRM_SUMMARY_CACHE_TTL_MS });
+      setCachedCrmSummary(cacheKey, responsePayload);
     }
     return NextResponse.json(responsePayload, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

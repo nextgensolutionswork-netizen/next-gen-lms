@@ -46,7 +46,7 @@ const NewAdmissionModal = dynamic(
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage, LeadCurrentStatus, LeadTrainingPreference, LeadSource, Course, Admission } from '@/types';
-import { getCourses, createBatch } from '@/lib/services/academics-service';
+import { createBatch } from '@/lib/services/academics-service';
 import { formatCourseOptionLabel, formatBatchOptionLabel } from '@/lib/utils/course-batch-display';
 import {
   getLeadsPaginated,
@@ -130,7 +130,7 @@ export default function LeadsPage() {
     [leadSnapshot, user?.id]
   );
   const [admissions, setAdmissions] = React.useState<Admission[]>(() => store.admissions || []);
-  const [admissionsLoading, setAdmissionsLoading] = React.useState<boolean>(true);
+  const [admissionsLoading, setAdmissionsLoading] = React.useState<boolean>(false);
   const [creatorFilter, setCreatorFilter] = React.useState('');
   const [salespersonFilter, setSalespersonFilter] = React.useState('');
   const [courseFilter, setCourseFilter] = React.useState('');
@@ -183,24 +183,9 @@ export default function LeadsPage() {
       totalPages: p?.totalPages ?? 1,
     };
   }, [leads, leadSnapshot, user?.id, page, pageSize]);
-  const [activeInstitutes, setActiveInstitutes] = React.useState<InstituteBrand[]>(() => getInstitutes({ activeOnly: true }));
+  const [activeInstitutes] = React.useState<InstituteBrand[]>(() => getInstitutes({ activeOnly: true }));
   const [instituteId, setInstituteId] = React.useState<string>('');
   const [instituteError, setInstituteError] = React.useState<string>('');
-
-  React.useEffect(() => {
-    let active = true;
-    fetch('/api/settings/institutes?active_only=true')
-      .then((r) => r.json())
-      .then((d) => {
-        if (active && d?.success && Array.isArray(d.institutes)) {
-          setActiveInstitutes(d.institutes);
-        }
-      })
-      .catch(() => {
-        if (active) setActiveInstitutes(getInstitutes({ activeOnly: true }));
-      });
-    return () => { active = false; };
-  }, []);
   const [summary, setSummary] = React.useState<any>(null);
   const visibleSummary = summary?.owner === user?.id ? summary : null;
 
@@ -225,7 +210,12 @@ export default function LeadsPage() {
     })
       .then((r) => r.json())
       .then((data) => {
-        if (data.success) setSummary({ ...data, owner: user?.id });
+        if (data.success) {
+          setSummary({ ...data, owner: user?.id });
+          if (Array.isArray(data.courses) && data.courses.length > 0) {
+            setCourses(data.courses);
+          }
+        }
       })
       .catch((err) => {
         if (err.name !== 'AbortError') setSummary(null);
@@ -236,7 +226,6 @@ export default function LeadsPage() {
   }, [
     user?.id,
     role,
-    leadSnapshot.rows.length,
     creatorFilter,
     salespersonFilter,
     courseFilter,
@@ -398,23 +387,14 @@ export default function LeadsPage() {
   const [convertCourseFee, setConvertCourseFee] = React.useState<number>(courses[0]?.price || store.courses?.[0]?.price || 0);
 
   React.useEffect(() => {
-    let isMounted = true;
-    getCourses()
-      .then((data) => {
-        if (isMounted && data && data.length > 0) {
-          setCourses(data);
-          if (!courseId && data[0]?.id) setCourseId(data[0].id);
-          if (!convertCourseId && data[0]?.id) {
-            setConvertCourseId(data[0].id);
-            setConvertCourseFee(data[0].price ?? 0);
-          }
-        }
-      })
-      .catch((err) => console.warn('[CRM] Failed to load authoritative courses:', err));
-    return () => {
-      isMounted = false;
-    };
-  }, [courseId, convertCourseId]);
+    if (courses.length > 0) {
+      if (!courseId && courses[0]?.id) setCourseId(courses[0].id);
+      if (!convertCourseId && courses[0]?.id) {
+        setConvertCourseId(courses[0].id);
+        setConvertCourseFee(courses[0].price ?? 0);
+      }
+    }
+  }, [courses, courseId, convertCourseId]);
 
   const [email, setEmail] = React.useState('');
   const [emailError, setEmailError] = React.useState('');
@@ -496,6 +476,8 @@ export default function LeadsPage() {
 
   const [availableTrainers, setAvailableTrainers] = React.useState<any[]>([]);
   React.useEffect(() => {
+    if (!isConvertModalOpen && !isConvertBatchModalOpen) return;
+    if (availableTrainers.length > 0) return;
     let active = true;
     fetch('/api/staff?roles=trainer,support,admin', { cache: 'no-store' })
       .then((res) => res.json())
@@ -510,7 +492,7 @@ export default function LeadsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isConvertModalOpen, isConvertBatchModalOpen, availableTrainers.length]);
 
   const handleCreateConvertBatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -726,13 +708,6 @@ export default function LeadsPage() {
       setAdmissionsLoading(false);
     }
   }, [user]);
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      void refreshAdmissions();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [refreshAdmissions]);
 
   React.useEffect(() => {
     void (async () => {
@@ -1080,7 +1055,7 @@ export default function LeadsPage() {
   };
 
   const handleOpenConvert = (lead: Lead) => {
-    if (isLeadConverted(lead, admissions)) {
+    if (Boolean((lead as any).conversion_info?.isConverted) || isLeadConverted(lead, admissions)) {
       alert(`Lead ${lead.full_name} has already been converted to an admission.`);
       return;
     }
@@ -1178,7 +1153,7 @@ export default function LeadsPage() {
       alert('Authentication required: Please sign in to convert leads.');
       return;
     }
-    if (isLeadConverted(selectedLead, admissions)) {
+    if (Boolean((selectedLead as any).conversion_info?.isConverted) || isLeadConverted(selectedLead, admissions)) {
       alert(`Lead ${selectedLead.full_name} has already been converted to an admission.`);
       setIsConvertModalOpen(false);
       setSelectedLead(null);
@@ -1353,13 +1328,18 @@ export default function LeadsPage() {
 
       {/* Compact KPI Strip */}
       {!initialLoaded && isLoading ? (
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 animate-pulse" aria-hidden="true">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="bg-white border border-slate-200 rounded-lg px-2.5 py-2 flex items-center justify-between">
-              <div className="h-3 w-14 bg-slate-200 rounded" />
-              <div className="h-4 w-8 bg-slate-200 rounded" />
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 animate-pulse motion-reduce:animate-none" aria-hidden="true">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 min-h-[34px] flex items-center justify-between shadow-2xs">
+                <div className="h-3 w-14 bg-slate-200 rounded" />
+                <div className="h-4 w-8 bg-slate-200 rounded" />
+              </div>
+            ))}
+          </div>
+          {role !== 'counsellor' && (
+            <div className="h-8 w-[104px] bg-slate-200/80 rounded-md shrink-0" />
+          )}
         </div>
       ) : (
       <div className="flex flex-wrap items-center justify-between gap-2" aria-label="Lead statistics">
@@ -1422,9 +1402,9 @@ export default function LeadsPage() {
       {/* Filter and Search Bar */}
       <Card className="p-2.5">
         {!initialLoaded && isLoading ? (
-          <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between animate-pulse">
-            <div className="h-8 w-full sm:w-72 bg-slate-200 rounded-lg" />
-            <div className="flex flex-wrap items-center gap-2 w-full">
+          <div aria-hidden="true" className="flex flex-col lg:flex-row gap-2.5 items-center justify-between min-h-[30px] animate-pulse motion-reduce:animate-none">
+            <div className="h-[30px] w-full lg:w-72 bg-slate-200 rounded-lg shrink-0" />
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 w-full">
               <div className="h-6 w-12 bg-slate-200 rounded" />
               <div className="h-6 w-14 bg-slate-200 rounded" />
               <div className="h-6 w-20 bg-slate-200 rounded" />
@@ -1787,19 +1767,24 @@ export default function LeadsPage() {
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-3.5 w-3.5"
                     />
                   </th>
-                  <th className="px-3.5 py-2.5">Candidate</th>
-                  <th className="px-3.5 py-2.5">Institute</th>
-                  <th className="px-3.5 py-2.5">Contact</th>
-                  <th className="px-3.5 py-2.5">Interested Course</th>
-                  <th className="px-3.5 py-2.5">Mode & Source</th>
-                  <th className="px-3.5 py-2.5">Stage</th>
-                  <th className="px-3.5 py-2.5">Created</th>
-                  <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  <th className="px-3.5 py-2.5 min-w-[160px]">Candidate</th>
+                  <th className="px-3.5 py-2.5 min-w-[120px]">Institute</th>
+                  <th className="px-3.5 py-2.5 min-w-[180px]">Contact</th>
+                  <th className="px-3.5 py-2.5 min-w-[150px]">Interested Course</th>
+                  <th className="px-3.5 py-2.5 min-w-[120px]">Mode & Source</th>
+                  <th className="px-3.5 py-2.5 min-w-[125px]">Stage</th>
+                  <th className="px-3.5 py-2.5 min-w-[95px]">Created</th>
+                  <th className="px-3.5 py-2.5 min-w-[165px] text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody aria-busy={isLoading || isAuthLoading} className="divide-y divide-slate-100">
                 {isLoading || isAuthLoading || leadSnapshot.owner !== user?.id ? (
-                  <TableSkeleton columns={9} rows={6} />
+                  <TableSkeleton
+                    columns={9}
+                    rows={Math.min(pageSize || 25, 12)}
+                    rowClassName="h-[54px]"
+                    cellClassName="px-3.5 py-2.5"
+                  />
                 ) : leads.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-3.5 py-8 text-center text-slate-400">

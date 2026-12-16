@@ -10,6 +10,7 @@ import {
 } from '@/lib/utils/dashboard-metrics';
 import { computeExecutiveDashboardMetrics } from '@/lib/services/dashboard-aggregation-service';
 import { getInstitutes } from '@/lib/services/institute-service';
+import { getUpcomingPaymentDues } from '@/lib/services/upcoming-dues-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
@@ -150,6 +151,19 @@ export async function GET(request: NextRequest) {
 
     const boundaries = getPeriodDateBoundaries(period, customRange, new Date(), timeZone);
 
+    let upcomingDues: any[] = [];
+    let totalUpcomingDueAmount = 0;
+    if (['super_admin', 'admin', 'accountant', 'counsellor'].includes(actor.role)) {
+      try {
+        const duesRes = getUpcomingPaymentDues(actor);
+        upcomingDues = duesRes.dues || [];
+        totalUpcomingDueAmount = upcomingDues.reduce((sum, d) => sum + safeAmount(d.due_amount), 0);
+      } catch {
+        upcomingDues = [];
+        totalUpcomingDueAmount = 0;
+      }
+    }
+
     const responsePayload = {
         success: true,
         period,
@@ -207,6 +221,8 @@ export async function GET(request: NextRequest) {
         recentVerifiedCollections: aggregated.recentVerifiedCollections,
         recentAdmissions: aggregated.periodAdmissions.slice(0, 5),
         recentExpenses: aggregated.periodExpensesList.slice(0, 5),
+        upcomingDues,
+        totalUpcomingDueAmount,
     };
     if (liveMode) {
       if (dashboardMetricsCache.size > 200) dashboardMetricsCache.clear();

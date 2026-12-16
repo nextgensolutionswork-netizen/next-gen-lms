@@ -43,26 +43,28 @@ export interface DashboardEnhancementsState {
   data: DashboardEnhancementsPayload | null;
   loading: boolean;
   error: string | null;
-  reload: () => Promise<void>;
+  reload: (full?: boolean) => Promise<void>;
+  summaryMode?: boolean;
 }
 
 export function useDashboardEnhancements(userId?: string): DashboardEnhancementsState {
   const [data, setData] = React.useState<DashboardEnhancementsPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [summaryMode, setSummaryMode] = React.useState(false);
   const abortRef = React.useRef<AbortController | null>(null);
   const reqSeqRef = React.useRef(0);
 
-  const reload = React.useCallback(async () => {
+  const reload = React.useCallback(async (full = false) => {
     if (!userId) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     const reqId = ++reqSeqRef.current;
-    setLoading(true);
+    if (!full) setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/dashboard/enhancements', {
+      const res = await fetch(full ? '/api/dashboard/enhancements?full=true' : '/api/dashboard/enhancements', {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -72,6 +74,7 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
       }
       if (reqId === reqSeqRef.current) {
         setData(json.data as DashboardEnhancementsPayload);
+        setSummaryMode(Boolean(json.summaryMode));
       }
     } catch (err: any) {
       if (err?.name === 'AbortError' || reqId !== reqSeqRef.current) return;
@@ -90,7 +93,7 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
     };
   }, [reload]);
 
-  return { data, loading, error, reload };
+  return { data, loading, error, reload, summaryMode };
 }
 
 interface DashboardEnhancementsSectionProps {
@@ -111,8 +114,16 @@ export function DashboardEnhancementsSection({
   paymentApprovalSlot,
 }: DashboardEnhancementsSectionProps) {
   const internalState = useDashboardEnhancements(externalState ? undefined : userId);
-  const { data, loading, error, reload } = externalState || internalState;
+  const { data, loading, error, reload, summaryMode } = externalState || internalState;
   const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
+  const fullHydratedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (drilldown && summaryMode && !fullHydratedRef.current) {
+      fullHydratedRef.current = true;
+      void reload(true);
+    }
+  }, [drilldown, summaryMode, reload]);
   const [rejoinTarget, setRejoinTarget] = React.useState<HardBalanceCaseRow | null>(null);
   const [rejoinDateInput, setRejoinDateInput] = React.useState('');
   const [hbActionBusy, setHbActionBusy] = React.useState(false);
@@ -417,7 +428,7 @@ export function DashboardEnhancementsSection({
       <Card className="border-rose-200 bg-rose-50/70">
         <CardContent className="p-4 flex items-center justify-between gap-4 text-xs text-rose-700">
           <span>{error || 'Unable to load operational dashboard insights.'}</span>
-          <Button type="button" variant="outline" size="sm" onClick={reload} className="h-7 text-xs">
+          <Button type="button" variant="outline" size="sm" onClick={() => void reload()} className="h-7 text-xs">
             <RefreshCw className="h-3.5 w-3.5 mr-1" /> Retry
           </Button>
         </CardContent>

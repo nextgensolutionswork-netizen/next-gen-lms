@@ -230,7 +230,7 @@ describe('Payment Confirmation Email — Auto Trigger, PDF Attachment, Queue, Id
     expect(resendSpy).toHaveBeenCalledTimes(1);
     const callArg = resendSpy.mock.calls[0][0];
     expect(callArg.to).toBe('qa.student.01@example.com');
-    expect(callArg.text).toContain('Greetings from Tecopad!');
+    expect(callArg.text).toContain('Greetings from Techno Pad!');
     expect(callArg.text).toContain('₹17,000');
     expect(callArg.text).toContain('Best Regards,');
     expect(callArg.text).toContain('Accounts & Finance Team');

@@ -14,7 +14,7 @@ import { resolveKolkataDateRange, type PaymentDatePreset } from '@/lib/utils/kol
 import { getEligibleAdmissionsCounsellors, isStaleDemoCounsellor } from './counsellor-service';
 import { store } from './data-store';
 import { getInstitutes } from './institute-service';
-import { listPaymentEmailDeliveries } from './payment-email-service';
+import { listPaymentEmailDeliveriesForPaymentIds } from './payment-email-service';
 import { visibleWorkflowSnapshot, type WorkflowSnapshot } from './payment-workflow-state';
 import { paymentTransaction } from './payment-workflow-transaction';
 import { listExternalSapServers, toApprovalPaymentRecord } from './external-sap-server-service';
@@ -47,6 +47,8 @@ export interface FeeApprovalsQueryParams {
   sortDir?: SortDirection;
   limit?: number;
   offset?: number;
+  includeEmailDeliveries?: boolean;
+  includeExternalSap?: boolean;
 }
 
 export interface FilterDropdownOption {
@@ -549,8 +551,20 @@ export async function queryFeeApprovalPayments(
 ): Promise<FeeApprovalsQueryResult> {
   const actorTenant = tenantId(actor) || 'default';
   const authorizedBankAccounts = getAuthorizedBankAccounts(actor.role, { includePending: false });
-  const externalRecords = await listExternalSapServers(actorTenant).catch(() => []);
-  const externalPayments = externalRecords.map(toApprovalPaymentRecord);
+  const normalizedStatus = normalizePaymentStatusFilter(params.status);
+  const clampedLimit = Math.min(Math.max(Number(params.limit) || 25, 1), 100);
+  const clampedOffset = Math.max(Number(params.offset) || 0, 0);
+  const shouldFetchExternalSap =
+    params.includeExternalSap === true ||
+    (params.includeExternalSap !== false && normalizedStatus !== 'Rejected');
+  const shouldFetchEmails =
+    params.includeEmailDeliveries === true ||
+    (params.includeEmailDeliveries !== false &&
+      (normalizedStatus === 'Verified' || normalizedStatus === 'All'));
+
+  const externalPromise = shouldFetchExternalSap
+    ? listExternalSapServers(actorTenant).catch(() => [])
+    : Promise.resolve([]);
 
   // Attempt fast Postgres RPC when live Supabase is enabled
   if (isLiveSupabaseEnabled()) {
@@ -571,18 +585,22 @@ export async function queryFeeApprovalPayments(
       accountHolder: params.accountHolder || '',
       counsellor: params.counsellor || '',
       institute: params.institute || '',
-      status: normalizePaymentStatusFilter(params.status),
+      status: normalizedStatus,
       sortBy: params.sortBy || 'payment_date',
       sortDir: params.sortDir === 'asc' ? 'asc' : 'desc',
-      limit: Math.min(Math.max(Number(params.limit) || 25, 1), 200),
-      offset: Math.max(Number(params.offset) || 0, 0),
+      limit: clampedLimit,
+      offset: clampedOffset,
     };
 
-    const rpcRes = await db.rpc('query_fee_approval_payments', {
-      p_tenant: actorTenant,
-      p_allowed_counsellor_ids: allowedCounsellorIds,
-      p_filters: rpcFilters,
-    });
+    const [rpcRes, externalRecords] = await Promise.all([
+      db.rpc('query_fee_approval_payments', {
+        p_tenant: actorTenant,
+        p_allowed_counsellor_ids: allowedCounsellorIds,
+        p_filters: rpcFilters,
+      }),
+      externalPromise,
+    ]);
+    const externalPayments = externalRecords.map(toApprovalPaymentRecord);
 
     if (!rpcRes.error && rpcRes.data && !rpcRes.data.use_snapshot_fallback) {
       const payload = rpcRes.data as any;
@@ -614,7 +632,7 @@ export async function queryFeeApprovalPayments(
             auditLogs: [],
           } as unknown as WorkflowSnapshot,
           authorizedBankAccounts,
-          { ...params, limit: 1000, offset: 0 }
+          { ...params, limit: 100, offset: 0 }
         );
         statusCounts['Pending Verification'] += extResult.statusCounts['Pending Verification'];
         statusCounts.Verified += extResult.statusCounts.Verified;
@@ -630,11 +648,11 @@ export async function queryFeeApprovalPayments(
         totalAmount += extResult.totalAmount;
 
         if (rpcFilters.offset === 0 && extResult.items.length > 0) {
-          items = [...extResult.items, ...items];
+          items = [...extResult.items, ...items].slice(0, clampedLimit);
         }
       }
 
-      const emailDeliveries = await fetchEmailDeliveriesMap(actor, items);
+      const emailDeliveries = shouldFetchEmails ? await fetchEmailDeliveriesMap(actor, items) : {};
       return {
         items,
         totalCount,
@@ -644,10 +662,37 @@ export async function queryFeeApprovalPayments(
         emailDeliveries,
       };
     }
+
+    // Fallback when RPC is unavailable/unmigrated
+    const snapshot = await paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true);
+    const mergedSnapshot =
+      externalPayments.length > 0
+        ? {
+            ...snapshot,
+            studentPayments: [...(snapshot.studentPayments || []), ...externalPayments],
+          }
+        : snapshot;
+    const filteredResult = filterAndPaginateApprovalPayments(
+      mergedSnapshot,
+      authorizedBankAccounts,
+      { ...params, limit: clampedLimit, offset: clampedOffset }
+    );
+    const emailDeliveries = shouldFetchEmails
+      ? await fetchEmailDeliveriesMap(actor, filteredResult.items)
+      : {};
+
+    return {
+      ...filteredResult,
+      emailDeliveries,
+    };
   }
 
-  // Fallback: execute server-side filtering & pagination over visible workflow snapshot
-  const snapshot = await paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true);
+  // Non-live / Vitest fallback: execute server-side filtering & pagination over visible workflow snapshot
+  const [snapshot, externalRecords] = await Promise.all([
+    paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true),
+    externalPromise,
+  ]);
+  const externalPayments = externalRecords.map(toApprovalPaymentRecord);
   const mergedSnapshot =
     externalPayments.length > 0
       ? {
@@ -658,9 +703,11 @@ export async function queryFeeApprovalPayments(
   const filteredResult = filterAndPaginateApprovalPayments(
     mergedSnapshot,
     authorizedBankAccounts,
-    params
+    { ...params, limit: clampedLimit, offset: clampedOffset }
   );
-  const emailDeliveries = await fetchEmailDeliveriesMap(actor, filteredResult.items);
+  const emailDeliveries = shouldFetchEmails
+    ? await fetchEmailDeliveriesMap(actor, filteredResult.items)
+    : {};
 
   return {
     ...filteredResult,
@@ -675,11 +722,14 @@ async function fetchEmailDeliveriesMap(
   if (!['accountant', 'admin', 'super_admin'].includes(actor.role) || items.length === 0) {
     return {};
   }
-  const itemIds = new Set(items.map((i) => i.id));
-  const deliveries = await listPaymentEmailDeliveries(actor.tenant_id || 'default').catch(() => []);
+  const itemIds = items.map((i) => i.id).filter(Boolean);
+  const deliveries = await listPaymentEmailDeliveriesForPaymentIds(
+    actor.tenant_id || 'default',
+    itemIds
+  ).catch(() => []);
   const map: Record<string, any> = {};
   for (const d of deliveries) {
-    if (d?.payment_id && itemIds.has(d.payment_id)) {
+    if (d?.payment_id) {
       map[d.payment_id] = d;
     }
   }

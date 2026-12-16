@@ -54,8 +54,34 @@ export const paymentWorkflowClient = {
   refresh() {
     // Share overlapping reads (including development Strict Mode mounts), but
     // never cache a completed financial snapshot.
-    if (!refreshTask) refreshTask = request().finally(() => { refreshTask = undefined; });
+    if (!refreshTask) refreshTask = request(undefined, '/api/fees/proposals').finally(() => { refreshTask = undefined; });
     return refreshTask;
+  },
+  async fetchPayments(params: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    student_id?: string;
+    fee_id?: string;
+    paymentId?: string;
+    status?: string;
+    payment_mode?: string;
+    payment_category?: string;
+    institute_id?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
+    includeDetails?: boolean;
+  } = {}) {
+    const sp = new URLSearchParams();
+    for (const [key, val] of Object.entries(params)) {
+      if (val !== undefined && val !== null && val !== '') {
+        sp.set(key, String(val));
+      }
+    }
+    const qs = sp.toString();
+    return request(undefined, qs ? `/api/fees/payments?${qs}` : '/api/fees/payments');
   },
   async refreshAdmissions() {
     const data = await request(undefined, '/api/admissions?export=true');

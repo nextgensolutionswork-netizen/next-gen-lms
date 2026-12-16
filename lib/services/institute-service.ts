@@ -6,6 +6,12 @@ import type { InstituteBrand, UserProfile } from '@/types';
 function ensureInstitutesSeeded(): InstituteBrand[] {
   if (!Array.isArray(store.institutes) || store.institutes.length === 0) {
     store.institutes = DEFAULT_INSTITUTES.map((inst) => ({ ...inst }));
+  } else {
+    for (const inst of store.institutes) {
+      if (inst.id === 'inst-tecopad' && /^tecopad$/i.test((inst.name || '').trim())) {
+        inst.name = 'Techno Pad';
+      }
+    }
   }
   return store.institutes;
 }
@@ -26,7 +32,10 @@ export function resolveActiveInstitute(input: {
   const id = (input.institute_id ?? '').trim();
   const name = (input.institute_name ?? '').trim();
 
-  const normalizeName = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+  const normalizeName = (v: string) => {
+    const cleaned = v.trim().toLowerCase().replace(/\s+/g, '');
+    return cleaned === 'tecopad' ? 'technopad' : cleaned;
+  };
 
   const match = institutes.find(
     (inst) =>

@@ -316,7 +316,7 @@ describe('Centralized Admissions Month-Wise Calculation', () => {
     expect(res.instituteBreakdown).toEqual([
       { id: 'inst-myerp-hub', name: 'MyERP Hub', amount: 13000, transactions: 2, admissions: 0 },
       { id: 'inst-nextgen', name: 'NextGen', amount: 0, transactions: 0, admissions: 0 },
-      { id: 'inst-tecopad', name: 'Tecopad', amount: 25000, transactions: 1, admissions: 1 },
+      { id: 'inst-tecopad', name: 'Techno Pad', amount: 25000, transactions: 1, admissions: 1 },
       { id: 'unassigned', name: 'Not Assigned', amount: 0, transactions: 0, admissions: 0 },
     ]);
   });

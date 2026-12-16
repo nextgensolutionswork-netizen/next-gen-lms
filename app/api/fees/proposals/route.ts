@@ -8,6 +8,41 @@ import { feeWorkflowService as service } from '@/lib/services/fee-workflow-servi
 import { store } from '@/lib/services/data-store';
 
 const schema = z.object({ method: z.enum(['createFeeProposal', 'approveFee', 'rejectFee', 'requestFeeCorrection', 'updateAndResubmitFee', 'createFeeRevisionRequest', 'createFeeCategory']), args: z.array(z.any()).max(8) });
+
+export async function GET(request: NextRequest) {
+  try {
+    const actor = await authenticatePaymentRequest(request);
+    if (!['student', 'counsellor', 'accountant', 'admin', 'super_admin', 'onboarding_team'].includes(actor.role)) {
+      throw new Error('Forbidden: Fee access required.');
+    }
+    const snapshot = await paymentTransaction(
+      actor,
+      () => {
+        const visible = visibleWorkflowSnapshot(actor);
+        return {
+          feeAccounts: visible.feeAccounts || [],
+          studentFees: visible.studentFees || [],
+          feeCategories: visible.feeCategories || [],
+        };
+      },
+      true
+    );
+    return NextResponse.json(
+      { success: true, snapshot },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to load fee proposals.';
+    return NextResponse.json(
+      { success: false, error: message },
+      {
+        status: message.startsWith('Unauthorized') ? 401 : /Forbidden|Access denied/.test(message) ? 403 : 400,
+        headers: { 'Cache-Control': 'private, no-store, max-age=0' },
+      }
+    );
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);

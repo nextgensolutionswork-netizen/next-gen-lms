@@ -233,7 +233,7 @@ describe('Executive Dashboard — Institute-Wise Collections Card', () => {
     expect(res.instituteBreakdown).toEqual([
       { id: 'inst-myerp-hub', name: 'MyERP Hub', amount: 25000, transactions: 1, admissions: 0 },
       { id: 'inst-nextgen', name: 'NextGen', amount: 15000, transactions: 1, admissions: 0 },
-      { id: 'inst-tecopad', name: 'Tecopad', amount: 10000, transactions: 1, admissions: 0 },
+      { id: 'inst-tecopad', name: 'Techno Pad', amount: 10000, transactions: 1, admissions: 0 },
       { id: 'unassigned', name: 'Not Assigned', amount: 5000, transactions: 1, admissions: 0 },
     ]);
 
@@ -248,7 +248,7 @@ describe('Executive Dashboard — Institute-Wise Collections Card', () => {
     const cases: Array<{ filter: string; expectedId: string; expectedName: string; expectedAmount: number }> = [
       { filter: 'inst-myerp-hub', expectedId: 'inst-myerp-hub', expectedName: 'MyERP Hub', expectedAmount: 25000 },
       { filter: 'inst-nextgen', expectedId: 'inst-nextgen', expectedName: 'NextGen', expectedAmount: 15000 },
-      { filter: 'inst-tecopad', expectedId: 'inst-tecopad', expectedName: 'Tecopad', expectedAmount: 10000 },
+      { filter: 'inst-tecopad', expectedId: 'inst-tecopad', expectedName: 'Techno Pad', expectedAmount: 10000 },
       { filter: 'unassigned', expectedId: 'unassigned', expectedName: 'Not Assigned', expectedAmount: 5000 },
     ];
 

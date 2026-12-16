@@ -77,7 +77,7 @@ describe('Institute / Brand Selection & Lifecycle Synchronization', () => {
 
   it('seeds MyERP Hub, NextGen, and Tecopad and supports Institute Master CRUD with RBAC & audit trail', async () => {
     const initial = getInstitutes({ activeOnly: true });
-    expect(initial.map((i) => i.name)).toEqual(['MyERP Hub', 'NextGen', 'Tecopad']);
+    expect(initial.map((i) => i.name)).toEqual(['MyERP Hub', 'NextGen', 'Techno Pad']);
 
     await expect(
       createInstituteBrand(counsellorUser, { name: 'Unauthorized Brand' })
@@ -258,7 +258,7 @@ describe('Institute / Brand Selection & Lifecycle Synchronization', () => {
       adminUser
     );
     expect(updated.institute_id).toBe('inst-tecopad');
-    expect(updated.institute_name).toBe('Tecopad');
+    expect(updated.institute_name).toBe('Techno Pad');
     expect(matchesInstituteFilter(updated, 'inst-tecopad')).toBe(true);
     expect(matchesInstituteFilter(updated, 'unassigned')).toBe(false);
     expect(store.auditLogs.some((l) => l.action === 'LEAD_DETAILS_UPDATED' && l.record_id === historicalLead.id)).toBe(true);
@@ -461,7 +461,7 @@ describe('Institute / Brand Selection & Lifecycle Synchronization', () => {
     );
     expect(updatedConverted.stage).toBe('Converted');
     expect(updatedConverted.institute_id).toBe('inst-tecopad');
-    expect(updatedConverted.institute_name).toBe('Tecopad');
+    expect(updatedConverted.institute_name).toBe('Techno Pad');
     expect(admRes.admission.institute_id).toBe('inst-tecopad');
     expect(admRes.student.institute_id).toBe('inst-tecopad');
     expect(payment.institute_id).toBe('inst-myerp-hub'); // Verified payment record preserved untouched
@@ -472,7 +472,7 @@ describe('Institute / Brand Selection & Lifecycle Synchronization', () => {
     );
     expect(instAudit).toBeDefined();
     expect(instAudit?.old_value).toEqual({ institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub' });
-    expect(instAudit?.new_value).toEqual({ institute_id: 'inst-tecopad', institute_name: 'Tecopad' });
+    expect(instAudit?.new_value).toEqual({ institute_id: 'inst-tecopad', institute_name: 'Techno Pad' });
     expect(instAudit?.user_id).toBe(adminUser.id);
     expect(instAudit?.created_at).toBeTruthy();
   });
@@ -489,7 +489,11 @@ describe('Institute / Brand Selection & Lifecycle Synchronization', () => {
     });
     expect(resolveActiveInstitute({ institute_id: 'inst-tecopad' })).toEqual({
       institute_id: 'inst-tecopad',
-      institute_name: 'Tecopad',
+      institute_name: 'Techno Pad',
+    });
+    expect(resolveActiveInstitute({ institute_name: 'Tecopad' })).toEqual({
+      institute_id: 'inst-tecopad',
+      institute_name: 'Techno Pad',
     });
 
     const dbMod = await import('@/lib/supabase/db');

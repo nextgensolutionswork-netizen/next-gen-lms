@@ -2,11 +2,59 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { loadDashboardRelationalData } from '@/lib/services/dashboard-data-loader';
 import { getUpcomingPaymentDues } from '@/lib/services/upcoming-dues-service';
-import { computeDashboardEnhancements } from '@/lib/services/dashboard-enhancements-service';
+import { computeDashboardEnhancements, type DashboardEnhancementsPayload } from '@/lib/services/dashboard-enhancements-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const ENHANCEMENTS_CACHE_TTL_MS = 15_000;
+const enhancementsCache = new Map<string, { payload: any; expiresAt: number }>();
+const SUMMARY_PREVIEW_LIMIT = 10;
+
+function trimEnhancementsForSummary(
+  data: DashboardEnhancementsPayload,
+  limit = SUMMARY_PREVIEW_LIMIT
+): DashboardEnhancementsPayload {
+  return {
+    ...data,
+    feeFollowupDays: data.feeFollowupDays.map((box) => ({
+      ...box,
+      items: box.items.slice(0, limit),
+    })),
+    courseWiseEnrollments: data.courseWiseEnrollments.map((bucket) => ({
+      ...bucket,
+      items: bucket.items.slice(0, limit),
+    })),
+    leadSummary: {
+      ...data.leadSummary,
+      allLeads: data.leadSummary.allLeads.slice(0, limit),
+      thisMonthEnrollments: data.leadSummary.thisMonthEnrollments.slice(0, limit),
+      pendingToConvert: data.leadSummary.pendingToConvert.slice(0, limit),
+    },
+    financialSummary: {
+      ...data.financialSummary,
+      thisMonthCollectionItems: data.financialSummary.thisMonthCollectionItems.slice(0, limit),
+      thisMonthOutstandingItems: data.financialSummary.thisMonthOutstandingItems.slice(0, limit),
+      totalOutstandingItems: data.financialSummary.totalOutstandingItems.slice(0, limit),
+    },
+    hardBalance: {
+      ...data.hardBalance,
+      activeItems: data.hardBalance.activeItems.slice(0, limit),
+      wantsToRejoinItems: data.hardBalance.wantsToRejoinItems.slice(0, limit),
+      closedItems: data.hardBalance.closedItems.slice(0, limit),
+    },
+    salesVisualizations: {
+      ...data.salesVisualizations,
+      moduleWiseEnrollments: data.salesVisualizations.moduleWiseEnrollments.map((slice) => ({
+        ...slice,
+        items: slice.items.slice(0, limit),
+      })),
+      below5000Outstanding: data.salesVisualizations.below5000Outstanding.slice(0, limit),
+    },
+  };
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -40,6 +88,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const fullMode = new URL(request.url).searchParams.get('full') === 'true';
+    const liveMode = isLiveSupabaseEnabled() && !process.env.VITEST;
+    const cacheKey = `${actor.tenant_id || 'default'}:${actor.id}:${actor.role}:${fullMode ? 'full' : 'summary'}`;
+    if (liveMode) {
+      const cached = enhancementsCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return NextResponse.json(cached.payload, {
+          headers: {
+            'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+          },
+        });
+      }
+    }
+
     const timeZone = getInstituteTimezone();
     const dashboardData = await loadDashboardRelationalData(actor, {
       includeCourses: true,
@@ -53,7 +115,7 @@ export async function GET(request: NextRequest) {
       duesRes = { dues: [], asOfDate: '' };
     }
 
-    const enhancements = computeDashboardEnhancements({
+    const computed = computeDashboardEnhancements({
       courses: dashboardData.courses,
       students: dashboardData.students,
       admissions: dashboardData.admissions,
@@ -67,11 +129,23 @@ export async function GET(request: NextRequest) {
       timeZone,
     });
 
+    const enhancements = fullMode ? computed : trimEnhancementsForSummary(computed);
+    const responsePayload = {
+      success: true,
+      summaryMode: !fullMode,
+      data: enhancements,
+    };
+
+    if (liveMode) {
+      if (enhancementsCache.size > 200) enhancementsCache.clear();
+      enhancementsCache.set(cacheKey, {
+        payload: responsePayload,
+        expiresAt: Date.now() + ENHANCEMENTS_CACHE_TTL_MS,
+      });
+    }
+
     return NextResponse.json(
-      {
-        success: true,
-        data: enhancements,
-      },
+      responsePayload,
       {
         headers: {
           'Cache-Control': 'private, no-cache, no-store, must-revalidate',

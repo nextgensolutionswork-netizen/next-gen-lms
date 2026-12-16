@@ -8,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { invalidateCrmSummaryCache } from '@/lib/services/crm-summary-cache';
 
 async function authorize(request: NextRequest) {
   const actor = await authenticatePaymentRequest(request);
@@ -66,11 +67,11 @@ export async function GET(request: NextRequest) {
       );
     }
     const pageParam = request.nextUrl.searchParams.get('page');
-    const pageSizeParam = request.nextUrl.searchParams.get('page_size');
+    const pageSizeParam = request.nextUrl.searchParams.get('pageSize') ?? request.nextUrl.searchParams.get('page_size');
     const parsedPage = pageParam !== null ? Number(pageParam) : 1;
     const parsedPageSize = pageSizeParam !== null ? Number(pageSizeParam) : 25;
     const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
-    const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize >= 1 ? Math.min(50, Math.floor(parsedPageSize)) : 25;
+    const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize >= 1 ? Math.min(100, Math.floor(parsedPageSize)) : 25;
     const result = await getLeadsPaginated(filters, actor, { page, pageSize });
     return NextResponse.json(
       {
@@ -113,6 +114,7 @@ export async function POST(request: NextRequest) {
       ...body,
       ...(actor.role === 'counsellor' ? { counsellor_id: actor.id } : {}),
     }, actor);
+    invalidateCrmSummaryCache(actor.tenant_id);
     return NextResponse.json({ success: true, lead });
   } catch (err: any) {
     return failure(err);
@@ -134,6 +136,7 @@ export async function PATCH(request: NextRequest) {
     const lead = body.action === 'stage'
       ? await updateLeadStage(leadId, body.stage, body.notes || '', actor.id, body.followUpDate, actor)
       : await updateLeadDetails(leadId, updates, actor.id, actor);
+    invalidateCrmSummaryCache(actor.tenant_id);
     return NextResponse.json({ success: true, lead });
   } catch (err: any) {
     return failure(err);
@@ -153,6 +156,7 @@ export async function DELETE(request: NextRequest) {
       ids,
       reason,
     });
+    invalidateCrmSummaryCache(auth.user.tenant_id);
     return NextResponse.json(result);
   } catch (error) { return failure(error); }
 }

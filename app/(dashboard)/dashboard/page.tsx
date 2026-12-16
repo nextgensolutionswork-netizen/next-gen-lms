@@ -130,11 +130,8 @@ export default function DashboardPage() {
   }, [user, isRestrictedExecRole, filterPeriod, customDateRange, filterCourse, filterInstitute]);
 
   React.useEffect(() => {
-    const timer = setTimeout(() => {
-      loadDashboardData();
-    }, 100);
+    loadDashboardData();
     return () => {
-      clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
   }, [loadDashboardData]);
@@ -213,40 +210,21 @@ export default function DashboardPage() {
 
 
 
-  // Upcoming Payment Dues state (Next 3 Days in Asia/Kolkata)
-  const [upcomingDues, setUpcomingDues] = React.useState<UpcomingPaymentDueItem[]>([]);
-  const [totalUpcomingDueAmount, setTotalUpcomingDueAmount] = React.useState<number>(0);
-  const [upcomingDuesLoading, setUpcomingDuesLoading] = React.useState<boolean>(true);
-
+  // Upcoming Payment Dues derived from consolidated /api/dashboard/metrics response
   const canViewUpcomingDues = Boolean(
     user && !isRestrictedExecRole && ['super_admin', 'admin', 'accountant', 'counsellor'].includes(role)
   );
-
-  const fetchUpcomingDues = React.useCallback(async () => {
-    if (!canViewUpcomingDues) {
-      setUpcomingDuesLoading(false);
-      return;
-    }
-    try {
-      const res = await fetch('/api/fees/upcoming-dues');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.dues)) {
-          setUpcomingDues(data.dues);
-          setTotalUpcomingDueAmount(data.totalDueAmount || 0);
-          setUpcomingDuesLoading(false);
-          return;
-        }
-      }
-    } catch {}
-
-    setUpcomingDuesLoading(false);
-  }, [canViewUpcomingDues]);
-
+  const upcomingDues: UpcomingPaymentDueItem[] = React.useMemo(() => {
+    if (!canViewUpcomingDues) return [];
+    return Array.isArray(metricsResponse?.upcomingDues) ? metricsResponse.upcomingDues : [];
+  }, [canViewUpcomingDues, metricsResponse]);
   React.useEffect(() => {
     if (!canViewUpcomingDues) return;
-    void fetchUpcomingDues();
-  }, [canViewUpcomingDues, fetchUpcomingDues]);
+  }, [canViewUpcomingDues]);
+  const totalUpcomingDueAmount: number = canViewUpcomingDues
+    ? Number(metricsResponse?.totalUpcomingDueAmount || 0)
+    : 0;
+  const upcomingDuesLoading: boolean = canViewUpcomingDues && isMetricsLoading && !metricsResponse;
 
   if (isConsultantRole) {
     return <ConsultantDashboard />;

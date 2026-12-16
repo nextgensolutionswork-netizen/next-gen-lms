@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
-import DashboardLayout from '@/app/(dashboard)/layout';
+import { DashboardShell } from '@/components/layout/dashboard-shell';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
@@ -16,6 +16,7 @@ vi.mock('@/components/providers/auth-provider', () => ({
     role: 'admin',
     isLoading: false,
     logout: vi.fn(),
+    hydrateServerUser: vi.fn(),
   }),
 }));
 
@@ -137,9 +138,19 @@ describe('Collapsible Sidebar', () => {
   describe('DashboardLayout shared layout', () => {
     it('renders the collapsible sidebar wrapper with 300ms transition and full-width main content area', () => {
       const html = renderToString(
-        <DashboardLayout>
+        <DashboardShell
+          initialUser={{
+            id: 'admin-1',
+            full_name: 'Operations Admin',
+            email: 'admin@erp.com',
+            role: 'admin',
+            is_active: true,
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          }}
+        >
           <div data-testid="crm-leads-content">CRM Leads Page Content</div>
-        </DashboardLayout>
+        </DashboardShell>
       );
 
       // Verify desktop sidebar container is present with transition classes

@@ -61,23 +61,35 @@ export function Sidebar({
     [rawHasPermission, currentRole]
   );
   const pathname = usePathname();
-  const [openSection, setOpenSection] = React.useState<string | null>('academics');
+  const getSectionForPath = React.useCallback((currentPath: string): string | null => {
+    if (currentPath.startsWith('/crm')) return 'crm';
+    if (currentPath.startsWith('/admissions') || currentPath.startsWith('/students')) return 'admissions';
+    if (currentPath.startsWith('/finance')) return 'finance';
+    if (currentPath.startsWith('/academics') || currentPath.startsWith('/batches') || currentPath.startsWith('/courses')) return 'academics';
+    if (currentPath.startsWith('/placement')) return 'placement';
+    if (currentPath.startsWith('/portal')) return 'portal';
+    return null;
+  }, []);
+
+  const [openSection, setOpenSection] = React.useState<string | null>(
+    () => getSectionForPath(pathname) ?? 'academics'
+  );
 
   const toggleSection = (section: string) => {
     setOpenSection(openSection === section ? null : section);
   };
 
   React.useEffect(() => {
-    const timer = setTimeout(() => {
-      if (pathname.startsWith('/crm')) setOpenSection('crm');
-      else if (pathname.startsWith('/admissions') || pathname.startsWith('/students')) setOpenSection('admissions');
-      else if (pathname.startsWith('/finance')) setOpenSection('finance');
-      else if (pathname.startsWith('/academics') || pathname.startsWith('/batches') || pathname.startsWith('/courses')) setOpenSection('academics');
-      else if (pathname.startsWith('/placement')) setOpenSection('placement');
-      else if (pathname.startsWith('/portal')) setOpenSection('portal');
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [pathname]);
+    const nextSection = getSectionForPath(pathname);
+    if (!nextSection) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setOpenSection(nextSection);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pathname, getSectionForPath]);
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
 

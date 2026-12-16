@@ -225,9 +225,9 @@ describe('Payment API trust boundary', () => {
     expect((await POST(await req(counsellor, body))).status).toBe(200);
     expect(store.studentPayments).toHaveLength(1);
     const response = await (await GET(await req(accountant))).json();
-    expect(response.snapshot.studentPayments[0].status).toBe('Pending Approval');
+    expect(response.payments[0].status).toBe('Pending Approval');
     const other = await (await GET(await req(profile('other-tenant', 'accountant', 'tenant-b')))).json();
-    expect(other.snapshot.studentPayments).toHaveLength(0);
+    expect(other.payments).toHaveLength(0);
   });
 });
 

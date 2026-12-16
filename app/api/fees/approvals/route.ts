@@ -54,6 +54,19 @@ export async function GET(request: NextRequest) {
 
     const sp = request.nextUrl.searchParams;
     const includeOptions = sp.get('includeOptions') === 'true' || sp.get('options') === 'true';
+    const rawLimit = parseOptionalNumber(sp.get('pageSize') ?? sp.get('limit')) ?? 25;
+    const limit = Math.min(Math.max(Math.floor(rawLimit), 1), 100);
+    const rawPage = parseOptionalNumber(sp.get('page'));
+    const rawOffset = parseOptionalNumber(sp.get('offset'));
+    const offset =
+      rawOffset !== undefined
+        ? Math.max(0, Math.floor(rawOffset))
+        : rawPage !== undefined && rawPage > 0
+          ? (Math.floor(rawPage) - 1) * limit
+          : 0;
+
+    const includeEmailParam = sp.get('includeEmailDeliveries');
+    const includeExternalSapParam = sp.get('includeExternalSap');
 
     const params = {
       studentQuery: sp.get('student') || undefined,
@@ -71,8 +84,10 @@ export async function GET(request: NextRequest) {
       status: normalizePaymentStatusFilter(sp.get('status')),
       sortBy: parseSortBy(sp.get('sortBy')),
       sortDir: parseSortDir(sp.get('sortDir')),
-      limit: parseOptionalNumber(sp.get('limit')) ?? 25,
-      offset: parseOptionalNumber(sp.get('offset')) ?? 0,
+      limit,
+      offset,
+      ...(includeEmailParam !== null ? { includeEmailDeliveries: includeEmailParam === 'true' } : {}),
+      ...(includeExternalSapParam !== null ? { includeExternalSap: includeExternalSapParam === 'true' } : {}),
     };
 
     const [result, options] = await Promise.all([

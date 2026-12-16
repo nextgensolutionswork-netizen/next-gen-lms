@@ -12,6 +12,12 @@ import { z } from 'zod';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { paymentTransaction, paymentTransactionDelta } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
+import {
+  normalizePaymentsStatusFilter,
+  queryPaymentsPaginated,
+  type PaymentsSortDir,
+  type PaymentsSortField,
+} from '@/lib/services/payments-query-service';
 import { feeWorkflowService } from '@/lib/services/fee-workflow-service';
 import { store } from '@/lib/services/data-store';
 import { assertSameTenant } from '@/lib/auth/tenant';
@@ -113,16 +119,73 @@ function failure(error: unknown) {
   return NextResponse.json({ success: false, error: message, ...(error instanceof PaymentVerificationError ? { fieldErrors: error.fieldErrors } : {}) }, { status });
 }
 
+function parseOptionalInt(val: string | null): number | undefined {
+  if (!val || !val.trim()) return undefined;
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.floor(num) : undefined;
+}
+
+function parsePaymentsSortBy(val: string | null): PaymentsSortField {
+  if (val === 'created_at' || val === 'status' || val === 'payment_date') return val;
+  if (val === 'amount' || val === 'amount_paid') return 'amount';
+  return 'payment_date';
+}
+
+function parsePaymentsSortDir(val: string | null): PaymentsSortDir {
+  return val === 'asc' ? 'asc' : 'desc';
+}
+
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    if (!['student', 'counsellor', 'accountant', 'admin', 'super_admin', 'onboarding_team'].includes(actor.role)) throw new Error('Forbidden: Payment access required.');
-    const snapshot = await paymentTransaction(actor, () => visibleWorkflowSnapshot(actor), true);
-    const emailDeliveries = ['accountant', 'admin', 'super_admin'].includes(actor.role)
-      ? await listPaymentEmailDeliveries(actor.tenant_id || 'default').catch(() => [])
-      : [];
-    return NextResponse.json({ success: true, snapshot, emailDeliveries }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (error) { return failure(error); }
+    if (!['student', 'counsellor', 'accountant', 'admin', 'super_admin', 'onboarding_team'].includes(actor.role)) {
+      throw new Error('Forbidden: Payment access required.');
+    }
+
+    const sp = request.nextUrl.searchParams;
+    const rawPageSize = parseOptionalInt(sp.get('pageSize') ?? sp.get('limit'));
+    const rawPage = parseOptionalInt(sp.get('page'));
+    const rawOffset = parseOptionalInt(sp.get('offset'));
+    const derivedPage =
+      rawPage ??
+      (rawOffset !== undefined && rawPageSize && rawPageSize > 0
+        ? Math.floor(Math.max(0, rawOffset) / rawPageSize) + 1
+        : 1);
+
+    const paymentId = sp.get('paymentId') || sp.get('payment_id') || sp.get('id') || undefined;
+    const includeDetails =
+      sp.get('includeDetails') === 'true' ||
+      sp.get('includeDetails') === '1' ||
+      Boolean(paymentId);
+
+    const result = await queryPaymentsPaginated(actor, {
+      page: derivedPage,
+      pageSize: rawPageSize,
+      search: sp.get('search') ?? sp.get('q') ?? undefined,
+      studentId: sp.get('student_id') ?? sp.get('studentId') ?? undefined,
+      feeId: sp.get('fee_id') ?? sp.get('feeId') ?? sp.get('fee_account_id') ?? undefined,
+      paymentId,
+      status: sp.get('status') ? normalizePaymentsStatusFilter(sp.get('status')) : 'All',
+      paymentMode: sp.get('payment_mode') ?? sp.get('paymentMode') ?? undefined,
+      paymentCategory: sp.get('payment_category') ?? sp.get('paymentCategory') ?? undefined,
+      instituteId: sp.get('institute_id') ?? sp.get('instituteId') ?? undefined,
+      dateFrom: sp.get('dateFrom') ?? undefined,
+      dateTo: sp.get('dateTo') ?? undefined,
+      sortBy: parsePaymentsSortBy(sp.get('sortBy')),
+      sortDir: parsePaymentsSortDir(sp.get('sortDir')),
+      includeDetails,
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        ...result,
+      },
+      { headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
+  } catch (error) {
+    return failure(error);
+  }
 }
 
 export async function POST(request: NextRequest) {

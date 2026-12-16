@@ -23,10 +23,10 @@ export const DEFAULT_INSTITUTES: InstituteBrand[] = [
   },
   {
     id: 'inst-tecopad',
-    name: 'Tecopad',
+    name: 'Techno Pad',
     code: 'TECOPAD',
     is_active: true,
-    tagline: 'Tecopad Digital & SAP Skilling',
+    tagline: 'Techno Pad Digital & SAP Skilling',
     created_at: now,
     updated_at: now,
   },
@@ -36,5 +36,7 @@ export const UNASSIGNED_INSTITUTE_LABEL = 'Not Assigned';
 
 export function formatInstituteLabel(value?: string | null): string {
   const trimmed = (value ?? '').trim();
-  return trimmed || UNASSIGNED_INSTITUTE_LABEL;
+  if (!trimmed) return UNASSIGNED_INSTITUTE_LABEL;
+  if (/^(inst-tecopad|tecopad|techno\s*pad)$/i.test(trimmed)) return 'Techno Pad';
+  return trimmed;
 }

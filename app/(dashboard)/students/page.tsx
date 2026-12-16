@@ -519,29 +519,34 @@ export default function StudentsListPage() {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-[11px] text-slate-600 uppercase border-b border-slate-100 font-semibold">
                 <tr>
-                  <th className="px-3.5 py-2.5">Student</th>
-                  <th className="px-3.5 py-2.5">Course</th>
+                  <th className="px-3.5 py-2.5 min-w-[160px]">Student</th>
+                  <th className="px-3.5 py-2.5 min-w-[140px]">Course</th>
                   {isConsultant ? (
                     <>
-                      <th className="px-3.5 py-2.5">DOJ</th>
-                      <th className="px-3.5 py-2.5">Sales Person</th>
-                      <th className="px-3.5 py-2.5">Status</th>
+                      <th className="px-3.5 py-2.5 min-w-[100px]">DOJ</th>
+                      <th className="px-3.5 py-2.5 min-w-[120px]">Sales Person</th>
+                      <th className="px-3.5 py-2.5 min-w-[100px]">Status</th>
                     </>
                   ) : (
                     <>
-                      <th className="px-3.5 py-2.5">Batch</th>
-                      <th className="px-3.5 py-2.5">Attendance</th>
-                      <th className="px-3.5 py-2.5">LMS Progress</th>
-                      <th className="px-3.5 py-2.5">Fee Status</th>
-                      <th className="px-3.5 py-2.5">Placement</th>
+                      <th className="px-3.5 py-2.5 min-w-[110px]">Batch</th>
+                      <th className="px-3.5 py-2.5 min-w-[100px]">Attendance</th>
+                      <th className="px-3.5 py-2.5 min-w-[110px]">LMS Progress</th>
+                      <th className="px-3.5 py-2.5 min-w-[100px]">Fee Status</th>
+                      <th className="px-3.5 py-2.5 min-w-[100px]">Placement</th>
                     </>
                   )}
-                  <th className="px-3.5 py-2.5 text-right">Action</th>
+                  <th className="px-3.5 py-2.5 min-w-[110px] text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody aria-busy={loadStatus === 'loading'} className="divide-y divide-slate-100">
                 {loadStatus === 'loading' ? (
-                  <TableSkeleton columns={isConsultant ? 6 : 8} rows={6} />
+                  <TableSkeleton
+                    columns={isConsultant ? 6 : 8}
+                    rows={12}
+                    rowClassName="h-[58px]"
+                    cellClassName="px-3.5 py-2.5"
+                  />
                 ) : filteredStudents.length === 0 ? (
                   <tr>
                     <td colSpan={isConsultant ? 6 : 8} className="px-3.5 py-12 text-center text-slate-500">

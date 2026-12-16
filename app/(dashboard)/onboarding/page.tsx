@@ -676,43 +676,6 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      {/* Legacy Admission Backfill Banner (Admin Only) */}
-      {isAdmin && unbackfilledCount > 0 && (
-        <div className="p-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-start sm:items-center space-x-3.5">
-            <div className="p-2.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
-              <Database className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-bold text-slate-900">
-                  {unbackfilledCount} Legacy Confirmed Admission{unbackfilledCount > 1 ? 's' : ''} Ready for Onboarding Sync
-                </p>
-                <Badge
-                  variant="outline"
-                  className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] font-semibold"
-                >
-                  Requires Sync
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-600 mt-1">
-                Admitted prior to onboarding lifecycle activation. 1-click sync creates individual audit checklist cases and automatically preserves verified batch, course, and payment details.
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="sap"
-            size="sm"
-            disabled={isBackfilling}
-            onClick={handleBackfillAdmissions}
-            className="text-xs shrink-0 flex items-center space-x-1.5 self-start sm:self-center font-semibold"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isBackfilling ? 'animate-spin' : ''}`} />
-            <span>{isBackfilling ? 'Syncing Cases...' : `1-Click Sync (${unbackfilledCount})`}</span>
-          </Button>
-        </div>
-      )}
-
       {/* KPI Cards */}
       {isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -1404,6 +1367,43 @@ export default function OnboardingPage() {
               />
             </CardContent>
           </Card>
+        </div>
+      )}
+
+      {/* Legacy Admission Backfill Banner (Admin Only) */}
+      {isAdmin && unbackfilledCount > 0 && (
+        <div className="p-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start sm:items-center space-x-3.5">
+            <div className="p-2.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
+              <Database className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-900">
+                  {unbackfilledCount} Legacy Confirmed Admission{unbackfilledCount > 1 ? 's' : ''} Ready for Onboarding Sync
+                </p>
+                <Badge
+                  variant="outline"
+                  className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] font-semibold"
+                >
+                  Requires Sync
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Admitted prior to onboarding lifecycle activation. 1-click sync creates individual audit checklist cases and automatically preserves verified batch, course, and payment details.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="sap"
+            size="sm"
+            disabled={isBackfilling}
+            onClick={handleBackfillAdmissions}
+            className="text-xs shrink-0 flex items-center space-x-1.5 self-start sm:self-center font-semibold"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isBackfilling ? 'animate-spin' : ''}`} />
+            <span>{isBackfilling ? 'Syncing Cases...' : `1-Click Sync (${unbackfilledCount})`}</span>
+          </Button>
         </div>
       )}
 

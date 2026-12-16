@@ -382,17 +382,17 @@ export default function ReceiptsListPage() {
                   <th className="px-4 py-3">Admission #</th>
                   <th className="px-4 py-3">Course</th>
                   <th className="px-4 py-3">Amount Paid</th>
-                  <th className="px-4 py-3">Method</th>
-                  <th className="px-4 py-3">Remaining Balance</th>
-                  <th className="px-4 py-3">Payment Date</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Method</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Remaining Balance</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Payment Date</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 whitespace-nowrap text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody aria-busy={isInitialLoading} className="divide-y divide-slate-100">
                 {isInitialLoading ? (
-                  Array.from({ length: 6 }).map((_, i) => (
-                    <tr key={i} className="animate-pulse">
+                  Array.from({ length: 12 }).map((_, i) => (
+                    <tr key={i} aria-hidden="true" className="h-[54px] animate-pulse motion-reduce:animate-none">
                       <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
                       <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
                       <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>

@@ -116,7 +116,7 @@ function canonicalInstituteKey(value?: string | null): string {
   if (!raw) return '';
   if (raw === 'inst-myerp-hub' || raw.includes('myerp')) return 'inst-myerp-hub';
   if (raw === 'inst-nextgen' || raw === 'nextgen' || raw === 'next-gen') return 'inst-nextgen';
-  if (raw === 'inst-tecopad' || raw === 'tecopad' || raw === 'technopad') return 'inst-tecopad';
+  if (raw === 'inst-tecopad' || raw === 'tecopad' || raw === 'technopad' || raw === 'techno pad') return 'inst-tecopad';
   return raw;
 }
 

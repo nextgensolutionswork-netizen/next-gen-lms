@@ -140,7 +140,7 @@ export function resolveStudentInstituteBrand(raw?: string | null): string {
   if (!trimmed) return OFFICIAL_INSTITUTE_NAME;
   if (/^myerp/i.test(trimmed)) return 'MyERP Hub';
   if (/^next\s*-?\s*gen$/i.test(trimmed)) return 'Next-Gen';
-  if (/^tecopad$/i.test(trimmed)) return 'Tecopad';
+  if (/^(tecopad|techno\s*pad)$/i.test(trimmed)) return 'Techno Pad';
   return trimmed;
 }
 
@@ -157,7 +157,7 @@ export function buildPaymentConfirmationEmailContent(ctx: PaymentEmailContext): 
   html: string;
   text: string;
 } {
-  const institute = ctx.instituteName || OFFICIAL_INSTITUTE_NAME;
+  const institute = resolveStudentInstituteBrand(ctx.instituteName);
   const amountStr = formatINRCurrency(ctx.amountReceived);
   const totalFeeStr = formatINRCurrency(ctx.totalCourseFee);
   const totalPaidStr = formatINRCurrency(ctx.totalAmountPaid);
@@ -939,12 +939,35 @@ export async function listPaymentEmailDeliveries(tenantId = 'default'): Promise<
         .select('*')
         .eq('tenant_id', tenantId)
         .order('updated_at', { ascending: false });
-      if (!error && data) return data as PaymentEmailDelivery[];
+      if (!error && data) return data as unknown as PaymentEmailDelivery[];
     } catch (err) {
       console.warn('[PaymentEmailService] listPaymentEmailDeliveries warning:', err);
     }
   }
   return getInMemoryDeliveries().filter((d) => d.tenant_id === tenantId);
+}
+
+export async function listPaymentEmailDeliveriesForPaymentIds(
+  tenantId = 'default',
+  paymentIds: string[]
+): Promise<PaymentEmailDelivery[]> {
+  const uniqueIds = Array.from(new Set(paymentIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const { data, error } = await createAdminClient()
+        .from('payment_email_deliveries')
+        .select('id, tenant_id, payment_id, receipt_id, receipt_number, recipient_email, status, attempts, last_attempt_at, sent_at, error_message, updated_at')
+        .eq('tenant_id', tenantId)
+        .in('payment_id', uniqueIds)
+        .order('updated_at', { ascending: false });
+      if (!error && data) return data as unknown as PaymentEmailDelivery[];
+    } catch (err) {
+      console.warn('[PaymentEmailService] listPaymentEmailDeliveriesForPaymentIds warning:', err);
+    }
+  }
+  const idSet = new Set(uniqueIds);
+  return getInMemoryDeliveries().filter((d) => d.tenant_id === tenantId && idSet.has(d.payment_id));
 }
 
 export async function listPaymentEmailLogs(

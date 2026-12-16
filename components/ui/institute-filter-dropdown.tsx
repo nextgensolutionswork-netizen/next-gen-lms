@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Building2 } from 'lucide-react';
+import { useAuth } from '@/components/providers/auth-provider';
 import { getInstitutes } from '@/lib/services/institute-service';
 import { UNASSIGNED_INSTITUTE_LABEL } from '@/lib/constants/institutes';
 import type { InstituteBrand } from '@/types';
@@ -16,7 +17,18 @@ export function matchesInstituteFilter(
   if (filterValue === 'unassigned') {
     return !instId && !instName;
   }
-  return instId === filterValue || instName === filterValue;
+  const normalizeTecopad = (v: string) => {
+    const low = v.toLowerCase();
+    return low === 'inst-tecopad' || low === 'tecopad' || low === 'techno pad' || low === 'technopad'
+      ? 'inst-tecopad'
+      : v;
+  };
+  return (
+    instId === filterValue ||
+    instName === filterValue ||
+    normalizeTecopad(instId) === normalizeTecopad(filterValue) ||
+    normalizeTecopad(instName) === normalizeTecopad(filterValue)
+  );
 }
 
 export interface InstituteFilterDropdownProps {
@@ -25,29 +37,60 @@ export interface InstituteFilterDropdownProps {
   className?: string;
 }
 
+const instituteCacheByScope = new Map<string, { list: InstituteBrand[]; fetchedAt: number }>();
+const inflightInstitutesByScope = new Map<string, Promise<InstituteBrand[]>>();
+const INSTITUTES_TTL_MS = 60_000;
+
+export function clearInstituteFilterCache(): void {
+  instituteCacheByScope.clear();
+  inflightInstitutesByScope.clear();
+}
+
+function loadInstitutesOnce(scopeKey: string): Promise<InstituteBrand[]> {
+  const cached = instituteCacheByScope.get(scopeKey);
+  if (cached && Date.now() - cached.fetchedAt < INSTITUTES_TTL_MS) {
+    return Promise.resolve(cached.list);
+  }
+  let inflight = inflightInstitutesByScope.get(scopeKey);
+  if (!inflight) {
+    inflight = fetch('/api/settings/institutes', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.institutes)) {
+          instituteCacheByScope.set(scopeKey, { list: d.institutes, fetchedAt: Date.now() });
+          return d.institutes as InstituteBrand[];
+        }
+        return getInstitutes();
+      })
+      .catch(() => getInstitutes())
+      .finally(() => {
+        inflightInstitutesByScope.delete(scopeKey);
+      });
+    inflightInstitutesByScope.set(scopeKey, inflight);
+  }
+  return inflight;
+}
+
 export function InstituteFilterDropdown({
   value,
   onChange,
   className = '',
 }: InstituteFilterDropdownProps) {
-  const [institutes, setInstitutes] = React.useState<InstituteBrand[]>(() => getInstitutes());
+  const { user } = useAuth();
+  const scopeKey = `${user?.tenant_id || 'default'}:${user?.id || 'anon'}`;
+  const [institutes, setInstitutes] = React.useState<InstituteBrand[]>(
+    () => instituteCacheByScope.get(scopeKey)?.list || getInstitutes()
+  );
 
   React.useEffect(() => {
     let active = true;
-    fetch('/api/settings/institutes')
-      .then((r) => r.json())
-      .then((d) => {
-        if (active && d?.success && Array.isArray(d.institutes)) {
-          setInstitutes(d.institutes);
-        }
-      })
-      .catch(() => {
-        if (active) setInstitutes(getInstitutes());
-      });
+    loadInstitutesOnce(scopeKey).then((list) => {
+      if (active) setInstitutes(list);
+    });
     return () => {
       active = false;
     };
-  }, []);
+  }, [scopeKey]);
 
   return (
     <div className={`flex items-center gap-1.5 ${className}`}>

@@ -10,6 +10,15 @@ interface NotificationBellProps {
   placement?: 'sidebar' | 'header';
 }
 
+const sharedNotifInFlight = new Map<string, Promise<any>>();
+const sharedNotifCache = new Map<string, { data: any; fetchedAt: number }>();
+const NOTIF_DEDUP_TTL_MS = 15_000;
+
+export function clearNotificationBellCache(): void {
+  sharedNotifInFlight.clear();
+  sharedNotifCache.clear();
+}
+
 export function NotificationBell({ placement = 'header' }: NotificationBellProps) {
   const { user } = useAuth();
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
@@ -28,15 +37,44 @@ export function NotificationBell({ placement = 'header' }: NotificationBellProps
         return inFlightNotifRef.current;
       }
       const offset = options.offset ?? 0;
+      const cacheKey = `${user.id}:${offset}`;
       const task = (async () => {
         try {
           if (options.append) setLoadingMoreNotifications(true);
-          const response = await fetch(`/api/workflow/notifications?limit=20&offset=${offset}`, {
-            cache: 'no-store',
-            signal: options.signal,
-          });
-          const data = await response.json().catch(() => null);
-          if (response.ok && data?.success) {
+          let data: any = null;
+          if (!options.append) {
+            const cached = sharedNotifCache.get(cacheKey);
+            if (cached && Date.now() - cached.fetchedAt < NOTIF_DEDUP_TTL_MS) {
+              data = cached.data;
+            } else {
+              let inflight = sharedNotifInFlight.get(cacheKey);
+              if (!inflight) {
+                inflight = fetch(`/api/workflow/notifications?limit=20&offset=${offset}`, {
+                  cache: 'no-store',
+                  signal: options.signal,
+                })
+                  .then((r) => (r.ok ? r.json().catch(() => null) : null))
+                  .then((json) => {
+                    if (json?.success) {
+                      sharedNotifCache.set(cacheKey, { data: json, fetchedAt: Date.now() });
+                    }
+                    return json;
+                  })
+                  .finally(() => {
+                    sharedNotifInFlight.delete(cacheKey);
+                  });
+                sharedNotifInFlight.set(cacheKey, inflight);
+              }
+              data = await inflight;
+            }
+          } else {
+            const response = await fetch(`/api/workflow/notifications?limit=20&offset=${offset}`, {
+              cache: 'no-store',
+              signal: options.signal,
+            });
+            data = response.ok ? await response.json().catch(() => null) : null;
+          }
+          if (data?.success) {
             const incoming = Array.isArray(data.notifications) ? data.notifications : [];
             setNotifications((prev) => (options.append ? [...prev, ...incoming] : incoming));
             setUnreadCount(

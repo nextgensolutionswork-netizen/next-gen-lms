@@ -13,7 +13,7 @@ import {
 import { useDataSync } from '@/lib/hooks/use-data-sync';
 import { FileUpload } from '@/components/ui/file-upload';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
-import { FilterBarSkeleton } from '@/components/ui/skeleton';
+import { TableSkeleton } from '@/components/ui/skeleton';
 import { usePagination } from '@/lib/hooks/use-pagination';
 import Link from 'next/link';
 import {
@@ -1518,12 +1518,12 @@ export default function FeeApprovalsPage() {
       )}
 
       {/* DESK 1: STUDENT FEE PROPOSALS (Course / Module Fees & Discounts) */}
-      {isLoading ? (
-        <div className="space-y-4 animate-pulse">
+      {activeDesk === 'fee_proposals' && isLoading ? (
+        <div aria-hidden="true" className="space-y-6 animate-pulse motion-reduce:animate-none">
           <span className="sr-only">Loading authoritative fee proposals and payment approvals...</span>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="p-4 space-y-2">
+              <Card key={i} className="p-4 space-y-2 min-h-[106px]">
                 <div className="h-3 w-28 bg-slate-200 rounded" />
                 <div className="h-7 w-16 bg-slate-200 rounded" />
                 <div className="h-3 w-32 bg-slate-100 rounded" />
@@ -1531,8 +1531,8 @@ export default function FeeApprovalsPage() {
             ))}
           </div>
           <Card className="p-4 space-y-3">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-10 bg-slate-100 rounded" />
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-11 bg-slate-100 rounded" />
             ))}
           </Card>
         </div>
@@ -1949,9 +1949,9 @@ export default function FeeApprovalsPage() {
         <div className="space-y-6">
           {/* Summary KPI Cards for Payments */}
           {isLoading && payments.length === 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 animate-pulse" aria-hidden="true">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 animate-pulse motion-reduce:animate-none" aria-hidden="true">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i} className="p-4 space-y-2">
+                <Card key={i} className="p-4 space-y-2 min-h-[108px]">
                   <div className="h-3 w-28 bg-slate-200 rounded" />
                   <div className="h-7 w-14 bg-slate-200 rounded" />
                   <div className="h-3 w-32 bg-slate-100 rounded" />
@@ -2023,7 +2023,21 @@ export default function FeeApprovalsPage() {
 
           {/* Payment Filter and Search Bar */}
           {isLoading && payments.length === 0 ? (
-            <FilterBarSkeleton pills={4} controls={1} />
+            <Card aria-hidden="true" className="p-4 shadow-xs min-h-[126px] flex flex-col justify-between gap-3 animate-pulse motion-reduce:animate-none">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="h-8 w-28 bg-slate-200 rounded-lg" />
+                  <div className="h-8 w-32 bg-slate-200 rounded-lg" />
+                  <div className="h-8 w-24 bg-slate-200 rounded-lg" />
+                  <div className="h-8 w-36 bg-slate-200 rounded-lg" />
+                </div>
+                <div className="h-8 w-64 bg-slate-200 rounded-lg" />
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                <div className="h-4 w-56 bg-slate-200/80 rounded" />
+                <div className="h-4 w-48 bg-slate-100 rounded" />
+              </div>
+            </Card>
           ) : (
           <Card className="p-4 shadow-xs">
             <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
@@ -2342,8 +2356,15 @@ export default function FeeApprovalsPage() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredPayments.length === 0 ? (
+                  <tbody aria-busy={isLoading || isFilteringPayments} className="divide-y divide-slate-100">
+                    {isLoading && filteredPayments.length === 0 ? (
+                      <TableSkeleton
+                        columns={activePaymentTab === 'Verified' ? 11 : 9}
+                        rows={10}
+                        rowClassName="h-[52px]"
+                        cellClassName="px-3 py-2.5"
+                      />
+                    ) : filteredPayments.length === 0 ? (
                       <tr>
                         <td colSpan={activePaymentTab === 'Verified' ? 11 : 9} className="px-4 py-12 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center space-y-2">

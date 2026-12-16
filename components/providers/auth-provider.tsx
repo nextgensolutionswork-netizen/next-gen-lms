@@ -2,21 +2,21 @@
 
 import { resetLeadCache } from '@/lib/services/lead-cache';
 import { clearAllReferenceCaches } from '@/lib/services/reference-cache';
+import { clearInstituteFilterCache } from '@/components/ui/institute-filter-dropdown';
+import { clearNotificationBellCache } from '@/components/layout/notification-bell';
 import { syncManager } from '@/lib/services/sync-manager';
-import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import * as React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { UserProfile, UserRole, Permission } from '@/types';
-import { store } from '@/lib/services/data-store';
 import { ROLE_PERMISSIONS, hasPermission as checkRbacPermission, getSafeRedirectUrl } from '@/lib/auth/rbac';
+import { validateLoginPreflight } from '@/lib/auth/credentials';
+export { validateLoginPreflight };
 import { getDb, isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import {
   AUTH_COOKIE_NAME,
   AUTH_SIG_COOKIE_NAME,
   generateAuthCookieSignature,
 } from '@/lib/security/auth-cookie';
-import { verifyUserCredentials, validateLoginPreflight } from '@/lib/auth/credentials';
-export { validateLoginPreflight };
 
 export interface AuthContextType {
   user: UserProfile | null;
@@ -29,6 +29,7 @@ export interface AuthContextType {
   logout: () => Promise<void>;
   switchRole: (role: UserRole) => void;
   hasPermission: (permission: Permission) => boolean;
+  hydrateServerUser: (serverUser: UserProfile) => void;
 }
 
 const AuthContext = React.createContext<AuthContextType | undefined>(undefined);
@@ -114,14 +115,18 @@ async function loadApplicationProfile(
     console.warn('[AuthProvider] loadApplicationProfile query exception:', err?.message);
   }
 
-  // Fallback to local store user profile if remote database profile row does not exist yet
-  return (
-    store.users.find(
-      (profile) =>
-        profile.id === authUser.id ||
-        (authUser.email && profile.email.toLowerCase() === authUser.email.toLowerCase())
-    ) || null
-  );
+  // Fallback to local store user profile only in non-live / test environments
+  if (!isLiveSupabaseEnabled()) {
+    const { store } = await import('@/lib/services/data-store');
+    return (
+      store.users.find(
+        (profile) =>
+          profile.id === authUser.id ||
+          (authUser.email && profile.email.toLowerCase() === authUser.email.toLowerCase())
+      ) || null
+    );
+  }
+  return null;
   })().finally(() => {
     inFlightProfileLoads.delete(authUser.id);
   });
@@ -217,9 +222,6 @@ export function getStoredUser(): UserProfile | null {
         let raw = decodeURIComponent(authCookie.slice(authCookie.indexOf('=') + 1));
         if (raw.startsWith('%7B')) raw = decodeURIComponent(raw);
         const parsed = JSON.parse(raw);
-        // Match full record from store
-        const full = store.users.find((u) => u.email.toLowerCase() === parsed.email?.toLowerCase());
-        if (full) return full;
         return parsed as UserProfile;
       }
     }
@@ -228,8 +230,6 @@ export function getStoredUser(): UserProfile | null {
       const local = localStorage.getItem(AUTH_COOKIE_NAME);
       if (local) {
         const parsed = JSON.parse(local);
-        const full = store.users.find((u) => u.email.toLowerCase() === parsed.email?.toLowerCase());
-        if (full) return full;
         return parsed as UserProfile;
       }
     }
@@ -250,15 +250,36 @@ function getStoredUserSnapshot(): UserProfile | null {
   return lastStoredUserParsed;
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({
+  children,
+  initialUser = null,
+}: {
+  children: React.ReactNode;
+  initialUser?: UserProfile | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
 
-  const [liveUser, setUser] = React.useState<UserProfile | null>(null);
-  const [liveRole, setRole] = React.useState<UserRole>('super_admin');
-  const [liveLoading, setIsLoading] = React.useState(true);
-  const [authResolved, setAuthResolved] = React.useState(false);
-  const currentUserIdRef = React.useRef<string | null>(null);
+  const [liveUser, setUser] = React.useState<UserProfile | null>(initialUser);
+  const [liveRole, setRole] = React.useState<UserRole>(initialUser?.role ?? 'super_admin');
+  const [liveLoading, setIsLoading] = React.useState(!initialUser);
+  const [authResolved, setAuthResolved] = React.useState(Boolean(initialUser));
+  const currentUserIdRef = React.useRef<string | null>(initialUser?.id ?? null);
+  const serverHydratedIdRef = React.useRef<string | null>(initialUser?.id ?? null);
+
+  const hydrateServerUser = React.useCallback((serverUser: UserProfile) => {
+    if (serverHydratedIdRef.current === serverUser.id && currentUserIdRef.current === serverUser.id) {
+      return;
+    }
+    serverHydratedIdRef.current = serverUser.id;
+    currentUserIdRef.current = serverUser.id;
+    syncManager.setRole(serverUser.role);
+    resetLeadCache(serverUser.id);
+    setUser(serverUser);
+    setRole(serverUser.role);
+    setAuthResolved(true);
+    setIsLoading(false);
+  }, []);
 
   const cachedImmediate = React.useSyncExternalStore(
     subscribeNoop,
@@ -283,6 +304,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const initializeAuth = async () => {
+      if (serverHydratedIdRef.current) {
+        setAuthResolved(true);
+        setIsLoading(false);
+        return;
+      }
       try {
         const db = getDb();
         const { data, error } = await db.auth.getUser();
@@ -295,7 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (profile) {
               syncManager.setRole(profile.role);
               currentUserIdRef.current = profile.id;
-              resetLeadCache(profile?.id ?? null); store.leads = []; setUser(profile);
+              resetLeadCache(profile?.id ?? null); setUser(profile);
               setRole(profile.role);
               setAuthCookie(profile);
               if (typeof localStorage !== 'undefined') {
@@ -306,11 +332,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (cached) {
                 syncManager.setRole(cached.role);
                 currentUserIdRef.current = cached.id;
-                resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                resetLeadCache(cached.id); setUser(cached);
                 setRole(cached.role);
               } else {
                 currentUserIdRef.current = null;
-                resetLeadCache(null); store.leads = []; setUser(null);
+                serverHydratedIdRef.current = null;
+                resetLeadCache(null); setUser(null);
                 clearAuthCookie();
               }
             }
@@ -320,11 +347,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const cached = getStoredUser();
           if (cached && isMounted) {
             currentUserIdRef.current = cached.id;
-            resetLeadCache(cached?.id ?? null); store.leads = []; setUser(cached);
+            resetLeadCache(cached?.id ?? null); setUser(cached);
             setRole(cached.role);
           } else if (isMounted) {
             currentUserIdRef.current = null;
-            resetLeadCache(null); store.leads = []; setUser(null);
+            resetLeadCache(null); setUser(null);
             setRole('super_admin');
           }
         }
@@ -332,10 +359,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.warn('[AuthProvider] supabase.auth.getUser() error, falling back to cached session:', err);
         const cached = getStoredUser();
         if (cached && isMounted) {
-          resetLeadCache(cached?.id ?? null); store.leads = []; setUser(cached);
+          resetLeadCache(cached?.id ?? null); setUser(cached);
           setRole(cached.role);
         } else if (isMounted) {
-          resetLeadCache(null); store.leads = []; setUser(null);
+          resetLeadCache(null); setUser(null);
           clearAuthCookie();
         }
       } finally {
@@ -369,7 +396,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (!isMounted) return;
               if (profile) {
                 currentUserIdRef.current = profile.id;
-                resetLeadCache(profile?.id ?? null); store.leads = []; setUser(profile);
+                resetLeadCache(profile?.id ?? null); setUser(profile);
                 setRole(profile.role);
                 setAuthCookie(profile);
               } else {
@@ -377,11 +404,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 if (cached) {
                   syncManager.setRole(cached.role);
                   currentUserIdRef.current = cached.id;
-                  resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                  resetLeadCache(cached.id); setUser(cached);
                   setRole(cached.role);
                 } else {
                   currentUserIdRef.current = null;
-                  resetLeadCache(null); store.leads = []; setUser(null);
+                  resetLeadCache(null); setUser(null);
                   clearAuthCookie();
                 }
               }
@@ -392,11 +419,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 if (cached) {
                   syncManager.setRole(cached.role);
                   currentUserIdRef.current = cached.id;
-                  resetLeadCache(cached.id); store.leads = []; setUser(cached);
+                  resetLeadCache(cached.id); setUser(cached);
                   setRole(cached.role);
                 } else {
                   currentUserIdRef.current = null;
-                  resetLeadCache(null); store.leads = []; setUser(null);
+                  resetLeadCache(null); setUser(null);
                   clearAuthCookie();
                 }
               }
@@ -412,7 +439,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setRole(cached.role);
               } else {
                 currentUserIdRef.current = null;
-                resetLeadCache(null); store.leads = []; setUser(null);
+                serverHydratedIdRef.current = null;
+                resetLeadCache(null); setUser(null);
                 setRole('super_admin');
                 clearAuthCookie();
               }
@@ -490,7 +518,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         const profile = result.user as UserProfile;
         resetLeadCache(profile.id);
-        store.leads = [];
         setUser(profile);
         setRole(profile.role);
         window.location.assign(getSafeRedirectUrl(profile.role, result.redirectTo));
@@ -505,9 +532,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const authUser = data.user;
             const profile = await loadApplicationProfile(db, authUser);
             if (profile) {
+              const { validateLoginPreflight } = await import('@/lib/auth/credentials');
               validateLoginPreflight(profile);
 
-              resetLeadCache(profile?.id ?? null); store.leads = []; setUser(profile);
+              resetLeadCache(profile?.id ?? null); setUser(profile);
               setRole(profile.role);
               await setAuthCookie(profile);
               if (typeof localStorage !== 'undefined') {
@@ -540,6 +568,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // 2. Validate credentials safely via verifyUserCredentials
+      const { verifyUserCredentials } = await import('@/lib/auth/credentials');
       const verification = await verifyUserCredentials(email, password);
       if (!verification.success || !verification.user) {
         throw new Error(verification.error || 'Invalid credentials. Please check your email and password and try again.');
@@ -548,7 +577,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const matched = verification.user;
 
       clearAllReferenceCaches();
-    resetLeadCache(matched?.id ?? null); store.leads = []; setUser(matched);
+    clearInstituteFilterCache();
+    clearNotificationBellCache();
+    resetLeadCache(matched?.id ?? null); setUser(matched);
       setRole(matched.role);
       await setAuthCookie(matched);
       if (typeof localStorage !== 'undefined') {
@@ -599,9 +630,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     syncManager.reset();
+    serverHydratedIdRef.current = null;
+    currentUserIdRef.current = null;
+    const { paymentWorkflowClient } = await import('@/lib/services/payment-workflow-client');
     paymentWorkflowClient.clearCache();
     clearAllReferenceCaches();
-    resetLeadCache(null); store.leads = []; setUser(null);
+    clearInstituteFilterCache();
+    clearNotificationBellCache();
+    resetLeadCache(null); setUser(null);
     setRole('super_admin');
 
     router.replace('/login');
@@ -610,8 +646,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchRole = (newRole: UserRole) => {
-    // Find representative user for this role
-    const matched = store.users.find((u) => u.role === newRole) || {
+    const matched: UserProfile = {
       id: `usr-demo-${newRole}`,
       email: `${newRole}@next-generpsolutions.com`,
       full_name: `${newRole.toUpperCase()} Preview User`,
@@ -622,7 +657,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     clearAllReferenceCaches();
-    resetLeadCache(matched?.id ?? null); store.leads = []; setUser(matched);
+    clearInstituteFilterCache();
+    clearNotificationBellCache();
+    resetLeadCache(matched.id); setUser(matched);
     setRole(newRole);
     setAuthCookie(matched);
     if (typeof localStorage !== 'undefined') {
@@ -643,6 +680,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         switchRole,
         hasPermission,
+        hydrateServerUser,
       }}
     >
       {children}

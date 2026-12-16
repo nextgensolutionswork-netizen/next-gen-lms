@@ -85,9 +85,9 @@ describe('Phase 1A: CRM Leads Server-Side Pagination, Filters, Sorting & Isolati
       new NextRequest('http://localhost:3000/api/crm/leads?page=1&page_size=250', { headers: { cookie } })
     );
     const cappedJson = await cappedRes.json();
-    expect(cappedJson.leads).toHaveLength(50);
-    expect(cappedJson.pagination.pageSize).toBe(50);
-    expect(cappedJson.pagination.totalPages).toBe(2);
+    expect(cappedJson.leads).toHaveLength(65);
+    expect(cappedJson.pagination.pageSize).toBe(100);
+    expect(cappedJson.pagination.totalPages).toBe(1);
 
     const invalidRes = await GET(
       new NextRequest('http://localhost:3000/api/crm/leads?page=-3&page_size=invalid', { headers: { cookie } })

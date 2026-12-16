@@ -526,7 +526,7 @@ export default function AdmissionsPage() {
       {/* Filter and Search Bar */}
       <Card className="p-2.5">
         {viewState === 'initial_loading' ? (
-          <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between animate-pulse">
+          <div aria-hidden="true" className="flex flex-col sm:flex-row gap-2.5 items-center justify-between animate-pulse motion-reduce:animate-none min-h-[32px]">
             <div className="h-8 w-full sm:w-72 bg-slate-200 rounded-lg" />
             <div className="flex flex-wrap items-center gap-2 w-full">
               <div className="h-6 w-12 bg-slate-200 rounded" />
@@ -638,14 +638,14 @@ export default function AdmissionsPage() {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-[11px] text-slate-600 uppercase border-b border-slate-100 font-semibold">
                 <tr>
-                  <th className="px-3.5 py-2.5">Student</th>
-                  <th className="px-3.5 py-2.5">Course</th>
-                  <th className="px-3.5 py-2.5">Batch</th>
-                  <th className="px-3.5 py-2.5">Counsellor Name</th>
-                  <th className="px-3.5 py-2.5">Fee Structure</th>
-                  <th className="px-3.5 py-2.5">Date</th>
-                  <th className="px-3.5 py-2.5">Status</th>
-                  <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  <th className="px-3.5 py-2.5 min-w-[160px]">Student</th>
+                  <th className="px-3.5 py-2.5 min-w-[140px]">Course</th>
+                  <th className="px-3.5 py-2.5 min-w-[110px]">Batch</th>
+                  <th className="px-3.5 py-2.5 min-w-[130px]">Counsellor Name</th>
+                  <th className="px-3.5 py-2.5 min-w-[130px]">Fee Structure</th>
+                  <th className="px-3.5 py-2.5 min-w-[95px]">Date</th>
+                  <th className="px-3.5 py-2.5 min-w-[100px]">Status</th>
+                  <th className="px-3.5 py-2.5 min-w-[130px] text-right">Actions</th>
                 </tr>
               </thead>
               <tbody
@@ -659,7 +659,7 @@ export default function AdmissionsPage() {
                         Loading student admissions...
                       </td>
                     </tr>
-                    <TableSkeleton columns={8} rows={6} />
+                    <TableSkeleton columns={8} rows={12} rowClassName="h-[58px]" cellClassName="px-3.5 py-2.5" />
                   </>
                 ) : viewState === 'error' ? (
                   <tr>

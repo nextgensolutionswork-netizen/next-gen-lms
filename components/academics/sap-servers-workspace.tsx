@@ -536,12 +536,22 @@ export function SapServersWorkspace({
     setRenewVerifiedPayments([]);
     setRenewLoadingPayments(true);
     try {
-      const res = await fetch(`/api/fees/payments?student_id=${encodeURIComponent(alloc.student_id)}`, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => ({}));
-      const list: any[] = Array.isArray(json.payments) ? json.payments : [];
+      const list: any[] = [];
+      let pageNum = 1;
+      while (true) {
+        const res = await fetch(
+          `/api/fees/payments?student_id=${encodeURIComponent(alloc.student_id)}&payment_category=SERVER_FEE&status=Verified&page=${pageNum}&pageSize=100`,
+          {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          }
+        );
+        const json = await res.json().catch(() => ({}));
+        const pageItems: any[] = Array.isArray(json.payments) ? json.payments : [];
+        list.push(...pageItems);
+        if (!json.pagination?.hasNextPage || pageItems.length === 0) break;
+        pageNum += 1;
+      }
       const appliedIds = new Set(alloc.applied_payment_ids || []);
       const eligible = list.filter((p) => {
         const st = String(p.approval_status || p.status || '').toLowerCase();
