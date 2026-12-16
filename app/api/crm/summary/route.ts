@@ -13,6 +13,8 @@ import {
 import { DashboardPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 
 const POSTGREST_PAGE_SIZE = 1000;
+const CRM_SUMMARY_CACHE_TTL_MS = 15_000;
+const crmSummaryCache = new Map<string, { payload: any; expiresAt: number }>();
 
 async function fetchAllPaged(
   buildQuery: (from: number, to: number) => any
@@ -45,7 +47,16 @@ export async function GET(request: NextRequest) {
     const period: DashboardPeriod = ['today', 'week', 'month', 'last_month', 'all'].includes(rawPeriod)
       ? (rawPeriod as DashboardPeriod)
       : 'all';
-    if (isLiveSupabaseEnabled()) {
+    const liveMode = isLiveSupabaseEnabled();
+    const useSummaryCache = liveMode && !process.env.VITEST;
+    const cacheKey = `${scope.actor.tenant_id || 'default'}:${scope.actor.id}:${scope.actor.role}:${period}`;
+    if (useSummaryCache) {
+      const cached = crmSummaryCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return NextResponse.json(cached.payload, { headers: { 'Cache-Control': 'private, no-store' } });
+      }
+    }
+    if (liveMode) {
       const db = createAdminClient();
       const actorTenant = scope.actor.tenant_id!;
       const hasEmptyScope = Array.isArray(scope.creatorIds) && scope.creatorIds.length === 0;
@@ -145,7 +156,7 @@ export async function GET(request: NextRequest) {
         integrityErrors: uIntegrity,
       };
     });
-    return NextResponse.json({ success: true, users, teams, performance, metrics: {
+    const responsePayload = { success: true, users, teams, performance, metrics: {
       total: leads.length, new: leads.filter(l => l.stage === 'New').length,
       followups: leads.filter(l => Boolean(l.follow_up_date)).length,
       pending: leads.filter(l => !['Converted', 'Enrolled', 'Lost', 'Not Interested'].includes(l.stage)).length,
@@ -157,7 +168,12 @@ export async function GET(request: NextRequest) {
       integrityErrors,
       conversionRate: leads.length ? Math.round(converted / leads.length * 100) : 0,
       activeAdmissionRatio: leads.length ? Math.round(activeConversions / leads.length * 100) : 0,
-    } }, { headers: { 'Cache-Control': 'private, no-store' } });
+    } };
+    if (useSummaryCache) {
+      if (crmSummaryCache.size > 200) crmSummaryCache.clear();
+      crmSummaryCache.set(cacheKey, { payload: responsePayload, expiresAt: Date.now() + CRM_SUMMARY_CACHE_TTL_MS });
+    }
+    return NextResponse.json(responsePayload, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'CRM summary unavailable.';
     const status = message.startsWith('Unauthorized')

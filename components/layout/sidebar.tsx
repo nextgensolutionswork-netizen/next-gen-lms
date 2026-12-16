@@ -28,6 +28,7 @@ import {
   Receipt,
   Wallet,
   LogOut,
+  Ticket,
 } from 'lucide-react';
 import { UserRole } from '@/types';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -87,6 +88,41 @@ export function Sidebar({
   const isOnboardingOnly = currentRole === 'onboarding_team';
   const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
+  const [unreadTicketCount, setUnreadTicketCount] = React.useState<number>(0);
+
+  React.useEffect(() => {
+    if (!isConsultant && !isAdmin) return;
+    let active = true;
+
+    const loadUnreadCount = async () => {
+      try {
+        const res = await fetch('/api/ticketing?count_only=true', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data?.success && typeof data.unreadCount === 'number') {
+          setUnreadTicketCount(data.unreadCount);
+        }
+      } catch {
+        // Ignore transient network errors in sidebar badge polling
+      }
+    };
+
+    loadUnreadCount();
+    const handleRefresh = () => {
+      loadUnreadCount();
+    };
+    window.addEventListener('ticketing:updated', handleRefresh);
+    const interval = setInterval(loadUnreadCount, 30000);
+
+    return () => {
+      active = false;
+      window.removeEventListener('ticketing:updated', handleRefresh);
+      clearInterval(interval);
+    };
+  }, [isConsultant, isAdmin, pathname]);
 
   return (
     <aside className={`w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-screen sticky top-0 ${className}`}>
@@ -281,17 +317,40 @@ export function Sidebar({
               <span>Module Mock Interviews</span>
             </Link>
             {isConsultant && (
-              <Link
-                href="/students"
-                className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                  isActive('/students')
-                    ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Users className="h-4 w-4 text-amber-400" />
-                <span>Enrolled Students</span>
-              </Link>
+              <>
+                <Link
+                  href="/students"
+                  className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                    isActive('/students')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Users className="h-4 w-4 text-amber-400" />
+                  <span>Enrolled Students</span>
+                </Link>
+                <Link
+                  href="/ticketing"
+                  className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                    isActive('/ticketing')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Ticket className="h-4 w-4 text-cyan-400 shrink-0" />
+                  <div className="flex-1 flex items-center justify-between min-w-0">
+                    <span className="truncate">Ticketing</span>
+                    {unreadTicketCount > 0 && (
+                      <span
+                        data-testid="sidebar-ticketing-unread"
+                        className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold bg-rose-500 text-white"
+                      >
+                        {unreadTicketCount}
+                      </span>
+                    )}
+                  </div>
+                </Link>
+              </>
             )}
           </div>
         )}

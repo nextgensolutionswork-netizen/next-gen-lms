@@ -22,6 +22,7 @@ import { FileUpload } from '@/components/ui/file-upload';
 import { useToast } from '@/components/ui/toast';
 import { formatDateTime } from '@/lib/utils/formatters';
 import { getRoleLabel } from '@/lib/utils/role-labels';
+import { formatModuleTitle, isExcludedSupportTicketModule } from '@/lib/utils/module-labels';
 import type { CourseModule, DoubtCategory, DoubtPriority, DoubtStatus, StudentDoubt } from '@/types';
 
 interface StudentRaiseTicketCardProps {
@@ -46,8 +47,10 @@ function getStatusVariant(status: DoubtStatus): 'success' | 'info' | 'warning' |
       return 'success';
     case 'In Progress':
       return 'info';
+    case 'Waiting for Student':
     case 'Assigned':
       return 'warning';
+    case 'Reopened':
     case 'Open':
     default:
       return 'danger';
@@ -78,23 +81,19 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
   const moduleOptions = React.useMemo(() => {
     const titles = modules
       .map((m) => m.title?.trim())
-      .filter((t): t is string => Boolean(t));
+      .filter((t): t is string => Boolean(t))
+      .filter((t) => !isExcludedSupportTicketModule(t))
+      .map((t) => formatModuleTitle(t));
     return titles.length > 0 ? titles : FALLBACK_MODULES;
   }, [modules]);
 
   // New ticket form state
-  const [title, setTitle] = React.useState('Subject related');
-  const [selectedModule, setSelectedModule] = React.useState(moduleOptions[0] || 'General');
+  const [title, setTitle] = React.useState('');
+  const [selectedModule, setSelectedModule] = React.useState('');
   const [sapTcode, setSapTcode] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [attachmentUrl, setAttachmentUrl] = React.useState('');
   const [uploadingAttachment, setUploadingAttachment] = React.useState(false);
-
-  React.useEffect(() => {
-    if (moduleOptions.length > 0 && !moduleOptions.includes(selectedModule)) {
-      setSelectedModule(moduleOptions[0]);
-    }
-  }, [moduleOptions, selectedModule]);
 
   // Expanded ticket + reply state
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
@@ -131,8 +130,8 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      setError('Please select an issue and enter a description.');
+    if (!title.trim() || !selectedModule.trim() || !description.trim()) {
+      setError('Please select an issue, module, and enter a description.');
       return;
     }
 
@@ -163,8 +162,8 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
       setTickets((prev) => [data.ticket, ...prev]);
       setExpandedId(data.ticket.id);
-      setTitle('Subject related');
-      setSelectedModule(moduleOptions[0] || 'General');
+      setTitle('');
+      setSelectedModule('');
       setSapTcode('');
       setDescription('');
       setAttachmentUrl('');
@@ -250,6 +249,9 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
                   required
                 >
+                  <option value="" disabled>
+                    Select Issue...
+                  </option>
                   <option value="Subject related">Subject related</option>
                   <option value="Server related">Server related</option>
                 </select>
@@ -257,13 +259,17 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Module
+                  Module <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={selectedModule}
                   onChange={(e) => setSelectedModule(e.target.value)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                  required
                 >
+                  <option value="" disabled>
+                    Select Module...
+                  </option>
                   {moduleOptions.map((mod) => (
                     <option key={mod} value={mod}>
                       {mod}

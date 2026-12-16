@@ -4,7 +4,18 @@ import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
-import type { DoubtCategory, DoubtMessage, DoubtPriority, StudentDoubt } from '@/types';
+import {
+  createInAppNotification,
+  getAuthorizedConsultantStudentIds,
+} from '@/lib/services/ticketing-service';
+import type {
+  DoubtCategory,
+  DoubtMessage,
+  DoubtPriority,
+  DoubtStatus,
+  DoubtStatusHistoryEntry,
+  StudentDoubt,
+} from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -86,6 +97,14 @@ export async function GET(
           { status: 403 }
         );
       }
+    } else if (auth.user.role === 'consultant') {
+      const allowedIds = await getAuthorizedConsultantStudentIds(auth.user);
+      if (!allowedIds.has(id)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You can only view tickets for your assigned students.' },
+          { status: 403 }
+        );
+      }
     }
 
     if (isLiveSupabaseEnabled()) {
@@ -142,6 +161,14 @@ export async function POST(
           { status: 403 }
         );
       }
+    } else if (auth.user.role === 'consultant') {
+      const allowedIds = await getAuthorizedConsultantStudentIds(auth.user);
+      if (!allowedIds.has(id)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You can only act on tickets for your assigned students.' },
+          { status: 403 }
+        );
+      }
     }
 
     const body = await req.json();
@@ -180,7 +207,7 @@ export async function POST(
         const db = createAdminClient();
         const { data: existing, error: fetchErr } = await db
           .from('student_doubts')
-          .select('id, student_id, status')
+          .select('id, student_id, ticket_number, title, status, assigned_to_id, status_history')
           .eq('id', doubtId)
           .eq('student_id', id)
           .maybeSingle();
@@ -207,15 +234,56 @@ export async function POST(
           throw new Error(msgErr.message || 'Failed to send reply.');
         }
 
+        let nextStatus: DoubtStatus = existing.status as DoubtStatus;
+        if (existing.status === 'Open' || existing.status === 'Waiting for Student') {
+          nextStatus = 'In Progress';
+        } else if (
+          (existing.status === 'Resolved' || existing.status === 'Closed') &&
+          auth.user.role === 'student'
+        ) {
+          nextStatus = 'Reopened';
+        }
+
+        const existingHistory: DoubtStatusHistoryEntry[] = Array.isArray(existing.status_history)
+          ? existing.status_history
+          : [];
+        const updatedHistory =
+          nextStatus !== existing.status
+            ? [
+                ...existingHistory,
+                {
+                  id: randomUUID(),
+                  from_status: existing.status as DoubtStatus,
+                  to_status: nextStatus,
+                  changed_by_id: auth.user.id,
+                  changed_by_name: senderName,
+                  changed_by_role: auth.user.role,
+                  remarks: 'Updated on reply',
+                  changed_at: now,
+                },
+              ]
+            : existingHistory;
+
         await db
           .from('student_doubts')
           .update({
             updated_at: now,
-            status: existing.status === 'Open' ? 'In Progress' : existing.status,
+            status: nextStatus,
+            status_history: updatedHistory,
           })
           .eq('id', doubtId);
 
-        return NextResponse.json({ success: true, message: newMessage }, { status: 201 });
+        if (auth.user.role === 'student' && existing.assigned_to_id) {
+          await createInAppNotification({
+            userId: existing.assigned_to_id,
+            title: `Student reply on ${existing.ticket_number || 'Ticket'}`,
+            message: `${senderName} replied to "${existing.title || 'support ticket'}".`,
+            type: nextStatus === 'Reopened' ? 'Warning' : 'Info',
+            link: `/ticketing?ticket=${doubtId}`,
+          });
+        }
+
+        return NextResponse.json({ success: true, message: newMessage, status: nextStatus }, { status: 201 });
       }
 
       const idx = store.doubts.findIndex((d) => d.id === doubtId && d.student_id === id);
@@ -227,12 +295,40 @@ export async function POST(
       }
       store.doubts[idx].messages = [...(store.doubts[idx].messages || []), newMessage];
       store.doubts[idx].updated_at = now;
-      if (store.doubts[idx].status === 'Open') {
+      const prevStatus = store.doubts[idx].status;
+      if (prevStatus === 'Open' || prevStatus === 'Waiting for Student') {
         store.doubts[idx].status = 'In Progress';
+      } else if ((prevStatus === 'Resolved' || prevStatus === 'Closed') && auth.user.role === 'student') {
+        store.doubts[idx].status = 'Reopened';
+      }
+      if (store.doubts[idx].status !== prevStatus) {
+        store.doubts[idx].status_history = [
+          ...(store.doubts[idx].status_history || []),
+          {
+            id: randomUUID(),
+            from_status: prevStatus,
+            to_status: store.doubts[idx].status,
+            changed_by_id: auth.user.id,
+            changed_by_name: senderName,
+            changed_by_role: auth.user.role,
+            remarks: 'Updated on reply',
+            changed_at: now,
+          },
+        ];
       }
       store.persist();
 
-      return NextResponse.json({ success: true, message: newMessage }, { status: 201 });
+      if (auth.user.role === 'student' && store.doubts[idx].assigned_to_id) {
+        await createInAppNotification({
+          userId: store.doubts[idx].assigned_to_id,
+          title: `Student reply on ${store.doubts[idx].ticket_number}`,
+          message: `${senderName} replied to "${store.doubts[idx].title}".`,
+          type: store.doubts[idx].status === 'Reopened' ? 'Warning' : 'Info',
+          link: `/ticketing?ticket=${doubtId}`,
+        });
+      }
+
+      return NextResponse.json({ success: true, message: newMessage, status: store.doubts[idx].status }, { status: 201 });
     }
 
     // Create new ticket
@@ -272,15 +368,29 @@ export async function POST(
       const db = createAdminClient();
       const { data: studentRow, error: studentErr } = await db
         .from('students')
-        .select('id, full_name, admission_number, course_id, batch_id, batch_name')
+        .select('id, full_name, admission_number, course_id, batch_id')
         .eq('id', id)
         .maybeSingle();
 
-      if (studentErr || !studentRow) {
+      if (studentErr) {
+        throw new Error(studentErr.message || 'Failed to look up student profile.');
+      }
+
+      if (!studentRow) {
         return NextResponse.json(
           { success: false, error: 'Student profile not found.' },
           { status: 404 }
         );
+      }
+
+      let batchName: string | null = null;
+      if (studentRow.batch_id) {
+        const { data: batchRow } = await db
+          .from('batches')
+          .select('batch_name')
+          .eq('id', studentRow.batch_id)
+          .maybeSingle();
+        if (batchRow?.batch_name) batchName = batchRow.batch_name;
       }
 
       let courseName = 'SAP Professional Program';
@@ -293,12 +403,28 @@ export async function POST(
         if (courseRow?.course_name) courseName = courseRow.course_name;
       }
 
-      const { data: supportProfile } = await db
-        .from('profiles')
-        .select('id, full_name')
-        .eq('role', 'support')
-        .limit(1)
+      const { data: dashProfile } = await db
+        .from('student_dashboard_profiles')
+        .select('consultant_id, consultant_name')
+        .eq('student_id', studentRow.id)
         .maybeSingle();
+
+      const { data: supportProfile } = dashProfile?.consultant_id
+        ? { data: null }
+        : await db
+            .from('profiles')
+            .select('id, full_name')
+            .eq('role', 'support')
+            .limit(1)
+            .maybeSingle();
+
+      const assignedToId = dashProfile?.consultant_id || supportProfile?.id || null;
+      const assignedToName = dashProfile?.consultant_name || supportProfile?.full_name || null;
+      const assignedToRole = dashProfile?.consultant_id
+        ? ('consultant' as const)
+        : supportProfile
+        ? ('support' as const)
+        : null;
 
       const { count } = await db
         .from('student_doubts')
@@ -320,6 +446,19 @@ export async function POST(
         created_at: now,
       };
 
+      const initialHistory: DoubtStatusHistoryEntry[] = [
+        {
+          id: randomUUID(),
+          from_status: null,
+          to_status: 'Open',
+          changed_by_id: auth.user.id,
+          changed_by_name: studentRow.full_name,
+          changed_by_role: auth.user.role,
+          remarks: 'Ticket raised by student',
+          changed_at: now,
+        },
+      ];
+
       const newTicketPayload = {
         id: doubtId,
         ticket_number: ticketNumber,
@@ -329,16 +468,18 @@ export async function POST(
         course_id: studentRow.course_id || null,
         course_name: courseName,
         batch_id: studentRow.batch_id || null,
-        batch_name: studentRow.batch_name || null,
-        assigned_to_id: supportProfile?.id || null,
-        assigned_to_name: supportProfile?.full_name || null,
-        assigned_to_role: supportProfile ? 'support' : null,
+        batch_name: batchName,
+        assigned_to_id: assignedToId,
+        assigned_to_name: assignedToName,
+        assigned_to_role: assignedToRole,
         title,
         description,
         category,
         priority,
-        status: supportProfile ? 'Assigned' : 'Open',
+        status: 'Open',
         sap_tcode: sapTcode || null,
+        module_name: moduleName || null,
+        status_history: initialHistory,
         created_at: now,
         updated_at: now,
       };
@@ -359,6 +500,16 @@ export async function POST(
         created_at: initialMessage.created_at,
       });
 
+      if (assignedToId) {
+        await createInAppNotification({
+          userId: assignedToId,
+          title: `New Ticket: ${ticketNumber}`,
+          message: `${studentRow.full_name} raised "${title}" (${priority}).`,
+          type: priority === 'Urgent' ? 'Urgent' : 'Info',
+          link: `/ticketing?ticket=${doubtId}`,
+        });
+      }
+
       const ticket: StudentDoubt = {
         ...newTicketPayload,
         course_id: newTicketPayload.course_id || '',
@@ -366,9 +517,11 @@ export async function POST(
         batch_name: newTicketPayload.batch_name || undefined,
         assigned_to_id: newTicketPayload.assigned_to_id || undefined,
         assigned_to_name: newTicketPayload.assigned_to_name || undefined,
-        assigned_to_role: supportProfile ? 'support' : undefined,
+        assigned_to_role: assignedToRole || undefined,
         sap_tcode: sapTcode,
-        status: supportProfile ? 'Assigned' : 'Open',
+        module_name: moduleName,
+        status: 'Open',
+        status_history: initialHistory,
         messages: [initialMessage],
       };
 
@@ -385,7 +538,17 @@ export async function POST(
     }
 
     const course = store.courses.find((c) => c.id === student.course_id);
-    const supportUser = store.users.find((u) => u.role === 'support');
+    const dashProfile = (store.studentDashboardProfiles || []).find((p) => p.student_id === student.id);
+    const supportUser = dashProfile?.consultant_id
+      ? null
+      : store.users.find((u) => u.role === 'support');
+    const assignedToId = dashProfile?.consultant_id || supportUser?.id;
+    const assignedToName = dashProfile?.consultant_name || supportUser?.full_name;
+    const assignedToRole = dashProfile?.consultant_id
+      ? ('consultant' as const)
+      : supportUser
+      ? ('support' as const)
+      : undefined;
     const count = (store.doubts?.length || 0) + 1;
     const ticketNumber = `DBT-${new Date().getFullYear()}-${String(count).padStart(3, '0')}`;
     const doubtId = randomUUID();
@@ -401,6 +564,19 @@ export async function POST(
       created_at: now,
     };
 
+    const initialHistory: DoubtStatusHistoryEntry[] = [
+      {
+        id: randomUUID(),
+        from_status: null,
+        to_status: 'Open',
+        changed_by_id: auth.user.id,
+        changed_by_name: student.full_name,
+        changed_by_role: auth.user.role,
+        remarks: 'Ticket raised by student',
+        changed_at: now,
+      },
+    ];
+
     const ticket: StudentDoubt = {
       id: doubtId,
       ticket_number: ticketNumber,
@@ -411,15 +587,17 @@ export async function POST(
       course_name: course?.course_name || 'SAP Professional Program',
       batch_id: student.batch_id,
       batch_name: student.batch_name,
-      assigned_to_id: supportUser?.id,
-      assigned_to_name: supportUser?.full_name,
-      assigned_to_role: supportUser ? 'support' : undefined,
+      assigned_to_id: assignedToId,
+      assigned_to_name: assignedToName,
+      assigned_to_role: assignedToRole,
       title,
       description,
       category,
       priority,
-      status: supportUser ? 'Assigned' : 'Open',
+      status: 'Open',
       sap_tcode: sapTcode,
+      module_name: moduleName,
+      status_history: initialHistory,
       messages: [initialMessage],
       created_at: now,
       updated_at: now,
@@ -427,6 +605,16 @@ export async function POST(
 
     store.doubts.unshift(ticket);
     store.persist();
+
+    if (assignedToId) {
+      await createInAppNotification({
+        userId: assignedToId,
+        title: `New Ticket: ${ticketNumber}`,
+        message: `${student.full_name} raised "${title}" (${priority}).`,
+        type: priority === 'Urgent' ? 'Urgent' : 'Info',
+        link: `/ticketing?ticket=${doubtId}`,
+      });
+    }
 
     return NextResponse.json({ success: true, ticket }, { status: 201 });
   } catch (err: any) {

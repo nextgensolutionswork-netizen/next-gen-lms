@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { formatDate } from '@/lib/utils/formatters';
+import { formatModuleTitle } from '@/lib/utils/module-labels';
 import type { ConsultantShift, CourseModule, MockInterviewSlot } from '@/types';
 
 const CONSULTANT_SHIFT_OPTIONS: Array<{
@@ -72,7 +73,6 @@ export function MockInterviewSlotsCard({
   const [bookModalOpen, setBookModalOpen] = React.useState(false);
   const [selectedSlotId, setSelectedSlotId] = React.useState('');
   const [bookModuleId, setBookModuleId] = React.useState('');
-  const [bookCustomTopic, setBookCustomTopic] = React.useState('');
   const [bookingBusy, setBookingBusy] = React.useState(false);
   const [bookError, setBookError] = React.useState<string | null>(null);
   const [studentClearedModuleIds, setStudentClearedModuleIds] = React.useState<Set<string>>(new Set());
@@ -257,16 +257,14 @@ export function MockInterviewSlotsCard({
         ? orderedModules[firstUnclearedModuleIndex]
         : undefined;
     setBookModuleId(eligibleMod?.id || firstAvail?.module_id || '');
-    setBookCustomTopic(eligibleMod?.title || firstAvail?.mock_topic || '');
     setBookModalOpen(true);
   };
 
   const handleSelectSlotForBooking = (id: string) => {
     setSelectedSlotId(id);
     const found = availableSlots.find((s) => s.id === id);
-    if (found) {
-      setBookModuleId(found.module_id || '');
-      setBookCustomTopic(found.mock_topic || '');
+    if (found && found.module_id) {
+      setBookModuleId(found.module_id);
     }
   };
 
@@ -275,9 +273,9 @@ export function MockInterviewSlotsCard({
     if (!selectedSlotId) return;
 
     const selectedMod = orderedModules.find((m) => m.id === bookModuleId);
-    const resolvedTopic = bookCustomTopic.trim() || selectedMod?.title || '';
-    if (!resolvedTopic) {
-      setBookError('Please select a module or enter a Mock Topic.');
+    const resolvedTopic = selectedMod ? formatModuleTitle(selectedMod.title) : '';
+    if (!bookModuleId || !resolvedTopic) {
+      setBookError('Please select a Course Module (Mock Topic).');
       return;
     }
     if (
@@ -642,47 +640,36 @@ export function MockInterviewSlotsCard({
                 </select>
               </div>
 
-              {orderedModules.length > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                    Course Module (Mock Topic)
-                  </label>
-                  <select
-                    value={bookModuleId}
-                    onChange={(e) => {
-                      setBookModuleId(e.target.value);
-                      const mod = orderedModules.find((m) => m.id === e.target.value);
-                      if (mod) setBookCustomTopic(mod.title);
-                    }}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
-                  >
-                    <option value="">Use slot default / custom topic</option>
-                    {orderedModules.map((m, idx) => {
-                      const isCleared = studentClearedModuleIds.has(m.id);
-                      const isLocked =
-                        firstUnclearedModuleIndex >= 0 && idx > firstUnclearedModuleIndex;
-                      return (
-                        <option key={m.id} value={m.id} disabled={isCleared || isLocked}>
-                          {m.title}
-                          {isCleared
-                            ? ' (Cleared ✓)'
-                            : isLocked
-                            ? ' (Locked — Clear previous module first)'
-                            : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-
-              <Input
-                label="Mock Topic *"
-                placeholder="e.g. General Ledger (GL), Accounts Payable, Configuration..."
-                value={bookCustomTopic}
-                onChange={(e) => setBookCustomTopic(e.target.value)}
-                required
-              />
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Course Module (Mock Topic) <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={bookModuleId}
+                  onChange={(e) => setBookModuleId(e.target.value)}
+                  required
+                  className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
+                >
+                  <option value="" disabled>
+                    Select Course Module...
+                  </option>
+                  {orderedModules.map((m, idx) => {
+                    const isCleared = studentClearedModuleIds.has(m.id);
+                    const isLocked =
+                      firstUnclearedModuleIndex >= 0 && idx > firstUnclearedModuleIndex;
+                    return (
+                      <option key={m.id} value={m.id} disabled={isCleared || isLocked}>
+                        {formatModuleTitle(m.title)}
+                        {isCleared
+                          ? ' (Cleared ✓)'
+                          : isLocked
+                          ? ' (Locked — Clear previous module first)'
+                          : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button type="button" variant="outline" size="sm" onClick={() => setBookModalOpen(false)}>

@@ -1163,7 +1163,14 @@ export interface SapServerAllocation {
   updated_at: string;
 }
 
-export type DoubtStatus = 'Open' | 'Assigned' | 'In Progress' | 'Resolved' | 'Closed';
+export type DoubtStatus =
+  | 'Open'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting for Student'
+  | 'Resolved'
+  | 'Closed'
+  | 'Reopened';
 export type DoubtPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
 export type DoubtCategory =
   | 'Academic Concept'
@@ -1183,6 +1190,17 @@ export interface DoubtMessage {
   created_at: string;
 }
 
+export interface DoubtStatusHistoryEntry {
+  id: string;
+  from_status: DoubtStatus | null;
+  to_status: DoubtStatus;
+  changed_by_id: string;
+  changed_by_name: string;
+  changed_by_role: UserRole;
+  remarks?: string;
+  changed_at: string;
+}
+
 export interface StudentDoubt {
   id: string;
   ticket_number: string;
@@ -1195,16 +1213,20 @@ export interface StudentDoubt {
   batch_name?: string;
   assigned_to_id?: string;
   assigned_to_name?: string;
-  assigned_to_role?: 'support' | 'trainer';
+  assigned_to_role?: 'support' | 'trainer' | 'consultant';
   title: string;
   description: string;
   category: DoubtCategory;
   priority: DoubtPriority;
   status: DoubtStatus;
   sap_tcode?: string;
+  module_name?: string;
   messages: DoubtMessage[];
+  status_history?: DoubtStatusHistoryEntry[];
   resolution_notes?: string;
   resolved_at?: string;
+  consultant_read_at?: string;
+  unread_for_consultant?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -1887,16 +1909,21 @@ export type MockInterviewStatus =
   | 'Scheduled';
 
 export interface MockInterviewRubricScores {
-  communication: number;
-  subject: number;
-  configuration: number;
-  master_data: number;
-  transaction: number;
-  reports: number;
-  business_process: number;
-  realtime_scenario: number;
-  accounting_entry: number;
-  confidence_level: number;
+  communication: number | '';
+  business_process: number | '';
+  configuration: number | '';
+  master_data: number | '';
+  transaction_data?: number | '';
+  transaction?: number | '';
+  t_codes?: number | '';
+  entries?: number | '';
+  tables?: number | '';
+  // Legacy fields retained as optional for backward compatibility with older records
+  subject?: number;
+  reports?: number;
+  realtime_scenario?: number;
+  accounting_entry?: number;
+  confidence_level?: number;
 }
 
 export interface ModuleMockInterview {

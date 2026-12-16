@@ -210,6 +210,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'assessments:read',
     'mock_interviews:read',
     'mock_interviews:write',
+    'doubts:read',
+    'doubts:write',
+    'doubts:resolve',
+    'support:reply',
   ],
   student: [
     'courses:read',

@@ -498,6 +498,23 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  if (isAuthenticated && pathname.startsWith('/ticketing')) {
+    if (!['super_admin', 'admin', 'consultant'].includes(userRole || '')) {
+      const fallback =
+        {
+          student: '/portal',
+          accountant: '/accounts/approvals',
+          counsellor: '/crm/leads',
+          counsellor_lead: '/crm/leads',
+          trainer: '/academics/courses',
+          placement_coordinator: '/placement',
+          onboarding_team: '/onboarding',
+          support: '/support',
+        }[userRole || ''] || '/dashboard';
+      return createRedirect(fallback);
+    }
+  }
+
   return response;
 }
 

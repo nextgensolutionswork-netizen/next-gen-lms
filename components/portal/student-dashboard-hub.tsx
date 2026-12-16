@@ -23,6 +23,8 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { formatDate, formatDateDdMmYyyy } from '@/lib/utils/formatters';
+import { normalizeTopicSchedule } from '@/lib/data/course-plan-templates';
+import { formatModuleTitle } from '@/lib/utils/module-labels';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
 import {
   fetchAuthoritativeConsultants,
@@ -64,6 +66,7 @@ import type {
   ModuleMockInterview,
   Student,
   StudentDashboardProfile,
+  StudentDoubt,
   SupportTimeSlot,
 } from '@/types';
 
@@ -125,6 +128,7 @@ export function StudentDashboardHub({
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveMessage, setSaveMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [studentTickets, setStudentTickets] = React.useState<StudentDoubt[]>([]);
 
   React.useEffect(() => {
     if (!canEditConsultantFields) return;
@@ -166,7 +170,10 @@ export function StudentDashboardHub({
       .then((data) => {
         if (!active) return;
         if (data?.success && data.profile) {
-          setProfile(data.profile);
+          setProfile({
+            ...data.profile,
+            topic_schedule: normalizeTopicSchedule(data.profile.topic_schedule || []),
+          });
           onConsultantStatusChange?.(data.profile.consultant_student_status || null);
         } else {
           setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
@@ -178,6 +185,24 @@ export function StudentDashboardHub({
       .finally(() => {
         if (active) setLoading(false);
       });
+    return () => {
+      active = false;
+    };
+  }, [student.id]);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch(`/api/students/${encodeURIComponent(student.id)}/tickets`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.tickets)) {
+          setStudentTickets(data.tickets);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -675,19 +700,26 @@ export function StudentDashboardHub({
                   Current Topic
                 </span>
                 {(() => {
+                  const schedule = profile.topic_schedule || [];
                   const inProgressTopic =
-                    (profile.topic_schedule || []).find((t) => t.status === 'In Progress')?.topic || '';
-                  const displayTopic = inProgressTopic || profile.current_topic || '';
+                    schedule.find((t) => t.status === 'In Progress')?.topic || '';
+                  const completedTopics = schedule.filter((t) => t.status === 'Completed');
+                  const lastCompletedTopic =
+                    completedTopics.length > 0
+                      ? completedTopics[completedTopics.length - 1]?.topic || ''
+                      : '';
+                  const displayTopic =
+                    inProgressTopic || lastCompletedTopic || profile.current_topic || '';
                   return canEditConsultantFields ? (
                     <Input
                       value={displayTopic}
-                      placeholder="Set a topic to In Progress in Course Plan"
+                      placeholder="Set a topic to In Progress or Completed in Course Plan"
                       readOnly
                       className="mt-1 h-8 text-xs bg-slate-100 text-slate-700 cursor-not-allowed"
                     />
                   ) : (
                     <span className="font-semibold text-slate-900 mt-0.5 block">
-                      {displayTopic || sortedModules[0]?.title || '—'}
+                      {displayTopic || formatModuleTitle(sortedModules[0]?.title) || '—'}
                     </span>
                   );
                 })()}
@@ -766,54 +798,147 @@ export function StudentDashboardHub({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="pb-2 border-b border-slate-100">
-              <CardTitle className="text-sm font-bold text-slate-800">Training Progress</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 flex items-center gap-4">
-              <div className="relative h-28 w-28 shrink-0 flex items-center justify-center">
-                <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100">
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#E2E8F0"
-                    strokeWidth="10"
-                  />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#10B981"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringOffset}
-                  />
-                </svg>
-                <div className="absolute text-center">
-                  <span className="text-lg font-extrabold text-slate-900 block leading-none">
-                    {progressStats.pct}%
-                  </span>
-                  <span className="text-[10px] text-slate-500">Completed</span>
+          <div className="space-y-4">
+            <Card>
+              <CardHeader className="pb-2 border-b border-slate-100">
+                <CardTitle className="text-sm font-bold text-slate-800">Training Progress</CardTitle>
+              </CardHeader>
+              <CardContent className="p-4 flex items-center gap-4">
+                <div className="relative h-28 w-28 shrink-0 flex items-center justify-center">
+                  <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="#E2E8F0"
+                      strokeWidth="10"
+                    />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="#10B981"
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                    />
+                  </svg>
+                  <div className="absolute text-center">
+                    <span className="text-lg font-extrabold text-slate-900 block leading-none">
+                      {progressStats.pct}%
+                    </span>
+                    <span className="text-[10px] text-slate-500">Completed</span>
+                  </div>
                 </div>
-              </div>
-              <div className="space-y-1.5 text-xs">
-                <div className="font-semibold text-slate-700">
-                  {progressStats.passed} of {progressStats.totalMilestones} milestones cleared
+                <div className="space-y-1.5 text-xs">
+                  <div className="font-semibold text-slate-700">
+                    {progressStats.passed} of {progressStats.totalMilestones} milestones cleared
+                  </div>
+                  <div className="text-emerald-700 font-medium">
+                    {progressStats.passed} topics passed
+                  </div>
+                  <div className="text-rose-700 font-medium">
+                    {progressStats.needsImprovement} require improvement
+                  </div>
+                  <div className="text-slate-500">{progressStats.upcoming} upcoming milestones</div>
                 </div>
-                <div className="text-emerald-700 font-medium">
-                  {progressStats.passed} topics passed
-                </div>
-                <div className="text-rose-700 font-medium">
-                  {progressStats.needsImprovement} require improvement
-                </div>
-                <div className="text-slate-500">{progressStats.upcoming} upcoming milestones</div>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2 border-b border-slate-100">
+                <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <Ticket className="h-4 w-4 text-[#0A6ED1]" />
+                  <span>Support Ticket Summary</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                {(() => {
+                  const now = new Date();
+                  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                  const dayOfWeek = now.getDay();
+                  const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+                  const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday).getTime();
+                  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+                  const summarize = (cutoffMs: number) => {
+                    let raised = 0;
+                    let resolved = 0;
+                    let pending = 0;
+                    for (const t of studentTickets) {
+                      const createdMs = Date.parse(t.created_at || '');
+                      const isResolved = t.status === 'Resolved' || t.status === 'Closed';
+                      const resolvedMs = Date.parse(t.resolved_at || t.updated_at || t.created_at || '');
+                      if (!Number.isNaN(createdMs) && createdMs >= cutoffMs) {
+                        raised += 1;
+                        if (!isResolved) pending += 1;
+                      }
+                      if (isResolved && !Number.isNaN(resolvedMs) && resolvedMs >= cutoffMs) {
+                        resolved += 1;
+                      }
+                    }
+                    return { raised, resolved, pending };
+                  };
+
+                  const todayStats = summarize(startOfToday);
+                  const weekStats = summarize(startOfWeek);
+                  const monthStats = summarize(startOfMonth);
+
+                  const rows = [
+                    {
+                      label: 'Tickets Raised',
+                      today: todayStats.raised,
+                      week: weekStats.raised,
+                      month: monthStats.raised,
+                      cls: 'text-slate-900',
+                    },
+                    {
+                      label: 'Tickets Resolved',
+                      today: todayStats.resolved,
+                      week: weekStats.resolved,
+                      month: monthStats.resolved,
+                      cls: 'text-emerald-700',
+                    },
+                    {
+                      label: 'Tickets Pending',
+                      today: todayStats.pending,
+                      week: weekStats.pending,
+                      month: monthStats.pending,
+                      cls: 'text-amber-700',
+                    },
+                  ];
+
+                  return (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-100">
+                          <tr>
+                            <th className="px-3 py-2.5">Particulars</th>
+                            <th className="px-2.5 py-2.5 text-right">Today</th>
+                            <th className="px-2.5 py-2.5 text-right">This Week</th>
+                            <th className="px-3 py-2.5 text-right">This Month</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {rows.map((r) => (
+                            <tr key={r.label} className="hover:bg-slate-50/70">
+                              <td className="px-3 py-2.5 font-semibold text-slate-800">{r.label}</td>
+                              <td className={`px-2.5 py-2.5 text-right font-bold ${r.cls}`}>{r.today}</td>
+                              <td className={`px-2.5 py-2.5 text-right font-bold ${r.cls}`}>{r.week}</td>
+                              <td className={`px-3 py-2.5 text-right font-bold ${r.cls}`}>{r.month}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       )}
 
@@ -1333,15 +1458,13 @@ export function StudentDashboardHub({
             modules={sortedModules}
             maxMocksReached={mockInterviews.length >= 10}
           />
-          {mode === 'staff' && (
-            <StudentMockInterviewsCard
-              studentId={student.id}
-              studentName={student.full_name}
-              courseId={student.course_id}
-              batchId={student.batch_id}
-              canEvaluate={canEvaluateMocks}
-            />
-          )}
+          <StudentMockInterviewsCard
+            studentId={student.id}
+            studentName={student.full_name}
+            courseId={student.course_id}
+            batchId={student.batch_id}
+            canEvaluate={canEvaluateMocks}
+          />
           <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-indigo-900">
               <AlertCircle className="h-4 w-4 text-indigo-600 shrink-0" />
@@ -1358,99 +1481,144 @@ export function StudentDashboardHub({
           <Card>
             <CardHeader className="pb-3 border-b border-slate-100">
               <CardTitle className="text-sm font-bold text-slate-900">
-                Mock Interview Evaluation Scorecard (Max 5 per parameter · Total 50)
+                Mock Interview Evaluation Scorecard (Max 5 per parameter · Total 40)
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {mockInterviews.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  No mock interviews evaluated yet.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[11px] text-left">
-                    <thead className="bg-slate-50 uppercase text-slate-500 border-b border-slate-100">
-                      <tr>
-                        <th className="px-3 py-2.5">Topics</th>
-                        <th className="px-3 py-2.5">Mock Completed</th>
-                        <th className="px-2 py-2.5 text-center">Comm (5)</th>
-                        <th className="px-2 py-2.5 text-center">Subj (5)</th>
-                        <th className="px-2 py-2.5 text-center">Confg (5)</th>
-                        <th className="px-2 py-2.5 text-center">Master (5)</th>
-                        <th className="px-2 py-2.5 text-center">Trans (5)</th>
-                        <th className="px-2 py-2.5 text-center">Repts (5)</th>
-                        <th className="px-2 py-2.5 text-center">Bus.Proc (5)</th>
-                        <th className="px-2 py-2.5 text-center">Scenario (5)</th>
-                        <th className="px-2 py-2.5 text-center">Acct (5)</th>
-                        <th className="px-2 py-2.5 text-center">Confd (5)</th>
-                        <th className="px-3 py-2.5 text-center">Total (50)</th>
-                        <th className="px-3 py-2.5">Status / Rating</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {mockInterviews.map((rec) => {
-                        const mod = sortedModules.find((m) => m.id === rec.module_id);
-                        const r = rec.rubric_scores;
-                        const pct =
-                          rec.score !== null && rec.score !== undefined
-                            ? rec.score
-                            : rec.total_score !== null && rec.total_score !== undefined
-                            ? Math.round((rec.total_score / 50) * 100)
-                            : null;
-                        const rating = getRatingInfo(pct);
+              {(() => {
+                const SCORECARD_TOPICS: Array<{ label: string; matchers: string[] }> = [
+                  { label: 'General Ledger Accounting', matchers: ['general ledger', 'gl'] },
+                  { label: 'Accounts Payables', matchers: ['accounts payable', 'ap'] },
+                  { label: 'Accounts receivables', matchers: ['accounts receivable', 'ar'] },
+                  { label: 'Controlling', matchers: ['controlling'] },
+                  { label: 'S4HANA - Asset Accounting', matchers: ['s4hana', 's4 hana', 'asset accounting'] },
+                  { label: 'Full mock', matchers: ['full mock', 'final mock'] },
+                ];
 
-                        return (
-                          <tr key={rec.id} className="hover:bg-slate-50/70">
-                            <td className="px-3 py-2.5 font-medium text-slate-800">
-                              {rec.topics || mod?.title || 'Module Mock'}
-                              {rec.remarks && (
-                                <div className="text-[10px] text-slate-500 font-normal mt-0.5">
-                                  {rec.remarks}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-700">
-                              {mod?.title || '—'}
-                              <div className="text-[10px] text-slate-400">
-                                Attempt #{rec.attempt_number} · {formatDate(rec.interview_date)}
-                              </div>
-                            </td>
-                            <td className="px-2 py-2.5 text-center">{r?.communication ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.subject ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.configuration ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.master_data ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.transaction ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.reports ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.business_process ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.realtime_scenario ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.accounting_entry ?? '—'}</td>
-                            <td className="px-2 py-2.5 text-center">{r?.confidence_level ?? '—'}</td>
-                            <td className="px-3 py-2.5 text-center font-bold text-slate-900">
-                              {rec.total_score !== null && rec.total_score !== undefined
-                                ? `${rec.total_score}/50`
-                                : pct !== null
-                                ? `${pct}%`
-                                : '—'}
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="flex flex-col gap-1">
-                                <Badge variant={rec.status === 'Cleared' ? 'success' : rec.status === 'Not Cleared' ? 'danger' : 'secondary'}>
-                                  {rec.status}
-                                </Badge>
-                                {pct !== null && (
-                                  <span className="text-[10px] text-slate-600">
-                                    {pct}% ({rating.score}/5)
-                                  </span>
+                const findMatchingRecord = (matchers: string[]) => {
+                  const matching = mockInterviews
+                    .filter((rec) => {
+                      const mod = sortedModules.find((m) => m.id === rec.module_id);
+                      const haystack = `${mod?.title || ''} ${rec.topics || ''}`.toLowerCase();
+                      return matchers.some((m) => haystack.includes(m));
+                    })
+                    .sort((a, b) => (b.attempt_number || 1) - (a.attempt_number || 1));
+                  return matching[0] || null;
+                };
+
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px] text-left">
+                      <thead className="bg-slate-50 uppercase text-slate-500 border-b border-slate-100">
+                        <tr>
+                          <th className="px-3 py-2.5">Topic</th>
+                          <th className="px-3 py-2.5">Mock Interview Date</th>
+                          <th className="px-2 py-2.5 text-center">Communication</th>
+                          <th className="px-2 py-2.5 text-center">Business Process</th>
+                          <th className="px-2 py-2.5 text-center">Configuration</th>
+                          <th className="px-2 py-2.5 text-center">Master Data</th>
+                          <th className="px-2 py-2.5 text-center">Transaction Data</th>
+                          <th className="px-2 py-2.5 text-center">T Codes</th>
+                          <th className="px-2 py-2.5 text-center">Entries</th>
+                          <th className="px-2 py-2.5 text-center">Tables</th>
+                          <th className="px-3 py-2.5 text-center">Total (40)</th>
+                          <th className="px-3 py-2.5">Status / Rating</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {SCORECARD_TOPICS.map(({ label, matchers }) => {
+                          const rec = findMatchingRecord(matchers);
+                          const r = rec?.rubric_scores;
+                          const total40 =
+                            rec?.total_score !== null && rec?.total_score !== undefined
+                              ? rec.total_score
+                              : r
+                              ? Number(r.communication ?? 0) +
+                                Number(r.business_process ?? 0) +
+                                Number(r.configuration ?? 0) +
+                                Number(r.master_data ?? 0) +
+                                Number(r.transaction_data ?? r.transaction ?? 0) +
+                                Number(r.t_codes ?? 0) +
+                                Number(r.entries ?? r.accounting_entry ?? 0) +
+                                Number(r.tables ?? 0)
+                              : null;
+                          const pct =
+                            rec?.score !== null && rec?.score !== undefined
+                              ? rec.score
+                              : total40 !== null
+                              ? Math.round((total40 / 40) * 100)
+                              : null;
+                          const rating = getRatingInfo(pct);
+
+                          return (
+                            <tr key={label} className="hover:bg-slate-50/70">
+                              <td className="px-3 py-2.5 font-medium text-slate-800">
+                                {label}
+                                {rec?.remarks && (
+                                  <div className="text-[10px] text-slate-500 font-normal mt-0.5">
+                                    {rec.remarks}
+                                  </div>
                                 )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">
+                                {rec ? (
+                                  <>
+                                    {formatDate(rec.interview_date)}
+                                    <div className="text-[10px] text-slate-400">
+                                      Attempt #{rec.attempt_number}
+                                    </div>
+                                  </>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td className="px-2 py-2.5 text-center">{r?.communication ?? '—'}</td>
+                              <td className="px-2 py-2.5 text-center">{r?.business_process ?? '—'}</td>
+                              <td className="px-2 py-2.5 text-center">{r?.configuration ?? '—'}</td>
+                              <td className="px-2 py-2.5 text-center">{r?.master_data ?? '—'}</td>
+                              <td className="px-2 py-2.5 text-center">
+                                {r ? (r.transaction_data ?? r.transaction ?? '—') : '—'}
+                              </td>
+                              <td className="px-2 py-2.5 text-center">{r?.t_codes ?? '—'}</td>
+                              <td className="px-2 py-2.5 text-center">
+                                {r ? (r.entries ?? r.accounting_entry ?? '—') : '—'}
+                              </td>
+                              <td className="px-2 py-2.5 text-center">{r?.tables ?? '—'}</td>
+                              <td className="px-3 py-2.5 text-center font-bold text-slate-900">
+                                {total40 !== null ? `${total40}/40` : pct !== null ? `${pct}%` : '—'}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                {rec ? (
+                                  <div className="flex flex-col gap-1">
+                                    <Badge
+                                      variant={
+                                        rec.status === 'Cleared'
+                                          ? 'success'
+                                          : rec.status === 'Not Cleared'
+                                          ? 'danger'
+                                          : 'secondary'
+                                      }
+                                    >
+                                      {rec.status}
+                                    </Badge>
+                                    {pct !== null && (
+                                      <span className="text-[10px] text-slate-600">
+                                        {pct}% ({rating.score}/5)
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <Badge variant="secondary">Pending</Badge>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 
