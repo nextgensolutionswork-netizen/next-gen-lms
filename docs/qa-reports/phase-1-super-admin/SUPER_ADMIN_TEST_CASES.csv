@@ -1,0 +1,43 @@
+Test_ID,Module,Scenario,Execution_Mode,Result,Defect_ID,Evidence
+TC-SA-001,Authentication,Unauthenticated access to 5 protected routes redirects to /login,Live Browser,PASS,,uat-results.json
+TC-SA-002,Authentication,Invalid login returns HTTP 401 and stays on /login without leaking creds,Live Browser,PASS,,01-login-page.png
+TC-SA-003,Authentication,Valid Super Admin login succeeds and lands on /dashboard,Live Browser,PASS,,page-dashboard.png
+TC-SA-004,Authentication,Session persists across browser refresh and multiple tabs,Live Browser,PASS,,uat-results.json
+TC-SA-005,Authentication,Server logout invalidates all auth cookies and blocks /dashboard,Live Browser,FAIL,DEF-SA-002,uat-results-part2.json
+TC-SA-006,Authentication,Role-based redirect from /portal to /dashboard for Super Admin,Live Browser,FAIL,DEF-SA-011,uat-results-part3.json
+TC-SA-007,Dashboard,Dashboard loads with HTTP 200 and zero console/page errors,Live Browser,PASS,,page-dashboard.png
+TC-SA-008,Dashboard,Dashboard Total Outstanding Fee (₹2547000) matches DB student_fee_accounts,Live DB + UI,PASS,,uat-results-part2.json
+TC-SA-009,Dashboard,Dashboard KPI sub-labels (approved txns / student counts / Total Admissions) match DB,Live DB + UI,FAIL,DEF-SA-005,uat-results-part2.json
+TC-SA-010,Dashboard,Institute filter options (MyERP Hub / NextGen / Techno Pad) present,Live Browser,PASS,,page-dashboard.png
+TC-SA-011,CRM,CRM Leads page and /api/crm/leads load cleanly,Live Browser + API,PASS,,page-crm-leads.png
+TC-SA-012,CRM,CRM Follow-ups page loads without duplicate API calls,Live Browser,FAIL,DEF-SA-012,uat-results.json
+TC-SA-013,CRM,/api/crm/history accessible to Super Admin,Live API,FAIL,DEF-SA-006,uat-results-part2.json
+TC-SA-014,CRM,Lead creation/editing/conversion/deletion write workflow,Production Safety,BLOCKED,,Restricted by Prod Read-Only Rule
+TC-SA-015,Admissions,Admissions page and /api/admissions load cleanly,Live Browser + API,PASS,,page-admissions.png
+TC-SA-016,Admissions,New admission / discount / installment write workflow,Production Safety,BLOCKED,,Restricted by Prod Read-Only Rule
+TC-SA-017,Fee Approval,Accounts Approvals page and /api/fees/approvals load data,Live Browser + API,PASS,,page-accounts-approvals.png
+TC-SA-018,Fee Approval,Accounts Approvals renders without React setState-in-render errors,Live Browser,FAIL,DEF-SA-008,uat-results.json
+TC-SA-019,Fee Approval,Payment approval/rejection/SoD/stale-write conflict logic,PGlite + Vitest,PASS,,tests/payment-workflow-database.cjs
+TC-SA-020,Accounting,Accounts Fees page loads without hydration errors,Live Browser,FAIL,DEF-SA-008,uat-results.json
+TC-SA-021,Accounting,Accounts Dues / Expenses / Vendors / Reports / Receipts pages load cleanly,Live Browser + API,PASS,,uat-results.json
+TC-SA-022,Accounting,Legacy /accounts/installments redirects to /accounts/fees,Live Browser,FAIL,DEF-SA-009,uat-results.json
+TC-SA-023,Accounting,DB reconciliation: 0 balance mismatches and 186/186 verified payments have receipts,Live DB,PASS,,SQL Audit
+TC-SA-024,Students,Students directory and /students/[id] profile load cleanly,Live Browser + API,PASS,,page-students.png; page-student-detail.png
+TC-SA-025,Students,Student status changes (A-G) and deletion write workflow,Production Safety,BLOCKED,,Restricted by Prod Read-Only Rule
+TC-SA-026,Academics,Courses / Batches / Attendance / Assessments / Assignments load cleanly,Live Browser + API,PASS,,page-academics-courses.png
+TC-SA-027,Academics,Academics Schedule loads without infinite render loop or hydration error,Live Browser,FAIL,DEF-SA-004,uat-results.json
+TC-SA-028,Academics,Mock Interviews page and /api/academics/mock-interviews load cleanly,Live Browser + API,PASS,,page-academics-mock-interviews.png
+TC-SA-029,Onboarding,Onboarding page and /api/onboarding/cases load data,Live Browser + API,PASS,,page-onboarding.png
+TC-SA-030,SAP Servers,SAP Servers and SAP Allocations pages and APIs load cleanly,Live Browser + API,PASS,,page-academics-sap-servers.png
+TC-SA-031,Placements,Placement pages load and /api/placement/jobs & /enrollments return HTTP 200,Live API,FAIL,DEF-SA-001,uat-results-part2.json
+TC-SA-032,Ticketing,Ticketing and Support pages load without duplicate API calls,Live Browser + API,FAIL,DEF-SA-012,uat-results-part2.json
+TC-SA-033,Users & Roles,Users page and /api/users load data,Live Browser + API,PASS,,page-users.png
+TC-SA-034,Settings,Settings / Institutes / Bank Accounts APIs load cleanly,Live Browser + API,PASS,,page-settings.png
+TC-SA-035,Audit Logs,/audit and /settings/audit load cleanly,Live Browser,PASS,,uat-results-part3.json
+TC-SA-036,Audit Logs,/audit-logs loads without hydration error,Live Browser,FAIL,DEF-SA-008,uat-results-part3.json
+TC-SA-037,Security,13 unauthenticated API endpoints return HTTP 401,Live API,PASS,,uat-results.json
+TC-SA-038,Security,SQLi/XSS probe on /api/audit-logs handled safely without raw HTML 500,Live API,FAIL,DEF-SA-007,uat-results-part2.json
+TC-SA-039,Security,SECURITY DEFINER RPC query_fee_approval_payments restricted from anon/auth,Live DB Advisor,FAIL,DEF-SA-003,Supabase Security Advisor
+TC-SA-040,Security,DELETE /api/admin/delete without body returns 400/405 instead of 500,Live API,FAIL,DEF-SA-013,uat-results.json
+TC-SA-041,Database,5 admissions missing institute_name & 1 fee account net_payable variance,Live DB,FAIL,DEF-SA-010,SQL Audit
+TC-SA-042,Regression,TypeScript typecheck + ESLint + Vitest (2591 tests) + PGlite DB suite,Automated Suite,PASS,,vitest/tsc/eslint/pglite

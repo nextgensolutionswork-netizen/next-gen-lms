@@ -1,0 +1,43 @@
+Test_ID,Module,Scenario,Before_Result,After_Result,Environment,Defect_ID,Evidence
+TC-SA-001,Authentication,Unauthenticated access to protected routes redirects to /login,PASS,PASS,Local next start,N/A,uat-results.json
+TC-SA-002,Authentication,Invalid login returns HTTP 401 and stays on /login,PASS,PASS,Local next start,N/A,01-login-page.png
+TC-SA-003,Authentication,Valid Super Admin login succeeds and lands on /dashboard,PASS,PASS,Local next start,N/A,retest-results.json
+TC-SA-004,Authentication,Session persists across browser refresh and multiple tabs,PASS,PASS,Local next start,N/A,uat-results.json
+TC-SA-005,Authentication,Server logout invalidates all auth cookies and blocks /dashboard,FAIL,PASS,Local next start + Vitest,DEF-SA-002,retest-results.json
+TC-SA-006,Authentication,Role-based redirect from /portal to /dashboard for Super Admin,FAIL,PASS,Local next start + Vitest,DEF-SA-011,retest-results.json
+TC-SA-007,Dashboard,Dashboard loads with HTTP 200 and zero console/page errors,PASS,PASS,Local next start,N/A,retest-results.json
+TC-SA-008,Dashboard,Dashboard Total Outstanding Fee (₹2547000) matches DB,PASS,PASS,Local + Prod DB RO,N/A,retest-results.json
+TC-SA-009,Dashboard,Dashboard KPI sub-labels match DB totals (54 txns / 118 / 126 students),FAIL,PASS,Local next start,DEF-SA-005,retest-results.json
+TC-SA-010,Dashboard,Institute filter options present,PASS,PASS,Local next start,N/A,page-dashboard.png
+TC-SA-011,CRM,CRM Leads page and /api/crm/leads load cleanly,PASS,PASS,Local next start,N/A,page-crm-leads.png
+TC-SA-012,CRM,CRM Follow-ups page loads cleanly,FAIL,PASS,Local next start,DEF-SA-012,retest-results.json
+TC-SA-013,CRM,/api/crm/history returns 400 when leadId missing (not 403),FAIL,PASS,Local next start + Vitest,DEF-SA-006,retest-results.json
+TC-SA-014,CRM,Lead creation/editing/conversion/deletion write workflow,BLOCKED,BLOCKED,Prod DB Safety,N/A,Prod DB Read-Only
+TC-SA-015,Admissions,Admissions page and /api/admissions load cleanly,PASS,PASS,Local next start,N/A,page-admissions.png
+TC-SA-016,Admissions,New admission / discount / installment write workflow,BLOCKED,BLOCKED,Prod DB Safety,N/A,Prod DB Read-Only
+TC-SA-017,Fee Approval,Accounts Approvals page and /api/fees/approvals load data,PASS,PASS,Local next start,N/A,retest-results.json
+TC-SA-018,Fee Approval,Accounts Approvals renders without setState-in-render errors,FAIL,PASS,Local next start,DEF-SA-008,retest-results.json
+TC-SA-019,Fee Approval,Payment approval/rejection/SoD/stale-write conflict logic,PASS,PASS,PGlite + Vitest,N/A,tests/payment-workflow-database.cjs
+TC-SA-020,Accounting,Accounts Fees page loads without hydration errors,FAIL,PASS,Local next start,DEF-SA-008,retest-results.json
+TC-SA-021,Accounting,Accounts Dues/Expenses/Vendors/Reports/Receipts load cleanly,PASS,PASS,Local next start,N/A,uat-results.json
+TC-SA-022,Accounting,Legacy /accounts/installments redirects to /accounts/fees,FAIL,PASS,Local next start + Vitest,DEF-SA-009,retest-results.json
+TC-SA-023,Accounting,DB reconciliation: 0 balance mismatches and 186/186 receipts,PASS,PASS,Prod DB RO,N/A,SQL Audit
+TC-SA-024,Students,Students directory and /students/[id] profile load cleanly,PASS,PASS,Local next start,N/A,uat-results-part3.json
+TC-SA-025,Students,Student status changes (A-G) and deletion write workflow,BLOCKED,BLOCKED,Prod DB Safety,N/A,Prod DB Read-Only
+TC-SA-026,Academics,Courses/Batches/Attendance/Assessments/Assignments load cleanly,PASS,PASS,Local next start,N/A,uat-results.json
+TC-SA-027,Academics,Academics Schedule loads without render loop or hydration error,FAIL,PASS,Local next start,DEF-SA-004,retest-results.json
+TC-SA-028,Academics,Mock Interviews page and API load cleanly,PASS,PASS,Local next start,N/A,page-academics-mock-interviews.png
+TC-SA-029,Onboarding,Onboarding page and /api/onboarding/cases load data,PASS,PASS,Local next start,N/A,page-onboarding.png
+TC-SA-030,SAP Servers,SAP Servers and Allocations pages and APIs load cleanly,PASS,PASS,Local next start,N/A,page-academics-sap-servers.png
+TC-SA-031,Placements,Placement pages and /api/placement/jobs & /enrollments return 200,FAIL,PASS,Local next start + PGlite,DEF-SA-001,retest-results.json
+TC-SA-032,Ticketing,Ticketing and Support pages load without duplicate API calls,FAIL,PASS,Local next start,DEF-SA-012,retest-results.json
+TC-SA-033,Users & Roles,Users page and /api/users load data,PASS,PASS,Local next start,N/A,page-users.png
+TC-SA-034,Settings,Settings / Institutes / Bank Accounts APIs load without duplicates,PASS,PASS,Local next start,N/A,retest-results.json
+TC-SA-035,Audit Logs,/audit and /settings/audit load cleanly,PASS,PASS,Local next start,N/A,uat-results-part3.json
+TC-SA-036,Audit Logs,/audit-logs loads without hydration error,FAIL,PASS,Local next start,DEF-SA-008,retest-results.json
+TC-SA-037,Security,13 unauthenticated API endpoints return HTTP 401,PASS,PASS,Local next start,N/A,uat-results.json
+TC-SA-038,Security,SQLi/XSS probe on /api/audit-logs handled safely without raw HTML 500,FAIL,PASS,Local next start,DEF-SA-007,retest-results.json
+TC-SA-039,Security,SECURITY DEFINER RPC query_fee_approval_payments restricted,FAIL,PASS (PGlite),PGlite (Pending Prod Deploy),DEF-SA-003,tests/phase1-security-migration.cjs
+TC-SA-040,Security,DELETE /api/admin/delete without body returns 400 (not 500),FAIL,PASS,Local next start + Vitest,DEF-SA-013,retest-results.json
+TC-SA-041,Database,4 linked admissions backfilled in migration; 1 unlinked flagged,FAIL,PASS (PGlite),PGlite (Pending Prod Deploy),DEF-SA-010,tests/phase1-security-migration.cjs
+TC-SA-042,Regression,TypeScript + ESLint + Vitest (2596) + PGlite + Production Build,PASS,PASS,Local CI,N/A,npm run build/test/lint/typecheck

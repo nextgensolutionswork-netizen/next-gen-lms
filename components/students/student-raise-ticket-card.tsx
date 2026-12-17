@@ -60,13 +60,12 @@ function getStatusVariant(status: DoubtStatus): 'success' | 'info' | 'warning' |
 function formatPriorityLabel(priority: DoubtPriority): string {
   switch (priority) {
     case 'Urgent':
-      return 'P1';
-    case 'Medium':
-      return 'P2';
-    case 'Low':
-      return 'P3';
     case 'High':
-      return 'P1';
+      return 'P1 High';
+    case 'Medium':
+      return 'P2 Medium';
+    case 'Low':
+      return 'P3 Low';
     default:
       return priority;
   }
@@ -104,7 +103,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
   // New ticket form state
   const [title, setTitle] = React.useState('');
   const [selectedModule, setSelectedModule] = React.useState('');
-  const [priority, setPriority] = React.useState<'P1' | 'P2' | 'P3'>('P2');
+  const [priority, setPriority] = React.useState<'' | 'P1' | 'P2' | 'P3'>('');
   const [sapTcode, setSapTcode] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [attachmentUrl, setAttachmentUrl] = React.useState('');
@@ -146,8 +145,8 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !selectedModule.trim() || !description.trim()) {
-      setError('Please select an issue, module, and enter a description.');
+    if (!title.trim() || !selectedModule.trim() || !priority || !description.trim()) {
+      setError('Please select an issue type, module, priority, and enter a description.');
       return;
     }
 
@@ -181,7 +180,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
       setExpandedId(data.ticket.id);
       setTitle('');
       setSelectedModule('');
-      setPriority('P2');
+      setPriority('');
       setSapTcode('');
       setDescription('');
       setAttachmentUrl('');
@@ -338,13 +337,16 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
                 </label>
                 <select
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value as 'P1' | 'P2' | 'P3')}
+                  onChange={(e) => setPriority(e.target.value as '' | 'P1' | 'P2' | 'P3')}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800"
                   required
                 >
-                  <option value="P1">P1 (Urgent)</option>
-                  <option value="P2">P2 (Medium)</option>
-                  <option value="P3">P3 (Low)</option>
+                  <option value="" disabled>
+                    Select Priority...
+                  </option>
+                  <option value="P1">P1 High</option>
+                  <option value="P2">P2 Medium</option>
+                  <option value="P3">P3 Low</option>
                 </select>
               </div>
 

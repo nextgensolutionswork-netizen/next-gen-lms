@@ -10,6 +10,7 @@ import {
   getStudentDashboardProfile,
   upsertStudentDashboardProfile,
 } from '@/lib/services/student-dashboard-service';
+import { isMockSlotExpired } from '@/lib/utils/mock-slot-expiry';
 import { store } from '@/lib/services/data-store';
 import type { UserProfile } from '@/types';
 
@@ -219,6 +220,22 @@ describe('Module-Wise Mock Interviews & Consultant Role', () => {
     expect(afterConsultantSave.support_time_slot).toBe('9:00 AM');
     const fetched = await getStudentDashboardProfile('stu-01');
     expect(fetched.consultant_name).toBe('Riya Consultant');
+  });
+
+  it('treats mock interview slots as expired once their date and end time pass', () => {
+    const now = new Date('2026-12-17T14:00:00+05:30');
+    expect(
+      isMockSlotExpired({ slot_date: '2026-12-13', slot_time: '09:00 AM - 01:00 PM' }, now)
+    ).toBe(true);
+    expect(
+      isMockSlotExpired({ slot_date: '2026-12-17', slot_time: '09:00 AM - 01:00 PM' }, now)
+    ).toBe(true);
+    expect(
+      isMockSlotExpired({ slot_date: '2026-12-17', slot_time: '01:00 PM - 05:00 PM' }, now)
+    ).toBe(false);
+    expect(
+      isMockSlotExpired({ slot_date: '2026-12-18', slot_time: '09:00 AM - 01:00 PM' }, now)
+    ).toBe(false);
   });
 });
 

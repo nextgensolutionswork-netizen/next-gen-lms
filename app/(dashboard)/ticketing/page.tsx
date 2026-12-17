@@ -39,26 +39,21 @@ import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/components/providers/auth-provider';
 import { formatDateTime } from '@/lib/utils/formatters';
 import { getRoleLabel } from '@/lib/utils/role-labels';
-import type { DoubtCategory, DoubtPriority, DoubtStatus, StudentDoubt } from '@/types';
+import type { DoubtPriority, DoubtStatus, StudentDoubt } from '@/types';
 
 const STATUS_OPTIONS: DoubtStatus[] = [
   'Open',
   'In Progress',
-  'Waiting for Student',
-  'Resolved',
   'Closed',
-  'Reopened',
 ];
 
-const CATEGORY_OPTIONS: DoubtCategory[] = [
-  'Academic Concept',
-  'SAP Configuration',
-  'Lab / Server Error',
-  'Assignment Doubt',
-  'General Query',
-];
+const ISSUE_TYPE_OPTIONS = ['Subject related', 'Server related'] as const;
 
-const PRIORITY_OPTIONS: DoubtPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
+const PRIORITY_OPTIONS: Array<{ value: DoubtPriority; label: string }> = [
+  { value: 'High', label: 'P1 High' },
+  { value: 'Medium', label: 'P2 Medium' },
+  { value: 'Low', label: 'P3 Low' },
+];
 
 interface SummaryCounts {
   total: number;
@@ -112,6 +107,20 @@ function getPriorityVariant(priority: DoubtPriority): 'success' | 'info' | 'warn
   }
 }
 
+function formatPriorityLabel(priority: DoubtPriority): string {
+  switch (priority) {
+    case 'Urgent':
+    case 'High':
+      return 'P1 High';
+    case 'Medium':
+      return 'P2 Medium';
+    case 'Low':
+      return 'P3 Low';
+    default:
+      return priority;
+  }
+}
+
 function isImageAttachment(url?: string): boolean {
   if (!url) return false;
   return /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(url);
@@ -133,7 +142,7 @@ export default function ConsultantTicketingPage() {
   const [search, setSearch] = React.useState('');
   const [courseFilter, setCourseFilter] = React.useState('All');
   const [moduleFilter, setModuleFilter] = React.useState('All');
-  const [categoryFilter, setCategoryFilter] = React.useState('All');
+  const [issueTypeFilter, setIssueTypeFilter] = React.useState('All');
   const [priorityFilter, setPriorityFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
 
@@ -159,7 +168,7 @@ export default function ConsultantTicketingPage() {
         if (search.trim()) qs.set('search', search.trim());
         if (courseFilter !== 'All') qs.set('course_id', courseFilter);
         if (moduleFilter !== 'All') qs.set('module', moduleFilter);
-        if (categoryFilter !== 'All') qs.set('category', categoryFilter);
+        if (issueTypeFilter !== 'All') qs.set('issue_type', issueTypeFilter);
         if (priorityFilter !== 'All') qs.set('priority', priorityFilter);
         if (statusFilter !== 'All') qs.set('status', statusFilter);
 
@@ -184,7 +193,7 @@ export default function ConsultantTicketingPage() {
         setRefreshing(false);
       }
     },
-    [search, courseFilter, moduleFilter, categoryFilter, priorityFilter, statusFilter, toast]
+    [search, courseFilter, moduleFilter, issueTypeFilter, priorityFilter, statusFilter, toast]
   );
 
   React.useEffect(() => {
@@ -319,7 +328,7 @@ export default function ConsultantTicketingPage() {
     setSearch('');
     setCourseFilter('All');
     setModuleFilter('All');
-    setCategoryFilter('All');
+    setIssueTypeFilter('All');
     setPriorityFilter('All');
     setStatusFilter('All');
   };
@@ -360,12 +369,12 @@ export default function ConsultantTicketingPage() {
       onClick: () => setStatusFilter('In Progress'),
     },
     {
-      label: 'Resolved',
-      value: summary.resolved,
+      label: 'Closed',
+      value: summary.closed,
       icon: CheckCircle2,
       accent: 'emerald',
-      active: statusFilter === 'Resolved',
-      onClick: () => setStatusFilter('Resolved'),
+      active: statusFilter === 'Closed',
+      onClick: () => setStatusFilter('Closed'),
     },
   ];
 
@@ -373,7 +382,7 @@ export default function ConsultantTicketingPage() {
     Boolean(search) ||
     courseFilter !== 'All' ||
     moduleFilter !== 'All' ||
-    categoryFilter !== 'All' ||
+    issueTypeFilter !== 'All' ||
     priorityFilter !== 'All' ||
     statusFilter !== 'All';
 
@@ -470,15 +479,15 @@ export default function ConsultantTicketingPage() {
           </AppSelect>
 
           <AppSelect
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter by Category"
+            value={issueTypeFilter}
+            onChange={(e) => setIssueTypeFilter(e.target.value)}
+            aria-label="Filter by Issue Type"
             className="sm:w-full"
           >
-            <option value="All">All Categories</option>
-            {CATEGORY_OPTIONS.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
+            <option value="All">All Issue Types</option>
+            {ISSUE_TYPE_OPTIONS.map((it) => (
+              <option key={it} value={it}>
+                {it}
               </option>
             ))}
           </AppSelect>
@@ -491,8 +500,8 @@ export default function ConsultantTicketingPage() {
           >
             <option value="All">All Priorities</option>
             {PRIORITY_OPTIONS.map((p) => (
-              <option key={p} value={p}>
-                {p}
+              <option key={p.value} value={p.value}>
+                {p.label}
               </option>
             ))}
           </AppSelect>
@@ -636,7 +645,9 @@ export default function ConsultantTicketingPage() {
             {/* Metadata Header */}
             <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200">
               <Badge variant={getStatusVariant(selectedTicket.status)}>{selectedTicket.status}</Badge>
-              <Badge variant={getPriorityVariant(selectedTicket.priority)}>{selectedTicket.priority}</Badge>
+              <Badge variant={getPriorityVariant(selectedTicket.priority)}>
+                {formatPriorityLabel(selectedTicket.priority)}
+              </Badge>
               <Badge variant="outline">{selectedTicket.category}</Badge>
               {selectedTicket.sap_tcode && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">

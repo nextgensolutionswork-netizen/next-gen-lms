@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "timestamp": "2026-12-16T07:17:27.041Z",
+  "timestamp": "2026-12-17T08:39:18.416Z",
   "settings": {
     "id": "sys-01",
     "institute_name": "Test Institute Persist",
@@ -38931,46 +38931,6 @@
     }
   ],
   "auditLogs": [
-    {
-      "tenant_id": "default",
-      "user_id": "e55c1576-190e-4eba-9cb1-8a3806a8c234",
-      "user_name": "Greeshma Sai Jyesta",
-      "user_role": "consultant",
-      "module": "Ticketing",
-      "action": "TICKET_REPLY",
-      "record_id": "f59c7f92-8280-4a6d-9593-f2b0687427fa",
-      "old_value": {
-        "status": "In Progress",
-        "resolution_notes": null
-      },
-      "new_value": {
-        "status": "In Progress",
-        "resolution_notes": null,
-        "replied": true
-      },
-      "id": "aud-1797405446496-257",
-      "created_at": "2026-12-16T07:17:26.496Z"
-    },
-    {
-      "tenant_id": "default",
-      "user_id": "e55c1576-190e-4eba-9cb1-8a3806a8c234",
-      "user_name": "Greeshma Sai Jyesta",
-      "user_role": "consultant",
-      "module": "Ticketing",
-      "action": "TICKET_REPLY",
-      "record_id": "f59c7f92-8280-4a6d-9593-f2b0687427fa",
-      "old_value": {
-        "status": "Open",
-        "resolution_notes": null
-      },
-      "new_value": {
-        "status": "In Progress",
-        "resolution_notes": null,
-        "replied": true
-      },
-      "id": "aud-1797405254473-908",
-      "created_at": "2026-12-16T07:14:14.473Z"
-    },
     {
       "id": "9a5ab78d-f387-43e0-96f1-f96ae0b2da2f",
       "action": "ADMISSION_CONFIRMED",

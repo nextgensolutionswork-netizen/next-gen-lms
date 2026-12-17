@@ -47,9 +47,10 @@ const VALID_PRIORITIES: DoubtPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
 function normalizePriorityInput(raw: unknown): DoubtPriority {
   if (typeof raw !== 'string') return 'Medium';
   const trimmed = raw.trim().toUpperCase();
-  if (trimmed === 'P1' || trimmed === 'URGENT') return 'Urgent';
-  if (trimmed === 'P2' || trimmed === 'MEDIUM') return 'Medium';
-  if (trimmed === 'P3' || trimmed === 'LOW') return 'Low';
+  if (trimmed === 'P1' || trimmed === 'P1 HIGH' || trimmed === 'HIGH') return 'High';
+  if (trimmed === 'URGENT') return 'Urgent';
+  if (trimmed === 'P2' || trimmed === 'P2 MEDIUM' || trimmed === 'MEDIUM') return 'Medium';
+  if (trimmed === 'P3' || trimmed === 'P3 LOW' || trimmed === 'LOW') return 'Low';
   if (VALID_PRIORITIES.includes(raw as DoubtPriority)) return raw as DoubtPriority;
   return 'Medium';
 }

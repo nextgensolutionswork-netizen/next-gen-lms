@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   generateCoursePlanSchedule,
+  reconcileTopicScheduleWithTemplate,
   SAP_FICO_30_DAY_PLAN,
   type CoursePlanDurationDays,
 } from '@/lib/data/course-plan-templates';
@@ -43,5 +44,49 @@ describe('Course Plan vs Actual Schedule Generator', () => {
       }
     }
   );
+
+  it('reconciles legacy FICO topic_schedule rows to the exact 42-row template while preserving actuals', () => {
+    const legacyRows = [
+      {
+        id: 'old-1',
+        module: 'General Ledger',
+        topic: 'Enterprise Structure, General Ledger Accounting, Controlling Area Basic Setting',
+        days: 2,
+        day_label: 'DAY 1 & 2',
+        planned_start_date: '2026-12-14',
+        planned_end_date: '2026-12-15',
+        actual_start_date: '',
+        actual_end_date: '',
+        status: 'Upcoming' as const,
+      },
+      {
+        id: 'old-2',
+        module: 'General Ledger',
+        topic: 'General Ledger Mock',
+        days: 1,
+        day_label: 'DAY 3',
+        planned_start_date: '2026-12-16',
+        planned_end_date: '2026-12-16',
+        actual_start_date: '2026-12-16',
+        actual_end_date: '2026-12-16',
+        status: 'Completed' as const,
+      },
+    ];
+
+    const reconciled = reconcileTopicScheduleWithTemplate(
+      legacyRows,
+      '30 Days',
+      '2026-12-14',
+      'SAP FICO'
+    );
+
+    expect(reconciled).toHaveLength(SAP_FICO_30_DAY_PLAN.length);
+    expect(reconciled[0].topic).toBe('Enterprise Structure');
+    expect(reconciled[0].day_label).toBe('DAY 1');
+    const glMock = reconciled.find((r) => r.topic === 'General Ledger Mock');
+    expect(glMock?.status).toBe('Completed');
+    expect(glMock?.actual_start_date).toBe('2026-12-16');
+    expect(reconciled[reconciled.length - 1].topic).toBe('FINAL MOCK');
+  });
 });
 

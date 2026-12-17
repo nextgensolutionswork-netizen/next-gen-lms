@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     const courseFilter = searchParams.get('course_id')?.trim() || '';
     const moduleFilter = searchParams.get('module')?.trim() || '';
     const categoryFilter = searchParams.get('category')?.trim() || '';
+    const issueTypeFilter = searchParams.get('issue_type')?.trim() || '';
     const priorityFilter = searchParams.get('priority')?.trim() || '';
     const statusFilter = searchParams.get('status')?.trim() || '';
     const dateFrom = searchParams.get('date_from')?.trim() || '';
@@ -130,8 +131,18 @@ export async function GET(req: NextRequest) {
         return false;
       }
 
-      if (priorityFilter && priorityFilter !== 'All' && t.priority !== priorityFilter) {
-        return false;
+      if (issueTypeFilter && issueTypeFilter !== 'All') {
+        if ((t.title || '').trim().toLowerCase() !== issueTypeFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      if (priorityFilter && priorityFilter !== 'All') {
+        if (priorityFilter === 'High') {
+          if (t.priority !== 'High' && t.priority !== 'Urgent') return false;
+        } else if (t.priority !== priorityFilter) {
+          return false;
+        }
       }
 
       if (statusFilter && statusFilter !== 'All') {
