@@ -369,10 +369,10 @@ export async function GET(req: NextRequest) {
 
     const mockInterviewSummary = {
       rows: [
-        { label: 'Pending', today: pendingToday, week: pendingWeek },
-        { label: 'Reattempt', today: reattemptToday, week: reattemptWeek },
         { label: 'Cleared', today: clearedToday, week: clearedWeek },
+        { label: 'Pending', today: pendingToday, week: pendingWeek },
         { label: 'Not Cleared', today: notClearedToday, week: notClearedWeek },
+        { label: 'Reattempt', today: reattemptToday, week: reattemptWeek },
         { label: 'Absent', today: absentToday, week: absentWeek },
       ],
       passRateThisWeek,

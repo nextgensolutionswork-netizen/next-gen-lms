@@ -1551,6 +1551,9 @@ export default function OnboardingPage() {
                 {Object.values(selectedCase.checklist).map((item, idx) => {
                   const isCompleted = item.completed;
                   const isSavingItem = Boolean(togglingChecklistKeys[item.key]);
+                  const isPersonalSelected = isPersonalTrainingCase(selectedCase);
+                  const isBatchOptional = isPersonalSelected && item.key === 'batch_allocation';
+                  const isMandatoryItem = item.mandatory && !isBatchOptional;
 
                   return (
                     <div
@@ -1580,9 +1583,13 @@ export default function OnboardingPage() {
                               <span className="text-xs font-bold text-slate-900">
                                 {idx + 1}. {item.title}
                               </span>
-                              {item.mandatory && (
+                              {isMandatoryItem ? (
                                 <span className="text-[10px] text-rose-600 font-bold">*Mandatory</span>
-                              )}
+                              ) : isBatchOptional ? (
+                                <span className="text-[10px] text-slate-500 font-medium">
+                                  (Optional for Personal Training)
+                                </span>
+                              ) : null}
                               {isSavingItem && (
                                 <span className="text-[10px] font-semibold text-[#0A6ED1] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
                                   Saving...

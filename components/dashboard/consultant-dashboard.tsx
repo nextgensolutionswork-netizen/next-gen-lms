@@ -12,7 +12,6 @@ import {
   Calendar,
   Clock,
   FolderOpen,
-  AlertCircle,
   Hourglass,
   FileCheck,
   RotateCcw,
@@ -199,7 +198,7 @@ export function ConsultantDashboard() {
 
   const ticketSummary = data?.supportTicketSummary;
   const ticketSlices = [
-    { label: 'Resolved', value: ticketSummary?.resolved ?? 0, color: '#22c55e' },
+    { label: 'Closed', value: ticketSummary?.resolved ?? 0, color: '#22c55e' },
     { label: 'Open', value: ticketSummary?.open ?? 0, color: '#0ea5e9' },
     { label: 'In Progress', value: ticketSummary?.inProgress ?? 0, color: '#f59e0b' },
   ];
@@ -438,7 +437,7 @@ export function ConsultantDashboard() {
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-slate-700 font-medium">
                         <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                        Resolved
+                        Closed
                       </span>
                       <span className="font-semibold text-slate-700">
                         {ticketSummary?.resolved ?? 0} ({ticketSummary?.resolvedPct ?? 0}%)
@@ -465,14 +464,14 @@ export function ConsultantDashboard() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-5 gap-1.5 text-center">
+                <div className="grid grid-cols-4 gap-1.5 text-center">
                   <div className="p-2 rounded-lg bg-blue-50 border border-blue-200">
                     <p className="text-sm font-bold text-slate-900">{ticketSummary?.total ?? 0}</p>
                     <p className="text-[10px] font-medium text-slate-600">Raised</p>
                   </div>
                   <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
                     <p className="text-sm font-bold text-slate-900">{ticketSummary?.resolved ?? 0}</p>
-                    <p className="text-[10px] font-medium text-slate-600">Resolved</p>
+                    <p className="text-[10px] font-medium text-slate-600">Closed</p>
                   </div>
                   <div className="p-2 rounded-lg bg-sky-50 border border-sky-200">
                     <FolderOpen className="h-3 w-3 text-sky-600 mx-auto mb-0.5" />
@@ -483,11 +482,6 @@ export function ConsultantDashboard() {
                     <Clock className="h-3 w-3 text-amber-600 mx-auto mb-0.5" />
                     <p className="text-sm font-bold text-slate-900 leading-none">{ticketSummary?.inProgress ?? 0}</p>
                     <p className="text-[10px] font-medium text-slate-600 mt-0.5">In Prog</p>
-                  </div>
-                  <div className="p-2 rounded-lg bg-rose-50 border border-rose-200">
-                    <AlertCircle className="h-3 w-3 text-rose-600 mx-auto mb-0.5" />
-                    <p className="text-sm font-bold text-slate-900 leading-none">{ticketSummary?.overdue ?? 0}</p>
-                    <p className="text-[10px] font-medium text-slate-600 mt-0.5">Overdue</p>
                   </div>
                 </div>
               </>

@@ -88,6 +88,10 @@ export interface OnboardingFilters {
   staffId?: string;
 }
 
+export function isPersonalTrainingCourse(courseName?: string | null): boolean {
+  return Boolean(courseName && courseName.trim().toUpperCase().includes('PERSONAL TRAINING'));
+}
+
 export function buildDefaultChecklist(): Record<OnboardingChecklistKey, OnboardingChecklistItem> {
   return {
     batch_allocation: {
@@ -251,10 +255,51 @@ function buildOnboardingFinancialClearance(
   };
 }
 
+async function loadDashboardConsultantMap(
+  studentIds: string[]
+): Promise<Map<string, { consultant_id: string | null; consultant_name: string | null }>> {
+  const map = new Map<string, { consultant_id: string | null; consultant_name: string | null }>();
+  const wanted = new Set(studentIds.filter(Boolean));
+  if (wanted.size === 0) return map;
+
+  for (const profile of store.studentDashboardProfiles || []) {
+    if (profile?.student_id && wanted.has(profile.student_id) && (profile.consultant_id || profile.consultant_name)) {
+      map.set(profile.student_id, {
+        consultant_id: profile.consultant_id || null,
+        consultant_name: profile.consultant_name || null,
+      });
+    }
+  }
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const db = createAdminClient();
+      const { data } = await db
+        .from('student_dashboard_profiles')
+        .select('student_id, consultant_id, consultant_name')
+        .in('student_id', Array.from(wanted));
+
+      for (const row of data || []) {
+        if (row?.student_id && (row.consultant_id || row.consultant_name)) {
+          map.set(row.student_id, {
+            consultant_id: row.consultant_id || null,
+            consultant_name: row.consultant_name || null,
+          });
+        }
+      }
+    } catch {
+      // Fallback safely to in-memory store profiles
+    }
+  }
+
+  return map;
+}
+
 function resolveCaseConsultant(
   caseRecord: OnboardingCase,
   activeTenant: string,
-  userNameById: Map<string, string>
+  userNameById: Map<string, string>,
+  dashboardConsultantByStudentId?: Map<string, { consultant_id: string | null; consultant_name: string | null }>
 ): { consultant_id: string | null; consultant_name: string | null } {
   const student = (store.students || []).find(
     (s) =>
@@ -268,11 +313,15 @@ function resolveCaseConsultant(
       (a.id === caseRecord.admission_id ||
         (Boolean(caseRecord.admission_number) && a.admission_number === caseRecord.admission_number))
   );
+  const dash = caseRecord.student_id
+    ? dashboardConsultantByStudentId?.get(caseRecord.student_id)
+    : undefined;
 
   const consultantId =
-    caseRecord.consultant_id ?? student?.consultant_id ?? admission?.consultant_id ?? null;
+    caseRecord.consultant_id ?? dash?.consultant_id ?? student?.consultant_id ?? admission?.consultant_id ?? null;
   const consultantName =
     caseRecord.consultant_name ||
+    dash?.consultant_name ||
     student?.consultant_name ||
     admission?.consultant_name ||
     (consultantId ? userNameById.get(consultantId) : undefined) ||
@@ -367,8 +416,12 @@ export async function getOnboardingCases(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
   );
   const defaultOnboardingStaff = activeOnboardingStaff[0];
+  const dedupedCases = Array.from(dedupedByKey.values());
+  const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
+    dedupedCases.map((c) => c.student_id).filter(Boolean)
+  );
 
-  return Array.from(dedupedByKey.values())
+  return dedupedCases
     .map((c) => {
       const resolvedStaffId = c.assigned_staff_id || defaultOnboardingStaff?.id;
       const resolvedStaffName =
@@ -376,7 +429,12 @@ export async function getOnboardingCases(
         (resolvedStaffId ? staffNameById.get(resolvedStaffId) : undefined) ||
         defaultOnboardingStaff?.full_name;
       const checklist = normalizeOnboardingChecklist(c.checklist);
-      const consultant = resolveCaseConsultant(c, activeTenant, staffNameById);
+      const consultant = resolveCaseConsultant(
+        c,
+        activeTenant,
+        staffNameById,
+        dashboardConsultantByStudentId
+      );
       return {
         ...c,
         assigned_staff_id: resolvedStaffId,
@@ -408,7 +466,15 @@ export async function getOnboardingCaseById(
   const userNameById = new Map<string, string>(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
   );
-  const consultant = resolveCaseConsultant(caseRecord, activeTenant, userNameById);
+  const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
+    caseRecord.student_id ? [caseRecord.student_id] : []
+  );
+  const consultant = resolveCaseConsultant(
+    caseRecord,
+    activeTenant,
+    userNameById,
+    dashboardConsultantByStudentId
+  );
   const checklist = normalizeOnboardingChecklist(caseRecord.checklist);
   return {
     ...caseRecord,
@@ -1394,9 +1460,10 @@ export async function completeOnboardingWorkflow(
     throw new Error('Access denied: You are not authorized to complete this onboarding case.');
   }
 
-  // Check mandatory items
+  // Check mandatory items (Batch Assignment is optional for Personal Training)
+  const isPersonal = isPersonalTrainingCourse(caseRecord.course_name);
   const incompleteMandatory = Object.values(caseRecord.checklist).filter(
-    (item) => item.mandatory && !item.completed
+    (item) => item.mandatory && !(isPersonal && item.key === 'batch_allocation') && !item.completed
   );
 
   if (incompleteMandatory.length > 0) {
