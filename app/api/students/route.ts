@@ -291,6 +291,40 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      // Phone/profile search enrichment so formatted phone numbers (+61 401 916 990 vs +61401916990)
+      // and mobile_number stored in student_dashboard_profiles always match
+      let searchDashStudentIds: string[] = [];
+      const searchDigits = search ? search.replace(/\D/g, '') : '';
+      const searchDigitPattern =
+        searchDigits.length >= 4 ? searchDigits.split('').join('%') : '';
+      if (search) {
+        const safeSearch = sanitizePostgrestFilterValue(search);
+        const dashOrParts: string[] = [];
+        if (safeSearch) {
+          dashOrParts.push(
+            `mobile_number.ilike.%${safeSearch}%`,
+            `alternate_mobile_number.ilike.%${safeSearch}%`,
+            `email.ilike.%${safeSearch}%`,
+            `aadhar_full_name.ilike.%${safeSearch}%`
+          );
+        }
+        if (searchDigitPattern) {
+          dashOrParts.push(
+            `mobile_number.ilike.%${searchDigitPattern}%`,
+            `alternate_mobile_number.ilike.%${searchDigitPattern}%`
+          );
+        }
+        if (dashOrParts.length > 0) {
+          const { data: dashSearchRows } = await db
+            .from('student_dashboard_profiles')
+            .select('student_id')
+            .or(dashOrParts.join(','));
+          searchDashStudentIds = (dashSearchRows || [])
+            .map((r: any) => String(r.student_id || ''))
+            .filter(Boolean);
+        }
+      }
+
       const applyQueryFilters = (query: any) => {
         let q = applyRoleAndScope(query);
         if (courseId && courseId !== 'All') q = q.eq('course_id', courseId);
@@ -307,10 +341,29 @@ export async function GET(request: NextRequest) {
         }
         if (search) {
           const safeSearch = sanitizePostgrestFilterValue(search);
+          const orParts: string[] = [];
           if (safeSearch) {
-            q = q.or(
-              `full_name.ilike.%${safeSearch}%,student_code.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%`
+            orParts.push(
+              `full_name.ilike.%${safeSearch}%`,
+              `student_code.ilike.%${safeSearch}%`,
+              `student_unique_id.ilike.%${safeSearch}%`,
+              `admission_number.ilike.%${safeSearch}%`,
+              `email.ilike.%${safeSearch}%`,
+              `phone.ilike.%${safeSearch}%`,
+              `alternate_phone.ilike.%${safeSearch}%`
             );
+          }
+          if (searchDigitPattern) {
+            orParts.push(
+              `phone.ilike.%${searchDigitPattern}%`,
+              `alternate_phone.ilike.%${searchDigitPattern}%`
+            );
+          }
+          if (searchDashStudentIds.length > 0) {
+            orParts.push(`id.in.(${searchDashStudentIds.join(',')})`);
+          }
+          if (orParts.length > 0) {
+            q = q.or(orParts.join(','));
           }
         }
         return q;
@@ -523,6 +576,7 @@ export async function GET(request: NextRequest) {
       }
       if (search) {
         const q = search.toLowerCase();
+        const qDigits = search.replace(/\D/g, '');
         scoped = scoped.filter(
           (s) =>
             s.full_name?.toLowerCase().includes(q) ||
@@ -530,7 +584,10 @@ export async function GET(request: NextRequest) {
             s.student_unique_id?.toLowerCase().includes(q) ||
             s.admission_number?.toLowerCase().includes(q) ||
             s.email?.toLowerCase().includes(q) ||
-            (s.phone != null && String(s.phone).toLowerCase().includes(q))
+            (s.phone != null && String(s.phone).toLowerCase().includes(q)) ||
+            (qDigits.length >= 4 &&
+              ((s.phone != null && String(s.phone).replace(/\D/g, '').includes(qDigits)) ||
+                (s.alternate_phone != null && String(s.alternate_phone).replace(/\D/g, '').includes(qDigits))))
         );
       }
 
