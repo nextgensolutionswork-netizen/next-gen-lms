@@ -5,6 +5,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
+import { STUDENT_LIST_COLUMNS } from '@/lib/db/projections';
 import { getInstitutes } from '@/lib/services/institute-service';
 import type {
   MockInterviewSlot,
@@ -142,7 +143,7 @@ export async function GET(req: NextRequest) {
       } else {
         let stuQuery = db
           .from('students')
-          .select('*')
+          .select(STUDENT_LIST_COLUMNS)
           .eq('tenant_id', actorTenant);
         if (assignedIds) {
           stuQuery = stuQuery.in('id', assignedIds);

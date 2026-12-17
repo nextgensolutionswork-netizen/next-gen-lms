@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ONBOARDING_CASE_WORKFLOW_COLUMNS, SAP_ALLOCATION_LIST_COLUMNS } from '@/lib/db/projections';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -72,20 +73,20 @@ export async function GET(req: NextRequest) {
       const [caseRes, allocRes, courseRes] = await Promise.all([
         db
           .from('onboarding_cases')
-          .select('*')
+          .select(ONBOARDING_CASE_WORKFLOW_COLUMNS)
           .eq('tenant_id', actorTenant)
           .order('created_at', { ascending: false }),
         db
           .from('sap_server_allocations')
-          .select('*')
+          .select(SAP_ALLOCATION_LIST_COLUMNS)
           .eq('tenant_id', actorTenant),
         db
           .from('courses')
           .select('id, course_name')
           .order('course_name', { ascending: true }),
       ]);
-      cases = (caseRes.data || []) as OnboardingCase[];
-      allocations = (allocRes.data || []) as SapServerAllocation[];
+      cases = (caseRes.data || []) as unknown as OnboardingCase[];
+      allocations = (allocRes.data || []) as unknown as SapServerAllocation[];
       coursesList = (courseRes.data || []) as Array<{ id: string; course_name: string }>;
     } else {
       cases = (store.onboardingCases || []).filter(

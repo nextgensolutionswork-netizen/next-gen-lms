@@ -11,6 +11,7 @@ import { idempotencyService } from './idempotency-service';
 import { concurrencyGuard, RecordConflictError } from './concurrency-guard';
 import { emitSyncEvent } from './sync-events';
 import { resolveValidatedConsultant } from './consultant-service';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -699,9 +700,9 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
   if (isLiveSupabaseEnabled()) {
     leads = [];
     const db = createAdminClient();
-    const admPromise = db.from('admissions').select('*').eq('tenant_id', scope.actor.tenant_id!);
+    const admPromise = db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!);
     for (let offset = 0; ; offset += 1000) {
-      const result = await scopeLeadQuery(db.from('leads').select('*'), scope).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
+      const result = await scopeLeadQuery(db.from('leads').select(LEAD_LIST_COLUMNS), scope).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
       if (result.error) throw new Error('CRM query unavailable.');
       leads.push(...(result.data || []));
       if (!result.data || result.data.length < 1000) break;
@@ -812,7 +813,7 @@ export async function createLead(
       if (!(store.users || []).some((u) => u.id === requestedConsultantId) && isLiveSupabaseEnabled()) {
         const { data: consultantProfile } = await createAdminClient()
           .from('profiles')
-          .select('*')
+          .select(PROFILE_AUTH_COLUMNS)
           .eq('id', requestedConsultantId)
           .maybeSingle();
         if (consultantProfile?.id) {
@@ -891,9 +892,9 @@ export async function createLead(
 
   const creationPromise = (async (): Promise<Lead> => {
     // 4. Duplicate mobile number check across the entire tenant
-    const allTenantLeads = typeof window === 'undefined'
+    const allTenantLeads: Lead[] = typeof window === 'undefined'
       ? (isLiveSupabaseEnabled()
-          ? ((await createAdminClient().from('leads').select('*').eq('tenant_id', targetTenant)).data || store.leads)
+          ? (((await createAdminClient().from('leads').select('id, tenant_id, full_name, phone, canonical_phone, country_code, stage, institute_id, institute_name').eq('tenant_id', targetTenant)).data as unknown as Lead[]) || store.leads)
           : store.leads)
       : (cachedLeads() || store.leads);
 

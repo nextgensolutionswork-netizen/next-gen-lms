@@ -1,4 +1,5 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { ADMISSION_DETAIL_COLUMNS } from '@/lib/db/projections';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import {
@@ -49,7 +50,7 @@ export async function GET(
         const supabase = createClient();
         const { data, error } = await supabase
           .from('admissions')
-          .select('*')
+          .select(ADMISSION_DETAIL_COLUMNS)
           .or(`id.eq.${cleanId},admission_number.ilike.${cleanId}`)
           .maybeSingle();
 

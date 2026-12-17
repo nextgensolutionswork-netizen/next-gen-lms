@@ -6,6 +6,7 @@ import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { UserProfile, UserRole } from '@/types';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
         const adminClient = createAdminClient();
         const { data: profiles, error } = await adminClient
           .from('profiles')
-          .select('*')
+          .select(PROFILE_AUTH_COLUMNS)
           .order('created_at', { ascending: false });
 
         if (!error && profiles && profiles.length > 0) {
@@ -281,7 +282,7 @@ export async function PATCH(req: NextRequest) {
     if (idx === -1 && isLiveSupabaseEnabled()) {
       const { data: dbProfile } = await createAdminClient()
         .from('profiles')
-        .select('*')
+        .select(PROFILE_AUTH_COLUMNS)
         .eq('id', id)
         .maybeSingle();
       if (dbProfile) {

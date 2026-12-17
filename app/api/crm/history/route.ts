@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     await authorizedLead(id, actor);
     let logs = store.auditLogs.filter(l => l.module === 'CRM' && l.record_id === id);
     if (isLiveSupabaseEnabled()) {
-      const result = await createAdminClient().from('audit_logs').select('*').eq('module', 'CRM').eq('record_id', id).order('created_at', { ascending: false });
+      const result = await createAdminClient().from('audit_logs').select('id, user_id, user_name, user_role, action, module, record_id, payload, tenant_id, created_at').eq('module', 'CRM').eq('record_id', id).order('created_at', { ascending: false });
       if (result.error) throw new Error('CRM history unavailable.');
       logs = (result.data || []).map(l => ({ ...l, ...l.payload }));
     }

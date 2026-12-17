@@ -27,6 +27,7 @@ import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import type { Admission, UserProfile } from '@/types';
 
 async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
@@ -39,7 +40,7 @@ async function ensureStaffProfileLoaded(staffId: string | undefined | null, fall
     const adminDb = createAdminClient();
     const { data: profile } = await adminDb
       .from('profiles')
-      .select('*')
+      .select(PROFILE_AUTH_COLUMNS)
       .eq('id', trimmed)
       .maybeSingle();
 
@@ -56,9 +57,9 @@ async function ensureStaffProfileLoaded(staffId: string | undefined | null, fall
         allowed_institutes: profile.allowed_institutes || [],
         tenant_wide_access: Boolean(profile.tenant_wide_access),
         assigned_course_ids: profile.assigned_course_ids || [],
-        can_act_as_consultant: profile.can_act_as_consultant,
-        designation: profile.designation ?? undefined,
-        specialization: profile.specialization ?? undefined,
+        can_act_as_consultant: (profile as any).can_act_as_consultant,
+        designation: (profile as any).designation ?? undefined,
+        specialization: (profile as any).specialization ?? undefined,
         created_at: profile.created_at || new Date().toISOString(),
         updated_at: profile.updated_at || profile.created_at || new Date().toISOString(),
       } as UserProfile);

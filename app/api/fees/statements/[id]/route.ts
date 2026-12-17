@@ -7,6 +7,7 @@ import { buildStudentFeeStatement } from '@/lib/services/student-fee-statement';
 import { generateStudentFeeStatementPdf } from '@/lib/services/student-fee-statement-pdf';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { STUDENT_DETAIL_COLUMNS } from '@/lib/db/projections';
 import type { Student } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ async function loadStatementFromSupabase(
   const safeId = id.replace(/[,()]/g, '').trim();
   if (!safeId) return null;
 
-  let studentQuery = admin.from('students').select('*');
+  let studentQuery = admin.from('students').select(STUDENT_DETAIL_COLUMNS);
   if (UUID_REGEX.test(safeId)) {
     studentQuery = studentQuery.or(`id.eq.${safeId},admission_id.eq.${safeId}`);
   } else {

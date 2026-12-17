@@ -9,6 +9,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 import { canActorAccessSapAllocation } from '@/lib/services/sap-entitlement-service';
 import { detectSapModuleFromSystemName, inferSapServerType } from '@/lib/utils/sap-server-catalog';
+import { SAP_SYSTEM_COLUMNS } from '@/lib/db/projections';
 import type { SapServerAllocation, SapServerSystem, Student, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -99,7 +100,7 @@ export async function GET(request: NextRequest) {
       const db = createAdminClient();
       const { data, error } = await db
         .from('sap_server_systems')
-        .select('*')
+        .select(SAP_SYSTEM_COLUMNS)
         .order('created_at', { ascending: true });
 
       if (error) {

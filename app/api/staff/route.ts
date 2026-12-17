@@ -5,6 +5,7 @@ import { isUserActive } from '@/lib/auth/rbac';
 import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isStaleDemoConsultant } from '@/lib/services/consultant-service';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import type { UserProfile, UserRole } from '@/types';
 
 export const runtime = 'nodejs';
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
       const adminClient = createAdminClient();
       const { data: profiles, error } = await adminClient
         .from('profiles')
-        .select('*')
+        .select(PROFILE_AUTH_COLUMNS)
         .eq('is_active', true)
         .eq('tenant_id', currentTenant)
         .order('full_name', { ascending: true });

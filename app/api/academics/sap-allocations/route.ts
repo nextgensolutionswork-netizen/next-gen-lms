@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { SAP_ALLOCATION_LIST_COLUMNS } from '@/lib/db/projections';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { maskSensitiveAuditData } from '@/lib/services/audit-normalizer';
@@ -151,7 +152,7 @@ export async function GET(request: NextRequest) {
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
       const [allocRes, stuRes] = await Promise.all([
-        db.from('sap_server_allocations').select('*').order('created_at', { ascending: false }),
+        db.from('sap_server_allocations').select(SAP_ALLOCATION_LIST_COLUMNS).order('created_at', { ascending: false }),
         db.from('students').select('id, user_id, email, phone, tenant_id, institute_id'),
       ]);
       if (allocRes.error) {

@@ -4,6 +4,12 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { tenantId } from '@/lib/auth/tenant';
 import { UserProfile } from '@/types';
+import {
+  ADMISSION_WORKFLOW_COLUMNS,
+  ONBOARDING_CASE_DETAIL_COLUMNS,
+  PROFILE_AUTH_COLUMNS,
+  STUDENT_DETAIL_COLUMNS,
+} from '@/lib/db/projections';
 import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot, WorkflowSnapshot } from './payment-workflow-state';
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
@@ -624,10 +630,10 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
           const [state, roster, admsRes, studsRes, paysRes, rcptsRes, onbRes] = await Promise.all([
             db.from('fee_workflow_state').select('revision, snapshot').eq('tenant_id', tenant).maybeSingle(),
             tenant === 'default'
-              ? db.from('profiles').select('*').or('tenant_id.eq.default,tenant_id.is.null')
-              : db.from('profiles').select('*').eq('tenant_id', tenant),
+              ? db.from('profiles').select(PROFILE_AUTH_COLUMNS).or('tenant_id.eq.default,tenant_id.is.null')
+              : db.from('profiles').select(PROFILE_AUTH_COLUMNS).eq('tenant_id', tenant),
             shouldHydrateNormalized
-              ? fetchPagedNormalizedRows(() => db.from('admissions').select('*').eq('tenant_id', tenant))
+              ? fetchPagedNormalizedRows(() => db.from('admissions').select(ADMISSION_WORKFLOW_COLUMNS).eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
               ? fetchPagedNormalizedRows(() => db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
@@ -639,7 +645,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               ? fetchPagedNormalizedRows(() => db.from('receipts').select('id, payment_id, receipt_number, amount, institute_id, institute_name').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? fetchPagedNormalizedRows(() => db.from('onboarding_cases').select('*'))
+              ? fetchPagedNormalizedRows(() => db.from('onboarding_cases').select(ONBOARDING_CASE_DETAIL_COLUMNS))
               : Promise.resolve({ data: null, error: null }),
           ]);
           const { data, error } = state;
@@ -883,8 +889,14 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
             }
           } else {
             const tables = { users: 'profiles', students: 'students', admissions: 'admissions', feeAccounts: 'student_fee_accounts', installments: 'installments', payments: 'payments', receipts: 'receipts', onboardingCases: 'onboarding_cases' } as const;
+            const bootstrapColumns: Partial<Record<keyof typeof tables, string>> = {
+              students: STUDENT_DETAIL_COLUMNS,
+              admissions: ADMISSION_WORKFLOW_COLUMNS,
+              onboardingCases: ONBOARDING_CASE_DETAIL_COLUMNS,
+            };
             const rows = await Promise.all(Object.entries(tables).map(async ([key, table]) => {
-              const response = key === 'users' ? roster : await db.from(table).select('*').eq('tenant_id', tenant);
+              const cols = bootstrapColumns[key as keyof typeof tables] || '*';
+              const response = key === 'users' ? roster : await db.from(table).select(cols).eq('tenant_id', tenant);
               if (response.error) throw new Error(`Payment bootstrap failed: ${response.error.message}`);
               return { key, response };
             }));

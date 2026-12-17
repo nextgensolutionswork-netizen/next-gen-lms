@@ -8,6 +8,7 @@ import { paymentNotification } from '@/lib/services/payment-events';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import type { StudentFeeAccount, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
         const db = createAdminClient();
         const { data: profiles } = await db
           .from('profiles')
-          .select('*')
+          .select(PROFILE_AUTH_COLUMNS)
           .eq('role', 'onboarding_team')
           .eq('is_active', true);
         if (Array.isArray(profiles)) {

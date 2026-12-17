@@ -2,14 +2,18 @@ import type { Lead, UserProfile } from '@/types';
 import { assertLeadAccess, leadScope, requireCrmActor, type LeadScope } from '@/lib/auth/lead-access';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { PROFILE_AUTH_COLUMNS, PROFILE_IDENTITY_COLUMNS } from '@/lib/db/projections';
 import { store } from './data-store';
+
+const LEAD_DETAIL_COLUMNS =
+  'id, lead_code, full_name, phone, email, interested_course_id, current_status, experience_years, training_preference, lead_source, campaign, counsellor_id, demo_preference, demo_date, follow_up_date, notes, stage, created_at, updated_at, country_code, whatsapp_country_code, whatsapp_number, tenant_id, created_by, canonical_phone, external_lead_id, idempotency_key, institute_id, institute_name, dob, address, education';
 
 // Server callers pass only the profile returned by verified request authentication.
 // Privileged queries are always tenant AND creator scoped, including writes.
 export async function resolveLeadScope(actor: UserProfile): Promise<LeadScope> {
   if (typeof window !== 'undefined') throw new Error('Forbidden: Server authorization required.');
   if (isLiveSupabaseEnabled()) {
-    const profile = await createAdminClient().from('profiles').select('*').eq('id', actor.id).single();
+    const profile = await createAdminClient().from('profiles').select(PROFILE_AUTH_COLUMNS).eq('id', actor.id).single();
     if (profile.error || !profile.data) throw new Error('Forbidden: CRM profile unavailable.');
     actor = profile.data as UserProfile;
   }
@@ -59,7 +63,7 @@ export async function authorizedLead(id: string, actor: UserProfile): Promise<Le
   const scope = await resolveLeadScope(actor);
   let lead: Lead | undefined;
   if (isLiveSupabaseEnabled()) {
-    const result = await scopeLeadQuery(createAdminClient().from('leads').select('*').eq('id', id), scope).maybeSingle();
+    const result = await scopeLeadQuery(createAdminClient().from('leads').select(LEAD_DETAIL_COLUMNS).eq('id', id), scope).maybeSingle();
     if (result.error) throw new Error('CRM lookup unavailable.');
     lead = result.data;
   } else lead = store.leads.find(l => l.id === id);
@@ -71,7 +75,7 @@ export async function validateLeadAssignment(id: string | undefined, actor: User
   if (!id) return;
   let profile: UserProfile | undefined;
   if (isLiveSupabaseEnabled()) {
-    const result = await createAdminClient().from('profiles').select('*').eq('id', id).eq('tenant_id', actor.tenant_id!).maybeSingle();
+    const result = await createAdminClient().from('profiles').select(PROFILE_IDENTITY_COLUMNS).eq('id', id).eq('tenant_id', actor.tenant_id!).maybeSingle();
     if (result.error) throw new Error('CRM assignment lookup unavailable.');
     profile = result.data as UserProfile;
   } else profile = store.users.find(u => u.id === id);

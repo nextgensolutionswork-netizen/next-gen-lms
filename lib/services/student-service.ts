@@ -1,3 +1,4 @@
+import { STUDENT_DETAIL_COLUMNS, STUDENT_LIST_COLUMNS } from '@/lib/db/projections';
 import { store } from './data-store';
 import { Student } from '@/types';
 import { createClient, isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -124,7 +125,7 @@ export async function getStudents(filters?: {
     store.students = json.students;
   } else if (isLiveSupabaseEnabled()) {
     const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
-    const { data, error } = await supabase.from('students').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('students').select(STUDENT_LIST_COLUMNS).order('created_at', { ascending: false });
     if (signal?.aborted) throw new Error('Student lookup cancelled.');
     if (error) {
       console.error('[student-service] Supabase query failed:', error.message || error);
@@ -191,7 +192,7 @@ export async function getStudentById(id: string): Promise<Student | undefined> {
     const supabase = typeof window !== 'undefined' ? createSessionClient() : createClient();
     const reference = String(id).trim();
     const column = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference) ? 'id' : 'student_code';
-    const { data, error } = await supabase.from('students').select('*').eq(column, reference).maybeSingle();
+    const { data, error } = await supabase.from('students').select(STUDENT_DETAIL_COLUMNS).eq(column, reference).maybeSingle();
     if (error) {
       console.error('[student-service] Supabase student lookup failed:', error.message || error);
       throw new Error('Unable to verify the student profile. Please retry or contact your administrator.');

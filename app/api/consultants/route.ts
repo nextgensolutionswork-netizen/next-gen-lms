@@ -4,6 +4,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getEligibleConsultants } from '@/lib/services/consultant-service';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import type { UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -132,7 +133,7 @@ export async function GET(req: NextRequest) {
     const [{ data: profiles, error: profilesError }, { data: coursesData }] = await Promise.all([
       adminClient
         .from('profiles')
-        .select('*')
+        .select(PROFILE_AUTH_COLUMNS)
         .eq('is_active', true)
         .eq('tenant_id', currentTenant)
         .order('full_name', { ascending: true }),

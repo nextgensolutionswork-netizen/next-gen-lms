@@ -5,6 +5,11 @@ import { paymentTransaction } from '@/lib/services/payment-workflow-transaction'
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  ADMISSION_PORTAL_COLUMNS,
+  COURSE_PORTAL_COLUMNS,
+  STUDENT_PORTAL_COLUMNS,
+} from '@/lib/db/projections';
 import type { Student } from '@/types';
 
 export const runtime = 'nodejs';
@@ -21,26 +26,26 @@ export async function GET(request: NextRequest) {
       let matched: Student | null = null;
 
       const [byUserRes, byEmailRes] = await Promise.all([
-        admin.from('students').select('*').eq('user_id', actor.id).maybeSingle(),
+        admin.from('students').select(STUDENT_PORTAL_COLUMNS).eq('user_id', actor.id).maybeSingle(),
         normalizedEmail
-          ? admin.from('students').select('*').ilike('email', normalizedEmail).maybeSingle()
+          ? admin.from('students').select(STUDENT_PORTAL_COLUMNS).ilike('email', normalizedEmail).maybeSingle()
           : Promise.resolve({ data: null }),
       ]);
       if (byUserRes.data) {
-        matched = byUserRes.data as Student;
+        matched = byUserRes.data as unknown as Student;
       } else if (byEmailRes.data) {
-        matched = byEmailRes.data as Student;
+        matched = byEmailRes.data as unknown as Student;
       }
 
       if (!matched && actor.role !== 'student') {
         const { data: firstStudent } = await admin
           .from('students')
-          .select('*')
+          .select(STUDENT_PORTAL_COLUMNS)
           .eq('tenant_id', actor.tenant_id || 'default')
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (firstStudent) matched = firstStudent as Student;
+        if (firstStudent) matched = firstStudent as unknown as Student;
       }
 
       if (!matched) {
@@ -52,12 +57,12 @@ export async function GET(request: NextRequest) {
 
       const [admRes, courseRes] = await Promise.all([
         matched.admission_id
-          ? admin.from('admissions').select('*').eq('id', matched.admission_id).maybeSingle()
+          ? admin.from('admissions').select(ADMISSION_PORTAL_COLUMNS).eq('id', matched.admission_id).maybeSingle()
           : matched.admission_number
-            ? admin.from('admissions').select('*').eq('admission_number', matched.admission_number).maybeSingle()
+            ? admin.from('admissions').select(ADMISSION_PORTAL_COLUMNS).eq('admission_number', matched.admission_number).maybeSingle()
             : Promise.resolve({ data: null }),
         matched.course_id
-          ? admin.from('courses').select('*').eq('id', matched.course_id).maybeSingle()
+          ? admin.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', matched.course_id).maybeSingle()
           : Promise.resolve({ data: null }),
       ]);
 
@@ -66,7 +71,7 @@ export async function GET(request: NextRequest) {
       if (!course && linkedAdmission?.course_id) {
         const { data: admCourse } = await admin
           .from('courses')
-          .select('*')
+          .select(COURSE_PORTAL_COLUMNS)
           .eq('id', linkedAdmission.course_id)
           .maybeSingle();
         course = admCourse || null;
@@ -104,18 +109,18 @@ export async function GET(request: NextRequest) {
           const admin = createAdminClient();
           const { data: byUser } = await admin
             .from('students')
-            .select('*')
+            .select(STUDENT_PORTAL_COLUMNS)
             .eq('user_id', actor.id)
             .maybeSingle();
           if (byUser) {
-            matched = byUser as Student;
+            matched = byUser as unknown as Student;
           } else if (normalizedEmail) {
             const { data: byEmail } = await admin
               .from('students')
-              .select('*')
+              .select(STUDENT_PORTAL_COLUMNS)
               .ilike('email', normalizedEmail)
               .maybeSingle();
-            if (byEmail) matched = byEmail as Student;
+            if (byEmail) matched = byEmail as unknown as Student;
           }
         } catch {}
       }

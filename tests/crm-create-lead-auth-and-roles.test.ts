@@ -113,7 +113,7 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
     const roles: Array<{ role: UserProfile['role']; email: string; id: string; institute_id: string; institute_name: string; phone: string }> = [
       { role: 'super_admin', email: 'superadmin@next-generpsolutions.com', id: 'usr-superadmin', institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub', phone: '9876500001' },
       { role: 'admin', email: 'admin@next-generpsolutions.com', id: 'usr-admin', institute_id: 'inst-nextgen', institute_name: 'NextGen', phone: '9876500002' },
-      { role: 'counsellor_lead', email: 'nextgen.radhika@gmail.com', id: '2983a160-0764-40c5-ab50-a41cff9f0c68', institute_id: 'inst-tecopad', institute_name: 'Tecopad', phone: '9876500003' },
+      { role: 'counsellor_lead', email: 'nextgen.radhika@gmail.com', id: '2983a160-0764-40c5-ab50-a41cff9f0c68', institute_id: 'inst-tecopad', institute_name: 'Techno Pad', phone: '9876500003' },
       { role: 'counsellor', email: 'sandhya.erphub@gmail.com', id: '3f5ba75a-ba23-4612-be74-e075a7d81f9b', institute_id: 'inst-myerp-hub', institute_name: 'MyERP Hub', phone: '9876500004' },
     ];
 
