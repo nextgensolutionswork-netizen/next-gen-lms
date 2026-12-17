@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Save, CalendarDays, Clock, User } from 'lucide-react';
+import { Save, CalendarDays, Clock, User, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import {
   COURSE_PLAN_DURATION_OPTIONS,
   generateCoursePlanSchedule,
   normalizeTopicSchedule,
+  reconcileTopicScheduleWithTemplate,
   resolveCoursePlanTemplate,
   type CoursePlanDurationDays,
 } from '@/lib/data/course-plan-templates';
@@ -133,7 +134,12 @@ export function ConsultantStudentPlanCard({
         if (active && data?.success && data.profile) {
           setProfile({
             ...data.profile,
-            topic_schedule: normalizeTopicSchedule(data.profile.topic_schedule || []),
+            topic_schedule: reconcileTopicScheduleWithTemplate(
+              data.profile.topic_schedule || [],
+              data.profile.course_duration,
+              data.profile.planned_start_date,
+              courseName || courseId
+            ),
           });
           savedStartDateRef.current = data.profile.planned_start_date || '';
           const match = String(data.profile.course_duration || '').match(/\b(30|45|60|90)\b/);
@@ -409,6 +415,32 @@ export function ConsultantStudentPlanCard({
                 ))}
               </select>
               <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (!profile) return;
+                  const generated = buildGeneratedSchedulePreservingActuals(
+                    selectedPlanDays,
+                    profile.planned_start_date,
+                    profile.topic_schedule || []
+                  );
+                  setProfile({
+                    ...profile,
+                    course_duration: generated.course_duration,
+                    planned_start_date: generated.planned_start_date,
+                    planned_end_date: generated.planned_end_date,
+                    topic_schedule: generated.topic_schedule,
+                  });
+                  toast.info('Plan synced to template', 'Click Save to persist the updated Course Plan.');
+                }}
+                className="text-xs gap-1.5"
+                title="Regenerate schedule from the official FICO/MM template while preserving actual dates"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Sync Plan
+              </Button>
+              <Button
                 type="submit"
                 size="sm"
                 disabled={saving}
@@ -588,6 +620,32 @@ export function ConsultantStudentPlanCard({
 
           {canEdit && (
             <div className="flex justify-end pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (!profile) return;
+                  const generated = buildGeneratedSchedulePreservingActuals(
+                    selectedPlanDays,
+                    profile.planned_start_date,
+                    profile.topic_schedule || []
+                  );
+                  setProfile({
+                    ...profile,
+                    course_duration: generated.course_duration,
+                    planned_start_date: generated.planned_start_date,
+                    planned_end_date: generated.planned_end_date,
+                    topic_schedule: generated.topic_schedule,
+                  });
+                  toast.info('Plan synced to template', 'Click Save to persist the updated Course Plan.');
+                }}
+                className="text-xs gap-1.5"
+                title="Regenerate schedule from the official FICO/MM template while preserving actual dates"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Sync Plan
+              </Button>
               <Button
                 type="submit"
                 size="sm"

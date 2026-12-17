@@ -3,6 +3,7 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { tenantId } from '@/lib/auth/tenant';
 import { MAX_MOCK_INTERVIEWS_PER_STUDENT } from '@/lib/services/mock-interview-service';
+import { isMockSlotExpired } from '@/lib/utils/mock-slot-expiry';
 import type {
   MockInterviewSlot,
   MockInterviewSlotStatus,
@@ -64,13 +65,15 @@ export async function listMockInterviewSlots(
     );
   }
 
-  return rows.map((row) => {
-    const match = typeof row.notes === 'string' ? row.notes.match(/\[STATUS:(Pending|Absent)\]/) : null;
-    if (match) {
-      return { ...row, status: match[1] as MockInterviewSlotStatus };
-    }
-    return row;
-  });
+  return rows
+    .map((row) => {
+      const match = typeof row.notes === 'string' ? row.notes.match(/\[STATUS:(Pending|Absent)\]/) : null;
+      if (match) {
+        return { ...row, status: match[1] as MockInterviewSlotStatus };
+      }
+      return row;
+    })
+    .filter((row) => !(row.status === 'Available' && isMockSlotExpired(row)));
 }
 
 export async function createMockInterviewSlot(
@@ -221,6 +224,9 @@ export async function bookMockInterviewSlot(
     if (existing.status !== 'Available') {
       throw new Error('This mock interview slot is no longer available.');
     }
+    if (isMockSlotExpired(existing)) {
+      throw new Error('This mock interview slot has already expired.');
+    }
 
     // Prevent the same student from booking the exact same slot window twice
     const { data: duplicateBooking } = await admin
@@ -307,6 +313,9 @@ export async function bookMockInterviewSlot(
   const slot = store.mockInterviewSlots[idx];
   if (slot.status !== 'Available') {
     throw new Error('This mock interview slot is no longer available.');
+  }
+  if (isMockSlotExpired(slot)) {
+    throw new Error('This mock interview slot has already expired.');
   }
   const hasDupLocal = (store.mockInterviewSlots || []).some(
     (s) =>

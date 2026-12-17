@@ -23,7 +23,7 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { formatDate, formatDateDdMmYyyy } from '@/lib/utils/formatters';
-import { normalizeTopicSchedule } from '@/lib/data/course-plan-templates';
+import { reconcileTopicScheduleWithTemplate } from '@/lib/data/course-plan-templates';
 import { formatModuleTitle } from '@/lib/utils/module-labels';
 import { INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
 import {
@@ -172,7 +172,12 @@ export function StudentDashboardHub({
         if (data?.success && data.profile) {
           setProfile({
             ...data.profile,
-            topic_schedule: normalizeTopicSchedule(data.profile.topic_schedule || []),
+            topic_schedule: reconcileTopicScheduleWithTemplate(
+              data.profile.topic_schedule || [],
+              data.profile.course_duration,
+              data.profile.planned_start_date,
+              courseName || student.course_id
+            ),
           });
           onConsultantStatusChange?.(data.profile.consultant_student_status || null);
         } else {

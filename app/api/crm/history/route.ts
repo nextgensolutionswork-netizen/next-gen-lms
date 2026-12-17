@@ -8,7 +8,13 @@ import { store } from '@/lib/services/data-store';
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    const id = request.nextUrl.searchParams.get('leadId') || '';
+    const id = (request.nextUrl.searchParams.get('leadId') || '').trim();
+    if (!id) {
+      return NextResponse.json(
+        { success: false, error: 'leadId query parameter is required.' },
+        { status: 400 }
+      );
+    }
     await authorizedLead(id, actor);
     let logs = store.auditLogs.filter(l => l.module === 'CRM' && l.record_id === id);
     if (isLiveSupabaseEnabled()) {

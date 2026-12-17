@@ -279,6 +279,24 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // 10b. Non-student staff boundary: redirect non-student roles away from /portal to their workspace
+  if (isAuthenticated && userRole && userRole !== 'student' && (pathname === '/portal' || pathname.startsWith('/portal/'))) {
+    const staffHome =
+      {
+        support: '/support',
+        accountant: '/accounts/approvals',
+        counsellor: '/crm/leads',
+        counsellor_lead: '/crm/leads',
+        trainer: '/academics/courses',
+        placement_coordinator: '/placement',
+        onboarding_team: '/onboarding',
+        consultant: '/academics/mock-interviews',
+        admin: '/dashboard',
+        super_admin: '/dashboard',
+      }[userRole] || '/dashboard';
+    return createRedirect(staffHome);
+  }
+
   // 11. Super Admin boundary: /todos diagnostic probe console restricted strictly to super_admin
   if (isAuthenticated && userRole !== 'super_admin' && (pathname === '/todos' || pathname.startsWith('/todos/'))) {
     const fallback =

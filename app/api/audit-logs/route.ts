@@ -75,12 +75,14 @@ export async function GET(req: NextRequest) {
       source: result.source,
     });
   } catch (err: any) {
+    const message = err?.message || 'Failed to retrieve forensic audit trail';
+    const status = /upstream security filtering|invalid/i.test(message) ? 400 : 500;
     return NextResponse.json(
       {
         success: false,
-        error: err.message || 'Failed to retrieve forensic audit trail',
+        error: message,
       },
-      { status: 500 }
+      { status }
     );
   }
 }

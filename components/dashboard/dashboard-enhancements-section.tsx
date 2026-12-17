@@ -449,7 +449,7 @@ export function DashboardEnhancementsSection({
         <p className="text-xs font-semibold uppercase text-[#0A6ED1]">This Month Collection</p>
         <p className="text-2xl font-bold text-slate-900 mt-1">{formatINR(data.financialSummary.thisMonthCollection)}</p>
         <p className="text-xs text-slate-500 mt-1">
-          {data.financialSummary.thisMonthCollectionItems.length} approved txns →
+          {data.financialSummary.thisMonthCollectionCount ?? data.financialSummary.thisMonthCollectionItems.length} approved txns →
         </p>
       </button>
 
@@ -467,7 +467,7 @@ export function DashboardEnhancementsSection({
         <p className="text-xs font-semibold uppercase text-amber-700">This Month Outstanding Fee</p>
         <p className="text-2xl font-bold text-slate-900 mt-1">{formatINR(data.financialSummary.thisMonthOutstanding)}</p>
         <p className="text-xs text-slate-500 mt-1">
-          {data.financialSummary.thisMonthOutstandingItems.length} student(s) →
+          {data.financialSummary.thisMonthOutstandingCount ?? data.financialSummary.thisMonthOutstandingItems.length} student(s) →
         </p>
       </button>
 
@@ -485,7 +485,7 @@ export function DashboardEnhancementsSection({
         <p className="text-xs font-semibold uppercase text-rose-700">Total Outstanding Fee</p>
         <p className="text-2xl font-bold text-slate-900 mt-1">{formatINR(data.financialSummary.totalOutstanding)}</p>
         <p className="text-xs text-slate-500 mt-1">
-          {data.financialSummary.totalOutstandingItems.length} student(s) →
+          {data.financialSummary.totalOutstandingCount ?? data.financialSummary.totalOutstandingItems.length} student(s) →
         </p>
       </button>
 

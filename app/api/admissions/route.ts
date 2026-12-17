@@ -610,6 +610,13 @@ export async function POST(request: NextRequest) {
     const { counsellor_id: assignedCounsellorId, counsellor_name: assignedCounsellorName } =
       validateAdmissionRegistrationOwnership(actor, effectiveRequestedCounsellorId, store.users, teamMembers);
     const resolvedInstituteId = input.institute_id ?? authorizedLeadRecord?.institute_id ?? undefined;
+    const resolvedInstituteName = input.institute_name?.trim() || authorizedLeadRecord?.institute_name?.trim() || undefined;
+    if (isLiveSupabaseEnabled() && !resolvedInstituteId && !resolvedInstituteName) {
+      return NextResponse.json(
+        { success: false, error: 'Institute selection is required when creating an admission.' },
+        { status: 400 }
+      );
+    }
     if (input.require_consultant === true && (!input.consultant_id || !String(input.consultant_id).trim())) {
       return NextResponse.json(
         { success: false, error: 'Assigned consultant is required when creating an admission.' },
@@ -634,7 +641,7 @@ export async function POST(request: NextRequest) {
           consultant_id: assignedConsultant?.id ?? null,
           consultant_name: assignedConsultant?.full_name ?? null,
           institute_id: resolvedInstituteId,
-          institute_name: currentInput.institute_name ?? authorizedLeadRecord?.institute_name ?? undefined,
+          institute_name: resolvedInstituteName,
         },
         currentActor.id,
         true

@@ -120,10 +120,13 @@ export interface DashboardEnhancementsPayload {
   };
   financialSummary: {
     thisMonthCollection: number;
+    thisMonthCollectionCount?: number;
     thisMonthCollectionItems: CollectionPaymentRow[];
     thisMonthOutstanding: number;
+    thisMonthOutstandingCount?: number;
     thisMonthOutstandingItems: OutstandingStudentRow[];
     totalOutstanding: number;
+    totalOutstandingCount?: number;
     totalOutstandingItems: OutstandingStudentRow[];
   };
   hardBalance: {
@@ -568,10 +571,13 @@ export function computeDashboardEnhancements(input: {
     },
     financialSummary: {
       thisMonthCollection,
+      thisMonthCollectionCount: thisMonthCollectionItems.length,
       thisMonthCollectionItems,
       thisMonthOutstanding,
+      thisMonthOutstandingCount: thisMonthOutstandingItems.length,
       thisMonthOutstandingItems,
       totalOutstanding,
+      totalOutstandingCount: totalOutstandingItems.length,
       totalOutstandingItems,
     },
     hardBalance: {

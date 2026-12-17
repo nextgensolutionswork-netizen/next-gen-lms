@@ -37,7 +37,13 @@ async function handleDeletion(request: NextRequest) {
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid or empty JSON request body.' },
+        { status: 400 }
+      );
+    }
     const moduleKey = body?.moduleKey as DeletableModuleKey;
     const rawIds = Array.isArray(body?.ids)
       ? body.ids

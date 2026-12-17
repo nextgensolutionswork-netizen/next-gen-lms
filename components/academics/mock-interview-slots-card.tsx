@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { formatDate } from '@/lib/utils/formatters';
 import { formatModuleTitle } from '@/lib/utils/module-labels';
+import { isMockSlotExpired } from '@/lib/utils/mock-slot-expiry';
 import type { ConsultantShift, CourseModule, MockInterviewSlot } from '@/types';
 
 const CONSULTANT_SHIFT_OPTIONS: Array<{
@@ -193,7 +194,7 @@ export function MockInterviewSlotsCard({
   }, [fetchSlotsPayload]);
 
   const availableSlots = React.useMemo(
-    () => slots.filter((s) => s.status === 'Available'),
+    () => slots.filter((s) => s.status === 'Available' && !isMockSlotExpired(s)),
     [slots]
   );
 
@@ -205,10 +206,12 @@ export function MockInterviewSlotsCard({
     }
     if (studentId) {
       return slots.filter(
-        (s) => s.status === 'Available' || s.booked_student_id === studentId
+        (s) =>
+          (s.status === 'Available' && !isMockSlotExpired(s)) ||
+          s.booked_student_id === studentId
       );
     }
-    return slots;
+    return slots.filter((s) => !(s.status === 'Available' && isMockSlotExpired(s)));
   }, [slots, mode, studentId]);
 
   React.useEffect(() => {

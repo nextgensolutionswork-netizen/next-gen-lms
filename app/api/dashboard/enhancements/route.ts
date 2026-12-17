@@ -35,8 +35,14 @@ function trimEnhancementsForSummary(
     },
     financialSummary: {
       ...data.financialSummary,
+      thisMonthCollectionCount:
+        data.financialSummary.thisMonthCollectionCount ?? data.financialSummary.thisMonthCollectionItems.length,
       thisMonthCollectionItems: data.financialSummary.thisMonthCollectionItems.slice(0, limit),
+      thisMonthOutstandingCount:
+        data.financialSummary.thisMonthOutstandingCount ?? data.financialSummary.thisMonthOutstandingItems.length,
       thisMonthOutstandingItems: data.financialSummary.thisMonthOutstandingItems.slice(0, limit),
+      totalOutstandingCount:
+        data.financialSummary.totalOutstandingCount ?? data.financialSummary.totalOutstandingItems.length,
       totalOutstandingItems: data.financialSummary.totalOutstandingItems.slice(0, limit),
     },
     hardBalance: {

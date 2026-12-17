@@ -43,35 +43,28 @@ export function usePagination(options?: UsePaginationOptions) {
     return () => clearTimeout(timer);
   }, [pageParam, sizeParam, syncUrl]);
 
-  const updateUrl = React.useCallback(
-    (nextPage: number, nextSize: number) => {
-      if (!syncUrl || typeof window === 'undefined' || !hydratedRef.current) return;
-      const url = new URL(window.location.href);
-      if (nextPage <= 1) {
-        url.searchParams.delete(pageParam);
-      } else {
-        url.searchParams.set(pageParam, String(nextPage));
-      }
-      if (nextSize === defaultSize) {
-        url.searchParams.delete(sizeParam);
-      } else {
-        url.searchParams.set(sizeParam, String(nextSize));
-      }
-      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
-      window.history.replaceState(null, '', nextUrl);
-    },
-    [defaultSize, pageParam, sizeParam, syncUrl]
-  );
+  React.useEffect(() => {
+    if (!syncUrl || typeof window === 'undefined' || !hydratedRef.current) return;
+    const url = new URL(window.location.href);
+    if (page <= 1) {
+      url.searchParams.delete(pageParam);
+    } else {
+      url.searchParams.set(pageParam, String(page));
+    }
+    if (pageSize === defaultSize) {
+      url.searchParams.delete(sizeParam);
+    } else {
+      url.searchParams.set(sizeParam, String(pageSize));
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [page, pageSize, defaultSize, pageParam, sizeParam, syncUrl]);
 
   const setPage = React.useCallback(
     (next: number | ((prev: number) => number)) => {
-      setPageState((prev) => {
-        const resolved = Math.max(1, typeof next === 'function' ? next(prev) : next);
-        updateUrl(resolved, pageSize);
-        return resolved;
-      });
+      setPageState((prev) => Math.max(1, typeof next === 'function' ? next(prev) : next));
     },
-    [pageSize, updateUrl]
+    []
   );
 
   const setPageSize = React.useCallback(
@@ -79,15 +72,13 @@ export function usePagination(options?: UsePaginationOptions) {
       const valid = Math.max(1, nextSize || defaultSize);
       setPageSizeState(valid);
       setPageState(1);
-      updateUrl(1, valid);
     },
-    [defaultSize, updateUrl]
+    [defaultSize]
   );
 
   const resetPage = React.useCallback(() => {
     setPageState(1);
-    updateUrl(1, pageSize);
-  }, [pageSize, updateUrl]);
+  }, []);
 
   return {
     page,

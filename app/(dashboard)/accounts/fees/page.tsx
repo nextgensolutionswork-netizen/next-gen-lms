@@ -72,13 +72,12 @@ export default function StudentFeesPage() {
   });
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-  const [search, setSearch] = React.useState(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      return params.get('search') || '';
-    }
-    return '';
-  });
+  const [search, setSearch] = React.useState('');
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const initialSearch = params.get('search') || '';
+    if (initialSearch) setSearch(initialSearch);
+  }, []);
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();

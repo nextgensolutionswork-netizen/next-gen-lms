@@ -14,9 +14,14 @@ import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { emitSyncEvent } from './sync-events';
 
+async function getPlacementDbClient(overrideClient?: any) {
+  if (overrideClient) return overrideClient;
+  return createClient();
+}
+
 export async function getPlacementProfiles(): Promise<PlacementProfile[]> {
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = await getPlacementDbClient();
     const { data, error } = await supabase.from('placement_profiles').select('*');
     if (error) {
       throw new Error(`Failed to retrieve placement profiles: ${error.message}`);
@@ -31,7 +36,7 @@ export async function getPlacementProfiles(): Promise<PlacementProfile[]> {
 export async function getPlacementProfileForStudent(studentId: string): Promise<PlacementProfile | undefined> {
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       const { data, error } = await supabase
         .from('placement_profiles')
         .select('*')
@@ -114,7 +119,7 @@ export async function updatePlacementProfile(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase
         .from('placement_profiles')
         .upsert({
@@ -184,7 +189,7 @@ export async function uploadStudentResume(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase
         .from('placement_profiles')
         .update({
@@ -385,9 +390,9 @@ export function getAuthoritativeJobApplications(
   };
 }
 
-export async function getJobOpenings(): Promise<JobOpening[]> {
+export async function getJobOpenings(supabaseClient?: any): Promise<JobOpening[]> {
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = await getPlacementDbClient(supabaseClient);
     const { data, error } = await supabase.from('job_openings').select('*').order('created_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job openings: ${error.message}`);
@@ -429,7 +434,7 @@ export async function createJobOpening(data: Omit<JobOpening, 'id' | 'applicatio
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase.from('job_openings').insert({
         id: job.id,
         company_name: job.company_name,
@@ -468,7 +473,7 @@ export async function updateJobOpening(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       const payload: Record<string, any> = {
         updated_at: new Date().toISOString(),
       };
@@ -505,7 +510,7 @@ export async function updateJobOpeningStatus(jobId: string, status: 'Open' | 'Cl
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase.from('job_openings').update({ status, updated_at: new Date().toISOString() }).eq('id', jobId);
     } catch (err) {
       console.warn('Supabase updateJobOpeningStatus warning, preserved locally:', err);
@@ -524,7 +529,7 @@ export async function deleteJobOpening(jobId: string): Promise<boolean> {
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase.from('job_openings').delete().eq('id', jobId);
     } catch (err) {
       console.warn('Supabase deleteJobOpening warning, preserved locally:', err);
@@ -536,7 +541,7 @@ export async function deleteJobOpening(jobId: string): Promise<boolean> {
 
 export async function getJobApplications(): Promise<JobApplication[]> {
   if (isLiveSupabaseEnabled()) {
-    const supabase = createClient();
+    const supabase = await getPlacementDbClient();
     const { data, error } = await supabase.from('job_applications').select('*').order('applied_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job applications: ${error.message}`);
@@ -618,7 +623,7 @@ export async function applyForJob(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase.from('job_applications').insert({
         id: application.id,
         job_id: application.job_id,
@@ -675,7 +680,7 @@ export async function updateJobApplicationStatus(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase
         .from('job_applications')
         .update({ status })
@@ -755,7 +760,7 @@ export async function withdrawJobApplication(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase
         .from('job_applications')
         .update({
@@ -786,14 +791,17 @@ export async function withdrawJobApplication(
 // PLACEMENT ENROLLMENT, STATUS LIFECYCLE & ELIGIBILITY RULES ENGINE
 // ============================================================================
 
-export async function getPlacementEnrollments(filters?: {
-  status?: PlacementEnrollmentStatus | 'all';
-  search?: string;
-  module?: string;
-}): Promise<PlacementEnrollment[]> {
+export async function getPlacementEnrollments(
+  filters?: {
+    status?: PlacementEnrollmentStatus | 'all';
+    search?: string;
+    module?: string;
+  },
+  supabaseClient?: any
+): Promise<PlacementEnrollment[]> {
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient(supabaseClient);
       const { data, error } = await supabase.from('placement_enrollments').select('*').order('created_at', { ascending: false });
       if (error) {
         console.error('[placement-service] Supabase placement enrollments query error:', error.message || error);
@@ -1322,7 +1330,7 @@ export async function createPlacementEnrollment(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       const isStudentUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(student.id);
       if (isStudentUUID) {
         await supabase.from('placement_enrollments').upsert({
@@ -1433,7 +1441,7 @@ export async function updatePlacementEnrollmentStatus(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       await supabase.from('placement_enrollments').update({
         enrollment_status: newStatus,
         is_placement_eligible: enrollment.is_placement_eligible,
@@ -1550,7 +1558,7 @@ export async function overridePlacementEligibility(
   let enrollment = store.placementEnrollments.find((e) => e.id === enrollmentId);
   if (!enrollment && isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       const { data } = await supabase.from('placement_enrollments').select('*').eq('id', enrollmentId).maybeSingle();
       if (data) {
         enrollment = data as PlacementEnrollment;
@@ -1601,7 +1609,7 @@ export async function overridePlacementEligibility(
 
   if (isLiveSupabaseEnabled()) {
     try {
-      const supabase = createClient();
+      const supabase = await getPlacementDbClient();
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorUserId);
       const uuidActor = isUUID ? actorUserId : '66666666-6666-6666-6666-666666666666';
 

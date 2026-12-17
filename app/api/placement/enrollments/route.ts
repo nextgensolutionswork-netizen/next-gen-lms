@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import {
   getPlacementEnrollments,
   createPlacementEnrollment,
@@ -37,11 +38,15 @@ export async function GET(request: NextRequest) {
       studentId = student?.id || auth.user.id;
     }
 
-    const enrollments = await getPlacementEnrollments({
-      status,
-      search,
-      module: moduleFilter,
-    });
+    const supabase = await createServerSupabaseClient();
+    const enrollments = await getPlacementEnrollments(
+      {
+        status,
+        search,
+        module: moduleFilter,
+      },
+      supabase
+    );
 
     const filtered = studentId
       ? enrollments.filter((e) => e.student_id === studentId)

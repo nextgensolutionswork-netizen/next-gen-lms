@@ -58,7 +58,10 @@ function toIstRangeIso(dateStr: string, bound: 'start' | 'end'): string | null {
 }
 
 function sanitizePostgrestFilterTerm(term: string): string {
-  return term.replace(/[,()*%\\]/g, ' ').trim();
+  return term
+    .replace(/[,()*%\\;'":|&!=<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function applySupabaseAuditFilters(query: any, filters: AuditQueryFilters, authUser: UserProfile) {
@@ -290,7 +293,13 @@ export async function queryAuditLogs(
     const { data, error, count } = await countAndDataQuery.range(offset, offset + pageSize - 1);
 
     if (error) {
-      throw new Error(`Authoritative audit query failed: ${error.message || 'Database error'}`);
+      const rawMessage = String(error.message || 'Database error');
+      const isHtmlUpstream = /<!doctype html|<html/i.test(rawMessage);
+      throw new Error(
+        isHtmlUpstream
+          ? 'Audit search query was rejected by upstream security filtering. Please refine your search terms.'
+          : `Authoritative audit query failed: ${rawMessage}`
+      );
     }
 
     let normalized = (data || []).map(normalizeAuditLogRow);

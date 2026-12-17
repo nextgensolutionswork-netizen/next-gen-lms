@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import {
   getJobOpenings,
   createJobOpening,
@@ -21,7 +22,8 @@ export async function GET(request: NextRequest) {
       return auth.errorResponse;
     }
 
-    const jobs = await getJobOpenings();
+    const supabase = await createServerSupabaseClient();
+    const jobs = await getJobOpenings(supabase);
 
     return NextResponse.json(
       {
