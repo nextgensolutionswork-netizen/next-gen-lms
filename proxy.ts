@@ -229,6 +229,7 @@ export async function proxy(request: NextRequest) {
     // A. Explicitly Approved Public API Routes
     const isPublicApi =
       pathname === '/api/auth/login' ||
+      pathname === '/api/auth/session' ||
       pathname === '/api/database/health' ||
       (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
       pathname.startsWith('/api/storage/signed');

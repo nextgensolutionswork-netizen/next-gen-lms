@@ -128,4 +128,38 @@ describe('P0.5: Server-Side Authentication & AuthProvider Hydration', () => {
     expect(shellHtml).toContain('Dashboard Content Ready');
     expect(shellHtml).not.toContain('Loading workspace');
   });
+
+  it('accepts consultant role in getServerAuthenticatedUser and reports session via GET /api/auth/session', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    const { getServerAuthenticatedUser } = await import('@/lib/auth/server-component-session');
+    const { GET: sessionGet } = await import('@/app/api/auth/session/route');
+
+    // Unauthenticated returns authenticated: false
+    const unauthRes = await sessionGet();
+    expect(unauthRes.status).toBe(200);
+    const unauthJson = await unauthRes.json();
+    expect(unauthJson.authenticated).toBe(false);
+    expect(unauthJson.user).toBeNull();
+
+    // Consultant role with valid signature succeeds (prevents consultant login loop)
+    const raw = encodeURIComponent(JSON.stringify({
+      id: 'usr-con-1',
+      email: 'consultant@test.edu',
+      full_name: 'SAP Consultant',
+      role: 'consultant',
+      is_active: true,
+      tenant_id: 'default',
+    }));
+    mockCookieMap.set(AUTH_COOKIE_NAME, raw);
+    mockCookieMap.set(AUTH_SIG_COOKIE_NAME, generateAuthCookieSignatureSync(raw));
+
+    const user = await getServerAuthenticatedUser();
+    expect(user).not.toBeNull();
+    expect(user?.role).toBe('consultant');
+
+    const authRes = await sessionGet();
+    const authJson = await authRes.json();
+    expect(authJson.authenticated).toBe(true);
+    expect(authJson.user?.role).toBe('consultant');
+  });
 });

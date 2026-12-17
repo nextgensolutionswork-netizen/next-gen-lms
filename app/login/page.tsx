@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { getSafeRedirectUrl } from '@/lib/auth/rbac';
+import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME } from '@/lib/security/auth-cookie';
 // Removed client-side auth cookie signing imports
 
 
@@ -102,6 +103,13 @@ export default function LoginPage() {
       // Handle standard server-side redirect error and notice query parameters
       const urlError = query.get('error') || query.get('reason');
       if (urlError) {
+        if (urlError === 'session_expired') {
+          try {
+            localStorage.removeItem(AUTH_COOKIE_NAME);
+            document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+            document.cookie = `${AUTH_SIG_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+          } catch {}
+        }
         const errorMap: Record<string, string> = {
           invalid_credentials: 'Invalid credentials. Please check your email and password and try again.',
           missing_credentials: 'Please enter both your email address and password.',
@@ -110,6 +118,7 @@ export default function LoginPage() {
           access_unavailable: 'We could not verify your LMS access. Please retry in a moment or contact your coordinator.',
           insecure_request: 'Insecure login attempt detected. Credentials must never be transmitted in the URL.',
           csrf_failed: 'Security verification failed. Please try signing in again.',
+          session_expired: 'Your session expired. Please sign in again.',
         };
         setError(errorMap[urlError] || 'Unable to sign in. Please try again.');
       }
@@ -184,19 +193,46 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (authLoading || !user || recoveryMode || forgotPasswordMode || passwordResetComplete) return;
-    if (typeof window !== 'undefined') {
-      const hash = window.location.hash || '';
-      const search = window.location.search || '';
-      if (
-        hash.includes('access_token=') ||
-        hash.includes('type=recovery') ||
-        search.includes('type=recovery') ||
-        search.includes('code=')
-      ) {
-        return;
-      }
-      window.location.replace(getSafeRedirectUrl(user.role, targetRedirect));
+    if (typeof window === 'undefined') return;
+
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const query = new URLSearchParams(search);
+    if (
+      hash.includes('access_token=') ||
+      hash.includes('type=recovery') ||
+      search.includes('type=recovery') ||
+      search.includes('code=') ||
+      query.get('reason') === 'session_expired' ||
+      Boolean(query.get('error'))
+    ) {
+      return;
     }
+
+    let cancelled = false;
+    void fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.authenticated && data?.user) {
+          window.location.replace(getSafeRedirectUrl(data.user.role, targetRedirect));
+        } else if (data && data.authenticated === false) {
+          // Server rejected or has no active session: clear stale client state instead of looping
+          try {
+            localStorage.removeItem(AUTH_COOKIE_NAME);
+            document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+            document.cookie = `${AUTH_SIG_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+          } catch {}
+          void supabaseRef.current?.auth.signOut().catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Do not blindly redirect if session verification could not complete
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [authLoading, user, recoveryMode, forgotPasswordMode, passwordResetComplete, targetRedirect]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

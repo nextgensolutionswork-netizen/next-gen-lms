@@ -12,7 +12,7 @@ export default async function DashboardLayout({
 }) {
   const initialUser = await getServerAuthenticatedUser();
   if (!initialUser) {
-    redirect('/login');
+    redirect('/login?reason=session_expired');
   }
 
   return <DashboardShell initialUser={initialUser}>{children}</DashboardShell>;

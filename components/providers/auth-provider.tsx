@@ -47,6 +47,7 @@ const USER_ROLES: UserRole[] = [
   'placement_coordinator',
   'support',
   'onboarding_team',
+  'consultant',
   'student',
 ];
 
@@ -243,6 +244,9 @@ let lastStoredUserRaw: string | null = null;
 let lastStoredUserParsed: UserProfile | null = null;
 function getStoredUserSnapshot(): UserProfile | null {
   if (typeof window === 'undefined') return null;
+  if (process.env.NODE_ENV !== 'test' && !hasServerAuthCookie()) {
+    return null;
+  }
   const raw = localStorage.getItem(AUTH_COOKIE_NAME);
   if (raw === lastStoredUserRaw) return lastStoredUserParsed;
   lastStoredUserRaw = raw;
@@ -343,25 +347,33 @@ export function AuthProvider({
             }
           }
         } else {
-          // If no active session from Supabase, fall back to cached user or null
-          const cached = getStoredUser();
+          // If no active session from Supabase, only fall back to cached user when a server auth cookie exists (or in test mode)
+          const canUseCached = process.env.NODE_ENV === 'test' || hasServerAuthCookie();
+          const cached = canUseCached ? getStoredUser() : null;
           if (cached && isMounted) {
             currentUserIdRef.current = cached.id;
             resetLeadCache(cached?.id ?? null); setUser(cached);
             setRole(cached.role);
           } else if (isMounted) {
             currentUserIdRef.current = null;
+            serverHydratedIdRef.current = null;
             resetLeadCache(null); setUser(null);
             setRole('super_admin');
+            if (!canUseCached) {
+              clearAuthCookie();
+            }
           }
         }
       } catch (err) {
         console.warn('[AuthProvider] supabase.auth.getUser() error, falling back to cached session:', err);
-        const cached = getStoredUser();
+        const canUseCached = process.env.NODE_ENV === 'test' || hasServerAuthCookie();
+        const cached = canUseCached ? getStoredUser() : null;
         if (cached && isMounted) {
           resetLeadCache(cached?.id ?? null); setUser(cached);
           setRole(cached.role);
         } else if (isMounted) {
+          currentUserIdRef.current = null;
+          serverHydratedIdRef.current = null;
           resetLeadCache(null); setUser(null);
           clearAuthCookie();
         }

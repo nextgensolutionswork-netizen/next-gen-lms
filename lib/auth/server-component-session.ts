@@ -21,6 +21,7 @@ const USER_ROLES: UserRole[] = [
   'placement_coordinator',
   'support',
   'onboarding_team',
+  'consultant',
   'student',
 ];
 
@@ -69,8 +70,13 @@ export const getServerAuthenticatedUser = cache(async (): Promise<UserProfile | 
     if (rawCookie && sigCookie) {
       let valid = false;
       try {
+        let decodedOnce = rawCookie;
+        try {
+          decodedOnce = decodeURIComponent(rawCookie);
+        } catch {}
         valid =
           (await verifyAuthCookieSignature(rawCookie, sigCookie)) ||
+          (await verifyAuthCookieSignature(decodedOnce, sigCookie)) ||
           (await verifyAuthCookieSignature(encodeURIComponent(rawCookie), sigCookie));
       } catch {
         valid = false;
@@ -83,32 +89,56 @@ export const getServerAuthenticatedUser = cache(async (): Promise<UserProfile | 
           if (decodedStr.startsWith('%7B')) decodedStr = decodeURIComponent(decodedStr);
         } catch {}
         const parsed = JSON.parse(decodedStr);
-        const targetId = parsed?.id ? String(parsed.id) : '';
-        const targetEmail = parsed?.email ? String(parsed.email).toLowerCase() : '';
+        const payload =
+          parsed && typeof parsed === 'object' && parsed.payload && typeof parsed.payload === 'object'
+            ? parsed.payload
+            : parsed;
+        const targetId = payload?.id ? String(payload.id) : '';
+        const targetEmail = payload?.email ? String(payload.email).toLowerCase() : '';
 
         if (isLiveSupabaseEnabled()) {
-          const adminClient = createAdminClient();
-          let profileRow: any = null;
-          if (targetId && UUID_REGEX.test(targetId)) {
-            const { data } = await adminClient
-              .from('profiles')
-              .select(PROFILE_COLUMNS)
-              .eq('id', targetId)
-              .maybeSingle();
-            if (data) profileRow = data;
+          try {
+            const adminClient = createAdminClient();
+            let profileRow: any = null;
+            let queryError: any = null;
+            if (targetId && UUID_REGEX.test(targetId)) {
+              const { data, error } = await adminClient
+                .from('profiles')
+                .select(PROFILE_COLUMNS)
+                .eq('id', targetId)
+                .maybeSingle();
+              if (error) queryError = error;
+              if (data) profileRow = data;
+            }
+            if (!profileRow && targetEmail) {
+              const { data, error } = await adminClient
+                .from('profiles')
+                .select(PROFILE_COLUMNS)
+                .eq('email', targetEmail)
+                .maybeSingle();
+              if (error) queryError = error;
+              if (data) profileRow = data;
+            }
+            if (profileRow) {
+              return sanitizeUserProfile(profileRow);
+            }
+            // If the DB lookup errored (e.g. missing/invalid service key or transient network error)
+            // or the signed cookie belongs to a non-UUID account, trust the verified HMAC payload
+            // instead of bouncing the user into a /login redirect loop.
+            if (queryError || !UUID_REGEX.test(targetId)) {
+              if (queryError) {
+                console.warn('[ServerSession] profiles lookup failed, using verified signed cookie payload:', queryError.message);
+              }
+              return sanitizeUserProfile(payload);
+            }
+            return null;
+          } catch (adminErr: any) {
+            console.warn('[ServerSession] createAdminClient fallback to verified signed cookie:', adminErr?.message);
+            return sanitizeUserProfile(payload);
           }
-          if (!profileRow && targetEmail) {
-            const { data } = await adminClient
-              .from('profiles')
-              .select(PROFILE_COLUMNS)
-              .eq('email', targetEmail)
-              .maybeSingle();
-            if (data) profileRow = data;
-          }
-          return sanitizeUserProfile(profileRow);
         }
 
-        return sanitizeUserProfile(parsed);
+        return sanitizeUserProfile(payload);
       }
     }
 
