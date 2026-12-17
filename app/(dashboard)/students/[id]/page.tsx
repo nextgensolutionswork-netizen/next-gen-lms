@@ -1203,6 +1203,9 @@ export default function StudentDetailsPage() {
         canEditConsultantFields={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         onConsultantStatusChange={setConsultantStudentStatus}
+        onStudentContactUpdated={() => {
+          void reloadData();
+        }}
       />
 
       {Boolean(0) && (

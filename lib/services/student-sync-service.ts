@@ -249,6 +249,24 @@ export async function syncLinkedStudentContact(
     if (admission) admission.updated_at = modificationDate;
     if (lead) lead.updated_at = modificationDate;
 
+    if (student?.id) {
+      const dashProfile = (store.studentDashboardProfiles || []).find(
+        (p) => p.student_id === student!.id
+      );
+      if (dashProfile) {
+        if (normalizedName !== undefined) dashProfile.aadhar_full_name = normalizedName;
+        if (normalizedPhone !== undefined) dashProfile.mobile_number = normalizedPhone;
+        if (normalizedAltPhone !== undefined) {
+          dashProfile.alternate_mobile_number = normalizedAltPhone || null;
+        }
+        if (normalizedWhatsapp !== undefined) {
+          dashProfile.whatsapp_number = normalizedWhatsapp || null;
+        }
+        if (normalizedEmail !== undefined) dashProfile.email = normalizedEmail;
+        dashProfile.updated_at = modificationDate;
+      }
+    }
+
     await recordAuditLog({
       action: 'CONTACT_SYNCED',
       module: 'students',
@@ -421,6 +439,22 @@ export async function syncLinkedStudentContact(
   const failed = results.find((r) => r.error);
   if (failed?.error) {
     throw new StudentSyncError(500, `Linked contact synchronization failed: ${failed.error.message}`, 'DB_SYNC_FAILED');
+  }
+
+  if (dbStudent?.id) {
+    const dashPatch: Record<string, unknown> = {};
+    if (normalizedName !== undefined) dashPatch.aadhar_full_name = normalizedName;
+    if (normalizedPhone !== undefined) dashPatch.mobile_number = normalizedPhone;
+    if (normalizedAltPhone !== undefined) dashPatch.alternate_mobile_number = normalizedAltPhone || null;
+    if (normalizedWhatsapp !== undefined) dashPatch.whatsapp_number = normalizedWhatsapp || null;
+    if (normalizedEmail !== undefined) dashPatch.email = normalizedEmail;
+    if (Object.keys(dashPatch).length > 0) {
+      dashPatch.updated_at = modificationDate;
+      await admin
+        .from('student_dashboard_profiles')
+        .update(dashPatch)
+        .eq('student_id', dbStudent.id as string);
+    }
   }
 
   await recordAuditLog({

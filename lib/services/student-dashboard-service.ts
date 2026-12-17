@@ -311,12 +311,58 @@ export async function upsertStudentDashboardProfile(
       saved,
       ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== studentId),
     ];
+
+    const studentContactPatch: Record<string, any> = {};
+    if (sanitizedPatch.mobile_number) studentContactPatch.phone = sanitizedPatch.mobile_number;
+    if ('alternate_mobile_number' in sanitizedPatch) {
+      studentContactPatch.alternate_phone = sanitizedPatch.alternate_mobile_number || null;
+    }
+    if (sanitizedPatch.email) studentContactPatch.email = sanitizedPatch.email;
+    if (sanitizedPatch.aadhar_full_name) studentContactPatch.full_name = sanitizedPatch.aadhar_full_name;
+    if ('current_city' in sanitizedPatch && sanitizedPatch.current_city !== undefined) {
+      studentContactPatch.city = sanitizedPatch.current_city || null;
+    }
+    if ('state' in sanitizedPatch && sanitizedPatch.state !== undefined) {
+      studentContactPatch.state = sanitizedPatch.state || null;
+    }
+    if ('current_address' in sanitizedPatch && sanitizedPatch.current_address !== undefined) {
+      studentContactPatch.address = sanitizedPatch.current_address || null;
+    }
+
+    if (Object.keys(studentContactPatch).length > 0) {
+      studentContactPatch.updated_at = now;
+      await db.from('students').update(studentContactPatch).eq('id', studentId);
+      const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
+      if (localIdx !== -1) {
+        store.students[localIdx] = {
+          ...store.students[localIdx],
+          ...studentContactPatch,
+        };
+      }
+    }
+
     store.persist();
   } else {
     store.studentDashboardProfiles = [
       merged,
       ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== studentId),
     ];
+    const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
+    if (localIdx !== -1) {
+      store.students[localIdx] = {
+        ...store.students[localIdx],
+        ...(sanitizedPatch.mobile_number ? { phone: sanitizedPatch.mobile_number } : {}),
+        ...('alternate_mobile_number' in sanitizedPatch
+          ? { alternate_phone: sanitizedPatch.alternate_mobile_number || undefined }
+          : {}),
+        ...(sanitizedPatch.email ? { email: sanitizedPatch.email } : {}),
+        ...(sanitizedPatch.aadhar_full_name ? { full_name: sanitizedPatch.aadhar_full_name } : {}),
+        ...('current_city' in sanitizedPatch ? { city: sanitizedPatch.current_city || undefined } : {}),
+        ...('state' in sanitizedPatch ? { state: sanitizedPatch.state || undefined } : {}),
+        ...('current_address' in sanitizedPatch ? { address: sanitizedPatch.current_address || undefined } : {}),
+        updated_at: now,
+      };
+    }
     store.persist();
   }
 

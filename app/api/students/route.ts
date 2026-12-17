@@ -365,18 +365,22 @@ export async function GET(request: NextRequest) {
         const [profileResult, admResult] = await Promise.all([
           db
             .from('student_dashboard_profiles')
-            .select('student_id, consultant_student_status')
+            .select('student_id, consultant_student_status, mobile_number, updated_at')
             .in('student_id', pageStudentIds),
           pageAdmissionIds.length > 0
             ? db.from('admissions').select(STUDENT_ADMISSION_COLUMNS).in('id', pageAdmissionIds)
             : Promise.resolve({ data: [], error: null }),
         ]);
 
-        const statusByStudentId = new Map<string, string>(
-          (profileResult.data || [])
-            .filter((r: any) => r.student_id && r.consultant_student_status)
-            .map((r: any) => [String(r.student_id), String(r.consultant_student_status)])
-        );
+        const dashByStudentId = new Map<string, { status?: string; mobile_number?: string; updated_at?: string }>();
+        for (const r of profileResult.data || []) {
+          if (!r.student_id) continue;
+          dashByStudentId.set(String(r.student_id), {
+            status: r.consultant_student_status ? String(r.consultant_student_status) : undefined,
+            mobile_number: r.mobile_number ? String(r.mobile_number) : undefined,
+            updated_at: r.updated_at ? String(r.updated_at) : undefined,
+          });
+        }
         const admissionsById = new Map<string, Admission>(
           ((admResult.data || []) as Admission[]).map((a) => [a.id, a])
         );
@@ -385,11 +389,15 @@ export async function GET(request: NextRequest) {
           const linkedAdmission = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
-          const consultantStatus = statusByStudentId.get(s.id);
-          const withStatus = consultantStatus
-            ? ({ ...synced, consultant_student_status: consultantStatus } as Student)
-            : synced;
-          return stripSensitiveFinancialFields(withStatus, actor.role);
+          const dash = dashByStudentId.get(s.id);
+          const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
+          const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;
+          const withDash = {
+            ...synced,
+            ...(dash?.status ? { consultant_student_status: dash.status } : {}),
+            ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
+          } as Student;
+          return stripSensitiveFinancialFields(withDash, actor.role);
         });
       }
     } else {
@@ -399,10 +407,10 @@ export async function GET(request: NextRequest) {
         (store.admissions || []).filter((a) => a.admission_number).map((a) => [a.admission_number, a])
       );
       const coursesById = new Map((store.courses || []).map((c) => [c.id, c]));
-      const statusByStudentId = new Map(
+      const dashByStudentId = new Map(
         (store.studentDashboardProfiles || [])
-          .filter((p) => p.student_id && p.consultant_student_status)
-          .map((p) => [p.student_id, p.consultant_student_status])
+          .filter((p) => p.student_id)
+          .map((p) => [p.student_id, p])
       );
 
       let scoped = (store.students || [])
@@ -412,10 +420,14 @@ export async function GET(request: NextRequest) {
             (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
-          const consultantStatus = statusByStudentId.get(s.id);
-          return consultantStatus
-            ? ({ ...synced, consultant_student_status: consultantStatus } as Student)
-            : synced;
+          const dash = dashByStudentId.get(s.id);
+          const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
+          const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;
+          return {
+            ...synced,
+            ...(dash?.consultant_student_status ? { consultant_student_status: dash.consultant_student_status } : {}),
+            ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
+          } as Student;
         })
         .filter((s) => {
           const linkedAdmission =

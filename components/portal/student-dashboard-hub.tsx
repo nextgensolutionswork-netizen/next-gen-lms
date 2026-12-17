@@ -80,6 +80,14 @@ interface StudentDashboardHubProps {
   canEditConsultantFields?: boolean;
   canEvaluateMocks?: boolean;
   onConsultantStatusChange?: (status: string | null) => void;
+  onStudentContactUpdated?: (updates: {
+    full_name?: string;
+    phone?: string;
+    alternate_phone?: string;
+    email?: string;
+    city?: string;
+    state?: string;
+  }) => void;
 }
 
 type DashboardSubTab =
@@ -117,6 +125,7 @@ export function StudentDashboardHub({
   canEditConsultantFields = false,
   canEvaluateMocks = false,
   onConsultantStatusChange,
+  onStudentContactUpdated,
 }: StudentDashboardHubProps) {
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [consultantsLoading, setConsultantsLoading] = React.useState(canEditConsultantFields);
@@ -306,6 +315,14 @@ export function StudentDashboardHub({
         return;
       }
       setProfile(data.profile);
+      onStudentContactUpdated?.({
+        full_name: data.profile.aadhar_full_name || undefined,
+        phone: data.profile.mobile_number || undefined,
+        alternate_phone: data.profile.alternate_mobile_number || undefined,
+        email: data.profile.email || undefined,
+        city: data.profile.current_city || undefined,
+        state: data.profile.state || undefined,
+      });
       setSaveMessage({ type: 'success', text: 'Profile details saved successfully.' });
     } catch (err: any) {
       setSaveMessage({ type: 'error', text: err?.message || 'Unexpected error saving profile.' });

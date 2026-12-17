@@ -123,6 +123,27 @@ export async function GET(
 
       const course = store.courses.find((c) => c.id === (admission?.course_id || currentStudent.course_id));
       student = synchronizeStudentFromAdmission(currentStudent, admission, course);
+
+      let dashProfile: { mobile_number?: string | null; email?: string | null; updated_at?: string | null } | undefined =
+        (store.studentDashboardProfiles || []).find((p) => p.student_id === currentStudent.id);
+      if (isLiveSupabaseEnabled()) {
+        try {
+          const admin = createAdminClient();
+          const { data: dbDash } = await admin
+            .from('student_dashboard_profiles')
+            .select('mobile_number, email, updated_at')
+            .eq('student_id', currentStudent.id)
+            .maybeSingle();
+          if (dbDash) dashProfile = dbDash;
+        } catch {}
+      }
+      if (student && dashProfile?.mobile_number) {
+        const dashTs = dashProfile.updated_at ? new Date(dashProfile.updated_at).getTime() : 0;
+        const stuTs = student.updated_at ? new Date(student.updated_at).getTime() : 0;
+        if (!stuTs || dashTs >= stuTs) {
+          student = { ...student, phone: dashProfile.mobile_number };
+        }
+      }
       const batch = store.batches.find((b) => b.id === student.batch_id);
       const feeAccount = store.feeAccounts.find(
         (f) =>
