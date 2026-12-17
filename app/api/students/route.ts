@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = request.nextUrl;
     const courseId = searchParams.get('course_id') || undefined;
     const batchId = searchParams.get('batch_id') || undefined;
+    const consultantId = searchParams.get('consultant_id') || undefined;
     const status = searchParams.get('status') || undefined;
     const instituteId = searchParams.get('institute_id') || undefined;
     const search = searchParams.get('search')?.trim() || undefined;
@@ -255,10 +256,46 @@ export async function GET(request: NextRequest) {
         return q;
       };
 
+      // Explicit consultant filter maps to student_dashboard_profiles.consultant_id
+      let consultantFilterStudentIds: string[] | null = null;
+      if (consultantId && consultantId !== 'All') {
+        const { data: cRows, error: cErr } = await db
+          .from('student_dashboard_profiles')
+          .select('student_id')
+          .eq('consultant_id', consultantId);
+        if (cErr) throw new Error('Unable to filter by consultant.');
+        consultantFilterStudentIds = (cRows || [])
+          .map((r: any) => String(r.student_id || ''))
+          .filter(Boolean);
+        if (consultantFilterStudentIds.length === 0) {
+          return NextResponse.json(
+            {
+              success: true,
+              count: 0,
+              students: [],
+              ...(!isExport
+                ? {
+                    pagination: {
+                      page: 1,
+                      pageSize,
+                      totalItems: 0,
+                      totalPages: 1,
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                    },
+                  }
+                : {}),
+            },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+      }
+
       const applyQueryFilters = (query: any) => {
         let q = applyRoleAndScope(query);
         if (courseId && courseId !== 'All') q = q.eq('course_id', courseId);
         if (batchId && batchId !== 'All') q = q.eq('batch_id', batchId);
+        if (consultantFilterStudentIds) q = q.in('id', consultantFilterStudentIds);
         if (status && status !== 'All' && actor.role !== 'consultant') q = q.eq('status', status);
         if (instituteId && instituteId !== 'All') {
           if (instituteId === 'unassigned') {
@@ -365,18 +402,29 @@ export async function GET(request: NextRequest) {
         const [profileResult, admResult] = await Promise.all([
           db
             .from('student_dashboard_profiles')
-            .select('student_id, consultant_student_status, mobile_number, updated_at')
+            .select('student_id, consultant_student_status, consultant_id, consultant_name, mobile_number, updated_at')
             .in('student_id', pageStudentIds),
           pageAdmissionIds.length > 0
             ? db.from('admissions').select(STUDENT_ADMISSION_COLUMNS).in('id', pageAdmissionIds)
             : Promise.resolve({ data: [], error: null }),
         ]);
 
-        const dashByStudentId = new Map<string, { status?: string; mobile_number?: string; updated_at?: string }>();
+        const dashByStudentId = new Map<
+          string,
+          {
+            status?: string;
+            consultant_id?: string;
+            consultant_name?: string;
+            mobile_number?: string;
+            updated_at?: string;
+          }
+        >();
         for (const r of profileResult.data || []) {
           if (!r.student_id) continue;
           dashByStudentId.set(String(r.student_id), {
             status: r.consultant_student_status ? String(r.consultant_student_status) : undefined,
+            consultant_id: r.consultant_id ? String(r.consultant_id) : undefined,
+            consultant_name: r.consultant_name ? String(r.consultant_name) : undefined,
             mobile_number: r.mobile_number ? String(r.mobile_number) : undefined,
             updated_at: r.updated_at ? String(r.updated_at) : undefined,
           });
@@ -395,6 +443,8 @@ export async function GET(request: NextRequest) {
           const withDash = {
             ...synced,
             ...(dash?.status ? { consultant_student_status: dash.status } : {}),
+            ...(dash?.consultant_id ? { consultant_id: dash.consultant_id } : {}),
+            ...(dash?.consultant_name ? { consultant_name: dash.consultant_name } : {}),
             ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
           } as Student;
           return stripSensitiveFinancialFields(withDash, actor.role);
@@ -426,6 +476,8 @@ export async function GET(request: NextRequest) {
           return {
             ...synced,
             ...(dash?.consultant_student_status ? { consultant_student_status: dash.consultant_student_status } : {}),
+            ...(dash?.consultant_id ? { consultant_id: dash.consultant_id } : {}),
+            ...(dash?.consultant_name ? { consultant_name: dash.consultant_name } : {}),
             ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
           } as Student;
         })
@@ -454,6 +506,7 @@ export async function GET(request: NextRequest) {
 
       if (courseId && courseId !== 'All') scoped = scoped.filter((s) => s.course_id === courseId);
       if (batchId && batchId !== 'All') scoped = scoped.filter((s) => s.batch_id === batchId);
+      if (consultantId && consultantId !== 'All') scoped = scoped.filter((s) => s.consultant_id === consultantId);
       if (status && status !== 'All') {
         scoped = scoped.filter((s) =>
           actor.role === 'consultant'

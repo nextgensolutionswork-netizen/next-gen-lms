@@ -9,6 +9,7 @@ import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-fin
 export interface StudentListFilters {
   course_id?: string;
   batch_id?: string;
+  consultant_id?: string;
   status?: string;
   institute_id?: string;
   search?: string;
@@ -55,6 +56,7 @@ export async function getStudentsPaginated(
     if (pagination?.includeSummary) params.set('include_summary', 'true');
     if (filters?.course_id && filters.course_id !== 'All') params.set('course_id', filters.course_id);
     if (filters?.batch_id && filters.batch_id !== 'All') params.set('batch_id', filters.batch_id);
+    if (filters?.consultant_id && filters.consultant_id !== 'All') params.set('consultant_id', filters.consultant_id);
     if (filters?.status && filters.status !== 'All') params.set('status', filters.status);
     if (filters?.institute_id && filters.institute_id !== 'All') params.set('institute_id', filters.institute_id);
     if (filters?.search?.trim()) params.set('search', filters.search.trim());

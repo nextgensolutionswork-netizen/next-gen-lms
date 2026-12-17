@@ -32,6 +32,10 @@ import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/
 import { AppErrorState } from '@/components/ui/app-design-system';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
+import {
+  fetchAuthoritativeConsultants,
+  type EligibleConsultantOption,
+} from '@/lib/services/consultant-service';
 const BulkImportModal = dynamic(
   () => import('@/components/bulk-import-modal').then((m) => m.BulkImportModal),
   { ssr: false }
@@ -78,7 +82,8 @@ export default function StudentsListPage() {
   const [courseFilter, setCourseFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
-  const [batchFilter, setBatchFilter] = React.useState('All');
+  const [consultantFilter, setConsultantFilter] = React.useState('All');
+  const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
   const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
 
   // Pagination State (default 25 records per page)
@@ -98,7 +103,7 @@ export default function StudentsListPage() {
       const res = await getStudentsPaginated(
         {
           course_id: courseFilter,
-          batch_id: batchFilter,
+          consultant_id: consultantFilter,
           status: statusFilter,
           institute_id: instituteFilter,
           search: debouncedSearch,
@@ -112,7 +117,7 @@ export default function StudentsListPage() {
       }
       return res.students;
     },
-    [courseFilter, batchFilter, statusFilter, instituteFilter, debouncedSearch, currentPage, pageSize]
+    [courseFilter, consultantFilter, statusFilter, instituteFilter, debouncedSearch, currentPage, pageSize]
   );
   const { data, status: loadStatus, error: loadError, reload } = useRecordLoad<Student[]>(
     !authLoading && user?.id && canAccessStudents ? user.id : null,
@@ -136,7 +141,7 @@ export default function StudentsListPage() {
       return;
     }
     resetPage();
-  }, [debouncedSearch, courseFilter, batchFilter, statusFilter, instituteFilter, resetPage]);
+  }, [debouncedSearch, courseFilter, consultantFilter, statusFilter, instituteFilter, resetPage]);
 
   // Pagination computations (driven by server metadata)
   const paged = React.useMemo(
@@ -151,11 +156,22 @@ export default function StudentsListPage() {
   );
   const paginatedStudents = paged.items;
 
-  // Available batches for current course filter
-  const availableBatches = React.useMemo(() => {
-    if (courseFilter === 'All') return store.batches || [];
-    return (store.batches || []).filter((b) => b.course_id === courseFilter);
-  }, [courseFilter]);
+  React.useEffect(() => {
+    let active = true;
+    fetchAuthoritativeConsultants({
+      instituteId: instituteFilter !== 'All' ? instituteFilter : undefined,
+      courseId: courseFilter !== 'All' ? courseFilter : undefined,
+    })
+      .then((list) => {
+        if (active) setConsultants(list);
+      })
+      .catch(() => {
+        if (active) setConsultants([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [instituteFilter, courseFilter]);
 
   // Export full filtered dataset (not just the current page)
   const handleExportCSV = async () => {
@@ -168,7 +184,7 @@ export default function StudentsListPage() {
     try {
       const params = new URLSearchParams({ export: 'true' });
       if (courseFilter !== 'All') params.set('course_id', courseFilter);
-      if (batchFilter !== 'All') params.set('batch_id', batchFilter);
+      if (consultantFilter !== 'All') params.set('consultant_id', consultantFilter);
       if (statusFilter !== 'All') params.set('status', statusFilter);
       if (instituteFilter !== 'All') params.set('institute_id', instituteFilter);
       if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
@@ -207,10 +223,10 @@ export default function StudentsListPage() {
           'Phone': s.phone || 'N/A',
           'Alternate Phone': s.alternate_phone || 'N/A',
           'Course': s.course_name || 'N/A',
-          'Batch': s.batch_name || 'N/A',
+          'Consultant': s.consultant_name || 'N/A',
           'Joining Date': formatDate(s.joining_date),
           'Status': (s as any).consultant_student_status || s.status,
-          'Attendance %': `${s.attendance_percentage || 0}%`,
+          'Sales Person': s.counsellor_name || 'N/A',
           'Course Progress %': `${s.course_progress || 0}%`,
           'Total Fee (INR)': s.total_fee,
           'Paid Amount (INR)': s.paid_amount,
@@ -265,7 +281,7 @@ export default function StudentsListPage() {
     );
   }
 
-  const isFiltering = search.trim() !== '' || courseFilter !== 'All' || statusFilter !== 'All' || batchFilter !== 'All';
+  const isFiltering = search.trim() !== '' || courseFilter !== 'All' || statusFilter !== 'All' || consultantFilter !== 'All';
 
   return (
     <div className="space-y-4">
@@ -429,7 +445,7 @@ export default function StudentsListPage() {
                       value={courseFilter}
                       onChange={(e) => {
                         setCourseFilter(e.target.value);
-                        setBatchFilter('All');
+                        setConsultantFilter('All');
                       }}
                       className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
                     >
@@ -442,17 +458,17 @@ export default function StudentsListPage() {
                     </select>
                   </div>
 
-                  {/* Batch Filter */}
+                  {/* Consultant Filter */}
                   <div>
                     <select
-                      value={batchFilter}
-                      onChange={(e) => setBatchFilter(e.target.value)}
+                      value={consultantFilter}
+                      onChange={(e) => setConsultantFilter(e.target.value)}
                       className="text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
                     >
-                      <option value="All">All Batches</option>
-                      {availableBatches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.batch_name}
+                      <option value="All">All Consultants</option>
+                      {consultants.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.full_name}
                         </option>
                       ))}
                     </select>
@@ -497,7 +513,7 @@ export default function StudentsListPage() {
                   onClick={() => {
                     setSearch('');
                     setCourseFilter('All');
-                    setBatchFilter('All');
+                    setConsultantFilter('All');
                     setStatusFilter('All');
                   }}
                   className="text-xs h-8 px-2 text-slate-500 hover:text-slate-800"
@@ -529,8 +545,8 @@ export default function StudentsListPage() {
                     </>
                   ) : (
                     <>
-                      <th className="px-3.5 py-2.5 min-w-[110px]">Batch</th>
-                      <th className="px-3.5 py-2.5 min-w-[100px]">Attendance</th>
+                      <th className="px-3.5 py-2.5 min-w-[130px]">Consultant</th>
+                      <th className="px-3.5 py-2.5 min-w-[120px]">Sales Person</th>
                       <th className="px-3.5 py-2.5 min-w-[110px]">LMS Progress</th>
                       <th className="px-3.5 py-2.5 min-w-[100px]">Fee Status</th>
                       <th className="px-3.5 py-2.5 min-w-[100px]">Placement</th>
@@ -567,7 +583,7 @@ export default function StudentsListPage() {
                             onClick={() => {
                               setSearch('');
                               setCourseFilter('All');
-                              setBatchFilter('All');
+                              setConsultantFilter('All');
                               setStatusFilter('All');
                             }}
                             className="text-xs"
@@ -605,11 +621,6 @@ export default function StudentsListPage() {
                               >
                                 {stu.full_name}
                               </Link>
-                              {(stu.student_unique_id || stu.student_code) && (
-                                <span className="font-mono text-[10px] text-slate-500 bg-slate-100 border border-slate-200/60 px-1 py-0.2 rounded font-medium">
-                                  {stu.student_unique_id || stu.student_code}
-                                </span>
-                              )}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 whitespace-nowrap">
                               <span className="font-medium text-slate-600">{stu.phone || stu.email}</span>
@@ -661,21 +672,12 @@ export default function StudentsListPage() {
                       ) : (
                         <>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
-                            <span className={`text-xs font-medium ${stu.batch_name ? 'text-slate-700' : 'text-slate-400 italic'}`}>
-                              {stu.batch_name || 'Batch not assigned'}
+                            <span className={`text-xs font-medium ${stu.consultant_name ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+                              {stu.consultant_name || 'Consultant not assigned'}
                             </span>
                           </td>
-                          <td className="px-3.5 py-2.5 whitespace-nowrap">
-                            <div className="flex items-center space-x-1.5">
-                              <span className="font-bold text-slate-700 text-xs">{stu.attendance_percentage}%</span>
-                              <div className="w-12 bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full ${stu.attendance_percentage >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
-                                    }`}
-                                  style={{ width: `${stu.attendance_percentage}%` }}
-                                />
-                              </div>
-                            </div>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
+                            {stu.counsellor_name || '—'}
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
                             <div className="flex items-center space-x-1.5">

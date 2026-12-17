@@ -640,7 +640,6 @@ export default function AdmissionsPage() {
                 <tr>
                   <th className="px-3.5 py-2.5 min-w-[160px]">Student</th>
                   <th className="px-3.5 py-2.5 min-w-[140px]">Course</th>
-                  <th className="px-3.5 py-2.5 min-w-[110px]">Batch</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Counsellor Name</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Fee Structure</th>
                   <th className="px-3.5 py-2.5 min-w-[95px]">Date</th>
@@ -655,15 +654,15 @@ export default function AdmissionsPage() {
                 {viewState === 'initial_loading' ? (
                   <>
                     <tr className="sr-only">
-                      <td colSpan={8} role="status" aria-live="polite">
+                      <td colSpan={7} role="status" aria-live="polite">
                         Loading student admissions...
                       </td>
                     </tr>
-                    <TableSkeleton columns={8} rows={12} rowClassName="h-[58px]" cellClassName="px-3.5 py-2.5" />
+                    <TableSkeleton columns={7} rows={12} rowClassName="h-[58px]" cellClassName="px-3.5 py-2.5" />
                   </>
                 ) : viewState === 'error' ? (
                   <tr>
-                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
                       <AlertCircle className="h-8 w-8 mx-auto text-rose-400 mb-2" />
                       <p className="font-semibold text-slate-700">Unable to load admissions</p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
@@ -683,7 +682,7 @@ export default function AdmissionsPage() {
                   </tr>
                 ) : viewState === 'filtered_empty' ? (
                   <tr>
-                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
                       <Search className="h-8 w-8 mx-auto text-slate-400 mb-2 opacity-50" />
                       <p className="font-semibold text-slate-700">No matching admissions</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
@@ -705,7 +704,7 @@ export default function AdmissionsPage() {
                   </tr>
                 ) : viewState === 'confirmed_empty' ? (
                   <tr>
-                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
                       <UserCheck className="h-8 w-8 mx-auto text-slate-400 mb-2 opacity-50" />
                       <p className="font-semibold text-slate-700">No admissions yet</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
@@ -795,20 +794,6 @@ export default function AdmissionsPage() {
                                     : adm.training_mode || batch.modeLabel}
                                 </span>
                               </div>
-                            </td>
-                            <td className="px-3.5 py-2.5 whitespace-nowrap">
-                              <span
-                                className={`text-xs font-medium ${
-                                  batch.isAssigned ? 'text-slate-700' : 'text-slate-400 italic'
-                                }`}
-                              >
-                                {batch.displayName}
-                              </span>
-                              {batch.isAssigned && batch.timingAndModeLabel !== 'Schedule unavailable' && (
-                                <span className="text-[10px] text-slate-500 block mt-0.5">
-                                  {batch.timingAndModeLabel}
-                                </span>
-                              )}
                             </td>
                           </>
                         );
