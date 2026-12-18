@@ -5,6 +5,11 @@ import { getUpcomingPaymentDues } from '@/lib/services/upcoming-dues-service';
 import { computeDashboardEnhancements, type DashboardEnhancementsPayload } from '@/lib/services/dashboard-enhancements-service';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import {
+  canManageWantsToRejoin,
+  listRejoinCases,
+} from '@/lib/services/student-revoke-rejoin-service';
+import type { StudentAccessRejoinCase } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -121,6 +126,15 @@ export async function GET(request: NextRequest) {
       duesRes = { dues: [], asOfDate: '' };
     }
 
+    let rejoinCases: StudentAccessRejoinCase[] = [];
+    if (canManageWantsToRejoin(actor.role)) {
+      try {
+        rejoinCases = await listRejoinCases(actor, { view: 'wants_to_rejoin' });
+      } catch {
+        rejoinCases = [];
+      }
+    }
+
     const computed = computeDashboardEnhancements({
       courses: dashboardData.courses,
       students: dashboardData.students,
@@ -132,6 +146,7 @@ export async function GET(request: NextRequest) {
       receipts: dashboardData.receipts,
       leads: dashboardData.leads,
       upcomingDues: duesRes.dues || [],
+      rejoinCases,
       timeZone,
     });
 

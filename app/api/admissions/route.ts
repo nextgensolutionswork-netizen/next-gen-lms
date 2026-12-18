@@ -6,7 +6,10 @@ import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { createAdmissionWorkflow, CreateAdmissionInput } from '@/lib/services/admission-service';
-import { validatePhoneNumber, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
+import {
+  resolvePhoneWithCountry,
+  validateAlternatePhoneNumber,
+} from '@/lib/utils/phone-validation';
 import {
   ADMISSION_READ_ROLES,
   ADMISSION_WRITE_ROLES,
@@ -74,6 +77,7 @@ export const dynamic = 'force-dynamic';
 
 const schema = z.object({
   student_name: z.string().min(1),
+  country_code: z.string().trim().max(20).optional(),
   phone: z.string().min(1),
   email: z.string().email(),
   course_id: z.string().min(1),
@@ -563,7 +567,7 @@ export async function POST(request: NextRequest) {
         throw new Error('Selected course is unavailable in the authoritative database. Admission cannot be saved without a valid course master record.');
       }
 
-      const phoneCheck = validatePhoneNumber('IN', input.phone, 'Phone number', true);
+      const phoneCheck = resolvePhoneWithCountry(input.country_code, input.phone, 'Phone number', true);
       if (!phoneCheck.isValid) {
         throw new Error(phoneCheck.error || 'Please enter a valid phone number.');
       }

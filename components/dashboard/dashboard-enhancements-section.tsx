@@ -38,6 +38,10 @@ const ModuleEnrollmentPieChart = dynamic(
   () => import('./module-enrollment-pie-chart').then((m) => m.ModuleEnrollmentPieChart),
   { ssr: false }
 );
+const WantsToRejoinModal = dynamic(
+  () => import('./wants-to-rejoin-modal').then((m) => m.WantsToRejoinModal),
+  { ssr: false }
+);
 
 export interface DashboardEnhancementsState {
   data: DashboardEnhancementsPayload | null;
@@ -116,6 +120,7 @@ export function DashboardEnhancementsSection({
   const internalState = useDashboardEnhancements(externalState ? undefined : userId);
   const { data, loading, error, reload, summaryMode } = externalState || internalState;
   const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
+  const [isWantsToRejoinOpen, setIsWantsToRejoinOpen] = React.useState(false);
   const fullHydratedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -680,13 +685,7 @@ export function DashboardEnhancementsSection({
 
               <button
                 type="button"
-                onClick={() =>
-                  openHardBalanceDrilldown(
-                    'Wants to Rejoin',
-                    `${data.hardBalance.wantsToRejoinCount} student(s) scheduled to rejoin`,
-                    data.hardBalance.wantsToRejoinItems
-                  )
-                }
+                onClick={() => setIsWantsToRejoinOpen(true)}
                 className="w-full text-left px-4 py-3 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -860,6 +859,13 @@ export function DashboardEnhancementsSection({
           </div>
         </div>
       )}
+      <WantsToRejoinModal
+        open={isWantsToRejoinOpen}
+        onClose={() => setIsWantsToRejoinOpen(false)}
+        onChanged={() => {
+          void reload();
+        }}
+      />
     </div>
   );
 }

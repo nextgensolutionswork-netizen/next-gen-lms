@@ -356,13 +356,16 @@ export async function getOnboardingCases(
 
       cases = store.onboardingCases.filter((c) => {
         if (tenantId(c) !== userTenant) return false;
+        if (c.checklist_removed_for_revoke) return false;
         // Exclude orphaned onboarding cases whose student or admission was permanently deleted
         if (c.student_id && !validStudentIds.has(c.student_id)) return false;
         if (c.admission_id && !validAdmissionIds.has(c.admission_id)) return false;
         return Boolean(c.student_id || c.admission_id);
       });
     } else {
-      cases = store.onboardingCases.filter((c) => tenantId(c) === userTenant);
+      cases = store.onboardingCases.filter(
+        (c) => tenantId(c) === userTenant && !c.checklist_removed_for_revoke
+      );
     }
   } else {
     // Default-deny for any other role

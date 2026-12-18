@@ -92,6 +92,7 @@ export default function OnboardingPage() {
   const [trainingTab, setTrainingTab] = React.useState<'normal' | 'personal'>('personal');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
   const isFirstFilterRun = React.useRef(true);
+
   React.useEffect(() => {
     if (isFirstFilterRun.current) {
       isFirstFilterRun.current = false;
@@ -874,7 +875,7 @@ export default function OnboardingPage() {
             </CardContent>
           </Card>
 
-          {/* Training Type Tabs */}
+          {/* Training & Checklist Removal Tabs */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

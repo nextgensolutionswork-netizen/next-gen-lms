@@ -51,6 +51,8 @@ import {
   ModuleMockInterview,
   MockInterviewSlot,
   StudentDashboardProfile,
+  StudentAccessRejoinCase,
+  StudentRejoinFollowup,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { persistentStorage } from './persistent-storage-adapter';
@@ -3434,6 +3436,8 @@ class InstituteDataStore {
   public moduleMockInterviews: ModuleMockInterview[] = [];
   public mockInterviewSlots: MockInterviewSlot[] = [];
   public studentDashboardProfiles: StudentDashboardProfile[] = [];
+  public studentAccessRejoinCases: StudentAccessRejoinCase[] = [];
+  public studentRejoinFollowups: StudentRejoinFollowup[] = [];
 
   public onboardingCases: OnboardingCase[] = [
     {

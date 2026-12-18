@@ -292,6 +292,10 @@ export interface Student {
   attendance_percentage: number;
   course_progress: number;
   placement_status: 'Not Started' | 'Resume Preparation' | 'Mock Interview' | 'Job Search' | 'Interview Scheduled' | 'Interview Completed' | 'Offer Received' | 'Placed';
+  portal_access_status?: PortalAccessStatus;
+  portal_access_revoked_at?: string | null;
+  portal_access_revoked_by?: string | null;
+  portal_access_restored_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1863,6 +1867,8 @@ export interface OnboardingCase {
   notes?: string;
   due_date?: string;
   financial_clearance?: OnboardingFinancialClearance;
+  checklist_removed_for_revoke?: boolean;
+  checklist_removed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -2059,6 +2065,68 @@ export interface MockInterviewSlot {
   notes?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type PortalAccessStatus = 'Active' | 'Revoked';
+export type ChecklistRemovalStatus = 'Pending' | 'Completed';
+export type RejoinCaseStatus = 'Pending Checklist Removal' | 'Wants to Rejoin' | 'Rejoined';
+export type RejoinFollowupStatus =
+  | 'Pending Follow-up'
+  | 'Contacted'
+  | 'Rejoin Scheduled'
+  | 'Rejoining Confirmed';
+
+export interface StudentRejoinFollowup {
+  id: string;
+  case_id: string;
+  tenant_id?: string;
+  sales_user_id: string;
+  sales_user_name?: string | null;
+  followup_date: string;
+  followup_status: RejoinFollowupStatus;
+  notes?: string | null;
+  next_followup_date?: string | null;
+  planned_rejoin_date?: string | null;
+  idempotency_key?: string | null;
+  created_at: string;
+}
+
+export interface StudentAccessRejoinCase {
+  id: string;
+  tenant_id?: string;
+  institute_id?: string | null;
+  institute_name?: string | null;
+  student_id: string;
+  enrollment_id?: string | null;
+  admission_number?: string | null;
+  student_name: string;
+  mobile_number?: string | null;
+  course_id?: string | null;
+  course_name?: string | null;
+  access_status: PortalAccessStatus;
+  revoked_by: string;
+  revoked_by_name?: string | null;
+  revoked_at: string;
+  planned_rejoin_date?: string | null;
+  revoke_note?: string | null;
+  checklist_removal_status: ChecklistRemovalStatus;
+  checklist_removed_by?: string | null;
+  checklist_removed_by_name?: string | null;
+  checklist_removed_at?: string | null;
+  checklist_removal_mode?: 'removed_from_active' | 'marked_cleared' | null;
+  rejoin_case_status: RejoinCaseStatus;
+  followup_status: RejoinFollowupStatus;
+  next_followup_date?: string | null;
+  rejoined_by?: string | null;
+  rejoined_by_name?: string | null;
+  rejoined_at?: string | null;
+  actual_rejoin_date?: string | null;
+  rejoin_note?: string | null;
+  created_at: string;
+  updated_at: string;
+  followups?: StudentRejoinFollowup[];
+  has_active_checklist?: boolean;
+  checklist_status_label?: string;
 }
 
 

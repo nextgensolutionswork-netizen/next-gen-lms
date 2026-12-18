@@ -63,6 +63,9 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
           ? (targetId ? getCachedProfile(`id:${targetId}`) : undefined) ||
             (targetEmail ? getCachedProfile(`email:${targetEmail.toLowerCase()}`) : undefined)
           : undefined;
+      if (matchedUser?.role === 'student') {
+        matchedUser = undefined;
+      }
 
       if (!matchedUser) {
         if (isLiveSupabaseEnabled()) {
@@ -76,7 +79,7 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
             const { data: profileByEmail } = await adminClient.from('profiles').select('*').eq('email', targetEmail.toLowerCase()).maybeSingle();
             if (profileByEmail) matchedUser = profileByEmail as UserProfile;
           }
-          if (matchedUser && matchedUser.is_active !== false) {
+          if (matchedUser && matchedUser.is_active !== false && matchedUser.role !== 'student') {
             setCachedProfile(matchedUser);
           }
         } else {
@@ -126,5 +129,56 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
     throw new Error('Unauthorized: Signed session required.');
   }
   if (user.is_active === false) throw new Error('Unauthorized: Active user required.');
+
+  if (user.role === 'student') {
+    const normalizedEmail = user.email?.trim().toLowerCase();
+    if (isLiveSupabaseEnabled()) {
+      try {
+        const adminClient = createAdminClient();
+        const { data: stu } = await adminClient
+          .from('students')
+          .select('id, portal_access_status')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (stu?.portal_access_status === 'Revoked') {
+          throw new Error('Forbidden: Portal access has been revoked.');
+        }
+        if (stu?.id) {
+          const { data: activeRevoke } = await adminClient
+            .from('student_access_rejoin_cases')
+            .select('id')
+            .eq('student_id', stu.id)
+            .eq('access_status', 'Revoked')
+            .in('rejoin_case_status', ['Pending Checklist Removal', 'Wants to Rejoin'])
+            .limit(1)
+            .maybeSingle();
+          if (activeRevoke) {
+            throw new Error('Forbidden: Portal access has been revoked.');
+          }
+        }
+      } catch (err: any) {
+        if (err?.message?.includes('Portal access has been revoked')) throw err;
+      }
+    } else {
+      const localStudent = (store.students || []).find(
+        (s) => s.user_id === user.id || (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
+      );
+      if (localStudent?.portal_access_status === 'Revoked') {
+        throw new Error('Forbidden: Portal access has been revoked.');
+      }
+      if (
+        localStudent &&
+        (store.studentAccessRejoinCases || []).some(
+          (c) =>
+            c.student_id === localStudent.id &&
+            c.access_status === 'Revoked' &&
+            (c.rejoin_case_status === 'Pending Checklist Removal' || c.rejoin_case_status === 'Wants to Rejoin')
+        )
+      ) {
+        throw new Error('Forbidden: Portal access has been revoked.');
+      }
+    }
+  }
+
   return user;
 }

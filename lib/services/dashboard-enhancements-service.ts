@@ -5,7 +5,14 @@ import {
 } from '@/lib/utils/dashboard-metrics';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { resolveConfirmedAdmissions } from '@/lib/services/admission-calculation-service';
-import type { Admission, Course, Lead, Student, UpcomingPaymentDueItem } from '@/types';
+import type {
+  Admission,
+  Course,
+  Lead,
+  Student,
+  StudentAccessRejoinCase,
+  UpcomingPaymentDueItem,
+} from '@/types';
 
 export const COURSE_ENROLLMENT_CATEGORIES = [
   'SAP FICO Personal Training',
@@ -245,6 +252,7 @@ export function computeDashboardEnhancements(input: {
   receipts: readonly any[];
   leads: readonly Lead[];
   upcomingDues: readonly UpcomingPaymentDueItem[];
+  rejoinCases?: readonly StudentAccessRejoinCase[];
   now?: Date;
   timeZone?: string;
 }): DashboardEnhancementsPayload {
@@ -532,6 +540,31 @@ export function computeDashboardEnhancements(input: {
     if (isHardBalanceActive) {
       activeHardBalanceItems.push(baseRow);
     }
+  }
+
+  // Include active Wants to Rejoin cases from Student Revoke & Rejoin workflow
+  // (strictly after Onboarding checklist removal is Completed; never Pending Checklist Removal or Rejoined)
+  const existingWantsStudentIds = new Set(wantsToRejoinItems.map((r) => r.student_id));
+  for (const rc of input.rejoinCases || []) {
+    if (
+      rc.rejoin_case_status !== 'Wants to Rejoin' ||
+      rc.checklist_removal_status !== 'Completed'
+    ) {
+      continue;
+    }
+    if (existingWantsStudentIds.has(rc.student_id)) continue;
+    existingWantsStudentIds.add(rc.student_id);
+    const linkedStudent = studentMap.get(rc.student_id);
+    wantsToRejoinItems.push({
+      id: rc.id,
+      student_id: rc.student_id,
+      student_name: rc.student_name || linkedStudent?.full_name || 'Student',
+      course_name: rc.course_name || linkedStudent?.course_name || 'Course',
+      phone: rc.mobile_number || linkedStudent?.phone || '',
+      outstanding_amount: Math.max(0, safeNum(linkedStudent?.outstanding_amount || 0)),
+      status: rc.followup_status || 'Wants to Rejoin',
+      reminder_date: rc.planned_rejoin_date || '',
+    });
   }
 
   // 6. Sales Dashboard: Module-Wise Enrollment Pie Chart

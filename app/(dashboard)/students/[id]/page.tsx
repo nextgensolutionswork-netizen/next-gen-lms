@@ -82,7 +82,7 @@ import { isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import { BankAccountSearchableDropdown } from '@/components/ui/bank-account-searchable-dropdown';
 import { transferStudentBatch, getModulesForCourse } from '@/lib/services/academics-service';
 import { StudentDashboardHub } from '@/components/portal/student-dashboard-hub';
-import type { CourseModule, ModuleMockInterview } from '@/types';
+import type { CourseModule, ModuleMockInterview, StudentAccessRejoinCase } from '@/types';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { issueCertificate } from '@/lib/services/certificate-service';
@@ -188,6 +188,36 @@ export default function StudentDetailsPage() {
   const [closeHbReason, setCloseHbReason] = React.useState('');
   const [hbActionLoading, setHbActionLoading] = React.useState(false);
   const [hbActionError, setHbActionError] = React.useState<string | null>(null);
+  // Revoke Access & Rejoin workflow state
+  const [activeRejoinCase, setActiveRejoinCase] = React.useState<StudentAccessRejoinCase | null>(null);
+  const [isRevokeModalOpen, setIsRevokeModalOpen] = React.useState(false);
+  const [revokePlannedRejoinDate, setRevokePlannedRejoinDate] = React.useState('');
+  const [revokeNote, setRevokeNote] = React.useState('');
+  const [revokingAccess, setRevokingAccess] = React.useState(false);
+  const [revokeError, setRevokeError] = React.useState<string | null>(null);
+  const [revokeSuccessMsg, setRevokeSuccessMsg] = React.useState<string | null>(null);
+  const [isRejoinConfirmModalOpen, setIsRejoinConfirmModalOpen] = React.useState(false);
+  const [actualRejoinDate, setActualRejoinDate] = React.useState('');
+  const [rejoinConfirmNote, setRejoinConfirmNote] = React.useState('');
+  const [confirmingRejoin, setConfirmingRejoin] = React.useState(false);
+
+  const loadRevokeStatus = React.useCallback(async () => {
+    if (!studentRecordId) return;
+    try {
+      const res = await fetch(`/api/students/${encodeURIComponent(studentRecordId)}/revoke-access`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setActiveRejoinCase(json.activeCase || null);
+      }
+    } catch {}
+  }, [studentRecordId]);
+
+  React.useEffect(() => {
+    void loadRevokeStatus();
+  }, [loadRevokeStatus]);
   const [hbActionMsg, setHbActionMsg] = React.useState<string | null>(null);
   const authorizedBankAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
   const [payBankProfileId, setPayBankProfileId] = React.useState('');
@@ -383,6 +413,8 @@ export default function StudentDetailsPage() {
     role === 'counsellor' ||
     role === 'counsellor_lead';
   const canReviseDueDate = canManageHardBalance || role === 'accountant';
+  const canRevokeStudentAccess =
+    role === 'super_admin' || role === 'counsellor_lead' || role === 'counsellor';
   const canTransferBatch =
     role === 'admin' ||
     role === 'super_admin' ||
@@ -1000,6 +1032,13 @@ export default function StudentDetailsPage() {
                       </span>
                     </Link>
                   )}
+                  {(student.portal_access_status === 'Revoked' ||
+                    activeRejoinCase?.access_status === 'Revoked') && (
+                    <Badge variant="danger" className="text-[11px] inline-flex items-center gap-1">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span>Access Revoked</span>
+                    </Badge>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-2">
@@ -1075,6 +1114,43 @@ export default function StudentDetailsPage() {
                       : `Hard Balance: ${feeAccount.hard_balance_status}`}
                   </Badge>
                 )}
+                {canRevokeStudentAccess &&
+                  student.portal_access_status !== 'Revoked' &&
+                  activeRejoinCase?.access_status !== 'Revoked' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setRevokeError(null);
+                        setRevokePlannedRejoinDate('');
+                        setRevokeNote('');
+                        setIsRevokeModalOpen(true);
+                      }}
+                      className="text-xs flex items-center gap-1.5 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>Revoke Access</span>
+                    </Button>
+                  )}
+                {canRevokeStudentAccess &&
+                  activeRejoinCase?.rejoin_case_status === 'Wants to Rejoin' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setRevokeError(null);
+                        setActualRejoinDate(new Date().toISOString().slice(0, 10));
+                        setRejoinConfirmNote('');
+                        setIsRejoinConfirmModalOpen(true);
+                      }}
+                      className="text-xs flex items-center gap-1.5 border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Rejoin Student</span>
+                    </Button>
+                  )}
                 <Button
                   type="button"
                   variant="sap"
@@ -1173,6 +1249,22 @@ export default function StudentDetailsPage() {
       </Card>
 
       {/* Unified 5-Tab Student Dashboard (Role-Based Permissions) */}
+      {revokeSuccessMsg && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span className="font-medium">{revokeSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRevokeSuccessMsg(null)}
+            className="text-slate-500 hover:text-slate-800 font-bold px-1"
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {pagePayBanner && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -3296,6 +3388,176 @@ export default function StudentDetailsPage() {
             </Button>
             <Button type="submit" variant="sap" size="sm" disabled={hbActionLoading}>
               {hbActionLoading ? 'Saving...' : 'Save & Move to Hard Balance'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Revoke Student Access Modal */}
+      <Modal
+        isOpen={isRevokeModalOpen}
+        onClose={() => setIsRevokeModalOpen(false)}
+        title="Revoke Student Portal Access"
+        description="Immediately revokes student portal access and notifies Onboarding to remove from active checklist. Fees and academic records remain unchanged."
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!studentRecordId) return;
+            setRevokingAccess(true);
+            setRevokeError(null);
+            try {
+              const res = await fetch(
+                `/api/students/${encodeURIComponent(studentRecordId)}/revoke-access`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({
+                    planned_rejoin_date: revokePlannedRejoinDate || null,
+                    note: revokeNote.trim() || null,
+                  }),
+                }
+              );
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to revoke student access.');
+              }
+              setActiveRejoinCase(json.caseRecord || null);
+              setIsRevokeModalOpen(false);
+              setRevokeSuccessMsg('Student portal access revoked and Onboarding checklist removal task created.');
+              void reloadData();
+            } catch (err: any) {
+              setRevokeError(err?.message || 'Unable to revoke student access.');
+            } finally {
+              setRevokingAccess(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {revokeError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">
+              {revokeError}
+            </div>
+          )}
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Student Name</label>
+            <Input value={student.full_name} readOnly disabled className="bg-slate-100 text-slate-800 font-medium" />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date (Optional)</label>
+            <Input
+              type="date"
+              value={revokePlannedRejoinDate}
+              onChange={(e) => setRevokePlannedRejoinDate(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Note (Optional)</label>
+            <textarea
+              rows={3}
+              value={revokeNote}
+              onChange={(e) => setRevokeNote(e.target.value)}
+              placeholder="Reason for revocation or planned rejoining remarks..."
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]/20 focus:border-[#0A6ED1]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsRevokeModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={revokingAccess}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              {revokingAccess ? 'Revoking...' : 'Confirm Revoke'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Confirm Student Rejoining Modal */}
+      <Modal
+        isOpen={isRejoinConfirmModalOpen}
+        onClose={() => setIsRejoinConfirmModalOpen(false)}
+        title="Confirm Student Rejoining"
+        description="Restores student portal access and marks this rejoining case as Rejoined."
+        maxWidth="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!activeRejoinCase) return;
+            setConfirmingRejoin(true);
+            setRevokeError(null);
+            try {
+              const res = await fetch(
+                `/api/rejoin-cases/${encodeURIComponent(activeRejoinCase.id)}/rejoin`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({
+                    actual_rejoin_date: actualRejoinDate || null,
+                    note: rejoinConfirmNote.trim() || null,
+                  }),
+                }
+              );
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.success) {
+                throw new Error(json?.error || 'Failed to confirm rejoining.');
+              }
+              setActiveRejoinCase(null);
+              setIsRejoinConfirmModalOpen(false);
+              setRevokeSuccessMsg('Student rejoining confirmed and portal access restored.');
+              void reloadData();
+              void loadRevokeStatus();
+            } catch (err: any) {
+              setRevokeError(err?.message || 'Unable to confirm rejoining.');
+            } finally {
+              setConfirmingRejoin(false);
+            }
+          }}
+          className="space-y-4 text-xs"
+        >
+          {revokeError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">
+              {revokeError}
+            </div>
+          )}
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+            <p><span className="text-slate-500">Student Name:</span> <strong>{student.full_name}</strong></p>
+            <p><span className="text-slate-500">Course:</span> <strong>{course?.course_name || student.course_name || '—'}</strong></p>
+            <p><span className="text-slate-500">Institute:</span> <strong>{student.institute_name || '—'}</strong></p>
+            <p><span className="text-slate-500">Existing Access Status:</span> <Badge variant="danger" className="text-[10px]">Revoked</Badge></p>
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date (Optional)</label>
+            <Input
+              type="date"
+              value={actualRejoinDate}
+              onChange={(e) => setActualRejoinDate(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 block mb-1">Note (Optional)</label>
+            <textarea
+              rows={2}
+              value={rejoinConfirmNote}
+              onChange={(e) => setRejoinConfirmNote(e.target.value)}
+              placeholder="Optional rejoining remarks..."
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-800"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsRejoinConfirmModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="sap" size="sm" disabled={confirmingRejoin}>
+              {confirmingRejoin ? 'Restoring Access...' : 'Confirm Rejoining'}
             </Button>
           </div>
         </form>

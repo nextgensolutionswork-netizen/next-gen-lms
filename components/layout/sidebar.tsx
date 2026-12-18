@@ -249,7 +249,7 @@ export function Sidebar({
           <Link
             href="/onboarding"
             className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-              isActive('/onboarding')
+              pathname === '/onboarding'
                 ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
@@ -261,6 +261,19 @@ export function Sidebar({
                 Operations
               </span>
             </div>
+          </Link>
+        )}
+        {(isSuperAdmin || isOnboardingOnly) && (
+          <Link
+            href="/onboarding/checklist-removal"
+            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+              isActive('/onboarding/checklist-removal')
+                ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <ShieldAlert className="h-4 w-4 text-amber-400" />
+            <span>Checklist Removal</span>
           </Link>
         )}
 

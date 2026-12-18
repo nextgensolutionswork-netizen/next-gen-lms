@@ -153,9 +153,19 @@ export async function GET(request: NextRequest) {
     if (err instanceof Response) {
       return err;
     }
+    const msg = err?.message || 'Failed to load student portal data.';
+    const isRevoked = /revoked|active user required/i.test(msg);
+    const isUnauthorized = /^Unauthorized/i.test(msg);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load student portal data.' },
-      { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+      {
+        success: false,
+        error: isRevoked ? 'Portal access has been revoked.' : msg,
+        ...(isRevoked ? { code: 'PORTAL_ACCESS_REVOKED' } : {}),
+      },
+      {
+        status: isRevoked ? 403 : isUnauthorized ? 401 : 500,
+        headers: { 'Cache-Control': 'private, no-store' },
+      }
     );
   }
 }

@@ -34,6 +34,7 @@ export default function StudentPortalPage() {
   const [modules, setModules] = React.useState<CourseModule[]>([]);
   const [mockInterviews, setMockInterviews] = React.useState<ModuleMockInterview[]>([]);
   const [hydrating, setHydrating] = React.useState(true);
+  const [portalRevoked, setPortalRevoked] = React.useState(false);
 
   React.useEffect(() => {
     if (authLoading || !user?.id) return;
@@ -46,7 +47,11 @@ export default function StudentPortalPage() {
     ])
       .then(([meJson, loadedCourses]) => {
         if (!active) return;
-        if (meJson?.success) {
+        if (meJson?.code === 'PORTAL_ACCESS_REVOKED' || meJson?.student?.portal_access_status === 'Revoked') {
+          setPortalRevoked(true);
+          setPortalStudent(null);
+        } else if (meJson?.success) {
+          setPortalRevoked(false);
           setPortalStudent(meJson.student || null);
           setPortalCourse(meJson.course || null);
         }
@@ -138,6 +143,33 @@ export default function StudentPortalPage() {
             ))}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (portalRevoked || student?.portal_access_status === 'Revoked') {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <Card className="max-w-md w-full bg-slate-900 border-slate-800 text-white p-6 text-center space-y-4">
+          <div className="h-14 w-14 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+            <AlertCircle className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-bold">Portal Access Revoked</h2>
+          <p className="text-xs text-slate-300">
+            Your student portal access is currently revoked. Please contact your Admissions / Sales
+            representative to schedule your rejoining and restore portal access.
+          </p>
+          <div className="pt-2 flex justify-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => logout()}
+              className="text-xs text-slate-300 border-slate-700 hover:bg-slate-800"
+            >
+              Sign Out
+            </Button>
+          </div>
+        </Card>
       </div>
     );
   }
