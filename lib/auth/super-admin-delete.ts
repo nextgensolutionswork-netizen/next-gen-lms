@@ -361,6 +361,20 @@ export async function executeSuperAdminDeletion(
     const admin = createAdminClient();
     const allUuids = uniqueIds.every((id) => UUID_REGEX.test(id));
 
+    // Remove dependent onboarding_cases first (schema uses ON DELETE RESTRICT on student_id/admission_id)
+    if (moduleKey === 'students' || moduleKey === 'admissions') {
+      const fkColumn = moduleKey === 'students' ? 'student_id' : 'admission_id';
+      const { error: obErr } = await admin
+        .from('onboarding_cases')
+        .delete()
+        .in(fkColumn, uniqueIds);
+      if (obErr) {
+        throw new Error(
+          obErr.message || 'Failed to delete linked onboarding case(s) before deletion.'
+        );
+      }
+    }
+
     if (allUuids) {
       const { data: rpcData, error: rpcError } = await admin.rpc('execute_super_admin_delete', {
         p_module_name: spec.moduleName,
