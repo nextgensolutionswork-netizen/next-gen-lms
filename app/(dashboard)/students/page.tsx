@@ -32,6 +32,7 @@ import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/
 import { AppErrorState } from '@/components/ui/app-design-system';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
+import { formatStudentExportConsultant } from '@/lib/utils/student-export';
 import {
   fetchAuthoritativeConsultants,
   type EligibleConsultantOption,
@@ -223,7 +224,7 @@ export default function StudentsListPage() {
           'Phone': s.phone || 'N/A',
           'Alternate Phone': s.alternate_phone || 'N/A',
           'Course': s.course_name || 'N/A',
-          'Consultant': s.consultant_name || 'N/A',
+          'Consultant': formatStudentExportConsultant(s.course_name, s.consultant_name),
           'Joining Date': formatDate(s.joining_date),
           'Status': (s as any).consultant_student_status || s.status,
           'Sales Person': s.counsellor_name || 'N/A',
@@ -672,8 +673,8 @@ export default function StudentsListPage() {
                       ) : (
                         <>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
-                            <span className={`text-xs font-medium ${stu.consultant_name ? 'text-slate-700' : 'text-slate-400 italic'}`}>
-                              {stu.consultant_name || 'Consultant not assigned'}
+                            <span className={`text-xs font-medium ${stu.consultant_name?.trim() ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+                              {stu.consultant_name?.trim() || 'Consultant not assigned'}
                             </span>
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
