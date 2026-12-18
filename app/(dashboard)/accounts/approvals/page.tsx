@@ -767,9 +767,9 @@ export default function FeeApprovalsPage() {
         user.id,
         paymentVerificationNotes,
         {
-          reference: selectedPayment.payment_mode === 'Cash' ? undefined : effectiveRef,
-          amount: effectiveAmount,
-          payment_date: effectiveDate,
+          reference: selectedPayment.payment_mode === 'Cash' ? undefined : expectedRef,
+          amount: String(expectedAmount),
+          payment_date: expectedDate,
           receiving_bank_profile_id:
             selectedVerifiedBankAccountId || selectedPayment.our_bank_profile_id || undefined,
           bank_account_discrepancy_reason: isBankDiscrepancy ? bankDiscrepancyReason.trim() : undefined,
