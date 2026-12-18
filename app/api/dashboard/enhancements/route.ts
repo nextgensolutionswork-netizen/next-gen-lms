@@ -10,13 +10,15 @@ import {
   canManageWantsToRejoin,
   listRejoinCases,
 } from '@/lib/services/student-revoke-rejoin-service';
+import {
+  getCachedDashboardEnhancements,
+  setCachedDashboardEnhancements,
+} from '@/lib/services/dashboard-cache';
 import type { StudentAccessRejoinCase } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ENHANCEMENTS_CACHE_TTL_MS = 15_000;
-const enhancementsCache = new Map<string, { payload: any; expiresAt: number }>();
 const SUMMARY_PREVIEW_LIMIT = 10;
 
 function trimEnhancementsForSummary(
@@ -113,9 +115,9 @@ export async function GET(request: NextRequest) {
     const liveMode = isLiveSupabaseEnabled() && !process.env.VITEST;
     const cacheKey = `${actor.tenant_id || 'default'}:${actor.id}:${actor.role}:${period}:${startDate}:${endDate}:${fullMode ? 'full' : 'summary'}`;
     if (liveMode) {
-      const cached = enhancementsCache.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        return NextResponse.json(cached.payload, {
+      const cachedPayload = getCachedDashboardEnhancements(cacheKey);
+      if (cachedPayload) {
+        return NextResponse.json(cachedPayload, {
           headers: {
             'Cache-Control': 'private, no-cache, no-store, must-revalidate',
           },
@@ -170,11 +172,7 @@ export async function GET(request: NextRequest) {
     };
 
     if (liveMode) {
-      if (enhancementsCache.size > 200) enhancementsCache.clear();
-      enhancementsCache.set(cacheKey, {
-        payload: responsePayload,
-        expiresAt: Date.now() + ENHANCEMENTS_CACHE_TTL_MS,
-      });
+      setCachedDashboardEnhancements(cacheKey, responsePayload);
     }
 
     return NextResponse.json(

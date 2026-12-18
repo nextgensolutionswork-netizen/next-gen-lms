@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   DELETABLE_MODULES,
   executeSuperAdminDeletion,
+  previewSuperAdminDeletion,
   requireSuperAdminDeletion,
   type DeletableModuleKey,
 } from '@/lib/auth/super-admin-delete';
@@ -22,6 +23,16 @@ export async function GET(request: NextRequest) {
   }
 
   const spec = DELETABLE_MODULES[moduleKey];
+  const rawIdsParam = request.nextUrl.searchParams.get('ids');
+  const ids = rawIdsParam
+    ? rawIdsParam.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  const preview =
+    ids.length > 0
+      ? await previewSuperAdminDeletion({ actor: auth.user, moduleKey, ids })
+      : null;
+
   return NextResponse.json({
     success: true,
     moduleKey: spec.moduleKey,
@@ -29,6 +40,7 @@ export async function GET(request: NextRequest) {
     tableName: spec.tableName,
     label: spec.label,
     dependencyWarning: spec.dependencyWarning,
+    preview,
   });
 }
 
@@ -51,6 +63,7 @@ async function handleDeletion(request: NextRequest) {
       ? [body.id]
       : [];
     const reason = typeof body?.reason === 'string' ? body.reason : '';
+    const idempotencyKey = typeof body?.idempotencyKey === 'string' ? body.idempotencyKey : undefined;
 
     if (!moduleKey || !DELETABLE_MODULES[moduleKey]) {
       return NextResponse.json(
@@ -64,6 +77,7 @@ async function handleDeletion(request: NextRequest) {
       moduleKey,
       ids: rawIds,
       reason,
+      idempotencyKey,
     });
 
     return NextResponse.json(result);
@@ -71,6 +85,8 @@ async function handleDeletion(request: NextRequest) {
     const message = err?.message || 'Permanent deletion failed.';
     const status = /forbidden/i.test(message)
       ? 403
+      : /conflict|protected financial/i.test(message)
+      ? 409
       : /mandatory|required|invalid|own active account/i.test(message)
       ? 400
       : /not found/i.test(message)

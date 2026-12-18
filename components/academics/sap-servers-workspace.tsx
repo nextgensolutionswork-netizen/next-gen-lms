@@ -2136,7 +2136,11 @@ export function SapServersWorkspace({
                     Record and verify a Server Fee payment (1, 3, 6, or 12 months) first — paid renewals never reduce course outstanding.
                   </p>
                   <Link
-                    href={`/students/${encodeURIComponent(renewAlloc.student_id)}`}
+                    href={`/students/${encodeURIComponent(renewAlloc.student_id)}?recordPayment=1&feeCategory=SERVER_FEE${
+                      renewAlloc.server_type
+                        ? `&serverType=${encodeURIComponent(renewAlloc.server_type)}`
+                        : ''
+                    }`}
                     className="inline-flex items-center px-3 py-1.5 rounded-md bg-[#0A6ED1] text-white font-semibold text-xs hover:bg-blue-700"
                   >
                     Record Server Fee Payment &rarr;

@@ -272,10 +272,22 @@ export default function StudentDetailsPage() {
       autoOpenedPaymentRef.current = true;
       setPayError(null);
       setPaySuccessMsg(null);
-      const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
-      setPayFeeId(targetFeeId);
-      const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
-      setPayAmount(due > 0 ? due : 5000);
+      const feeCategoryParam = params.get('feeCategory');
+      if (feeCategoryParam === 'SERVER_FEE') {
+        setPayFeeId('SERVER_FEE');
+        const requestedType = params.get('serverType') as SapServerTypeCode | null;
+        const nextType: SapServerTypeCode =
+          requestedType && SAP_SERVER_PRICING[requestedType] ? requestedType : 'SAP_ECC';
+        setPayServerType(nextType);
+        const defMonths = SAP_SERVER_PRICING[nextType].defaultValidityMonths;
+        setPayServerMonths(defMonths);
+        setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+      } else {
+        const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
+        setPayFeeId(targetFeeId);
+        const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
+        setPayAmount(due > 0 ? due : 5000);
+      }
       setPayDate(new Date().toISOString().slice(0, 10));
       setPayNextDueDate('');
       setPayTxnRef('');

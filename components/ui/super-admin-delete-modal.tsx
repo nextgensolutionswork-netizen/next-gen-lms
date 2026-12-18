@@ -1,13 +1,14 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import { Trash2, AlertTriangle, Loader2, ShieldAlert } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useToast } from '@/components/ui/toast';
-import type { DeletableModuleKey } from '@/lib/auth/super-admin-delete';
+import type { DeletableModuleKey, DeletionImpactPreview } from '@/lib/auth/super-admin-delete';
 
 export interface DeleteTargetRecord {
   id: string;
@@ -34,6 +35,7 @@ export function SuperAdminDeleteModal({
   dependencyWarning,
   onDeleted,
 }: SuperAdminDeleteModalProps) {
+  const router = useRouter();
   const { role } = useAuth();
   const toast = useToast();
   const [reason, setReason] = React.useState('');
@@ -42,6 +44,9 @@ export function SuperAdminDeleteModal({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [serverWarning, setServerWarning] = React.useState<string | null>(null);
+  const [impactPreview, setImpactPreview] = React.useState<DeletionImpactPreview | null>(null);
+  const [loadingPreview, setLoadingPreview] = React.useState(false);
+  const idempotencyKeyRef = React.useRef<string>('');
 
   React.useEffect(() => {
     if (!open) {
@@ -49,30 +54,52 @@ export function SuperAdminDeleteModal({
       setConfirmed(false);
       setConfirmText('');
       setError(null);
+      setImpactPreview(null);
+      idempotencyKeyRef.current = '';
       return;
     }
     if (role !== 'super_admin') return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `del-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    }
 
-    fetch(`/api/admin/delete?moduleKey=${encodeURIComponent(moduleKey)}`, {
-      cache: 'no-store',
-      credentials: 'same-origin',
-    })
+    const idsParam = targets.map((t) => t.id).filter(Boolean).join(',');
+    setLoadingPreview(true);
+    fetch(
+      `/api/admin/delete?moduleKey=${encodeURIComponent(moduleKey)}${
+        idsParam ? `&ids=${encodeURIComponent(idsParam)}` : ''
+      }`,
+      {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      }
+    )
       .then((res) => res.json())
       .then((data) => {
         if (data?.success && data.dependencyWarning) {
           setServerWarning(data.dependencyWarning);
         }
+        if (data?.success && data.preview) {
+          setImpactPreview(data.preview as DeletionImpactPreview);
+        }
       })
-      .catch(() => {});
-  }, [open, moduleKey, role]);
+      .catch(() => {})
+      .finally(() => setLoadingPreview(false));
+  }, [open, moduleKey, role, targets]);
 
   if (role !== 'super_admin') {
     return null;
   }
 
   const isBulk = targets.length > 1;
+  const hasBlockers = Boolean(impactPreview && !impactPreview.canDelete);
   const canSubmit =
     !submitting &&
+    !loadingPreview &&
+    !hasBlockers &&
     targets.length > 0 &&
     reason.trim().length >= 3 &&
     confirmed &&
@@ -94,6 +121,7 @@ export function SuperAdminDeleteModal({
           moduleKey,
           ids,
           reason: reason.trim(),
+          idempotencyKey: idempotencyKeyRef.current || undefined,
         }),
       });
       const data = await res.json();
@@ -106,6 +134,14 @@ export function SuperAdminDeleteModal({
         `${data.affectedCount || ids.length} ${moduleLabel} record(s) removed and audited.`
       );
       await onDeleted(ids);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('erp:record-deleted', {
+            detail: { moduleKey, deletedIds: ids },
+          })
+        );
+      }
+      router.refresh();
       onClose();
     } catch (err: any) {
       const msg = err?.message || 'Unable to complete permanent deletion.';
@@ -159,6 +195,65 @@ export function SuperAdminDeleteModal({
             </p>
           )}
         </div>
+
+        {/* Pre-Deletion Impact Preview */}
+        {loadingPreview ? (
+          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>Analyzing cross-module impact and financial safeguards...</span>
+          </div>
+        ) : impactPreview ? (
+          <div className="border border-slate-200 rounded-lg p-3 bg-white space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Pre-Deletion Impact Preview
+              </span>
+              <span className="text-[10px] text-slate-500">
+                Modules: {impactPreview.relatedModules.join(', ')}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <span className="text-slate-500 block">Dependent</span>
+                <span className="font-bold text-slate-900">{impactPreview.ownedDependentCount}</span>
+              </div>
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <span className="text-slate-500 block">Verified Payments</span>
+                <span className="font-bold text-slate-900">{impactPreview.verifiedPaymentsCount}</span>
+              </div>
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <span className="text-slate-500 block">Receipts</span>
+                <span className="font-bold text-slate-900">{impactPreview.receiptsCount}</span>
+              </div>
+              <div className="p-2 rounded bg-slate-50 border border-slate-200">
+                <span className="text-slate-500 block">SAP Allocations</span>
+                <span className="font-bold text-slate-900">{impactPreview.sapAllocationsCount}</span>
+              </div>
+            </div>
+            {impactPreview.recordsToDelete.length > 0 && (
+              <div className="text-[11px] text-rose-800">
+                <span className="font-semibold">Will delete: </span>
+                {impactPreview.recordsToDelete.join(' · ')}
+              </div>
+            )}
+            {impactPreview.recordsToRetain.length > 0 && (
+              <div className="text-[11px] text-slate-600">
+                <span className="font-semibold">Retained / Protected: </span>
+                {impactPreview.recordsToRetain.join(' · ')}
+              </div>
+            )}
+            {impactPreview.blockers.length > 0 && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-medium space-y-1">
+                {impactPreview.blockers.map((b, idx) => (
+                  <p key={idx} className="flex items-start gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{b}</span>
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
 
         {error && (
           <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium flex items-center gap-2">

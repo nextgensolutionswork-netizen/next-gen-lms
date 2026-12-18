@@ -636,12 +636,22 @@ class InstituteDataStore {
       if (!student) {
         const studentId = adm.student_id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
         const studentUserId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `usr-stu-${studentId}`;
+        const courseTag = course?.course_code?.slice(4, 8) || 'GEN';
+        const codePrefix = `STU-${courseTag}-`;
+        let maxCodeSeq = 0;
+        for (const existing of this.students) {
+          if (existing.student_code && existing.student_code.startsWith(codePrefix)) {
+            const parsed = parseInt(existing.student_code.slice(codePrefix.length), 10);
+            if (Number.isFinite(parsed) && parsed > maxCodeSeq) maxCodeSeq = parsed;
+          }
+        }
+        const generatedStudentCode = `${codePrefix}${String(maxCodeSeq + 1).padStart(3, '0')}`;
         student = {
           tenant_id: adm.tenant_id || 'default',
           id: studentId,
           user_id: studentUserId,
           admission_id: adm.id,
-          student_code: `STU-${course?.course_code?.slice(4, 8) || 'GEN'}-${String(this.students.length + 1).padStart(3, '0')}`,
+          student_code: generatedStudentCode,
           student_unique_id: adm.student_unique_id,
           admission_number: adm.admission_number,
           full_name: adm.student_name,

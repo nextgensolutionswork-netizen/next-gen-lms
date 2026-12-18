@@ -5,6 +5,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { clearPaymentTransactionHydrationCache } from '@/lib/services/payment-workflow-transaction';
+import { clearDashboardEnhancementsCache } from '@/lib/services/dashboard-cache';
+import { realtimeHub } from '@/lib/services/realtime-service';
+import { idempotencyService } from '@/lib/services/idempotency-service';
 import type { UserProfile } from '@/types';
 
 export type DeletableModuleKey =
@@ -312,6 +315,7 @@ export interface ExecuteDeletionParams {
   moduleKey: DeletableModuleKey;
   ids: string[];
   reason: string;
+  idempotencyKey?: string;
 }
 
 export interface ExecuteDeletionResult {
@@ -321,14 +325,259 @@ export interface ExecuteDeletionResult {
   deletionMode: 'individual' | 'bulk';
   affectedCount: number;
   deletedIds: string[];
+  syncEventId?: string;
+}
+
+export interface DeletionImpactPreview {
+  moduleKey: DeletableModuleKey;
+  moduleName: string;
+  label: string;
+  tableName: string;
+  recordCount: number;
+  relatedModules: string[];
+  ownedDependentCount: number;
+  verifiedPaymentsCount: number;
+  receiptsCount: number;
+  activePortalAccess: boolean;
+  sapAllocationsCount: number;
+  recordsToDelete: string[];
+  recordsToRetain: string[];
+  blockers: string[];
+  canDelete: boolean;
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const MODULE_RELATED_MAP: Partial<Record<DeletableModuleKey, string[]>> = {
+  leads: ['CRM Leads', 'CRM Follow-ups & Demos'],
+  admissions: ['Admissions', 'Enrolled Students', 'Onboarding', 'Dashboards'],
+  students: [
+    'Enrolled Students',
+    'Onboarding',
+    'SAP Lab Servers',
+    'Mock Interviews',
+    'Ticketing',
+    'Batch Enrollments',
+    'Dashboards',
+  ],
+  onboarding_cases: ['Student Onboarding', 'Dashboards'],
+  sap_server_allocations: ['SAP Lab Servers', 'SAP Trainee Allocations'],
+  mock_interviews: ['Mock Interviews', 'Student Progress'],
+  student_doubts: ['Ticketing', 'Academic Support'],
+};
+
+export async function previewSuperAdminDeletion(params: {
+  actor: UserProfile;
+  moduleKey: DeletableModuleKey;
+  ids: string[];
+}): Promise<DeletionImpactPreview> {
+  const { actor, moduleKey, ids } = params;
+  if (!actor || actor.role !== 'super_admin' || actor.is_active === false) {
+    throw new Error('Forbidden: Only an active Super Admin can preview record deletion.');
+  }
+  const spec = DELETABLE_MODULES[moduleKey];
+  if (!spec || PROTECTED_RETENTION_TABLES.has(spec.tableName)) {
+    throw new Error(`Forbidden: Module "${moduleKey}" is protected and cannot be deleted.`);
+  }
+
+  const uniqueIds = Array.from(new Set((ids || []).map((id) => String(id).trim()).filter(Boolean)));
+  const idSet = new Set(uniqueIds);
+  const relatedModules = MODULE_RELATED_MAP[moduleKey] || [spec.label];
+  const recordsToDelete: string[] = [`${uniqueIds.length} ${spec.label} record(s)`];
+  const recordsToRetain: string[] = ['Immutable audit_logs history (retained)'];
+  const blockers: string[] = [];
+
+  let ownedDependentCount = 0;
+  let totalPaymentsCount = 0;
+  let verifiedPaymentsCount = 0;
+  let receiptsCount = 0;
+  let activePortalAccess = false;
+  let sapAllocationsCount = 0;
+
+  if (uniqueIds.length > 0) {
+    if (moduleKey === 'profiles' && uniqueIds.includes(actor.id)) {
+      blockers.push('Super Admin cannot delete their own active account.');
+    }
+
+    if (isLiveSupabaseEnabled()) {
+      const admin = createAdminClient();
+      const uuidIds = uniqueIds.filter((id) => UUID_REGEX.test(id));
+      if (moduleKey === 'leads' && uuidIds.length > 0) {
+        const [fRes, admRes] = await Promise.all([
+          admin.from('lead_followups').select('id', { count: 'exact', head: true }).in('lead_id', uuidIds),
+          admin.from('admissions').select('id', { count: 'exact', head: true }).in('lead_id', uuidIds),
+        ]);
+        const fCount = fRes.count || 0;
+        const admCount = admRes.count || 0;
+        ownedDependentCount += fCount;
+        if (fCount > 0) recordsToDelete.push(`${fCount} CRM follow-up record(s)`);
+        if (admCount > 0) {
+          recordsToRetain.push(
+            `${admCount} linked Admission record(s) (independent — lead_id detached, not deleted)`
+          );
+        }
+      } else if ((moduleKey === 'students' || moduleKey === 'admissions') && uuidIds.length > 0) {
+        let studentIdsToCheck = uuidIds;
+        if (moduleKey === 'admissions') {
+          const { data: stuRows } = await admin
+            .from('students')
+            .select('id')
+            .in('admission_id', uuidIds);
+          studentIdsToCheck = (stuRows || []).map((r: any) => String(r.id)).filter(Boolean);
+        }
+
+        const [obRes, sapRes, mockRes, doubtRes, payRes, recRes] = await Promise.all([
+          admin
+            .from('onboarding_cases')
+            .select('id', { count: 'exact', head: true })
+            .in(moduleKey === 'students' ? 'student_id' : 'admission_id', uuidIds),
+          studentIdsToCheck.length > 0
+            ? admin
+                .from('sap_server_allocations')
+                .select('id', { count: 'exact', head: true })
+                .in('student_id', studentIdsToCheck)
+            : Promise.resolve({ count: 0 }),
+          studentIdsToCheck.length > 0
+            ? admin
+                .from('module_mock_interviews')
+                .select('id', { count: 'exact', head: true })
+                .in('student_id', studentIdsToCheck)
+            : Promise.resolve({ count: 0 }),
+          studentIdsToCheck.length > 0
+            ? admin
+                .from('student_doubts')
+                .select('id', { count: 'exact', head: true })
+                .in('student_id', studentIdsToCheck)
+            : Promise.resolve({ count: 0 }),
+          studentIdsToCheck.length > 0
+            ? admin
+                .from('payments')
+                .select('id,status,verification_status')
+                .in('student_id', studentIdsToCheck)
+            : Promise.resolve({ data: [] }),
+          studentIdsToCheck.length > 0
+            ? admin
+                .from('receipts')
+                .select('id', { count: 'exact', head: true })
+                .in('student_id', studentIdsToCheck)
+            : Promise.resolve({ count: 0 }),
+        ]);
+
+        const obCount = obRes.count || 0;
+        sapAllocationsCount = (sapRes as any).count || 0;
+        const mockCount = (mockRes as any).count || 0;
+        const doubtCount = (doubtRes as any).count || 0;
+        ownedDependentCount += obCount + sapAllocationsCount + mockCount + doubtCount;
+        if (obCount > 0) recordsToDelete.push(`${obCount} Onboarding case(s)`);
+        if (sapAllocationsCount > 0) {
+          recordsToDelete.push(`${sapAllocationsCount} SAP Server allocation(s) (released)`);
+        }
+        if (mockCount > 0) recordsToDelete.push(`${mockCount} Mock interview record(s)`);
+        if (doubtCount > 0) recordsToDelete.push(`${doubtCount} Support ticket(s)`);
+
+        const allPayRows = (payRes as any).data || [];
+        totalPaymentsCount = allPayRows.length;
+        const verifiedRows = allPayRows.filter(
+          (p: any) => p.status === 'Approved' || p.verification_status === 'Verified'
+        );
+        verifiedPaymentsCount = verifiedRows.length;
+        receiptsCount = (recRes as any).count || 0;
+
+        if (studentIdsToCheck.length > 0) {
+          const { data: stuAccess } = await admin
+            .from('students')
+            .select('portal_access_status,status')
+            .in('id', studentIdsToCheck);
+          activePortalAccess = (stuAccess || []).some(
+            (s: any) => s.portal_access_status !== 'Revoked' && s.status === 'Active'
+          );
+        }
+      }
+    } else {
+      if (moduleKey === 'leads') {
+        const followUpsList: any[] = Array.isArray((store as any).leadFollowUps)
+          ? (store as any).leadFollowUps
+          : [];
+        const fCount = followUpsList.filter((f: any) => idSet.has(f.lead_id)).length;
+        const admCount = (store.admissions || []).filter((a) => a.lead_id && idSet.has(a.lead_id)).length;
+        ownedDependentCount += fCount;
+        if (fCount > 0) recordsToDelete.push(`${fCount} CRM follow-up record(s)`);
+        if (admCount > 0) {
+          recordsToRetain.push(
+            `${admCount} linked Admission record(s) (independent — lead_id detached, not deleted)`
+          );
+        }
+      } else if (moduleKey === 'students' || moduleKey === 'admissions') {
+        const studentIdsToCheck =
+          moduleKey === 'students'
+            ? uniqueIds
+            : (store.students || [])
+                .filter((s) => s.admission_id && idSet.has(s.admission_id))
+                .map((s) => s.id);
+        const sSet = new Set(studentIdsToCheck);
+
+        const obCount = (store.onboardingCases || []).filter((c) =>
+          moduleKey === 'students' ? idSet.has(c.student_id) : idSet.has(c.admission_id)
+        ).length;
+        sapAllocationsCount = (store.sapAllocations || []).filter((a) => sSet.has(a.student_id)).length;
+        const doubtCount = (store.doubts || []).filter((d) => sSet.has(d.student_id)).length;
+        ownedDependentCount += obCount + sapAllocationsCount + doubtCount;
+        if (obCount > 0) recordsToDelete.push(`${obCount} Onboarding case(s)`);
+        if (sapAllocationsCount > 0) {
+          recordsToDelete.push(`${sapAllocationsCount} SAP Server allocation(s) (released)`);
+        }
+        if (doubtCount > 0) recordsToDelete.push(`${doubtCount} Support ticket(s)`);
+
+        const matchingPayments = (store.payments || []).filter((p) => sSet.has(p.student_id));
+        totalPaymentsCount = matchingPayments.length;
+        verifiedPaymentsCount = matchingPayments.filter(
+          (p) =>
+            (p as any).status === 'Approved' || (p as any).verification_status === 'Verified'
+        ).length;
+        receiptsCount = (store.receipts || []).filter((r) => sSet.has(r.student_id)).length;
+        activePortalAccess = (store.students || []).some(
+          (s) => sSet.has(s.id) && (s as any).portal_access_status !== 'Revoked' && s.status === 'Active'
+        );
+      }
+    }
+
+    if (moduleKey === 'students' || moduleKey === 'admissions') {
+      if (totalPaymentsCount > 0 || receiptsCount > 0) {
+        recordsToRetain.push(
+          `${totalPaymentsCount} payment(s) (${verifiedPaymentsCount} verified), ${receiptsCount} issued receipt(s) & linked fee account (protected)`
+        );
+        blockers.push(
+          `Protected financial records exist (${totalPaymentsCount} payment(s), ${verifiedPaymentsCount} verified, ${receiptsCount} issued receipt(s)). Permanent deletion is blocked to preserve financial integrity; revoke access or archive instead.`
+        );
+      } else {
+        recordsToDelete.push('Unpaid fee account shell(s) (0 payments/receipts)');
+      }
+    }
+  }
+
+  return {
+    moduleKey,
+    moduleName: spec.moduleName,
+    label: spec.label,
+    tableName: spec.tableName,
+    recordCount: uniqueIds.length,
+    relatedModules,
+    ownedDependentCount,
+    verifiedPaymentsCount,
+    receiptsCount,
+    activePortalAccess,
+    sapAllocationsCount,
+    recordsToDelete,
+    recordsToRetain,
+    blockers,
+    canDelete: blockers.length === 0,
+  };
+}
+
 export async function executeSuperAdminDeletion(
   params: ExecuteDeletionParams
 ): Promise<ExecuteDeletionResult> {
-  const { actor, moduleKey, ids, reason } = params;
+  const { actor, moduleKey, ids, reason, idempotencyKey } = params;
 
   if (!actor || actor.role !== 'super_admin' || actor.is_active === false) {
     throw new Error('Forbidden: Only an active Super Admin can permanently delete records.');
@@ -353,6 +602,28 @@ export async function executeSuperAdminDeletion(
     throw new Error('Super Admin cannot delete their own active account.');
   }
 
+  const targetTenant = actor.tenant_id || 'default';
+  let acquiredIdempotency = false;
+  if (idempotencyKey) {
+    const existing = await idempotencyService.acquireAsync(
+      idempotencyKey,
+      actor.id,
+      targetTenant,
+      { moduleKey, ids: uniqueIds },
+      'super_admin_delete'
+    );
+    if (existing.isExisting && existing.result) {
+      return existing.result as ExecuteDeletionResult;
+    }
+    acquiredIdempotency = true;
+  }
+
+  try {
+  const preview = await previewSuperAdminDeletion({ actor, moduleKey, ids: uniqueIds });
+  if (!preview.canDelete) {
+    throw new Error(`Conflict: ${preview.blockers[0] || 'Record cannot be deleted due to active blockers.'}`);
+  }
+
   const deletionMode: 'individual' | 'bulk' = uniqueIds.length > 1 ? 'bulk' : 'individual';
   const now = new Date().toISOString();
   let affectedCount = 0;
@@ -361,8 +632,14 @@ export async function executeSuperAdminDeletion(
     const admin = createAdminClient();
     const allUuids = uniqueIds.every((id) => UUID_REGEX.test(id));
 
-    // Remove dependent onboarding_cases first (schema uses ON DELETE RESTRICT on student_id/admission_id)
-    if (moduleKey === 'students' || moduleKey === 'admissions') {
+    // Clean up owned dependent records & detach independent links to prevent orphans
+    if (moduleKey === 'leads' && allUuids) {
+      await Promise.all([
+        admin.from('lead_followups').delete().in('lead_id', uniqueIds),
+        admin.from('admissions').update({ lead_id: null }).in('lead_id', uniqueIds),
+        admin.from('students').update({ lead_id: null }).in('lead_id', uniqueIds),
+      ]);
+    } else if (moduleKey === 'students' || moduleKey === 'admissions') {
       const fkColumn = moduleKey === 'students' ? 'student_id' : 'admission_id';
       const { error: obErr } = await admin
         .from('onboarding_cases')
@@ -372,6 +649,22 @@ export async function executeSuperAdminDeletion(
         throw new Error(
           obErr.message || 'Failed to delete linked onboarding case(s) before deletion.'
         );
+      }
+      if (moduleKey === 'students' && allUuids) {
+        await Promise.all([
+          admin.from('sap_server_allocations').delete().in('student_id', uniqueIds),
+          admin.from('student_dashboard_profiles').delete().in('student_id', uniqueIds),
+          admin.from('batch_students').delete().in('student_id', uniqueIds),
+          admin.from('module_mock_interviews').delete().in('student_id', uniqueIds),
+          admin.from('student_doubts').delete().in('student_id', uniqueIds),
+          admin.from('student_access_rejoin_cases').delete().in('student_id', uniqueIds),
+          admin.from('student_fee_accounts').delete().in('student_id', uniqueIds),
+        ]);
+      } else if (moduleKey === 'admissions' && allUuids) {
+        await Promise.all([
+          admin.from('student_access_rejoin_cases').delete().in('admission_id', uniqueIds),
+          admin.from('students').update({ admission_id: null }).in('admission_id', uniqueIds),
+        ]);
       }
     }
 
@@ -514,10 +807,30 @@ export async function executeSuperAdminDeletion(
       });
     }
     (store as any)[spec.storeKey] = list.filter((item) => !idSet.has(String(item.id)));
-    if (moduleKey === 'students') {
+    if (moduleKey === 'leads') {
+      if (Array.isArray((store as any).leadFollowUps)) {
+        (store as any).leadFollowUps = (store as any).leadFollowUps.filter(
+          (f: any) => !idSet.has(String(f.lead_id))
+        );
+      }
+      store.admissions = (store.admissions || []).map((a) =>
+        a.lead_id && idSet.has(String(a.lead_id)) ? { ...a, lead_id: undefined } : a
+      );
+      store.students = (store.students || []).map((s) =>
+        s.lead_id && idSet.has(String(s.lead_id)) ? { ...s, lead_id: undefined } : s
+      );
+    } else if (moduleKey === 'students') {
       store.onboardingCases = (store.onboardingCases || []).filter(
         (c) => !idSet.has(String(c.student_id))
       );
+      store.sapAllocations = (store.sapAllocations || []).filter(
+        (a) => !idSet.has(String(a.student_id))
+      );
+      store.studentDashboardProfiles = (store.studentDashboardProfiles || []).filter(
+        (p) => !idSet.has(String(p.student_id))
+      );
+      store.doubts = (store.doubts || []).filter((d) => !idSet.has(String(d.student_id)));
+      store.feeAccounts = (store.feeAccounts || []).filter((fa) => !idSet.has(String(fa.student_id)));
     } else if (moduleKey === 'admissions') {
       store.onboardingCases = (store.onboardingCases || []).filter(
         (c) => !idSet.has(String(c.admission_id))
@@ -527,13 +840,46 @@ export async function executeSuperAdminDeletion(
   }
 
   clearPaymentTransactionHydrationCache();
+  clearDashboardEnhancementsCache();
+  const syncEvt = realtimeHub.publish('global-sync', 'record_deleted', {
+    moduleKey,
+    tableName: spec.tableName,
+    deletedIds: uniqueIds,
+    affectedCount,
+    actorId: actor.id,
+    timestamp: now,
+  });
 
-  return {
+  const result: ExecuteDeletionResult = {
     success: true,
     moduleName: spec.moduleName,
     tableName: spec.tableName,
     deletionMode,
     affectedCount,
     deletedIds: uniqueIds,
+    syncEventId: syncEvt.id,
   };
+
+  if (acquiredIdempotency && idempotencyKey) {
+    await idempotencyService.completeAsync(
+      idempotencyKey,
+      actor.id,
+      targetTenant,
+      result,
+      'super_admin_delete'
+    );
+  }
+
+  return result;
+  } catch (err) {
+    if (acquiredIdempotency && idempotencyKey) {
+      await idempotencyService.failAsync(
+        idempotencyKey,
+        actor.id,
+        targetTenant,
+        'super_admin_delete'
+      );
+    }
+    throw err;
+  }
 }
