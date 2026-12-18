@@ -415,7 +415,31 @@ function mapRpcCommitError(error: { code?: string; message?: string; details?: s
     if (constraint === 'receipts_payment_id_key' || pgMsg.includes('receipts_payment_id_key')) {
       return new Error('Conflict: This payment already has an issued receipt. Refresh and review the payment.');
     }
-    return new Error('Conflict: A duplicate database record prevented approval. No payment was verified.');
+    if (
+      constraint === 'onboarding_cases_case_number_key' ||
+      pgMsg.includes('onboarding_cases_case_number_key')
+    ) {
+      return new Error('Conflict: Duplicate onboarding case number generated. Please retry.');
+    }
+    if (
+      constraint === 'admissions_admission_number_key' ||
+      pgMsg.includes('admissions_admission_number_key')
+    ) {
+      return new Error('Conflict: Duplicate admission number generated. Please retry.');
+    }
+    if (
+      constraint === 'students_student_code_key' ||
+      pgMsg.includes('students_student_code_key')
+    ) {
+      return new Error('Conflict: Duplicate student code generated. Please retry.');
+    }
+    if (constraint === 'students_email_key' || pgMsg.includes('students_email_key')) {
+      return new Error('Conflict: A student with this email address already exists.');
+    }
+    const detail = constraint || pgMsg;
+    return new Error(
+      `Conflict: A duplicate database record prevented this operation${detail ? ` (${detail})` : ''}.`
+    );
   }
   if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
     return new Error('Database timeout: Payment verification timed out while committing. Please retry.');

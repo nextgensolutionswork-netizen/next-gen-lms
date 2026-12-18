@@ -88,6 +88,28 @@ export interface OnboardingFilters {
   staffId?: string;
 }
 
+export function getNextOnboardingCaseNumber(year = new Date().getFullYear()): string {
+  const prefix = `ONB-${year}-`;
+  let maxSeq = 0;
+  for (const c of store.onboardingCases || []) {
+    const num = c.case_number;
+    if (num && num.startsWith(prefix)) {
+      const val = parseInt(num.slice(prefix.length), 10);
+      if (Number.isFinite(val) && val > maxSeq) maxSeq = val;
+    }
+  }
+  const highestMap = (store as any).highestOnboardingCaseSequence;
+  if (highestMap && typeof highestMap[year] === 'number') {
+    maxSeq = Math.max(maxSeq, highestMap[year]);
+  }
+  const nextSeq = maxSeq + 1;
+  if (!(store as any).highestOnboardingCaseSequence) {
+    (store as any).highestOnboardingCaseSequence = {};
+  }
+  (store as any).highestOnboardingCaseSequence[year] = nextSeq;
+  return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+}
+
 export function isPersonalTrainingCourse(courseName?: string | null): boolean {
   return Boolean(courseName && courseName.trim().toUpperCase().includes('PERSONAL TRAINING'));
 }
@@ -580,8 +602,7 @@ function initializeOnboardingCase(
       updated_at: new Date().toISOString(),
     };
 
-  const caseSeq = store.onboardingCases.length + 1;
-  const caseNumber = `ONB-2026-${String(caseSeq).padStart(4, '0')}`;
+  const caseNumber = getNextOnboardingCaseNumber();
 
   const dueDate = new Date();
   dueDate.setDate(dueDate.getDate() + 7); // Default 7-day onboarding SLA
@@ -1824,8 +1845,7 @@ export async function backfillLegacyAdmissions(
         )
       : null;
 
-    const caseSeq = store.onboardingCases.length + 1;
-    const caseNumber = `ONB-2026-${String(caseSeq).padStart(4, '0')}`;
+    const caseNumber = getNextOnboardingCaseNumber();
 
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + 7);
