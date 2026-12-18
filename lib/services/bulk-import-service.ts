@@ -2,7 +2,7 @@ import { cachedLeads } from './lead-cache';
 import { getInstitutes } from './institute-service';
 import { matchesCourseId } from './academics-service';
 import { createLead } from './crm-service';
-import { store } from './data-store';
+import { store, generateNextStudentCode } from './data-store';
 import {
   Student,
   Admission,
@@ -798,8 +798,7 @@ export async function executeBulkImport(
   if (entityType === 'students') {
     for (const row of rowsToImport) {
       const d = row.data;
-      const count = store.students.length + 1;
-      const studentCode = `STU-GEN-${String(count).padStart(3, '0')}`;
+      const studentCode = generateNextStudentCode(store.students, d.course_code);
       const admissionNumber = generateAdmissionNumber(store.admissions.length + 1);
 
       // 1. User profile

@@ -34,6 +34,7 @@ import { adjustDiscontinuedStudentFee } from '@/lib/services/finance-service';
 import { computePaymentDueStatus, formatDateDDMMYYYY } from '@/lib/services/payment-entry-rules';
 import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
 import { matchesFeeAccountSearch } from '@/lib/utils/fee-account-search';
+import { useGlobalRecordDeletedSync } from '@/components/layout/global-sync-listener';
 
 function getEffectiveFeeStatus(fa: StudentFeeAccount): string {
   if (fa.status === 'Discontinued / Adjusted' || (fa.status as string) === 'Waived' || fa.discontinuation_record) {
@@ -188,6 +189,10 @@ export default function StudentFeesPage() {
     refreshList();
     setIsRefreshing(false);
   }, [refreshList]);
+
+  useGlobalRecordDeletedSync(() => {
+    void handleManualRefresh();
+  });
 
   if (!canAccessFees) {
     return (

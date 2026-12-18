@@ -636,16 +636,7 @@ class InstituteDataStore {
       if (!student) {
         const studentId = adm.student_id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
         const studentUserId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `usr-stu-${studentId}`;
-        const courseTag = course?.course_code?.slice(4, 8) || 'GEN';
-        const codePrefix = `STU-${courseTag}-`;
-        let maxCodeSeq = 0;
-        for (const existing of this.students) {
-          if (existing.student_code && existing.student_code.startsWith(codePrefix)) {
-            const parsed = parseInt(existing.student_code.slice(codePrefix.length), 10);
-            if (Number.isFinite(parsed) && parsed > maxCodeSeq) maxCodeSeq = parsed;
-          }
-        }
-        const generatedStudentCode = `${codePrefix}${String(maxCodeSeq + 1).padStart(3, '0')}`;
+        const generatedStudentCode = generateNextStudentCode(this.students, course?.course_code);
         student = {
           tenant_id: adm.tenant_id || 'default',
           id: studentId,
@@ -3676,6 +3667,31 @@ class InstituteDataStore {
 
 // Global Singleton to preserve state across Server Actions & Next.js API Routes in dev/preview
 const globalForStore = globalThis as unknown as { instituteStore?: InstituteDataStore };
+
+export function generateNextStudentCode(
+  students: readonly Pick<Student, 'student_code'>[],
+  courseCode?: string | null
+): string {
+  const courseTag = courseCode?.slice(4, 8) || 'GEN';
+  const codePrefix = `STU-${courseTag}-`;
+  const existingCodes = new Set<string>();
+  let maxCodeSeq = 0;
+  for (const existing of students) {
+    if (!existing?.student_code) continue;
+    existingCodes.add(existing.student_code.toUpperCase());
+    if (existing.student_code.startsWith(codePrefix)) {
+      const parsed = parseInt(existing.student_code.slice(codePrefix.length), 10);
+      if (Number.isFinite(parsed) && parsed > maxCodeSeq) maxCodeSeq = parsed;
+    }
+  }
+  let nextSeq = maxCodeSeq + 1;
+  let candidate = `${codePrefix}${String(nextSeq).padStart(3, '0')}`;
+  while (existingCodes.has(candidate.toUpperCase())) {
+    nextSeq += 1;
+    candidate = `${codePrefix}${String(nextSeq).padStart(3, '0')}`;
+  }
+  return candidate;
+}
 
 export const store = globalForStore.instituteStore ?? new InstituteDataStore();
 if (process.env.NODE_ENV !== 'production') {

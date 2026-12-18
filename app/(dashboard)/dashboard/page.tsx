@@ -43,6 +43,7 @@ import {
   DashboardEnhancementsSection,
   useDashboardEnhancements,
 } from '@/components/dashboard/dashboard-enhancements-section';
+import { useGlobalRecordDeletedSync } from '@/components/layout/global-sync-listener';
 
 const CustomDateRangePicker = dynamic(
   () => import('@/components/ui/custom-date-range-picker').then((m) => m.CustomDateRangePicker),
@@ -138,6 +139,11 @@ export default function DashboardPage() {
       abortControllerRef.current?.abort();
     };
   }, [loadDashboardData]);
+
+  useGlobalRecordDeletedSync(() => {
+    loadDashboardData();
+    void enhancementsState.reload();
+  });
 
   const m = metricsResponse?.metrics;
   const availableCourses: Array<{ id: string; course_name: string }> = metricsResponse?.courses || [];

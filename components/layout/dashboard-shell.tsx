@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
+import { GlobalSyncListener } from '@/components/layout/global-sync-listener';
 import { useAuth } from '@/components/providers/auth-provider';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
@@ -135,6 +136,7 @@ export function DashboardShell({ initialUser, children }: DashboardShellProps) {
           sidebarCollapsed={sidebarCollapsed}
         />
         <main className="dashboard-content flex-1 min-w-0 w-full p-2 sm:p-3 xl:p-4">
+          <GlobalSyncListener userId={effectiveUser?.id} />
           {children}
         </main>
       </div>

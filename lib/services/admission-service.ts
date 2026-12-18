@@ -3,7 +3,7 @@ import { VERIFIED_HISTORICAL_LEAD_MAP } from './crm-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { actualPaymentDate, normalizePaymentFields, validatePaymentEntry } from './payment-entry-rules';
-import { store } from './data-store';
+import { store, generateNextStudentCode } from './data-store';
 import {
   Admission,
   Student,
@@ -877,7 +877,7 @@ export async function createAdmissionWorkflow(
 
   // 3. Automatically Create Student Record with RFC-4122 UUID
   const newStudentId = crypto.randomUUID();
-  const studentCode = `STU-${course?.course_code?.slice(4, 8) || 'GEN'}-${String(store.students.length + 1).padStart(3, '0')}`;
+  const studentCode = generateNextStudentCode(store.students, course?.course_code);
   const newStudent: Student = {
     onboarding_required: true,
     tenant_id: admissionTenant,
