@@ -11,6 +11,8 @@ import { paymentTransaction } from '@/lib/services/payment-workflow-transaction'
 import { visibleWorkflowSnapshot } from '@/lib/services/payment-workflow-state';
 import { store } from '@/lib/services/data-store';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
+import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { StudentSyncError, syncLinkedStudentContact } from '@/lib/services/student-sync-service';
@@ -188,8 +190,25 @@ export async function GET(
         feeAccount.outstanding_amount = authFin.outstandingDue;
       }
 
+      const unifiedStudentPayments = unifyDualLedgerPayments(payments, studentPayments, {
+        studentFees,
+        feeAccounts: feeAccount ? [feeAccount] : [],
+        receipts,
+      });
+      const firstPayment = getAdmissionFirstVerifiedPaymentDate(
+        admission || { id: student.admission_id || student.id, student_id: student.id },
+        unifiedStudentPayments,
+        {
+          students: [student],
+          feeAccounts: feeAccount ? [feeAccount] : [],
+        }
+      );
+      const studentWithJoiningDate = firstPayment.ymd
+        ? { ...student, joining_date: firstPayment.ymd }
+        : student;
+
       return {
-        student,
+        student: studentWithJoiningDate,
         admission,
         course,
         batch,

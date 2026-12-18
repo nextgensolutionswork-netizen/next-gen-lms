@@ -33,6 +33,7 @@ import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { adjustDiscontinuedStudentFee } from '@/lib/services/finance-service';
 import { computePaymentDueStatus, formatDateDDMMYYYY } from '@/lib/services/payment-entry-rules';
 import { InstituteFilterDropdown, matchesInstituteFilter } from '@/components/ui/institute-filter-dropdown';
+import { matchesFeeAccountSearch } from '@/lib/utils/fee-account-search';
 
 function getEffectiveFeeStatus(fa: StudentFeeAccount): string {
   if (fa.status === 'Discontinued / Adjusted' || (fa.status as string) === 'Waived' || fa.discontinuation_record) {
@@ -73,11 +74,29 @@ export default function StudentFeesPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState('');
+  const hasHydratedUrlRef = React.useRef(false);
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const initialSearch = params.get('search') || '';
+    const initialSearch =
+      params.get('search') ||
+      params.get('studentId') ||
+      params.get('feeAccountId') ||
+      '';
     if (initialSearch) setSearch(initialSearch);
+    hasHydratedUrlRef.current = true;
   }, []);
+  React.useEffect(() => {
+    if (!hasHydratedUrlRef.current) return;
+    const url = new URL(window.location.href);
+    if (search.trim()) {
+      url.searchParams.set('search', search.trim());
+    } else {
+      url.searchParams.delete('search');
+    }
+    url.searchParams.delete('studentId');
+    url.searchParams.delete('feeAccountId');
+    window.history.replaceState({}, '', url.toString());
+  }, [search]);
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [instituteFilter, setInstituteFilter] = React.useState('All');
   const { page, pageSize, setPage, setPageSize, resetPage } = usePagination();
@@ -109,13 +128,7 @@ export default function StudentFeesPage() {
       list = list.filter((f) => matchesInstituteFilter(f, instituteFilter));
     }
     if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (f) =>
-          f.student_name?.toLowerCase().includes(q) ||
-          f.course_name?.toLowerCase().includes(q) ||
-          f.student_id?.toLowerCase().includes(q)
-      );
+      list = list.filter((f) => matchesFeeAccountSearch(f, search));
     }
     setFeeAccounts(list);
   }, [search, statusFilter, instituteFilter]);
@@ -339,7 +352,7 @@ export default function StudentFeesPage() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by student name or course..."
+              placeholder="Search by name, mobile, ID, or course..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
@@ -463,8 +476,22 @@ export default function StudentFeesPage() {
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end space-x-2">
-                          <Link className="text-blue-700 text-xs underline" href={`/accounts/invoices/${encodeURIComponent(fa.id)}`}>Invoice</Link>
-                          <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(fa.student_id)}`}>Statement</Link>
+                          <Link
+                            className="text-blue-700 text-xs underline"
+                            href={`/accounts/invoices/${encodeURIComponent(
+                              (fa as any).admission_number || fa.id
+                            )}`}
+                          >
+                            Invoice
+                          </Link>
+                          <Link
+                            className="text-blue-700 text-xs underline"
+                            href={`/accounts/statements/${encodeURIComponent(
+                              (fa as any).admission_number || fa.student_id
+                            )}`}
+                          >
+                            Statement
+                          </Link>
                           {safeAmount(fa.outstanding_amount) > 0 ? (
                             <>
                               {canManageDiscontinuation && (

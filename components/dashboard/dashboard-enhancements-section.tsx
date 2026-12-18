@@ -43,6 +43,8 @@ const WantsToRejoinModal = dynamic(
   { ssr: false }
 );
 
+import type { DashboardPeriod, DateRange } from '@/lib/utils/dashboard-metrics';
+
 export interface DashboardEnhancementsState {
   data: DashboardEnhancementsPayload | null;
   loading: boolean;
@@ -51,7 +53,13 @@ export interface DashboardEnhancementsState {
   summaryMode?: boolean;
 }
 
-export function useDashboardEnhancements(userId?: string): DashboardEnhancementsState {
+export function useDashboardEnhancements(
+  userId?: string,
+  filters?: { period?: DashboardPeriod; customDateRange?: DateRange | null }
+): DashboardEnhancementsState {
+  const period = filters?.period || 'month';
+  const startDate = filters?.customDateRange?.startDate || '';
+  const endDate = filters?.customDateRange?.endDate || '';
   const [data, setData] = React.useState<DashboardEnhancementsPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -61,6 +69,7 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
 
   const reload = React.useCallback(async (full = false) => {
     if (!userId) return;
+    if (period === 'custom' && (!startDate || !endDate)) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -68,7 +77,13 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
     if (!full) setLoading(true);
     setError(null);
     try {
-      const res = await fetch(full ? '/api/dashboard/enhancements?full=true' : '/api/dashboard/enhancements', {
+      const sp = new URLSearchParams({ period });
+      if (period === 'custom' && startDate && endDate) {
+        sp.set('start_date', startDate);
+        sp.set('end_date', endDate);
+      }
+      if (full) sp.set('full', 'true');
+      const res = await fetch(`/api/dashboard/enhancements?${sp.toString()}`, {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -88,7 +103,7 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
         setLoading(false);
       }
     }
-  }, [userId]);
+  }, [userId, period, startDate, endDate]);
 
   React.useEffect(() => {
     void reload();
@@ -103,20 +118,32 @@ export function useDashboardEnhancements(userId?: string): DashboardEnhancements
 interface DashboardEnhancementsSectionProps {
   userId?: string;
   state?: DashboardEnhancementsState;
+  period?: DashboardPeriod;
   isSalesRole?: boolean;
   part?: 'top' | 'bottom' | 'all';
   courseReconciliationSlot?: React.ReactNode;
   paymentApprovalSlot?: React.ReactNode;
 }
 
+const ENHANCEMENT_PERIOD_LABELS: Record<DashboardPeriod, string> = {
+  today: 'Today',
+  week: 'This week',
+  month: 'This month',
+  last_month: 'Last month',
+  all: 'All time',
+  custom: 'Custom range',
+};
+
 export function DashboardEnhancementsSection({
   userId,
   state: externalState,
+  period = 'month',
   isSalesRole = false,
   part = 'all',
   courseReconciliationSlot,
   paymentApprovalSlot,
 }: DashboardEnhancementsSectionProps) {
+  const periodLabel = ENHANCEMENT_PERIOD_LABELS[period] || 'This month';
   const internalState = useDashboardEnhancements(externalState ? undefined : userId);
   const { data, loading, error, reload, summaryMode } = externalState || internalState;
   const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
@@ -560,8 +587,8 @@ export function DashboardEnhancementsSection({
                   type="button"
                   onClick={() =>
                     openEnrollmentDrilldown(
-                      'Total Admissions (This Month)',
-                      `${data.leadSummary.thisMonthEnrollmentsCount} confirmed admission(s) this month`,
+                      `Total Admissions (${periodLabel})`,
+                      `${data.leadSummary.thisMonthEnrollmentsCount} confirmed admission(s) (${periodLabel.toLowerCase()})`,
                       data.leadSummary.thisMonthEnrollments
                     )
                   }
@@ -569,7 +596,7 @@ export function DashboardEnhancementsSection({
                 >
                   <p className="text-[11px] font-semibold uppercase text-indigo-700">Total Admissions</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{data.leadSummary.thisMonthEnrollmentsCount}</p>
-                  <p className="text-[11px] text-indigo-700 mt-1">This month →</p>
+                  <p className="text-[11px] text-indigo-700 mt-1">{periodLabel} &rarr;</p>
                 </button>
 
                 <button

@@ -3,6 +3,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { getInvoiceByIdOrNumber } from '@/lib/services/invoice-service';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,7 +22,10 @@ export async function GET(
       );
     }
 
-    const invoice = getInvoiceByIdOrNumber(rawId);
+    let invoice = getInvoiceByIdOrNumber(rawId);
+    if (!invoice) {
+      invoice = await paymentTransaction(actor, () => getInvoiceByIdOrNumber(rawId), true);
+    }
 
     if (!invoice) {
       return NextResponse.json(

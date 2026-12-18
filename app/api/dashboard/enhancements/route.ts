@@ -3,6 +3,7 @@ import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { loadDashboardRelationalData } from '@/lib/services/dashboard-data-loader';
 import { getUpcomingPaymentDues } from '@/lib/services/upcoming-dues-service';
 import { computeDashboardEnhancements, type DashboardEnhancementsPayload } from '@/lib/services/dashboard-enhancements-service';
+import type { DashboardPeriod, DateRange } from '@/lib/utils/dashboard-metrics';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import {
@@ -99,9 +100,18 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const fullMode = new URL(request.url).searchParams.get('full') === 'true';
+    const url = new URL(request.url);
+    const fullMode = url.searchParams.get('full') === 'true';
+    const rawPeriod = url.searchParams.get('period') || 'month';
+    const period: DashboardPeriod = (['today', 'week', 'month', 'last_month', 'all', 'custom'].includes(rawPeriod)
+      ? rawPeriod
+      : 'month') as DashboardPeriod;
+    const startDate = url.searchParams.get('start_date') || '';
+    const endDate = url.searchParams.get('end_date') || '';
+    const customRange: DateRange | null =
+      period === 'custom' && startDate && endDate ? { startDate, endDate } : null;
     const liveMode = isLiveSupabaseEnabled() && !process.env.VITEST;
-    const cacheKey = `${actor.tenant_id || 'default'}:${actor.id}:${actor.role}:${fullMode ? 'full' : 'summary'}`;
+    const cacheKey = `${actor.tenant_id || 'default'}:${actor.id}:${actor.role}:${period}:${startDate}:${endDate}:${fullMode ? 'full' : 'summary'}`;
     if (liveMode) {
       const cached = enhancementsCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
@@ -147,6 +157,8 @@ export async function GET(request: NextRequest) {
       leads: dashboardData.leads,
       upcomingDues: duesRes.dues || [],
       rejoinCases,
+      period,
+      customRange,
       timeZone,
     });
 

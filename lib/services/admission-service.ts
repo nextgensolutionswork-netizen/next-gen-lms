@@ -912,7 +912,10 @@ export async function createAdmissionWorkflow(
     consultant_id: assignedConsultant?.id ?? null,
     consultant_name: assignedConsultant?.full_name ?? null,
     lead_id: input.lead_id,
-    joining_date: input.admission_date,
+    joining_date:
+      input.collect_initial_payment && input.payment_date
+        ? input.payment_date
+        : input.admission_date,
     status: 'Active',
     total_fee: net_payable,
     paid_amount: 0,

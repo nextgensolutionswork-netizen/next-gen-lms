@@ -1236,7 +1236,12 @@ export default function StudentDetailsPage() {
                   </Button>
                 )}
                 <Link
-                  href={`/accounts/payments?studentId=${student.id}&feeAccountId=${feeAccount?.id || ''}&amount=${authoritativeFinancials.outstandingDue}`}
+                  href={`/accounts/fees?search=${encodeURIComponent(
+                    admission?.admission_number ||
+                      student.admission_number ||
+                      student.student_code ||
+                      student.id
+                  )}`}
                 >
                   <Button type="button" variant="outline" size="sm" className="text-xs">
                     Open Payment Desk &rarr;

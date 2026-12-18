@@ -364,7 +364,7 @@ export async function proxy(request: NextRequest) {
   // 15. Financial workspace boundary: Deny-by-default for all /accounts/* routes (NG-03)
   if (isAuthenticated && (pathname === '/accounts' || pathname.startsWith('/accounts/'))) {
     const isSensitiveDesk = ['/accounts/approvals', '/accounts/expenses', '/accounts/vendors', '/accounts/reports'].some((p) => pathname.startsWith(p));
-    const isOperationalDesk = ['/accounts/fees', '/accounts/installments', '/accounts/receipts', '/accounts/dues', '/accounts/statements/'].some((p) => pathname.startsWith(p));
+    const isOperationalDesk = ['/accounts/fees', '/accounts/installments', '/accounts/receipts', '/accounts/dues', '/accounts/statements/', '/accounts/invoices/'].some((p) => pathname.startsWith(p));
     const isRemovedPaymentsRoute = pathname === '/accounts/payments' || pathname.startsWith('/accounts/payments/');
 
     let isAllowed = false;
@@ -377,7 +377,13 @@ export async function proxy(request: NextRequest) {
     }
 
     if (isAllowed && isRemovedPaymentsRoute) {
-      return createRedirect('/accounts/fees');
+      const legacyFilter =
+        request.nextUrl.searchParams.get('search') ||
+        request.nextUrl.searchParams.get('studentId') ||
+        request.nextUrl.searchParams.get('feeAccountId');
+      return createRedirect(
+        legacyFilter ? `/accounts/fees?search=${encodeURIComponent(legacyFilter)}` : '/accounts/fees'
+      );
     }
 
     if (!isAllowed) {

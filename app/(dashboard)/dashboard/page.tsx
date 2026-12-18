@@ -73,9 +73,12 @@ export default function DashboardPage() {
   const isOnboardingOnly = role === 'onboarding_team';
   const isRestrictedExecRole =
     isConsultantRole || isAccountantOnly || isOnboardingOnly || role === 'student';
-  const enhancementsState = useDashboardEnhancements(isRestrictedExecRole ? undefined : user?.id);
   const [filterPeriod, setFilterPeriod] = React.useState<DashboardPeriod>('month');
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
+  const enhancementsState = useDashboardEnhancements(
+    isRestrictedExecRole ? undefined : user?.id,
+    { period: filterPeriod, customDateRange }
+  );
   const [isCustomPickerOpen, setIsCustomPickerOpen] = React.useState<boolean>(false);
   const [filterCourse, setFilterCourse] = React.useState<string>('All');
   const [filterInstitute, setFilterInstitute] = React.useState<string>('All');
@@ -434,6 +437,7 @@ export default function DashboardPage() {
       <>
       <DashboardEnhancementsSection
         state={enhancementsState}
+        period={filterPeriod}
         isSalesRole={isSalesRole}
         part="top"
         paymentApprovalSlot={
@@ -990,6 +994,7 @@ export default function DashboardPage() {
       {/* Modular Operational & Sales Dashboard Enhancements */}
       <DashboardEnhancementsSection
         state={enhancementsState}
+        period={filterPeriod}
         isSalesRole={isSalesRole}
         part="bottom"
         courseReconciliationSlot={

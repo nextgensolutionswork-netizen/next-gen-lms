@@ -2,6 +2,8 @@ import {
   isDateInPeriod,
   isPaymentApproved,
   unifyDualLedgerPayments,
+  type DashboardPeriod,
+  type DateRange,
 } from '@/lib/utils/dashboard-metrics';
 import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 import { resolveConfirmedAdmissions } from '@/lib/services/admission-calculation-service';
@@ -253,11 +255,15 @@ export function computeDashboardEnhancements(input: {
   leads: readonly Lead[];
   upcomingDues: readonly UpcomingPaymentDueItem[];
   rejoinCases?: readonly StudentAccessRejoinCase[];
+  period?: DashboardPeriod;
+  customRange?: DateRange | null;
   now?: Date;
   timeZone?: string;
 }): DashboardEnhancementsPayload {
   const now = input.now || new Date();
   const timeZone = input.timeZone || getInstituteTimezone();
+  const period: DashboardPeriod = input.period || 'month';
+  const customRange: DateRange | null = input.customRange || null;
   const todayYmd = formatYmdInTz(now, timeZone);
   const day2Ymd = addDaysYmd(todayYmd, 1);
   const day3Ymd = addDaysYmd(todayYmd, 2);
@@ -307,7 +313,7 @@ export function computeDashboardEnhancements(input: {
   );
 
   // Confirmed admissions (used for Req 2, 3, 6)
-  const confirmedAdmissions = resolveConfirmedAdmissions(
+  const resolvedConfirmedAdmissions = resolveConfirmedAdmissions(
     input.admissions || [],
     unifiedPayments,
     {
@@ -315,7 +321,14 @@ export function computeDashboardEnhancements(input: {
       feeAccounts: input.feeAccounts || [],
       timeZone,
     }
-  ).map((rec) => rec.admission);
+  );
+  const confirmedAdmissions = resolvedConfirmedAdmissions.map((rec) => rec.admission);
+  const effectiveDateByAdmissionId = new Map<string, string>();
+  for (const rec of resolvedConfirmedAdmissions) {
+    if (rec.admission?.id && rec.firstVerifiedPaymentYmd) {
+      effectiveDateByAdmissionId.set(rec.admission.id, rec.firstVerifiedPaymentYmd);
+    }
+  }
 
   // Build authoritative account financial lookup per student/admission
   const accountByAdmissionId = new Map<string, any>();
@@ -344,7 +357,12 @@ export function computeDashboardEnhancements(input: {
       student_id: adm.student_id || student?.id || adm.id,
       student_name: adm.student_name || student?.full_name || 'Student',
       course: course?.course_name || adm.course_name || student?.course_name || 'Course',
-      enrollment_date: (adm.admission_date || adm.created_at || '').slice(0, 10),
+      enrollment_date: (
+        effectiveDateByAdmissionId.get(adm.id) ||
+        adm.admission_date ||
+        adm.created_at ||
+        ''
+      ).slice(0, 10),
       net_payable: netPayable,
       paid_amount: paidAmount,
       outstanding_amount: outstandingAmount,
@@ -352,9 +370,15 @@ export function computeDashboardEnhancements(input: {
     };
   };
 
-  // 2. Course-Wise Enrollment (Current Month)
+  // 2. Course-Wise Enrollment (Selected Period — based on first verified payment date)
   const thisMonthAdmissions = confirmedAdmissions.filter((adm) =>
-    isDateInPeriod(adm.admission_date || adm.created_at, 'month', null, now, timeZone)
+    isDateInPeriod(
+      effectiveDateByAdmissionId.get(adm.id) || adm.admission_date || adm.created_at,
+      period,
+      customRange,
+      now,
+      timeZone
+    )
   );
   const categoryBucketsMap = new Map<CourseEnrollmentCategory, CourseCategoryEnrollmentRow[]>();
   for (const cat of COURSE_ENROLLMENT_CATEGORIES) {
@@ -404,7 +428,7 @@ export function computeDashboardEnhancements(input: {
 
   // 4. Fee Collection & Outstanding Summary (Approved payments & actual pending balances)
   const approvedThisMonthPayments = unifiedPayments.filter(
-    (p) => isPaymentApproved(p) && isDateInPeriod(p.payment_date, 'month', null, now, timeZone)
+    (p) => isPaymentApproved(p) && isDateInPeriod(p.payment_date, period, customRange, now, timeZone)
   );
   const thisMonthCollectionItems: CollectionPaymentRow[] = approvedThisMonthPayments.map((p) => ({
     id: p.id,
@@ -442,7 +466,13 @@ export function computeDashboardEnhancements(input: {
     const course =
       (fa.course_id ? courseMap.get(fa.course_id) : undefined) ||
       (student?.course_id ? courseMap.get(student.course_id) : undefined);
-    const enrollmentDate = (adm?.admission_date || student?.joining_date || fa.created_at || '').slice(0, 10);
+    const enrollmentDate = (
+      (adm?.id ? effectiveDateByAdmissionId.get(adm.id) : undefined) ||
+      adm?.admission_date ||
+      student?.joining_date ||
+      fa.created_at ||
+      ''
+    ).slice(0, 10);
 
     const row: OutstandingStudentRow = {
       student_id: fa.student_id || student?.id || fa.id,
@@ -457,7 +487,7 @@ export function computeDashboardEnhancements(input: {
     };
 
     totalOutstandingItems.push(row);
-    if (isDateInPeriod(enrollmentDate, 'month', null, now, timeZone)) {
+    if (isDateInPeriod(enrollmentDate, period, customRange, now, timeZone)) {
       thisMonthOutstandingItems.push(row);
     }
     if (outstanding < 5000) {

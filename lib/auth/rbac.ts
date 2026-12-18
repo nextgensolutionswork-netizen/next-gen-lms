@@ -503,7 +503,10 @@ export function getSafeRedirectUrl(
   const counsellorPermittedAccounts = ['/accounts/fees', '/accounts/receipts', '/accounts/dues'];
   const isCounsellorAccountsAllowed =
     safeRole === 'counsellor' &&
-    (counsellorPermittedAccounts.includes(pathname) || pathname.startsWith('/accounts/receipts/') || pathname.startsWith('/accounts/statements/'));
+    (counsellorPermittedAccounts.includes(pathname) ||
+      pathname.startsWith('/accounts/receipts/') ||
+      pathname.startsWith('/accounts/statements/') ||
+      pathname.startsWith('/accounts/invoices/'));
 
   if (pathname.startsWith('/accounts') && !isCounsellorAccountsAllowed && !['super_admin', 'admin', 'accountant'].includes(safeRole)) {
     return defaultRoute;

@@ -19,8 +19,28 @@ export async function GET(request: NextRequest) {
       actor,
       () => {
         const visible = visibleWorkflowSnapshot(actor);
+        const studentsById = new Map(
+          (visible.students || []).map((s) => [s.id, s])
+        );
+        const admissionsById = new Map(
+          (visible.admissions || []).map((a) => [a.id, a])
+        );
+        const enrichedFeeAccounts = (visible.feeAccounts || []).map((fa) => {
+          const stu = studentsById.get(fa.student_id);
+          const adm = stu?.admission_id ? admissionsById.get(stu.admission_id) : undefined;
+          return {
+            ...fa,
+            student_phone: stu?.phone || adm?.phone || (fa as any).student_phone,
+            student_alternate_phone:
+              stu?.alternate_phone || adm?.alternate_phone || (fa as any).student_alternate_phone,
+            admission_number:
+              stu?.admission_number || adm?.admission_number || (fa as any).admission_number,
+            student_code: stu?.student_code || (fa as any).student_code,
+            admission_id: stu?.admission_id || adm?.id || (fa as any).admission_id,
+          };
+        });
         return {
-          feeAccounts: visible.feeAccounts || [],
+          feeAccounts: enrichedFeeAccounts,
           studentFees: visible.studentFees || [],
           feeCategories: visible.feeCategories || [],
         };

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { synchronizeStudentFromAdmission } from '@/lib/auth/admission-access';
+import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
+import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -55,7 +57,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const [admRes, courseRes] = await Promise.all([
+      const [admRes, courseRes, payRes] = await Promise.all([
         matched.admission_id
           ? admin.from('admissions').select(ADMISSION_PORTAL_COLUMNS).eq('id', matched.admission_id).maybeSingle()
           : matched.admission_number
@@ -64,6 +66,10 @@ export async function GET(request: NextRequest) {
         matched.course_id
           ? admin.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', matched.course_id).maybeSingle()
           : Promise.resolve({ data: null }),
+        admin
+          .from('payments')
+          .select('id,student_id,fee_id,amount,payment_date,status,verification_status,payment_category,receipt_number,is_reversed')
+          .eq('student_id', matched.id),
       ]);
 
       const linkedAdmission = (admRes.data || undefined) as any;
@@ -78,6 +84,15 @@ export async function GET(request: NextRequest) {
       }
 
       const syncedStudent = synchronizeStudentFromAdmission(matched, linkedAdmission, course || undefined);
+      const unifiedPayments = unifyDualLedgerPayments((payRes.data || []) as any[], [], {});
+      const firstPayment = getAdmissionFirstVerifiedPaymentDate(
+        linkedAdmission || { id: syncedStudent.admission_id || syncedStudent.id, student_id: syncedStudent.id },
+        unifiedPayments,
+        { students: [syncedStudent] }
+      );
+      if (firstPayment.ymd) {
+        syncedStudent.joining_date = firstPayment.ymd;
+      }
       return NextResponse.json(
         { success: true, student: syncedStudent, course },
         { headers: { 'Cache-Control': 'private, no-store' } }
@@ -138,6 +153,23 @@ export async function GET(request: NextRequest) {
         (matched.admission_number ? admissionsByNumber.get(matched.admission_number) : undefined);
       const course = coursesById.get(linkedAdmission?.course_id || matched.course_id) || null;
       const syncedStudent = synchronizeStudentFromAdmission(matched, linkedAdmission, course || undefined);
+      const unifiedPayments = unifyDualLedgerPayments(
+        (store.payments || []).filter((p) => p.student_id === syncedStudent.id),
+        (store.studentPayments || []).filter((p) => p.student_id === syncedStudent.id),
+        {
+          studentFees: (store.studentFees || []).filter((f) => f.student_id === syncedStudent.id),
+          feeAccounts: (store.feeAccounts || []).filter((fa) => fa.student_id === syncedStudent.id),
+          receipts: (store.receipts || []).filter((r) => r.student_id === syncedStudent.id),
+        }
+      );
+      const firstPayment = getAdmissionFirstVerifiedPaymentDate(
+        linkedAdmission || { id: syncedStudent.admission_id || syncedStudent.id, student_id: syncedStudent.id },
+        unifiedPayments,
+        { students: [syncedStudent] }
+      );
+      if (firstPayment.ymd) {
+        syncedStudent.joining_date = firstPayment.ymd;
+      }
 
       return {
         student: syncedStudent,
