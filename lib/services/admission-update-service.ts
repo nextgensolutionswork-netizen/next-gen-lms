@@ -105,12 +105,36 @@ async function resolveAdmissionAndStudent(
 
   if (!admission && isLiveSupabaseEnabled()) {
     const db = createAdminClient();
-    const { data } = await db
-      .from('admissions')
-      .select('*')
-      .or(`id.eq.${cleanId},admission_number.ilike.${cleanId},student_id.eq.${cleanId}`)
-      .maybeSingle();
-    if (data) admission = data as unknown as Admission;
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
+    const { data } = isUuid
+      ? await db
+          .from('admissions')
+          .select('*')
+          .or(`id.eq.${cleanId},admission_number.ilike.${cleanId}`)
+          .maybeSingle()
+      : await db
+          .from('admissions')
+          .select('*')
+          .ilike('admission_number', cleanId)
+          .maybeSingle();
+    if (data) {
+      admission = data as unknown as Admission;
+    } else if (isUuid) {
+      const { data: stuRow } = await db
+        .from('students')
+        .select('admission_id')
+        .eq('id', cleanId)
+        .maybeSingle();
+      if (stuRow?.admission_id) {
+        const { data: admByStu } = await db
+          .from('admissions')
+          .select('*')
+          .eq('id', stuRow.admission_id)
+          .maybeSingle();
+        if (admByStu) admission = admByStu as unknown as Admission;
+      }
+    }
   }
 
   if (!admission) {

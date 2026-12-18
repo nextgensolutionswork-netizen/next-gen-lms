@@ -249,7 +249,7 @@ export interface SystemCapacityMetrics {
 export function getSystemCapacityMetrics(
   allocations: SapServerAllocation[],
   systemId: string,
-  capacity: number = 50,
+  capacity: number = 150,
   options?: EffectiveStatusOptions
 ): SystemCapacityMetrics {
   const sysAllocations = allocations.filter((a) => a.system_id === systemId);

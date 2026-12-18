@@ -399,7 +399,7 @@ export function SapServersWorkspace({
       return;
     }
     const activeSysCount = allocations.filter((a) => a.system_id === targetSystemId && a.status === 'Active').length;
-    const targetCapacity = (targetSys as any)?.capacity || 50;
+    const targetCapacity = (targetSys as any)?.capacity || 150;
     if (activeSysCount >= targetCapacity) {
       setErrorMessage(`SAP Server ${targetSys.sid} is at maximum capacity (${targetCapacity} users). Please extend system quota or select another server.`);
       return;
@@ -1031,7 +1031,7 @@ export function SapServersWorkspace({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {systems.map((sys) => {
-                const metrics = getSystemCapacityMetrics(allocations, sys.id, (sys as any).capacity || 50, { referenceDate: now });
+                const metrics = getSystemCapacityMetrics(allocations, sys.id, (sys as any).capacity || 150, { referenceDate: now });
                 return (
                   <Card key={sys.id} className="hover:border-[#0A6ED1] transition-all flex flex-col justify-between">
                     <CardContent className="p-4 space-y-3">

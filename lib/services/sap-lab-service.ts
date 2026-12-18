@@ -269,7 +269,7 @@ export async function provisionSapAccess(
   if (!system) throw new Error('SAP Server System not found');
 
   // Enforce system quota and provisioned capacity
-  const metrics = getSystemCapacityMetrics(store.sapAllocations, input.system_id, (system as any).capacity || 50);
+  const metrics = getSystemCapacityMetrics(store.sapAllocations, input.system_id, (system as any).capacity || 150);
   if (metrics.isAtCapacity) {
     throw new Error(
       `SAP Server "${system.sid}" is at maximum capacity (${metrics.provisionedCount}/${metrics.maxCapacity} provisioned users). Cannot provision additional sandbox access.`
