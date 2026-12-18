@@ -1852,6 +1852,7 @@ export interface OnboardingCase {
   assigned_at?: string;
   consultant_id?: string | null;
   consultant_name?: string | null;
+  counsellor_name?: string | null;
   status: OnboardingStatus;
   blocked_reason?: string;
   checklist: Record<string, OnboardingChecklistItem>;

@@ -300,7 +300,7 @@ function resolveCaseConsultant(
   activeTenant: string,
   userNameById: Map<string, string>,
   dashboardConsultantByStudentId?: Map<string, { consultant_id: string | null; consultant_name: string | null }>
-): { consultant_id: string | null; consultant_name: string | null } {
+): { consultant_id: string | null; consultant_name: string | null; counsellor_name: string | null } {
   const student = (store.students || []).find(
     (s) =>
       tenantId(s) === activeTenant &&
@@ -327,9 +327,18 @@ function resolveCaseConsultant(
     (consultantId ? userNameById.get(consultantId) : undefined) ||
     null;
 
+  const counsellorId = admission?.counsellor_id || student?.counsellor_id;
+  const counsellorName =
+    caseRecord.counsellor_name ||
+    admission?.counsellor_name ||
+    student?.counsellor_name ||
+    (counsellorId ? userNameById.get(counsellorId) : undefined) ||
+    null;
+
   return {
     consultant_id: consultantId,
     consultant_name: consultantName,
+    counsellor_name: counsellorName,
   };
 }
 
@@ -444,6 +453,7 @@ export async function getOnboardingCases(
         assigned_staff_name: resolvedStaffName,
         consultant_id: consultant.consultant_id,
         consultant_name: consultant.consultant_name,
+        counsellor_name: consultant.counsellor_name,
         checklist,
         financial_clearance: buildOnboardingFinancialClearance(c, checklist, activeTenant),
       };
@@ -483,6 +493,7 @@ export async function getOnboardingCaseById(
     ...caseRecord,
     consultant_id: consultant.consultant_id,
     consultant_name: consultant.consultant_name,
+    counsellor_name: consultant.counsellor_name,
     checklist,
     financial_clearance: buildOnboardingFinancialClearance(caseRecord, checklist, activeTenant),
   };
@@ -1463,10 +1474,16 @@ export async function completeOnboardingWorkflow(
     throw new Error('Access denied: You are not authorized to complete this onboarding case.');
   }
 
-  // Check mandatory items (Batch Assignment is optional for Personal Training)
+  // Check mandatory items:
+  // - Batch Assignment is not required for Personal Training
+  // - Class & Consultant Assignment is not required for Normal Training
   const isPersonal = isPersonalTrainingCourse(caseRecord.course_name);
   const incompleteMandatory = Object.values(caseRecord.checklist).filter(
-    (item) => item.mandatory && !(isPersonal && item.key === 'batch_allocation') && !item.completed
+    (item) =>
+      item.mandatory &&
+      !(isPersonal && item.key === 'batch_allocation') &&
+      !(!isPersonal && item.key === 'class_consultant_assignment') &&
+      !item.completed
   );
 
   if (incompleteMandatory.length > 0) {

@@ -187,7 +187,11 @@ export function BankAccountSearchableDropdown({
           ) : (
             <Building2 className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
           )}
-          <span className="truncate font-medium text-slate-800">
+          <span
+            className={`truncate font-medium ${
+              selectedId === 'custom' || selectedAccount ? 'text-slate-800' : 'text-slate-400'
+            }`}
+          >
             {triggerDisplayLabel}
           </span>
         </div>

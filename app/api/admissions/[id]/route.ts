@@ -11,6 +11,11 @@ import { isLiveSupabaseEnabled, createClient } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import {
+  AdmissionUpdateError,
+  getAdmissionEditBundle,
+  updateStudentAdmissionAndConvert,
+} from '@/lib/services/admission-update-service';
 import type { Admission } from '@/types';
 
 export const runtime = 'nodejs';
@@ -35,49 +40,27 @@ export async function GET(
     }
 
     const cleanId = rawId.trim();
-
-    // 1. Check in-memory / persistent store
-    let admission = store.admissions.find(
-      (a) =>
-        a.id.toLowerCase() === cleanId.toLowerCase() ||
-        a.admission_number.toLowerCase() === cleanId.toLowerCase() ||
-        a.student_unique_id?.toLowerCase() === cleanId.toLowerCase()
-    );
-
-    // 2. Check Supabase if live database enabled
-    if (!admission && isLiveSupabaseEnabled()) {
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase
-          .from('admissions')
-          .select(ADMISSION_DETAIL_COLUMNS)
-          .or(`id.eq.${cleanId},admission_number.ilike.${cleanId}`)
-          .maybeSingle();
-
-        if (!error && data) {
-          admission = data as Admission;
-        }
-      } catch (err) {
-        console.warn('[AdmissionsGetById] Database query failed:', err);
-      }
-    }
-
-    if (!admission) {
-      return NextResponse.json(
-        { success: false, error: `Admission "${cleanId}" not found in institutional records.` },
-        { status: 404 }
-      );
-    }
-
-    // Role-based authorization assertion
-    const scope = await resolveAdmissionScope(actor);
-    assertAdmissionAccess(scope, admission);
+    const bundle = await getAdmissionEditBundle(cleanId, actor);
 
     return NextResponse.json(
-      { success: true, admission },
+      {
+        success: true,
+        admission: bundle.admission,
+        student: bundle.student,
+        consultant_id: bundle.consultant_id,
+        consultant_name: bundle.consultant_name,
+        feeSummary: bundle.feeSummary,
+        conversionHistory: bundle.conversionHistory,
+      },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error) {
+    if (error instanceof AdmissionUpdateError) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: error.code },
+        { status: error.statusCode }
+      );
+    }
     const message = error instanceof Error ? error.message : 'Admission access denied.';
     return NextResponse.json(
       { success: false, error: message },
@@ -89,6 +72,57 @@ export async function GET(
           : 500,
       }
     );
+  }
+}
+
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const actor = await authenticatePaymentRequest(request);
+    const rawId = (await params)?.id;
+    const cleanId = rawId?.trim();
+    if (!cleanId) {
+      return NextResponse.json(
+        { success: false, error: 'Admission ID is required.' },
+        { status: 400 }
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const result = await paymentTransaction(actor, async () => {
+      return await updateStudentAdmissionAndConvert({
+        admissionId: cleanId,
+        payload: body,
+        actor,
+      });
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: result.converted
+          ? `Admission updated and converted (${result.previousTrainingType} -> ${result.newTrainingType}).`
+          : 'Student admission updated successfully.',
+        ...result,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  } catch (error: any) {
+    if (error instanceof AdmissionUpdateError) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: error.code },
+        { status: error.statusCode }
+      );
+    }
+    const message = error instanceof Error ? error.message : 'Failed to update student admission.';
+    const status = message.startsWith('Unauthorized')
+      ? 401
+      : message.startsWith('Forbidden')
+      ? 403
+      : 500;
+    return NextResponse.json({ success: false, error: message }, { status });
   }
 }
 

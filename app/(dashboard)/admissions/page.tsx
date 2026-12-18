@@ -123,6 +123,7 @@ export default function AdmissionsPage() {
   const [customDateRange, setCustomDateRange] = React.useState<DateRange | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = React.useState(false);
   const [urlConvertLead, setUrlConvertLead] = React.useState<Lead | null>(null);
+  const [editAdmissionId, setEditAdmissionId] = React.useState<string | null>(null);
   const [showMoreFilters, setShowMoreFilters] = React.useState(false);
 
   const requestGenerationRef = React.useRef(0);
@@ -955,16 +956,16 @@ export default function AdmissionsPage() {
                             );
                           })()}
                           <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(profileId)}`}>Fee statement</Link>
-                          <Link href={`/students/${profileId}`}>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 w-7 p-0 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200"
-                              title="View Student Profile"
-                            >
-                              <User className="h-3.5 w-3.5" />
-                            </Button>
-                          </Link>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setEditAdmissionId(adm.id)}
+                            className="h-7 w-7 p-0 text-slate-600 hover:text-[#0A6ED1] hover:bg-blue-50 border-slate-200"
+                            title="Update Student Admission"
+                          >
+                            <User className="h-3.5 w-3.5" />
+                          </Button>
                           {role === 'super_admin' && (
                             <Button
                               variant="outline"
@@ -1012,6 +1013,16 @@ export default function AdmissionsPage() {
             setUrlConvertLead(null);
           }}
           initialLead={urlConvertLead}
+          onSuccess={refreshList}
+        />
+      )}
+
+      {Boolean(editAdmissionId) && (
+        <NewAdmissionModal
+          isOpen={true}
+          mode="edit"
+          initialAdmissionId={editAdmissionId}
+          onClose={() => setEditAdmissionId(null)}
           onSuccess={refreshList}
         />
       )}

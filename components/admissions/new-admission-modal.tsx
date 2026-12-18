@@ -82,20 +82,29 @@ export interface NewAdmissionModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialLead?: Lead | null;
+  mode?: 'create' | 'edit';
+  initialAdmissionId?: string | null;
   onSuccess?: (result: any) => void | Promise<void>;
 }
 
 export function NewAdmissionModal(props: NewAdmissionModalProps) {
   if (!props.isOpen) return null;
-  return <NewAdmissionModalInner key={props.initialLead?.id || 'manual'} {...props} />;
+  const modalKey =
+    props.mode === 'edit' && props.initialAdmissionId
+      ? `edit-${props.initialAdmissionId}`
+      : props.initialLead?.id || 'manual';
+  return <NewAdmissionModalInner key={modalKey} {...props} />;
 }
 
 function NewAdmissionModalInner({
   isOpen,
   onClose,
   initialLead,
+  mode = 'create',
+  initialAdmissionId,
   onSuccess,
 }: NewAdmissionModalProps) {
+  const isEditMode = mode === 'edit' && Boolean(initialAdmissionId);
   const { user, role } = useAuth();
   const toast = useToast();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -351,18 +360,118 @@ function NewAdmissionModalInner({
   const [discountReasonError, setDiscountReasonError] = React.useState('');
   const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(() => initialLead?.id);
 
+  // Edit / Training Type Conversion State
+  const [editLoading, setEditLoading] = React.useState(isEditMode);
+  const [editLoadError, setEditLoadError] = React.useState<string | null>(null);
+  const [editAdmission, setEditAdmission] = React.useState<Admission | null>(null);
+  const [editVerifiedPaid, setEditVerifiedPaid] = React.useState(0);
+  const [editPrevSummary, setEditPrevSummary] = React.useState<{
+    courseFee: number;
+    discount: number;
+    netPayable: number;
+    trainingType: TrainingCategory;
+  } | null>(null);
+  const [isEditingCourse, setIsEditingCourse] = React.useState(false);
+  const [conversionNote, setConversionNote] = React.useState('');
+  const [conversionHistory, setConversionHistory] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    if (!isEditMode || !initialAdmissionId) return;
+    let active = true;
+    setEditLoading(true);
+    setEditLoadError(null);
+    fetch(`/api/admissions/${encodeURIComponent(initialAdmissionId)}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        if (!data?.success || !data.admission) {
+          throw new Error(data?.error || 'Failed to load admission details.');
+        }
+        const adm: Admission = data.admission;
+        const stu = data.student;
+        setEditAdmission(adm);
+
+        const parsedPhone = parseStoredPhone(adm.phone || stu?.phone || '', '+91');
+        setName(adm.student_name || stu?.full_name || '');
+        setPhone(parsedPhone.nationalNumber || adm.phone || '');
+        setPhoneCountryCode(parsedPhone.dialCode || '+91');
+
+        const altRaw = adm.alternate_phone || stu?.alternate_phone || '';
+        if (altRaw) {
+          const parsedAlt = parseStoredPhone(altRaw, parsedPhone.dialCode || '+91');
+          setAlternatePhone(parsedAlt.nationalNumber || altRaw);
+          setAltPhoneCountryCode(parsedAlt.dialCode || '+91');
+        }
+
+        setEmail(adm.email || stu?.email || '');
+        setDob(adm.dob || '');
+        if (adm.gender) setGender(adm.gender as any);
+        setAddress(adm.address || stu?.address || '');
+        setCity(adm.city || stu?.city || 'Hyderabad');
+        if (adm.state || stu?.state) {
+          const matchedState = resolveState(String(adm.state || stu?.state));
+          if (matchedState?.code) setStateCode(matchedState.code);
+        }
+        if (adm.education) setEducation(adm.education);
+        if (adm.experience_years !== undefined && adm.experience_years !== null) {
+          setExperienceYears(adm.experience_years);
+        }
+        if (adm.current_employment_status) {
+          setEmploymentStatus(adm.current_employment_status as any);
+        }
+        if (adm.course_id) setCourseId(adm.course_id);
+        if (adm.training_mode) setTrainingMode(adm.training_mode as any);
+        if (adm.batch_id) setBatchId(adm.batch_id);
+        if (adm.counsellor_id) setCounsellorId(adm.counsellor_id);
+        if (adm.counsellor_name) setCounsellorName(adm.counsellor_name);
+
+        const prevType: TrainingCategory =
+          (adm.training_category as TrainingCategory) ||
+          detectTrainingCategory(adm.course_name) ||
+          'Normal Training';
+        setTrainingCategoryOverride(prevType);
+
+        const cId = data.consultant_id || adm.consultant_id || stu?.consultant_id || '';
+        const cName = data.consultant_name || adm.consultant_name || stu?.consultant_name || '';
+        setConsultantId(cId || '');
+        setConsultantName(cName || '');
+
+        const prevFee = Number(data.feeSummary?.courseFee ?? adm.course_fee ?? 0);
+        const prevDisc = Number(data.feeSummary?.discount ?? adm.discount ?? 0);
+        const prevNet = Number(data.feeSummary?.netPayable ?? adm.net_payable ?? Math.max(0, prevFee - prevDisc));
+        setDiscount(prevDisc > 0 ? prevDisc : 0);
+        setFeeDueDate(adm.fee_due_date ? String(adm.fee_due_date).slice(0, 10) : '');
+        setEditVerifiedPaid(Number(data.feeSummary?.verifiedPaidAmount ?? stu?.paid_amount ?? 0));
+        setEditPrevSummary({
+          courseFee: prevFee,
+          discount: prevDisc,
+          netPayable: prevNet,
+          trainingType: prevType,
+        });
+        setConversionHistory(Array.isArray(data.conversionHistory) ? data.conversionHistory : []);
+      })
+      .catch((err: any) => {
+        if (active) setEditLoadError(err?.message || 'Unable to load admission details.');
+      })
+      .finally(() => {
+        if (active) setEditLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isEditMode, initialAdmissionId]);
+
   // Bank Details
   const authorizedAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
-  const initialAccount = authorizedAccounts[0];
-  const [ourBankName, setOurBankName] = React.useState(initialAccount?.bank_name || '');
-  const [ourBankAccountName, setOurBankAccountName] = React.useState(
-    initialAccount?.account_holder_name || ''
-  );
-  const [ourBankAccountId, setOurBankAccountId] = React.useState(
-    initialAccount?.account_number || ''
-  );
-  const [ourUpiDetails, setOurUpiDetails] = React.useState(initialAccount?.upi_id || '');
-  const [bankPreset, setBankPreset] = React.useState<string>(initialAccount?.id || 'custom');
+  const [ourBankName, setOurBankName] = React.useState('');
+  const [ourBankAccountName, setOurBankAccountName] = React.useState('');
+  const [ourBankAccountId, setOurBankAccountId] = React.useState('');
+  const [ourUpiDetails, setOurUpiDetails] = React.useState('');
+  const [bankPreset, setBankPreset] = React.useState<string>('');
+  const [bankPresetError, setBankPresetError] = React.useState('');
 
   // Initial Payment State (no toggle: entering > 0 automatically records an initial payment)
   const [initialPaymentAmount, setInitialPaymentAmount] = React.useState<number | ''>('');
@@ -553,6 +662,94 @@ function NewAdmissionModalInner({
     }
   };
 
+  const handleUpdateAdmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || isSubmitting || !initialAdmissionId || !editAdmission) return;
+
+    const phoneCheck = validatePhoneNumber(phoneCountryCode, phone, 'Phone number', true);
+    if (!phoneCheck.isValid) {
+      setPhoneError(phoneCheck.error || 'Please enter a valid phone number.');
+      return;
+    }
+
+    if (alternatePhone.trim()) {
+      const altCheck = validatePhoneNumber(altPhoneCountryCode, alternatePhone, 'Alternate mobile number', false);
+      if (!altCheck.isValid) {
+        setAlternatePhoneError(altCheck.error || 'Please enter a valid alternate mobile number.');
+        return;
+      }
+    }
+
+    const emailCheck = validateEmailAddress(email, 'Email Address');
+    if (!emailCheck.isValid) {
+      setEmailError(emailCheck.error || 'Please enter a valid email address.');
+      return;
+    }
+
+    if (isPtCourse && !consultantId) {
+      setConsultantError('Please assign a Consultant for Personal Training.');
+      return;
+    }
+
+    if (discountAmount < 0 || discountAmount > courseFee) {
+      setDiscountError(`Discount cannot exceed course fee (${formatINR(courseFee)}).`);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`/api/admissions/${encodeURIComponent(initialAdmissionId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          student_name: name.trim(),
+          country_code: phoneCountryCode,
+          phone: phoneCheck.normalized || phone.trim(),
+          alternate_phone: alternatePhone.trim()
+            ? validatePhoneNumber(altPhoneCountryCode, alternatePhone, 'Alternate mobile', false).normalized || alternatePhone.trim()
+            : null,
+          email: emailCheck.normalized || email.trim(),
+          dob: dob || null,
+          gender,
+          education: education.trim() || null,
+          experience_years: experienceYears === '' ? 0 : Number(experienceYears),
+          current_employment_status: employmentStatus,
+          address: address.trim() || null,
+          city: city.trim() || null,
+          state: resolveState(stateCode)?.name || stateCode,
+          course_id: courseId,
+          training_category: trainingCategory,
+          training_mode: trainingMode,
+          batch_id: batchId || null,
+          counsellor_id: counsellorId || null,
+          counsellor_name: counsellorName || null,
+          consultant_id: consultantId || null,
+          consultant_name: consultantName || null,
+          course_fee: courseFee,
+          discount: discountAmount,
+          discount_reason: discountReason.trim() || null,
+          fee_due_date: feeDueDate || null,
+          conversion_note: conversionNote.trim() || null,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to update student admission.');
+      }
+      toast.success(
+        json.converted ? 'Course converted & admission updated' : 'Admission updated',
+        json.message || 'Student admission saved successfully.'
+      );
+      onClose();
+      await onSuccess?.(json);
+    } catch (err: any) {
+      toast.error('Update failed', err?.message || 'Unable to update student admission.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleCreateAdmission = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || isSubmitting) return;
@@ -605,11 +802,17 @@ function NewAdmissionModalInner({
     setPayDateError('');
 
     if (collectInitialPayment && initialPaymentMode !== 'Cash') {
-      if (!ourBankName.trim() || !ourBankAccountName.trim() || !ourBankAccountId.trim()) {
-        alert('Please fill in Our Bank Name, Account Name, and Account ID.');
+      if (
+        !bankPreset.trim() ||
+        !ourBankName.trim() ||
+        !ourBankAccountName.trim() ||
+        !ourBankAccountId.trim()
+      ) {
+        setBankPresetError('Please select a receiving bank.');
         return;
       }
     }
+    setBankPresetError('');
 
     const dueValidation = validateFeeDueDate({
       feeDueDate: isFullPayment ? undefined : feeDueDate.trim() ? feeDueDate : undefined,
@@ -835,8 +1038,12 @@ function NewAdmissionModalInner({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title="Register New Student Admission"
-        description="Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance."
+        title={isEditMode ? 'Update Student Admission' : 'Register New Student Admission'}
+        description={
+          isEditMode
+            ? `Editing existing admission ${editAdmission?.admission_number || ''} — preserves student ID, admission ID, and existing verified payments.`
+            : 'Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance.'
+        }
         maxWidth="2xl"
         className="!max-w-[780px]"
         footer={
@@ -850,21 +1057,40 @@ function NewAdmissionModalInner({
               variant="sap"
               size="sm"
               disabled={
+                editLoading ||
+                Boolean(editLoadError) ||
                 isSubmitting ||
-                isPaymentProofUploading ||
-                isBelowMinFeeAfterDiscount ||
-                Boolean(payDateError) ||
-                (courseBatches.length > 0 && !batchId)
+                (!isEditMode && isPaymentProofUploading) ||
+                (!isEditMode && isBelowMinFeeAfterDiscount) ||
+                (!isEditMode && Boolean(payDateError)) ||
+                (!isEditMode && courseBatches.length > 0 && !batchId)
               }
             >
-              {isSubmitting
-                ? 'Registering Admission...'
-                : 'Confirm Admission & Submit Payment'}
+              {isEditMode
+                ? isSubmitting
+                  ? 'Saving / Converting...'
+                  : 'Save / Convert'
+                : isSubmitting
+                  ? 'Registering Admission...'
+                  : 'Confirm Admission & Submit Payment'}
             </Button>
           </div>
         }
       >
-        <form id="new-admission-form" onSubmit={handleCreateAdmission} className="space-y-2.5 text-xs">
+        {editLoading ? (
+          <div className="py-12 text-center text-xs text-slate-500 animate-pulse">
+            Loading existing admission details...
+          </div>
+        ) : editLoadError ? (
+          <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+            {editLoadError}
+          </div>
+        ) : (
+        <form
+          id="new-admission-form"
+          onSubmit={isEditMode ? handleUpdateAdmission : handleCreateAdmission}
+          className="space-y-2.5 text-xs"
+        >
           {/* 1. Student Identity & Contact */}
           <div>
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
@@ -878,6 +1104,7 @@ function NewAdmissionModalInner({
                     placeholder="e.g. Ramesh Kumar"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    disabled={isEditMode}
                     required
                   />
                 </div>
@@ -891,6 +1118,7 @@ function NewAdmissionModalInner({
                       setEmail(e.target.value);
                       if (emailError) setEmailError('');
                     }}
+                    disabled={isEditMode}
                     required
                   />
                   {emailError && <p className="text-[11px] text-rose-500 font-medium mt-0.5">{emailError}</p>}
@@ -906,6 +1134,7 @@ function NewAdmissionModalInner({
                       if (phoneError) setPhoneError('');
                     }}
                     error={phoneError}
+                    disabled={isEditMode}
                     required
                     placeholder="98765 43210"
                   />
@@ -921,6 +1150,7 @@ function NewAdmissionModalInner({
                       if (alternatePhoneError) setAlternatePhoneError('');
                     }}
                     error={alternatePhoneError}
+                    disabled={isEditMode}
                     placeholder="98765 43211"
                   />
                 </div>
@@ -934,6 +1164,7 @@ function NewAdmissionModalInner({
                     type="date"
                     value={dob}
                     onChange={(e) => setDob(e.target.value)}
+                    disabled={isEditMode}
                     required
                   />
                 </div>
@@ -944,7 +1175,8 @@ function NewAdmissionModalInner({
                   <select
                     value={gender}
                     onChange={(e) => setGender(e.target.value as any)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800"
+                    disabled={isEditMode}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
@@ -957,6 +1189,7 @@ function NewAdmissionModalInner({
                     placeholder="B.Tech / MBA"
                     value={education}
                     onChange={(e) => setEducation(e.target.value)}
+                    disabled={isEditMode}
                     required
                   />
                 </div>
@@ -971,6 +1204,7 @@ function NewAdmissionModalInner({
                       const val = e.target.value;
                       setExperienceYears(val === '' ? '' : Math.max(0, Number(val)));
                     }}
+                    disabled={isEditMode}
                   />
                 </div>
                 <div className="md:col-span-2">
@@ -980,7 +1214,8 @@ function NewAdmissionModalInner({
                   <select
                     value={employmentStatus}
                     onChange={(e) => setEmploymentStatus(e.target.value as any)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800"
+                    disabled={isEditMode}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
                     <option value="Employed">Employed</option>
                     <option value="Unemployed">Unemployed</option>
@@ -998,6 +1233,7 @@ function NewAdmissionModalInner({
                     placeholder="House #, Street, Locality"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
+                    disabled={isEditMode}
                     required
                   />
                 </div>
@@ -1014,6 +1250,7 @@ function NewAdmissionModalInner({
                         setStateCode(resolved.code);
                       }
                     }}
+                    disabled={isEditMode}
                     required
                   />
                 </div>
@@ -1024,7 +1261,8 @@ function NewAdmissionModalInner({
                   <select
                     value={stateCode}
                     onChange={(e) => setStateCode(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 font-semibold"
+                    disabled={isEditMode}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 font-semibold disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
                     {Object.entries(INDIAN_STATE_CODES).map(([code, stateName]) => (
                       <option key={code} value={code}>
@@ -1048,7 +1286,7 @@ function NewAdmissionModalInner({
                         unoptimized
                       />
                     )}
-                    <label className="cursor-pointer flex-1 min-w-0">
+                    <label className={`${isEditMode ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} flex-1 min-w-0`}>
                       <span className="w-full px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center gap-1 truncate">
                         <UploadCloud className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                         <span className="truncate">
@@ -1059,11 +1297,11 @@ function NewAdmissionModalInner({
                         type="file"
                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                         className="hidden"
-                        disabled={isPhotoUploading}
+                        disabled={isEditMode || isPhotoUploading}
                         onChange={handlePhotoSelect}
                       />
                     </label>
-                    {(photoUrl || photoPreview) && (
+                    {(photoUrl || photoPreview) && !isEditMode && (
                       <button
                         type="button"
                         onClick={handlePhotoRemove}
@@ -1086,9 +1324,70 @@ function NewAdmissionModalInner({
 
           {/* Academic Selection (3 + 2 balanced rows for 2xl modal) */}
           <div className="border-t border-slate-200 pt-2.5">
-            <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
-              Academic Course & Batch Assignment
-            </h4>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                Academic Course & Batch Assignment
+              </h4>
+              {isEditMode && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsEditingCourse((prev) => !prev)}
+                  className="h-6 px-2.5 text-[11px] border-[#0A6ED1]/40 text-[#0A6ED1] hover:bg-blue-50"
+                >
+                  {isEditingCourse ? 'Done Editing Course' : 'Edit Course'}
+                </Button>
+              )}
+            </div>
+            {isEditMode && isEditingCourse && (
+              <div className="mb-2.5 p-2.5 rounded-lg bg-blue-50/60 border border-blue-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-900 mb-1">
+                    Training Type Conversion *
+                  </label>
+                  <select
+                    value={trainingCategory}
+                    onChange={(e) => {
+                      const nextType = e.target.value as TrainingCategory;
+                      setTrainingCategory(nextType);
+                      const baseTokens = formatCourseDisplay({
+                        course_name: activeSelectedCourse?.course_name || editAdmission?.course_name || '',
+                      })
+                        .baseCourseName.toLowerCase()
+                        .replace(/normal\s*training|personal\s*training/gi, '')
+                        .trim();
+                      const matchedCourse = publishedCourses.find((c) => {
+                        const cname = (c.course_name || '').toLowerCase();
+                        const wantsPt = nextType === 'Personal Training';
+                        const hasPt = cname.includes('personal training');
+                        const hasNt = cname.includes('normal training');
+                        const baseMatch = baseTokens ? cname.includes(baseTokens) : true;
+                        return baseMatch && (wantsPt ? hasPt : hasNt);
+                      });
+                      if (matchedCourse) {
+                        setCourseId(matchedCourse.id);
+                      }
+                    }}
+                    className="w-full text-xs bg-white border border-blue-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-semibold"
+                  >
+                    <option value="Normal Training">Normal Training</option>
+                    <option value="Personal Training">Personal Training</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-900 mb-1">
+                    Conversion Note (Optional)
+                  </label>
+                  <Input
+                    value={conversionNote}
+                    onChange={(e) => setConversionNote(e.target.value)}
+                    placeholder="Reason for course/training conversion..."
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
@@ -1288,27 +1587,66 @@ function NewAdmissionModalInner({
 
           {/* Fee Details & Initial Payment (Compact) */}
           <div className="border-t border-slate-200 pt-2.5 space-y-2.5">
+            {isEditMode && editPrevSummary && (
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div>
+                  <span className="text-slate-500 block">Previous Training Fee</span>
+                  <strong className="text-slate-800">{formatINR(editPrevSummary.courseFee)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Previous Discount</span>
+                  <strong className="text-slate-800">{formatINR(editPrevSummary.discount)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Previous Net Fee</span>
+                  <strong className="text-slate-900">{formatINR(editPrevSummary.netPayable)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Verified Paid</span>
+                  <strong className="text-emerald-700">{formatINR(editVerifiedPaid)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">New Training Fee</span>
+                  <strong className="text-[#0A6ED1]">{formatINR(courseFee)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">New Discount</span>
+                  <strong className="text-slate-800">{formatINR(discountAmount)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">New Net Fee</span>
+                  <strong className="text-slate-900">{formatINR(netPayable)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Revised Balance</span>
+                  <strong className={netPayable - editVerifiedPaid > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                    {formatINR(Math.max(0, netPayable - editVerifiedPaid))}
+                  </strong>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  Fee & Initial Payment
+                  {isEditMode ? 'Fee & Discount Summary' : 'Fee & Initial Payment'}
                 </h4>
                 <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                   Net: {formatINR(netPayable)}
                 </span>
                 <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                  Paid: {formatINR(numericInitialPayment)}
+                  Paid: {formatINR(isEditMode ? editVerifiedPaid : numericInitialPayment)}
                 </span>
                 <span
                   className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
-                    netPayable - numericInitialPayment > 0
+                    netPayable - (isEditMode ? editVerifiedPaid : numericInitialPayment) > 0
                       ? 'text-amber-700 bg-amber-50 border-amber-200'
                       : 'text-slate-600 bg-slate-50 border-slate-200'
                   }`}
                 >
-                  Due: {formatINR(netPayable - numericInitialPayment)}
+                  Due: {formatINR(Math.max(0, netPayable - (isEditMode ? editVerifiedPaid : numericInitialPayment)))}
                 </span>
               </div>
+              {!isEditMode && (
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[10px] font-semibold text-slate-400 uppercase mr-0.5">
                   Quick Pay:
@@ -1335,6 +1673,7 @@ function NewAdmissionModalInner({
                   Full ({formatINR(netPayable)})
                 </button>
               </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -1380,6 +1719,8 @@ function NewAdmissionModalInner({
                   }
                 }}
               />
+              {!isEditMode && (
+              <>
               <Input
                 label="Collect Now (₹)"
                 type="number"
@@ -1449,7 +1790,20 @@ function NewAdmissionModalInner({
                 }}
                 required={collectInitialPayment}
               />
-              {isFeeDueDateRequired ? (
+              </>
+              )}
+              {isEditMode ? (
+                <Input
+                  label="Fee Due Date (Optional)"
+                  type="date"
+                  value={feeDueDate}
+                  onChange={(e) => {
+                    setFeeDueDate(e.target.value);
+                    if (feeDueDateError) setFeeDueDateError('');
+                  }}
+                  error={feeDueDateError}
+                />
+              ) : isFeeDueDateRequired ? (
                 <Input
                   label="Fee Due Date *"
                   type="date"
@@ -1518,17 +1872,19 @@ function NewAdmissionModalInner({
                       />
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                          Receiving Bank Preset
+                          Receiving Bank Preset *
                         </label>
                         <BankAccountSearchableDropdown
                           accounts={authorizedAccounts}
                           selectedId={bankPreset}
                           mode="fee-collection"
+                          placeholder="Select bank..."
                           onSelect={(acc) => {
                             setOurBankName('');
                             setOurBankAccountName('');
                             setOurBankAccountId('');
                             setOurUpiDetails('');
+                            setBankPresetError('');
                             if (acc === 'custom') {
                               setBankPreset('custom');
                             } else {
@@ -1540,6 +1896,11 @@ function NewAdmissionModalInner({
                             }
                           }}
                         />
+                        {bankPresetError && (
+                          <p className="text-[11px] font-medium text-rose-600 mt-1">
+                            {bankPresetError}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1573,8 +1934,28 @@ function NewAdmissionModalInner({
                 />
               </div>
             )}
+            {isEditMode && conversionHistory.length > 0 && (
+              <div className="border-t border-slate-200 pt-2.5">
+                <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-1.5">
+                  Conversion & Update History
+                </h4>
+                <div className="max-h-28 overflow-y-auto space-y-1.5">
+                  {conversionHistory.map((h: any) => (
+                    <div key={h.id} className="p-2 rounded bg-slate-50 border border-slate-200 text-[11px]">
+                      <span className="font-semibold text-slate-800">
+                        {h.old_value?.training_category || '—'} → {h.new_value?.training_category || '—'}
+                      </span>
+                      <span className="text-slate-500 ml-2">
+                        by {h.user_name || 'Staff'} ({String(h.created_at || '').slice(0, 10)})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </form>
+        )}
       </Modal>
 
       {/* Admission Success & Receipt Confirmation Modal */}

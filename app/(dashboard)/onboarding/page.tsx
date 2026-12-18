@@ -926,8 +926,11 @@ export default function OnboardingPage() {
                       <th className="px-4 py-3">
                         {trainingTab === 'personal' ? 'Assigned Consultant' : 'Assigned Staff'}
                       </th>
+                      <th className="px-4 py-3">Sales Person</th>
                       <th className="px-4 py-3">Financial Clearance</th>
-                      <th className="px-4 py-3">LMS Access</th>
+                      <th className="px-4 py-3">
+                        {trainingTab === 'personal' ? 'LMS Access' : 'Drive'}
+                      </th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3 text-right">Action</th>
                     </tr>
@@ -939,6 +942,7 @@ export default function OnboardingPage() {
                           <td className="px-4 py-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-3.5 w-32 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
+                          <td className="px-4 py-3"><div className="h-3.5 w-24 bg-slate-200 rounded" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-16 bg-slate-200 rounded-full" /></td>
                           <td className="px-4 py-3"><div className="h-5 w-20 bg-slate-200 rounded-full" /></td>
@@ -947,7 +951,7 @@ export default function OnboardingPage() {
                       ))
                     ) : tabCases.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                           No onboarding cases match your current filters.
                         </td>
                       </tr>
@@ -1012,6 +1016,9 @@ export default function OnboardingPage() {
                                   )}
                                 </>
                               )}
+                            </td>
+                            <td className="px-4 py-3 text-slate-700 font-medium whitespace-nowrap">
+                              {c.counsellor_name || '—'}
                             </td>
                             <td className="px-4 py-3">
                               {isFinanciallyCleared ? (
@@ -1537,24 +1544,42 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            {/* Interactive 7-Step Onboarding Checklist */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-bold text-slate-900 uppercase tracking-wider text-xs">
-                  Mandatory Onboarding Verification Checklist (7 Steps)
-                </h4>
-                <span className="text-[10px] text-slate-500">
-                  Every step is audited with employee timestamps
-                </span>
-              </div>
+            {/* Interactive Onboarding Checklist */}
+            {(() => {
+              const isPersonalSelected = isPersonalTrainingCase(selectedCase);
+              const visibleChecklistItems = Object.values(selectedCase.checklist).filter((item) => {
+                if (isPersonalSelected && item.key === 'batch_allocation') return false;
+                if (!isPersonalSelected && item.key === 'class_consultant_assignment') return false;
+                return true;
+              });
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-slate-900 uppercase tracking-wider text-xs">
+                      Mandatory Onboarding Verification Checklist ({visibleChecklistItems.length} Steps)
+                    </h4>
+                    <span className="text-[10px] text-slate-500">
+                      Every step is audited with employee timestamps
+                    </span>
+                  </div>
 
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">
-                {Object.values(selectedCase.checklist).map((item, idx) => {
-                  const isCompleted = item.completed;
-                  const isSavingItem = Boolean(togglingChecklistKeys[item.key]);
-                  const isPersonalSelected = isPersonalTrainingCase(selectedCase);
-                  const isBatchOptional = isPersonalSelected && item.key === 'batch_allocation';
-                  const isMandatoryItem = item.mandatory && !isBatchOptional;
+                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">
+                    {visibleChecklistItems.map((item, idx) => {
+                      const isCompleted = item.completed;
+                      const isSavingItem = Boolean(togglingChecklistKeys[item.key]);
+                      const isMandatoryItem = item.mandatory;
+                  const displayTitle =
+                    item.key === 'lms_account_activation'
+                      ? isPersonalSelected
+                        ? 'LMS Access'
+                        : 'Drive'
+                      : item.title;
+                  const displayDescription =
+                    item.key === 'lms_account_activation'
+                      ? isPersonalSelected
+                        ? 'Provide the required LMS access.'
+                        : 'Provide the required Google Drive access.'
+                      : item.description;
 
                   return (
                     <div
@@ -1582,14 +1607,10 @@ export default function OnboardingPage() {
                           <div>
                             <div className="flex items-center space-x-2">
                               <span className="text-xs font-bold text-slate-900">
-                                {idx + 1}. {item.title}
+                                {idx + 1}. {displayTitle}
                               </span>
                               {isMandatoryItem ? (
                                 <span className="text-[10px] text-rose-600 font-bold">*Mandatory</span>
-                              ) : isBatchOptional ? (
-                                <span className="text-[10px] text-slate-500 font-medium">
-                                  (Optional for Personal Training)
-                                </span>
                               ) : null}
                               {isSavingItem && (
                                 <span className="text-[10px] font-semibold text-[#0A6ED1] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
@@ -1597,7 +1618,7 @@ export default function OnboardingPage() {
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-0.5">{item.description}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">{displayDescription}</p>
                             {item.notes && (
                               <p className="text-[10px] text-slate-600 font-mono mt-1 bg-slate-100 px-2 py-0.5 rounded w-fit">
                                 Note: {item.notes}
@@ -1623,7 +1644,7 @@ export default function OnboardingPage() {
                               className="text-[10px] h-7 px-2 flex items-center space-x-1"
                             >
                               <Key className="h-3 w-3" />
-                              <span>Provision LMS Access</span>
+                              <span>{isPersonalSelected ? 'Provision LMS Access' : 'Provision Drive'}</span>
                             </Button>
                           )}
 
@@ -1646,6 +1667,8 @@ export default function OnboardingPage() {
                 })}
               </div>
             </div>
+              );
+            })()}
 
             {/* Uploaded Documents Verification Section */}
             <div className="space-y-2">
