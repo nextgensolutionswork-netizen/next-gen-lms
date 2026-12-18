@@ -721,10 +721,7 @@ export default function FeeApprovalsPage() {
     setVerificationBusy(true);
     setVerificationErrors({});
 
-    // Client-side validation requiring Accountant to enter and match recorded payment details
-    const effectiveRef = manualVerification.reference.trim();
-    const effectiveAmount = manualVerification.amount.trim();
-    const effectiveDate = manualVerification.payment_date.trim();
+    // Client-side pre-validation using Sales-entered payment details
     const expectedRef = String(
       selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || ''
     ).trim();
@@ -734,25 +731,8 @@ export default function FeeApprovalsPage() {
     ).slice(0, 10);
 
     const localErrors: Record<string, string> = {};
-    if (selectedPayment.payment_mode !== 'Cash') {
-      if (!effectiveRef) {
-        localErrors.reference = 'Please enter the 5-digit UTR / Transaction Reference.';
-      } else if (!/^\d{5}$/.test(effectiveRef)) {
-        localErrors.reference = 'UTR / Reference must be exactly 5 digits.';
-      } else if (expectedRef && effectiveRef !== expectedRef.slice(-5) && effectiveRef.toLowerCase() !== expectedRef.toLowerCase()) {
-        localErrors.reference = `UTR / Reference does not match recorded value (${expectedRef}).`;
-      }
-    }
-    const parsedAmt = Number(effectiveAmount);
-    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
-      localErrors.amount = 'Enter a valid amount greater than zero.';
-    } else if (Math.abs(parsedAmt - expectedAmount) > 0.01) {
-      localErrors.amount = `Amount does not match recorded amount (${formatINR(expectedAmount)}).`;
-    }
-    if (!effectiveDate) {
-      localErrors.payment_date = 'Actual payment date is required.';
-    } else if (expectedDate && effectiveDate !== expectedDate) {
-      localErrors.payment_date = `Actual Date does not match recorded date (${expectedDate}).`;
+    if (selectedPayment.payment_mode !== 'Cash' && !expectedRef) {
+      localErrors.reference = 'UTR / Transaction Reference is missing on this payment entry. Reject if invalid.';
     }
     if (Object.keys(localErrors).length > 0) {
       setVerificationErrors(localErrors);
@@ -3550,74 +3530,6 @@ export default function FeeApprovalsPage() {
                   <span className="text-amber-800 font-semibold">{selectedPayment.updated_by_name} ({selectedPayment.updated_at.split('T')[0]})</span>
                 </div>
               )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {selectedPayment.payment_mode !== 'Cash' && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    UTR / Reference *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={5}
-                    value={manualVerification.reference}
-                    onChange={(e) => {
-                      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 5);
-                      setManualVerification((prev) => ({ ...prev, reference: digitsOnly }));
-                      if (verificationErrors.reference) {
-                        setVerificationErrors((prev) => ({ ...prev, reference: '' }));
-                      }
-                    }}
-                    placeholder="Enter 5 digits"
-                    className="w-full h-8 px-2.5 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                  />
-                  {verificationErrors.reference && (
-                    <p className="text-[10px] text-rose-600 mt-0.5">{verificationErrors.reference}</p>
-                  )}
-                </div>
-              )}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Amount (₹) *
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={manualVerification.amount}
-                  onChange={(e) => {
-                    setManualVerification((prev) => ({ ...prev, amount: e.target.value }));
-                    if (verificationErrors.amount) {
-                      setVerificationErrors((prev) => ({ ...prev, amount: '' }));
-                    }
-                  }}
-                  className="w-full h-8 px-2.5 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                />
-                {verificationErrors.amount && (
-                  <p className="text-[10px] text-rose-600 mt-0.5">{verificationErrors.amount}</p>
-                )}
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Actual Date *
-                </label>
-                <input
-                  type="date"
-                  value={manualVerification.payment_date}
-                  onChange={(e) => {
-                    setManualVerification((prev) => ({ ...prev, payment_date: e.target.value }));
-                    if (verificationErrors.payment_date) {
-                      setVerificationErrors((prev) => ({ ...prev, payment_date: '' }));
-                    }
-                  }}
-                  className="w-full h-8 px-2.5 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                />
-                {verificationErrors.payment_date && (
-                  <p className="text-[10px] text-rose-600 mt-0.5">{verificationErrors.payment_date}</p>
-                )}
-              </div>
             </div>
 
             {actionError && (
