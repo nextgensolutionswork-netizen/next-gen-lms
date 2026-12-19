@@ -1544,19 +1544,29 @@ export async function updateLeadDetails(
       }
   }
 
-  // Propagate contact updates (phone, email, full_name) across linked admissions and students
+  // Propagate contact and course updates across linked admissions, students, and onboarding
   if (
     updates.phone !== undefined ||
     updates.email !== undefined ||
-    updates.full_name !== undefined
+    updates.full_name !== undefined ||
+    updates.interested_course_id !== undefined
   ) {
     const syncNow = new Date().toISOString();
+    const resolvedCourseId =
+      updates.interested_course_id !== undefined && lead.interested_course_id
+        ? resolveCanonicalCourseUuid(lead.interested_course_id) || lead.interested_course_id
+        : undefined;
+    const resolvedCourseName = resolvedCourseId
+      ? (store.courses || []).find((c) => c.id === resolvedCourseId)?.course_name
+      : undefined;
+
     const linkedAdmIds = new Set<string>();
     for (const adm of store.admissions || []) {
       if (adm.lead_id === leadId && (adm.tenant_id || 'default') === (scope.actor.tenant_id || 'default')) {
         if (updates.phone !== undefined) adm.phone = lead.phone;
         if (updates.email !== undefined) adm.email = lead.email;
         if (updates.full_name !== undefined) adm.student_name = lead.full_name;
+        if (resolvedCourseId) adm.course_id = resolvedCourseId;
         adm.updated_at = syncNow;
         linkedAdmIds.add(adm.id);
       }
@@ -1566,12 +1576,26 @@ export async function updateLeadDetails(
         if (updates.phone !== undefined) stu.phone = lead.phone;
         if (updates.email !== undefined) stu.email = lead.email;
         if (updates.full_name !== undefined) stu.full_name = lead.full_name;
+        if (resolvedCourseId) {
+          stu.course_id = resolvedCourseId;
+          if (resolvedCourseName) stu.course_name = resolvedCourseName;
+        }
         stu.updated_at = syncNow;
       }
     }
     if (isLiveSupabaseEnabled()) {
       try {
         const adminDb = createAdminClient();
+        let dbCourseName = resolvedCourseName;
+        if (resolvedCourseId && !dbCourseName) {
+          const { data: courseRow } = await adminDb
+            .from('courses')
+            .select('course_name')
+            .eq('id', resolvedCourseId)
+            .maybeSingle();
+          if (courseRow?.course_name) dbCourseName = String(courseRow.course_name);
+        }
+
         const admPatch: Record<string, any> = { updated_at: syncNow };
         const stuPatch: Record<string, any> = { updated_at: syncNow };
         if (updates.phone !== undefined) {
@@ -1585,6 +1609,10 @@ export async function updateLeadDetails(
         if (updates.full_name !== undefined) {
           admPatch.student_name = lead.full_name;
           stuPatch.full_name = lead.full_name;
+        }
+        if (resolvedCourseId) {
+          admPatch.course_id = resolvedCourseId;
+          stuPatch.course_id = resolvedCourseId;
         }
         const [{ data: admRows }] = await Promise.all([
           adminDb
@@ -1648,6 +1676,10 @@ export async function updateLeadDetails(
             if (updates.full_name !== undefined && lead.full_name) onboardingPatch.student_name = lead.full_name;
             if (updates.email !== undefined) onboardingPatch.student_email = lead.email || null;
             if (updates.phone !== undefined && lead.phone) onboardingPatch.student_phone = lead.phone;
+            if (resolvedCourseId) {
+              onboardingPatch.course_id = resolvedCourseId;
+              if (dbCourseName) onboardingPatch.course_name = dbCourseName;
+            }
             if (Object.keys(onboardingPatch).length > 0) {
               onboardingPatch.updated_at = now;
               downstreamSyncs.push(

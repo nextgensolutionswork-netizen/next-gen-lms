@@ -238,7 +238,9 @@ export default function StudentDetailsPage() {
     const targetStudentId = data?.student?.id;
     if (!targetStudentId) return;
     let active = true;
-    fetch('/api/academics/sap-allocations', { credentials: 'same-origin' })
+    fetch(`/api/academics/sap-allocations?student_id=${encodeURIComponent(targetStudentId)}`, {
+      credentials: 'same-origin',
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!active || !json?.success || !Array.isArray(json.allocations)) return;

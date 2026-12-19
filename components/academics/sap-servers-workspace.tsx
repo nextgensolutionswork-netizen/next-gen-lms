@@ -122,6 +122,80 @@ export function SapServersWorkspace({
   // Confirmation modal state for revocation
   const [revokeModalAlloc, setRevokeModalAlloc] = React.useState<SapServerAllocation | null>(null);
 
+  // Edit Allocation modal state
+  const [editAlloc, setEditAlloc] = React.useState<SapServerAllocation | null>(null);
+  const [editAllocServerType, setEditAllocServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
+  const [editAllocSystemId, setEditAllocSystemId] = React.useState('');
+  const [editAllocClient, setEditAllocClient] = React.useState('100');
+  const [editAllocUserId, setEditAllocUserId] = React.useState('');
+  const [editAllocValidFrom, setEditAllocValidFrom] = React.useState('');
+  const [editAllocValidTo, setEditAllocValidTo] = React.useState('');
+  const [editAllocCourseName, setEditAllocCourseName] = React.useState('');
+  const [editAllocError, setEditAllocError] = React.useState<string | null>(null);
+  const [isSavingEditAlloc, setIsSavingEditAlloc] = React.useState(false);
+
+  const openEditAllocationModal = (alloc: SapServerAllocation) => {
+    setEditAlloc(alloc);
+    const resolvedType =
+      (alloc.server_type as SapServerTypeCode) ||
+      inferSapServerType({ id: alloc.system_id, system_name: alloc.system_name, sid: alloc.sid }) ||
+      'SAP_ECC';
+    setEditAllocServerType(resolvedType === 'SAP_S4HANA' ? 'SAP_S4HANA' : 'SAP_ECC');
+    setEditAllocSystemId(alloc.system_id || '');
+    setEditAllocClient(alloc.client_number || '100');
+    setEditAllocUserId(alloc.sap_user_id === 'PENDING' ? '' : alloc.sap_user_id || '');
+    setEditAllocValidFrom(alloc.valid_from ? String(alloc.valid_from).slice(0, 10) : '');
+    setEditAllocValidTo(alloc.valid_to ? String(alloc.valid_to).slice(0, 10) : '');
+    setEditAllocCourseName(alloc.course_name || '');
+    setEditAllocError(null);
+  };
+
+  const handleSaveEditAllocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editAlloc) return;
+    if (editAllocValidFrom && editAllocValidTo && editAllocValidTo < editAllocValidFrom) {
+      setEditAllocError('Valid To date cannot be earlier than Valid From date.');
+      return;
+    }
+    setIsSavingEditAlloc(true);
+    setEditAllocError(null);
+    try {
+      const payload: Record<string, any> = {
+        action: 'edit_allocation',
+        allocationId: editAlloc.id,
+        server_type: editAllocServerType,
+        system_id: editAllocSystemId || undefined,
+        client_number: editAllocClient.trim() || undefined,
+        course_name: editAllocCourseName.trim() || undefined,
+      };
+      if (editAllocUserId.trim()) payload.sap_user_id = editAllocUserId.trim();
+      if (editAllocValidFrom) payload.valid_from = editAllocValidFrom;
+      if (editAllocValidTo) payload.valid_to = editAllocValidTo;
+
+      const res = await fetch('/api/academics/sap-allocations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        setEditAllocError(json?.error || 'Failed to update SAP allocation.');
+        return;
+      }
+      setEditAlloc(null);
+      setStatusMessage({
+        type: 'success',
+        text: `Updated SAP server allocation for ${editAlloc.student_name}.`,
+      });
+      await refreshData();
+    } catch (err: any) {
+      setEditAllocError(err?.message || 'Failed to update SAP allocation.');
+    } finally {
+      setIsSavingEditAlloc(false);
+    }
+  };
+
   // Allocate & Activate modal state (Pending Allocation -> Active – Complimentary)
   const [activateAlloc, setActivateAlloc] = React.useState<SapServerAllocation | null>(null);
   const [activateServerType, setActivateServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
@@ -1428,6 +1502,20 @@ export function SapServersWorkspace({
                                           type="button"
                                           variant="outline"
                                           size="sm"
+                                          onClick={() => openEditAllocationModal(alloc)}
+                                          className="text-[11px] h-7 px-2 text-slate-700 hover:bg-slate-100"
+                                          title="Edit SAP Server / Course Allocation"
+                                        >
+                                          <Edit3 className="h-3 w-3 mr-1" />
+                                          <span>Edit</span>
+                                        </Button>
+                                      )}
+
+                                      {canManage && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
                                           onClick={() => setRevokeModalAlloc(alloc)}
                                           className="text-[11px] h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
                                         >
@@ -1457,6 +1545,122 @@ export function SapServersWorkspace({
             </CardContent>
           </Card>
         </>
+      )}
+
+      {/* Edit SAP Server Allocation Modal */}
+      {editAlloc && (
+        <Modal
+          isOpen={Boolean(editAlloc)}
+          onClose={() => setEditAlloc(null)}
+          title="Edit SAP Server Allocation"
+          description={`Update server system, course, or validity for ${editAlloc.student_name} (${editAlloc.admission_number})`}
+        >
+          <form onSubmit={handleSaveEditAllocation} className="space-y-4 text-xs">
+            {editAllocError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-md">
+                {editAllocError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Server Type</label>
+                <select
+                  value={editAllocServerType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as SapServerTypeCode;
+                    setEditAllocServerType(nextType);
+                    const matching = getActiveSystemsByServerType(systems, nextType);
+                    if (matching.length > 0 && !matching.some((s) => s.id === editAllocSystemId)) {
+                      setEditAllocSystemId(matching[0].id);
+                      if (matching[0].default_client) setEditAllocClient(matching[0].default_client);
+                    }
+                  }}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md bg-white text-slate-800"
+                >
+                  <option value="SAP_ECC">SAP ECC</option>
+                  <option value="SAP_S4HANA">SAP S/4HANA</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">SAP Lab Server</label>
+                <select
+                  value={editAllocSystemId}
+                  onChange={(e) => {
+                    setEditAllocSystemId(e.target.value);
+                    const sys = systems.find((s) => s.id === e.target.value);
+                    if (sys?.default_client) setEditAllocClient(sys.default_client);
+                  }}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-md bg-white text-slate-800"
+                >
+                  {systems
+                    .filter((s) => s.is_active !== false)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.system_name} ({s.sid})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">SAP User ID</label>
+                <Input
+                  value={editAllocUserId}
+                  onChange={(e) => setEditAllocUserId(e.target.value)}
+                  placeholder="SAP User ID"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Client Number</label>
+                <Input
+                  value={editAllocClient}
+                  onChange={(e) => setEditAllocClient(e.target.value)}
+                  placeholder="e.g. 100"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Course Name</label>
+              <Input
+                value={editAllocCourseName}
+                onChange={(e) => setEditAllocCourseName(e.target.value)}
+                placeholder="e.g. SAP MM PERSONAL TRAINING"
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Valid From</label>
+                <Input
+                  type="date"
+                  value={editAllocValidFrom}
+                  onChange={(e) => setEditAllocValidFrom(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Valid To</label>
+                <Input
+                  type="date"
+                  value={editAllocValidTo}
+                  onChange={(e) => setEditAllocValidTo(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditAlloc(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="sap" size="sm" disabled={isSavingEditAlloc}>
+                {isSavingEditAlloc ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {/* Revocation Confirmation Modal */}
