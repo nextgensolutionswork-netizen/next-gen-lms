@@ -314,6 +314,7 @@ export interface PaginatedLeadsResult {
 
 const LEAD_LIST_COLUMNS = [
   'id',
+  'contact_id',
   'created_by',
   'tenant_id',
   'institute_id',
@@ -327,10 +328,6 @@ const LEAD_LIST_COLUMNS = [
   'email',
   'interested_course_id',
   'current_status',
-  'education',
-  'experience_years',
-  'dob',
-  'address',
   'training_preference',
   'lead_source',
   'campaign',
@@ -516,11 +513,34 @@ export async function getLeadsPaginated(
     if (filters.search && filters.search.trim()) {
       const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
       if (safeSearch) {
-        q = q.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,lead_code.ilike.%${safeSearch}%`);
+        const orParts = [
+          `full_name.ilike.%${safeSearch}%`,
+          `email.ilike.%${safeSearch}%`,
+          `phone.ilike.%${safeSearch}%`,
+          `lead_code.ilike.%${safeSearch}%`,
+        ];
+        if (searchContactIds.length > 0) {
+          orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+        }
+        q = q.or(orParts.join(','));
       }
     }
     return q;
   };
+
+  let searchContactIds: string[] = [];
+  if (filters.search && filters.search.trim()) {
+    const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+    if (safeSearch) {
+      const { data: cSearchRows } = await db
+        .from('contacts')
+        .select('id')
+        .or(
+          `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,whatsapp_number.ilike.%${safeSearch}%`
+        );
+      searchContactIds = (cSearchRows || []).map((r: any) => String(r.id || '')).filter(Boolean);
+    }
+  }
 
   let rawLeads: Lead[] = [];
   let totalItems = 0;
@@ -656,7 +676,22 @@ export async function getLeadsPaginated(
         db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('phone', pagePhones)
       );
     }
-    const admResults = await Promise.all(admQueries);
+    const pageContactIds = Array.from(
+      new Set(rawLeads.map((l: any) => l.contact_id).filter(Boolean) as string[])
+    );
+    const contactPromise =
+      pageContactIds.length > 0
+        ? db
+            .from('contacts')
+            .select(
+              'id,full_name,email,phone,whatsapp_number,country_code,whatsapp_country_code,dob,current_address,highest_qualification,total_work_experience'
+            )
+            .in('id', pageContactIds)
+        : Promise.resolve({ data: [], error: null });
+    const [admResults, contactRes] = await Promise.all([
+      Promise.all(admQueries),
+      contactPromise,
+    ]);
     const admMap = new Map<string, Admission>();
     for (const admRes of admResults) {
       if (admRes.error) throw new Error('CRM admissions lookup unavailable.');
@@ -665,6 +700,33 @@ export async function getLeadsPaginated(
       }
     }
     pageAdmissions = Array.from(admMap.values());
+
+    const contactById = new Map<string, any>(
+      (contactRes.data || []).filter((c: any) => c.id).map((c: any) => [String(c.id), c])
+    );
+    if (contactById.size > 0) {
+      rawLeads = rawLeads.map((l: any) => {
+        const c = l.contact_id ? contactById.get(String(l.contact_id)) : undefined;
+        if (!c) return l;
+        const parsedExp =
+          c.total_work_experience !== null && c.total_work_experience !== undefined && c.total_work_experience !== ''
+            ? Number(c.total_work_experience)
+            : NaN;
+        return {
+          ...l,
+          full_name: c.full_name || l.full_name,
+          email: c.email ?? l.email,
+          phone: c.phone ?? l.phone,
+          whatsapp_number: c.whatsapp_number ?? l.whatsapp_number,
+          country_code: c.country_code ?? l.country_code,
+          whatsapp_country_code: c.whatsapp_country_code ?? l.whatsapp_country_code,
+          dob: c.dob ?? l.dob,
+          address: c.current_address ?? l.address,
+          education: c.highest_qualification ?? l.education,
+          ...(Number.isFinite(parsedExp) ? { experience_years: parsedExp } : {}),
+        };
+      });
+    }
   }
 
   return {
@@ -1083,9 +1145,6 @@ export async function createLead(
           demo_preference: newLead.demo_preference,
           demo_date: newLead.demo_date,
           follow_up_date: newLead.follow_up_date,
-          dob: newLead.dob || null,
-          address: newLead.address || null,
-          education: newLead.education || null,
           notes: newLead.notes,
           stage: newLead.stage,
           created_at: newLead.created_at,
@@ -1506,14 +1565,10 @@ export async function updateLeadDetails(
         notes: lead.notes,
         stage: lead.stage,
         demo_preference: Boolean(lead.demo_preference),
-        experience_years: typeof lead.experience_years === 'number' && !isNaN(lead.experience_years) ? lead.experience_years : null,
         updated_at: lead.updated_at,
       };
       if (updates.follow_up_date !== undefined) payload.follow_up_date = lead.follow_up_date || null;
       if (updates.demo_date !== undefined) payload.demo_date = lead.demo_date || null;
-      if (updates.dob !== undefined) payload.dob = lead.dob || null;
-      if (updates.address !== undefined) payload.address = lead.address || null;
-      if (updates.education !== undefined) payload.education = lead.education || null;
 
       let updateQuery = supabase.from('leads').update(payload).eq('id', leadId);
 
@@ -1549,6 +1604,11 @@ export async function updateLeadDetails(
     updates.phone !== undefined ||
     updates.email !== undefined ||
     updates.full_name !== undefined ||
+    updates.whatsapp_number !== undefined ||
+    updates.dob !== undefined ||
+    updates.address !== undefined ||
+    updates.education !== undefined ||
+    updates.experience_years !== undefined ||
     updates.interested_course_id !== undefined
   ) {
     const syncNow = new Date().toISOString();

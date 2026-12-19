@@ -571,11 +571,11 @@ export default function OnboardingPage() {
   // Find fee account for read-only financial verification (prefer live API clearance summary)
   const selectedStudentFeeAccount = selectedCase
     ? selectedCase.financial_clearance ??
-      store.feeAccounts.find(
-        (fa) =>
-          fa.admission_id === selectedCase.admission_id ||
-          fa.student_id === selectedCase.student_id
-      )
+    store.feeAccounts.find(
+      (fa) =>
+        fa.admission_id === selectedCase.admission_id ||
+        fa.student_id === selectedCase.student_id
+    )
     : null;
 
   return (
@@ -697,85 +697,85 @@ export default function OnboardingPage() {
           ))}
         </div>
       ) : (
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Total Assigned
-              </span>
-              <Users className="h-4 w-4 text-blue-600" />
-            </div>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{kpis.total}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Admitted students</p>
-          </CardContent>
-        </Card>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Total Assigned
+                </span>
+                <Users className="h-4 w-4 text-blue-600" />
+              </div>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{kpis.total}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Admitted students</p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Pending Start
-              </span>
-              <Clock className="h-4 w-4 text-slate-500" />
-            </div>
-            <p className="text-2xl font-bold text-slate-700 mt-1">{kpis.pending}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Awaiting staff pickup</p>
-          </CardContent>
-        </Card>
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Pending Start
+                </span>
+                <Clock className="h-4 w-4 text-slate-500" />
+              </div>
+              <p className="text-2xl font-bold text-slate-700 mt-1">{kpis.pending}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Awaiting staff pickup</p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">
-                In Progress
-              </span>
-              <UserCheck className="h-4 w-4 text-blue-600" />
-            </div>
-            <p className="text-2xl font-bold text-blue-700 mt-1">{kpis.inProgress}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Active checklist</p>
-          </CardContent>
-        </Card>
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">
+                  In Progress
+                </span>
+                <UserCheck className="h-4 w-4 text-blue-600" />
+              </div>
+              <p className="text-2xl font-bold text-blue-700 mt-1">{kpis.inProgress}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Active checklist</p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">
-                Blocked / On Hold
-              </span>
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
-            </div>
-            <p className="text-2xl font-bold text-amber-700 mt-1">{kpis.blocked}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Action required</p>
-          </CardContent>
-        </Card>
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">
+                  Blocked / On Hold
+                </span>
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+              </div>
+              <p className="text-2xl font-bold text-amber-700 mt-1">{kpis.blocked}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Action required</p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">
-                Completed
-              </span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            </div>
-            <p className="text-2xl font-bold text-emerald-700 mt-1">{kpis.completed}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Handed over</p>
-          </CardContent>
-        </Card>
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">
+                  Completed
+                </span>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="text-2xl font-bold text-emerald-700 mt-1">{kpis.completed}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Handed over</p>
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">
-                Overdue Tasks
-              </span>
-              <AlertCircle className="h-4 w-4 text-rose-600" />
-            </div>
-            <p className="text-2xl font-bold text-rose-700 mt-1">{kpis.overdue}</p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Beyond 7-day SLA</p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="border-slate-200">
+            <CardContent className="p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">
+                  Overdue Tasks
+                </span>
+                <AlertCircle className="h-4 w-4 text-rose-600" />
+              </div>
+              <p className="text-2xl font-bold text-rose-700 mt-1">{kpis.overdue}</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">Beyond 7-day SLA</p>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* View Switcher (Admin / Super Admin) */}
@@ -784,11 +784,10 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => setActiveViewTab('cases')}
-            className={`pb-3 text-sm font-semibold flex items-center space-x-2 border-b-2 transition-colors ${
-              activeViewTab === 'cases'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
+            className={`pb-3 text-sm font-semibold flex items-center space-x-2 border-b-2 transition-colors ${activeViewTab === 'cases'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
           >
             <UserCheck className="h-4 w-4" />
             <span>Assigned Student Cases</span>
@@ -800,11 +799,10 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={() => setActiveViewTab('performance')}
-            className={`pb-3 text-sm font-semibold flex items-center space-x-2 border-b-2 transition-colors ${
-              activeViewTab === 'performance'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
+            className={`pb-3 text-sm font-semibold flex items-center space-x-2 border-b-2 transition-colors ${activeViewTab === 'performance'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
           >
             <BarChart3 className="h-4 w-4" />
             <span>Team Performance & Workload</span>
@@ -888,22 +886,20 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={() => setTrainingTab('personal')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                trainingTab === 'personal'
-                  ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${trainingTab === 'personal'
+                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
             >
               Personal Training ({personalTrainingCases.length})
             </button>
             <button
               type="button"
               onClick={() => setTrainingTab('normal')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                trainingTab === 'normal'
-                  ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors ${trainingTab === 'normal'
+                ? 'bg-[#0A6ED1] text-white border-[#0A6ED1] shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
             >
               Normal Training ({normalTrainingCases.length})
             </button>
@@ -930,7 +926,7 @@ export default function OnboardingPage() {
                   <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold text-[10px]">
                     <tr>
                       <th className="px-4 py-3">Student Name</th>
-                      <th className="px-4 py-3">Course & Batch</th>
+                      <th className="px-4 py-3">Course</th>
                       <th className="px-4 py-3">
                         {trainingTab === 'personal' ? 'Assigned Consultant' : 'Assigned Staff'}
                       </th>
@@ -969,14 +965,14 @@ export default function OnboardingPage() {
                         const fa = fc
                           ? null
                           : store.feeAccounts.find(
-                              (f) => f.admission_id === c.admission_id || f.student_id === c.student_id
-                            );
+                            (f) => f.admission_id === c.admission_id || f.student_id === c.student_id
+                          );
                         const paidAmount = fc ? fc.paid_amount : (fa?.paid_amount || 0);
                         const agreedFee = fc ? fc.net_payable : (fa?.net_payable || 0);
                         const isFinanciallyCleared = fc
                           ? fc.is_cleared
                           : Boolean(c.checklist.fee_clearance_verification?.completed) ||
-                            (fa ? fa.paid_amount > 0 : false);
+                          (fa ? fa.paid_amount > 0 : false);
 
                         const isPersonalTraining = isPersonalTrainingCase(c);
 
@@ -989,7 +985,6 @@ export default function OnboardingPage() {
                             </td>
                             <td className="px-4 py-3">
                               <p className="font-medium text-slate-800">{c.course_name}</p>
-                              <p className="text-[10px] text-slate-500">{c.batch_name || 'Batch TBD'}</p>
                             </td>
                             <td className="px-4 py-3">
                               {isPersonalTraining ? (
@@ -999,9 +994,6 @@ export default function OnboardingPage() {
                                   ) : (
                                     <span className="text-amber-700 italic font-semibold">Unassigned</span>
                                   )}
-                                  <span className="block text-[10px] text-indigo-600 font-medium mt-0.5">
-                                    Assigned Consultant
-                                  </span>
                                 </>
                               ) : (
                                 <>
@@ -1009,18 +1001,6 @@ export default function OnboardingPage() {
                                     <span className="font-medium text-slate-800">{c.assigned_staff_name}</span>
                                   ) : (
                                     <span className="text-amber-700 italic font-semibold">Unassigned</span>
-                                  )}
-                                  {isAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedCase(c);
-                                        setIsReassignModal(true);
-                                      }}
-                                      className="block text-[10px] text-blue-600 hover:underline mt-0.5"
-                                    >
-                                      Reassign Staff
-                                    </button>
                                   )}
                                 </>
                               )}
@@ -1072,10 +1052,10 @@ export default function OnboardingPage() {
                                   c.status === 'completed'
                                     ? 'success'
                                     : c.status === 'in_progress'
-                                    ? 'info'
-                                    : c.status === 'blocked'
-                                    ? 'destructive'
-                                    : 'secondary'
+                                      ? 'info'
+                                      : c.status === 'blocked'
+                                        ? 'destructive'
+                                        : 'secondary'
                                 }
                                 className="capitalize text-[10px]"
                               >
@@ -1158,9 +1138,9 @@ export default function OnboardingPage() {
                 <p className="text-2xl font-bold text-emerald-700 mt-1">
                   {staffPerformance.length > 0
                     ? Math.round(
-                        staffPerformance.reduce((acc, s) => acc + s.sla_compliance_rate, 0) /
-                          staffPerformance.length
-                      )
+                      staffPerformance.reduce((acc, s) => acc + s.sla_compliance_rate, 0) /
+                      staffPerformance.length
+                    )
                     : 100}%
                 </p>
                 <p className="text-[10px] text-slate-400 mt-0.5">7-day resolution benchmark</p>
@@ -1178,11 +1158,11 @@ export default function OnboardingPage() {
                 <p className="text-2xl font-bold text-indigo-700 mt-1">
                   {staffPerformance.length > 0
                     ? Number(
-                        (
-                          staffPerformance.reduce((acc, s) => acc + s.avg_completion_days, 0) /
-                          Math.max(1, staffPerformance.filter((s) => s.completed_count > 0).length)
-                        ).toFixed(1)
-                      )
+                      (
+                        staffPerformance.reduce((acc, s) => acc + s.avg_completion_days, 0) /
+                        Math.max(1, staffPerformance.filter((s) => s.completed_count > 0).length)
+                      ).toFixed(1)
+                    )
                     : 0}{' '}
                   <span className="text-sm font-normal text-slate-500">Days</span>
                 </p>
@@ -1268,13 +1248,12 @@ export default function OnboardingPage() {
                             <td className="px-4 py-3">
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] font-semibold ${
-                                  s.workload_status === 'Available'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                    : s.workload_status === 'Balanced'
+                                className={`text-[10px] font-semibold ${s.workload_status === 'Available'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  : s.workload_status === 'Balanced'
                                     ? 'bg-blue-50 text-blue-700 border-blue-300'
                                     : 'bg-rose-50 text-rose-700 border-rose-300'
-                                }`}
+                                  }`}
                               >
                                 {s.workload_status}
                               </Badge>
@@ -1339,13 +1318,12 @@ export default function OnboardingPage() {
                                 </div>
                                 <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
                                   <div
-                                    className={`h-full ${
-                                      s.sla_compliance_rate >= 90
-                                        ? 'bg-emerald-600'
-                                        : s.sla_compliance_rate >= 75
+                                    className={`h-full ${s.sla_compliance_rate >= 90
+                                      ? 'bg-emerald-600'
+                                      : s.sla_compliance_rate >= 75
                                         ? 'bg-blue-600'
                                         : 'bg-amber-500'
-                                    }`}
+                                      }`}
                                     style={{ width: `${s.sla_compliance_rate}%` }}
                                   />
                                 </div>
@@ -1454,10 +1432,10 @@ export default function OnboardingPage() {
                     selectedCase.status === 'completed'
                       ? 'success'
                       : selectedCase.status === 'in_progress'
-                      ? 'info'
-                      : selectedCase.status === 'blocked'
-                      ? 'destructive'
-                      : 'secondary'
+                        ? 'info'
+                        : selectedCase.status === 'blocked'
+                          ? 'destructive'
+                          : 'secondary'
                   }
                   className="text-xs uppercase font-bold"
                 >
@@ -1549,7 +1527,7 @@ export default function OnboardingPage() {
                     {formatINR(selectedStudentFeeAccount?.outstanding_amount || 0)}
                   </span>
                 </div>
-                
+
               </div>
             </div>
 
@@ -1577,105 +1555,104 @@ export default function OnboardingPage() {
                       const isCompleted = item.completed;
                       const isSavingItem = Boolean(togglingChecklistKeys[item.key]);
                       const isMandatoryItem = item.mandatory;
-                  const displayTitle =
-                    item.key === 'lms_account_activation'
-                      ? isPersonalSelected
-                        ? 'LMS Access'
-                        : 'Drive'
-                      : item.title;
-                  const displayDescription =
-                    item.key === 'lms_account_activation'
-                      ? isPersonalSelected
-                        ? 'Provide the required LMS access.'
-                        : 'Provide the required Google Drive access.'
-                      : item.description;
+                      const displayTitle =
+                        item.key === 'lms_account_activation'
+                          ? isPersonalSelected
+                            ? 'LMS Access'
+                            : 'Drive'
+                          : item.title;
+                      const displayDescription =
+                        item.key === 'lms_account_activation'
+                          ? isPersonalSelected
+                            ? 'Provide the required LMS access.'
+                            : 'Provide the required Google Drive access.'
+                          : item.description;
 
-                  return (
-                    <div
-                      key={item.key}
-                      className={`p-3 transition-colors ${
-                        isCompleted ? 'bg-emerald-50/30' : 'bg-white hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-start space-x-2.5">
-                          <button
-                            type="button"
-                            disabled={isSavingItem}
-                            onClick={() => handleToggleChecklist(item.key, isCompleted)}
-                            className="mt-0.5 text-slate-700 hover:text-blue-600 transition-colors disabled:opacity-60 disabled:cursor-wait"
-                          >
-                            {isSavingItem ? (
-                              <RefreshCw className="h-4 w-4 text-[#0A6ED1] animate-spin" />
-                            ) : isCompleted ? (
-                              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                            ) : (
-                              <div className="h-4 w-4 rounded border border-slate-300 bg-white" />
-                            )}
-                          </button>
-                          <div>
-                            <div className="flex items-center space-x-2">
-                              <span className="text-xs font-bold text-slate-900">
-                                {idx + 1}. {displayTitle}
-                              </span>
-                              {isMandatoryItem ? (
-                                <span className="text-[10px] text-rose-600 font-bold">*Mandatory</span>
-                              ) : null}
-                              {isSavingItem && (
-                                <span className="text-[10px] font-semibold text-[#0A6ED1] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                                  Saving...
-                                </span>
+                      return (
+                        <div
+                          key={item.key}
+                          className={`p-3 transition-colors ${isCompleted ? 'bg-emerald-50/30' : 'bg-white hover:bg-slate-50'
+                            }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-start space-x-2.5">
+                              <button
+                                type="button"
+                                disabled={isSavingItem}
+                                onClick={() => handleToggleChecklist(item.key, isCompleted)}
+                                className="mt-0.5 text-slate-700 hover:text-blue-600 transition-colors disabled:opacity-60 disabled:cursor-wait"
+                              >
+                                {isSavingItem ? (
+                                  <RefreshCw className="h-4 w-4 text-[#0A6ED1] animate-spin" />
+                                ) : isCompleted ? (
+                                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                ) : (
+                                  <div className="h-4 w-4 rounded border border-slate-300 bg-white" />
+                                )}
+                              </button>
+                              <div>
+                                <div className="flex items-center space-x-2">
+                                  <span className="text-xs font-bold text-slate-900">
+                                    {idx + 1}. {displayTitle}
+                                  </span>
+                                  {isMandatoryItem ? (
+                                    <span className="text-[10px] text-rose-600 font-bold">*Mandatory</span>
+                                  ) : null}
+                                  {isSavingItem && (
+                                    <span className="text-[10px] font-semibold text-[#0A6ED1] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                                      Saving...
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-0.5">{displayDescription}</p>
+                                {item.notes && (
+                                  <p className="text-[10px] text-slate-600 font-mono mt-1 bg-slate-100 px-2 py-0.5 rounded w-fit">
+                                    Note: {item.notes}
+                                  </p>
+                                )}
+                                {isCompleted && item.completed_at && (
+                                  <p className="text-[10px] text-emerald-700 mt-0.5">
+                                    ✓ Verified by {item.completed_by_name || 'Staff'} on{' '}
+                                    {formatDate(item.completed_at)}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Step-specific Interactive Actions */}
+                            <div className="flex items-center space-x-2 flex-shrink-0">
+                              {item.key === 'lms_account_activation' && !selectedCase.lms_account_created && (
+                                <Button
+                                  type="button"
+                                  variant="sap"
+                                  size="sm"
+                                  onClick={handleProvisionLms}
+                                  className="text-[10px] h-7 px-2 flex items-center space-x-1"
+                                >
+                                  <Key className="h-3 w-3" />
+                                  <span>{isPersonalSelected ? 'Provision LMS Access' : 'Provision Drive'}</span>
+                                </Button>
+                              )}
+
+                              {item.key === 'welcome_notification' && (
+                                <Button
+                                  type="button"
+                                  variant={isCompleted ? "outline" : "sap"}
+                                  size="sm"
+                                  onClick={handleDispatchWelcomeNotification}
+                                  className="text-[10px] h-7 px-2 flex items-center space-x-1"
+                                >
+                                  <Sparkles className="h-3 w-3 mr-1" />
+                                  <span>{isCompleted ? 'Resend Welcome Kit' : 'Send Welcome & Orientation Kit'}</span>
+                                </Button>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-0.5">{displayDescription}</p>
-                            {item.notes && (
-                              <p className="text-[10px] text-slate-600 font-mono mt-1 bg-slate-100 px-2 py-0.5 rounded w-fit">
-                                Note: {item.notes}
-                              </p>
-                            )}
-                            {isCompleted && item.completed_at && (
-                              <p className="text-[10px] text-emerald-700 mt-0.5">
-                                ✓ Verified by {item.completed_by_name || 'Staff'} on{' '}
-                                {formatDate(item.completed_at)}
-                              </p>
-                            )}
                           </div>
                         </div>
-
-                        {/* Step-specific Interactive Actions */}
-                        <div className="flex items-center space-x-2 flex-shrink-0">
-                          {item.key === 'lms_account_activation' && !selectedCase.lms_account_created && (
-                            <Button
-                              type="button"
-                              variant="sap"
-                              size="sm"
-                              onClick={handleProvisionLms}
-                              className="text-[10px] h-7 px-2 flex items-center space-x-1"
-                            >
-                              <Key className="h-3 w-3" />
-                              <span>{isPersonalSelected ? 'Provision LMS Access' : 'Provision Drive'}</span>
-                            </Button>
-                          )}
-
-                          {item.key === 'welcome_notification' && (
-                            <Button
-                              type="button"
-                              variant={isCompleted ? "outline" : "sap"}
-                              size="sm"
-                              onClick={handleDispatchWelcomeNotification}
-                              className="text-[10px] h-7 px-2 flex items-center space-x-1"
-                            >
-                              <Sparkles className="h-3 w-3 mr-1" />
-                              <span>{isCompleted ? 'Resend Welcome Kit' : 'Send Welcome & Orientation Kit'}</span>
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })()}
 

@@ -21,7 +21,7 @@ export const STUDENT_LIST_COLUMNS =
   'id, user_id, admission_id, student_code, admission_number, full_name, email, phone, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
 
 export const STUDENT_DETAIL_COLUMNS =
-  'id, user_id, admission_id, student_code, admission_number, full_name, email, phone, alternate_phone, profile_photo, photo_url, address, state, state_code, gstin, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
+  'id, contact_id, user_id, admission_id, student_code, admission_number, full_name, email, phone, alternate_phone, profile_photo, photo_url, state_code, gstin, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
 
 export const ADMISSION_WORKFLOW_COLUMNS =
   'id, admission_number, student_name, phone, email, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, institute_id, institute_name' as const;
@@ -30,7 +30,7 @@ export const ADMISSION_PORTAL_COLUMNS =
   'id, admission_number, student_name, phone, email, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
 
 export const ADMISSION_DETAIL_COLUMNS =
-  'id, admission_number, student_name, phone, email, dob, gender, address, city, state, state_code, gstin, education, experience_years, current_employment_status, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, photo_url, our_bank_name, our_bank_account_name, our_bank_account_id, our_upi_details, institute_id, institute_name' as const;
+  'id, contact_id, admission_number, student_name, phone, email, state_code, gstin, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, photo_url, our_bank_name, our_bank_account_name, our_bank_account_id, our_upi_details, institute_id, institute_name' as const;
 
 export const COURSE_PORTAL_COLUMNS =
   'id, course_name, course_code, description, duration_weeks, category, trainer_id, thumbnail_url, price, status, syllabus_url, created_at, updated_at' as const;

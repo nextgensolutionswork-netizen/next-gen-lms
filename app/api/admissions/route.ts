@@ -134,6 +134,7 @@ const schema = z.object({
 
 const ADMISSION_LIST_COLUMNS = [
   'id',
+  'contact_id',
   'tenant_id',
   'institute_id',
   'institute_name',
@@ -276,13 +277,35 @@ export async function GET(request: NextRequest) {
         if (search) {
           const safeSearch = sanitizePostgrestFilterValue(search);
           if (safeSearch) {
-            q = q.or(
-              `student_name.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%`
-            );
+            const orParts = [
+              `student_name.ilike.%${safeSearch}%`,
+              `admission_number.ilike.%${safeSearch}%`,
+              `email.ilike.%${safeSearch}%`,
+              `phone.ilike.%${safeSearch}%`,
+              `student_unique_id.ilike.%${safeSearch}%`,
+            ];
+            if (searchContactIds.length > 0) {
+              orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+            }
+            q = q.or(orParts.join(','));
           }
         }
         return q;
       };
+
+      let searchContactIds: string[] = [];
+      if (search) {
+        const safeSearch = sanitizePostgrestFilterValue(search);
+        if (safeSearch) {
+          const { data: cSearchRows } = await db
+            .from('contacts')
+            .select('id')
+            .or(
+              `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,alternate_phone.ilike.%${safeSearch}%`
+            );
+          searchContactIds = (cSearchRows || []).map((r: any) => String(r.id || '')).filter(Boolean);
+        }
+      }
 
       if (isExport || (periodParam && periodParam !== 'all')) {
         const allRows: Admission[] = [];
@@ -333,8 +356,11 @@ export async function GET(request: NextRequest) {
         const batchIds = Array.from(
           new Set(admissions.map((a) => a.batch_id).filter(Boolean) as string[])
         );
+        const contactIds = Array.from(
+          new Set(admissions.map((a: any) => a.contact_id).filter(Boolean) as string[])
+        );
 
-        const [stuRes, faRes, payRes, spRes, profRes, courseRes, batchRes] = await Promise.all([
+        const [stuRes, faRes, payRes, spRes, profRes, courseRes, batchRes, contactRes] = await Promise.all([
           admIds.length > 0
             ? db.from('students').select('id,admission_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
@@ -356,7 +382,14 @@ export async function GET(request: NextRequest) {
           batchIds.length > 0
             ? db.from('batches').select('id,batch_name,mode').in('id', batchIds)
             : Promise.resolve({ data: [], error: null }),
+          contactIds.length > 0
+            ? db.from('contacts').select('id,full_name,email,phone,alternate_phone').in('id', contactIds)
+            : Promise.resolve({ data: [], error: null }),
         ]);
+
+        const contactById = new Map<string, any>(
+          (contactRes.data || []).filter((c: any) => c.id).map((c: any) => [String(c.id), c])
+        );
 
         const linkedStudents = stuRes.data || [];
         const linkedFeeAccounts = faRes.data || [];
@@ -381,9 +414,18 @@ export async function GET(request: NextRequest) {
             feeAccounts: linkedFeeAccounts as any[],
           });
           const linkedBatch = adm.batch_id ? batchById.get(adm.batch_id) : undefined;
+          const contact = adm.contact_id ? contactById.get(String(adm.contact_id)) : undefined;
           return stripSensitiveAdmissionFinancials(
             {
               ...adm,
+              ...(contact
+                ? {
+                    student_name: contact.full_name || adm.student_name,
+                    email: contact.email ?? adm.email,
+                    phone: contact.phone ?? adm.phone,
+                    alternate_phone: contact.alternate_phone ?? adm.alternate_phone,
+                  }
+                : {}),
               course_name:
                 adm.course_name?.trim() ||
                 (adm.course_id ? courseNameById.get(adm.course_id) : undefined) ||

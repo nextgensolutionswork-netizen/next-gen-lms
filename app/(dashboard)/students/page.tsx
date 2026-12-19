@@ -97,8 +97,6 @@ export default function StudentsListPage() {
     hasNextPage: false,
     hasPreviousPage: false,
   });
-  const [directorySummary, setDirectorySummary] = React.useState<StudentDirectorySummary | null>(null);
-
   const loadStudents = React.useCallback(
     async (signal: AbortSignal) => {
       const res = await getStudentsPaginated(
@@ -109,12 +107,11 @@ export default function StudentsListPage() {
           institute_id: instituteFilter,
           search: debouncedSearch,
         },
-        { page: currentPage, pageSize, includeSummary: true },
+        { page: currentPage, pageSize },
         signal
       );
       if (!signal.aborted) {
         setPaginationMeta(res.pagination);
-        if (res.summary) setDirectorySummary(res.summary);
       }
       return res.students;
     },
@@ -351,66 +348,6 @@ export default function StudentsListPage() {
           )}
         </div>
       </div>
-
-      {/* KPI Summary Strip */}
-      {isInitialLoading ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3.5 animate-pulse space-y-2">
-              <div className="h-3 w-24 bg-slate-200 rounded" />
-              <div className="h-6 w-12 bg-slate-200 rounded" />
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Card className="p-3.5 border-l-4 border-l-[#0A6ED1] shadow-xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Students</p>
-            <p className="text-xl font-bold text-slate-900 mt-0.5">{directorySummary?.totalStudents ?? paged.totalItems}</p>
-          </Card>
-          <Card className="p-3.5 border-l-4 border-l-emerald-500 shadow-xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Active Learners</p>
-            <p className="text-xl font-bold text-emerald-700 mt-0.5">
-              {directorySummary?.activeLearners ??
-                allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Active').length}
-            </p>
-          </Card>
-          {isConsultant ? (
-            <>
-              <Card className="p-3.5 border-l-4 border-l-rose-500 shadow-xs">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Inactive</p>
-                <p className="text-xl font-bold text-rose-700 mt-0.5">
-                  {directorySummary?.inactiveLearners ??
-                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Inactive').length}
-                </p>
-              </Card>
-              <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
-                <p className="text-xl font-bold text-blue-700 mt-0.5">
-                  {directorySummary?.completedLearners ??
-                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
-                </p>
-              </Card>
-            </>
-          ) : (
-            <>
-              <Card className="p-3.5 border-l-4 border-l-blue-500 shadow-xs">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed</p>
-                <p className="text-xl font-bold text-blue-700 mt-0.5">
-                  {directorySummary?.completedLearners ??
-                    allStudents.filter((s) => ((s as any).consultant_student_status || s.status || 'Active') === 'Completed').length}
-                </p>
-              </Card>
-              <Card className="p-3.5 border-l-4 border-l-amber-500 shadow-xs">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fee Due Accounts</p>
-                <p className="text-xl font-bold text-amber-700 mt-0.5">
-                  {directorySummary?.feeDueAccounts ?? allStudents.filter((s) => (s.outstanding_amount || 0) > 0).length}
-                </p>
-              </Card>
-            </>
-          )}
-        </div>
-      )}
 
       {/* Filter and Search Bar */}
       <Card className="p-3">

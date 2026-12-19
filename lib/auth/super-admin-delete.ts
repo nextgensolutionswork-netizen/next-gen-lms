@@ -634,11 +634,63 @@ export async function executeSuperAdminDeletion(
 
     // Clean up owned dependent records & detach independent links to prevent orphans
     if (moduleKey === 'leads' && allUuids) {
-      await Promise.all([
-        admin.from('lead_followups').delete().in('lead_id', uniqueIds),
-        admin.from('admissions').update({ lead_id: null }).in('lead_id', uniqueIds),
-        admin.from('students').update({ lead_id: null }).in('lead_id', uniqueIds),
+      const [{ data: linkedAdms }, { data: leadRows }] = await Promise.all([
+        admin.from('admissions').select('id, contact_id').in('lead_id', uniqueIds),
+        admin.from('leads').select('id, contact_id').in('id', uniqueIds),
       ]);
+      const linkedAdmIds = (linkedAdms || []).map((a: any) => String(a.id)).filter(Boolean);
+      const { data: linkedStus } =
+        linkedAdmIds.length > 0
+          ? await admin.from('students').select('id, contact_id').in('admission_id', linkedAdmIds)
+          : { data: [] as any[] };
+      const linkedStuIds = (linkedStus || []).map((s: any) => String(s.id)).filter(Boolean);
+
+      const candidateContactIds = Array.from(
+        new Set([
+          ...(leadRows || []).map((l: any) => l.contact_id),
+          ...(linkedAdms || []).map((a: any) => a.contact_id),
+          ...(linkedStus || []).map((s: any) => s.contact_id),
+        ].filter(Boolean).map(String))
+      );
+
+      await admin.from('lead_followups').delete().in('lead_id', uniqueIds);
+
+      if (linkedStuIds.length > 0) {
+        await Promise.all([
+          admin.from('onboarding_cases').delete().in('student_id', linkedStuIds),
+          admin.from('sap_server_allocations').delete().in('student_id', linkedStuIds),
+          admin.from('student_dashboard_profiles').delete().in('student_id', linkedStuIds),
+          admin.from('module_mock_interviews').delete().in('student_id', linkedStuIds),
+          admin.from('student_doubts').delete().in('student_id', linkedStuIds),
+          admin.from('student_access_rejoin_cases').delete().in('student_id', linkedStuIds),
+          admin.from('payment_email_deliveries').delete().in('student_id', linkedStuIds),
+          admin.from('receipts').delete().in('student_id', linkedStuIds),
+          admin.from('payments').delete().in('student_id', linkedStuIds),
+          admin.from('student_fee_accounts').delete().in('student_id', linkedStuIds),
+        ]);
+        await admin.from('students').delete().in('id', linkedStuIds);
+      }
+
+      if (linkedAdmIds.length > 0) {
+        await Promise.all([
+          admin.from('onboarding_cases').delete().in('admission_id', linkedAdmIds),
+          admin.from('student_fee_accounts').delete().in('admission_id', linkedAdmIds),
+        ]);
+        await admin.from('admissions').delete().in('id', linkedAdmIds);
+      }
+
+      if (candidateContactIds.length > 0) {
+        for (const cid of candidateContactIds) {
+          const [{ count: lCnt }, { count: aCnt }, { count: sCnt }] = await Promise.all([
+            admin.from('leads').select('id', { count: 'exact', head: true }).eq('contact_id', cid).not('id', 'in', `(${uniqueIds.join(',')})`),
+            admin.from('admissions').select('id', { count: 'exact', head: true }).eq('contact_id', cid),
+            admin.from('students').select('id', { count: 'exact', head: true }).eq('contact_id', cid),
+          ]);
+          if ((lCnt || 0) === 0 && (aCnt || 0) === 0 && (sCnt || 0) === 0) {
+            await admin.from('contacts').delete().eq('id', cid);
+          }
+        }
+      }
     } else if (moduleKey === 'students' || moduleKey === 'admissions') {
       const fkColumn = moduleKey === 'students' ? 'student_id' : 'admission_id';
       const { error: obErr } = await admin
@@ -813,12 +865,36 @@ export async function executeSuperAdminDeletion(
           (f: any) => !idSet.has(String(f.lead_id))
         );
       }
-      store.admissions = (store.admissions || []).map((a) =>
-        a.lead_id && idSet.has(String(a.lead_id)) ? { ...a, lead_id: undefined } : a
+      const deletedAdmIds = new Set(
+        (store.admissions || [])
+          .filter((a) => a.lead_id && idSet.has(String(a.lead_id)))
+          .map((a) => String(a.id))
       );
-      store.students = (store.students || []).map((s) =>
-        s.lead_id && idSet.has(String(s.lead_id)) ? { ...s, lead_id: undefined } : s
+      const deletedStuIds = new Set(
+        (store.students || [])
+          .filter(
+            (s) =>
+              (s.lead_id && idSet.has(String(s.lead_id))) ||
+              (s.admission_id && deletedAdmIds.has(String(s.admission_id)))
+          )
+          .map((s) => String(s.id))
       );
+      store.admissions = (store.admissions || []).filter((a) => !deletedAdmIds.has(String(a.id)));
+      store.students = (store.students || []).filter((s) => !deletedStuIds.has(String(s.id)));
+      store.onboardingCases = (store.onboardingCases || []).filter(
+        (c) => !deletedStuIds.has(String(c.student_id)) && !deletedAdmIds.has(String(c.admission_id))
+      );
+      store.sapAllocations = (store.sapAllocations || []).filter(
+        (a) => !deletedStuIds.has(String(a.student_id))
+      );
+      store.studentDashboardProfiles = (store.studentDashboardProfiles || []).filter(
+        (p) => !deletedStuIds.has(String(p.student_id))
+      );
+      store.feeAccounts = (store.feeAccounts || []).filter(
+        (fa) => !deletedStuIds.has(String(fa.student_id)) && !deletedAdmIds.has(String(fa.admission_id))
+      );
+      store.payments = (store.payments || []).filter((p) => !deletedStuIds.has(String(p.student_id)));
+      store.receipts = (store.receipts || []).filter((r) => !deletedStuIds.has(String(r.student_id)));
     } else if (moduleKey === 'students') {
       store.onboardingCases = (store.onboardingCases || []).filter(
         (c) => !idSet.has(String(c.student_id))

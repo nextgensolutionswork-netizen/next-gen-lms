@@ -133,8 +133,8 @@ export function canActorAccessSapAllocation(
     return false;
   }
 
-  // Explicitly authorized tenant-wide admin access within the same tenant
-  if (actor.role === 'admin' && actor.tenant_wide_access === true) {
+  // Explicitly authorized tenant-wide admin & onboarding access within the same tenant
+  if (actor.role === 'onboarding_team' || (actor.role === 'admin' && actor.tenant_wide_access === true)) {
     return true;
   }
 

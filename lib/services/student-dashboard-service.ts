@@ -444,12 +444,6 @@ export async function upsertStudentDashboardProfile(
     }
     if (sanitizedPatch.email) studentContactPatch.email = sanitizedPatch.email;
     if (sanitizedPatch.aadhar_full_name) studentContactPatch.full_name = sanitizedPatch.aadhar_full_name;
-    if ('state' in sanitizedPatch && sanitizedPatch.state !== undefined) {
-      studentContactPatch.state = sanitizedPatch.state || null;
-    }
-    if ('current_address' in sanitizedPatch && sanitizedPatch.current_address !== undefined) {
-      studentContactPatch.address = sanitizedPatch.current_address || null;
-    }
 
     let stuMeta: { admission_id?: string | null; admission_number?: string | null; user_id?: string | null; contact_id?: string | null } | null = null;
     if (Object.keys(studentContactPatch).length > 0) {
@@ -531,23 +525,6 @@ export async function upsertStudentDashboardProfile(
     if (studentContactPatch.phone) admissionPatch.phone = studentContactPatch.phone;
     if ('alternate_phone' in studentContactPatch) {
       admissionPatch.alternate_phone = studentContactPatch.alternate_phone;
-    }
-    if ('current_city' in sanitizedPatch && sanitizedPatch.current_city !== undefined) {
-      admissionPatch.city = sanitizedPatch.current_city || null;
-    }
-    if ('state' in studentContactPatch) admissionPatch.state = studentContactPatch.state;
-    if ('address' in studentContactPatch) admissionPatch.address = studentContactPatch.address;
-    if ('dob' in sanitizedPatch && sanitizedPatch.dob) admissionPatch.dob = sanitizedPatch.dob;
-    if ('gender' in sanitizedPatch && sanitizedPatch.gender) admissionPatch.gender = sanitizedPatch.gender;
-    if ('highest_qualification' in sanitizedPatch) {
-      admissionPatch.education = sanitizedPatch.highest_qualification || null;
-    }
-    if ('current_employment_status' in sanitizedPatch) {
-      admissionPatch.current_employment_status = sanitizedPatch.current_employment_status || null;
-    }
-    if ('total_work_experience' in sanitizedPatch && sanitizedPatch.total_work_experience !== undefined) {
-      const parsedExp = Number(sanitizedPatch.total_work_experience);
-      if (Number.isFinite(parsedExp)) admissionPatch.experience_years = parsedExp;
     }
 
     const parallelSyncs: PromiseLike<any>[] = [contactWritePromise];
