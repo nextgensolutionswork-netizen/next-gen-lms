@@ -1497,7 +1497,7 @@ export function SapServersWorkspace({
                                         </Button>
                                       )}
 
-                                      {canManage && isEffectiveActiveSapStatus(effectiveStatus) && (
+                                      {canAllocateAndActivate && isEffectiveActiveSapStatus(effectiveStatus) && (
                                         <Button
                                           type="button"
                                           variant="outline"
