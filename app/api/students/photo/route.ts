@@ -97,10 +97,10 @@ export async function GET(request: NextRequest) {
     if (isLiveSupabaseEnabled()) {
       const { data, error } = await createAdminClient()
         .storage.from('student-photos')
-        .createSignedUrl(objectPath, 300);
+        .createSignedUrl(objectPath, 3600);
       if (error || !data) throw new Error('Student photo not found.');
       return NextResponse.redirect(data.signedUrl, {
-        headers: { 'Cache-Control': 'private, no-store' },
+        headers: { 'Cache-Control': 'private, max-age=1800' },
       });
     }
 

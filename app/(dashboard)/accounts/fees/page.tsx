@@ -483,14 +483,6 @@ export default function StudentFeesPage() {
                         <div className="flex items-center justify-end space-x-2">
                           <Link
                             className="text-blue-700 text-xs underline"
-                            href={`/accounts/invoices/${encodeURIComponent(
-                              (fa as any).admission_number || fa.id
-                            )}`}
-                          >
-                            Invoice
-                          </Link>
-                          <Link
-                            className="text-blue-700 text-xs underline"
                             href={`/accounts/statements/${encodeURIComponent(
                               (fa as any).admission_number || fa.student_id
                             )}`}

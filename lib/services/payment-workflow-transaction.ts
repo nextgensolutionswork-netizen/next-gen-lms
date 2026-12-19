@@ -14,7 +14,7 @@ import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot, WorkflowSnapshot
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
-const READ_HYDRATION_TTL_MS = 60_000;
+const READ_HYDRATION_TTL_MS = 600_000;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
 const timedOutTenants = new Set<string>();
@@ -243,7 +243,7 @@ async function commitDeltaToSupabase(
         student_id: pay.student_id,
         amount,
         payment_mode: pay.payment_mode || 'UPI',
-        transaction_reference: pay.transaction_reference ?? pay.bank_upi_reference ?? null,
+        transaction_reference: (pay.transaction_reference || pay.bank_upi_reference || '').trim() || null,
         payment_date: pay.payment_date || todayDate,
         collected_by: pay.recorded_by || pay.verified_by || null,
         remarks: pay.notes ?? null,
@@ -298,7 +298,7 @@ async function commitDeltaToSupabase(
         amount: Number(rcpt.payment_amount ?? rcpt.amount ?? 0),
         amount_in_words: rcpt.amount_in_words || '',
         payment_mode: rcpt.payment_mode || 'UPI',
-        transaction_reference: rcpt.transaction_reference ?? null,
+        transaction_reference: (rcpt.transaction_reference || '').trim() || null,
         receipt_date: rcpt.payment_date || todayDate,
         issued_by: issuer,
         tenant_id: tenant,
@@ -660,7 +660,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               ? fetchPagedNormalizedRows(() => db.from('admissions').select(ADMISSION_WORKFLOW_COLUMNS).eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? fetchPagedNormalizedRows(() => db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
+              ? fetchPagedNormalizedRows(() => db.from('students').select('id, student_code, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
               ? fetchPagedNormalizedRows(() => db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant))

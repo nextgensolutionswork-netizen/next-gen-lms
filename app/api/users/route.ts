@@ -407,6 +407,20 @@ export async function PATCH(req: NextRequest) {
           updated_at: updatedUser.updated_at,
         }).eq('id', id);
 
+        // Propagate staff name changes across denormalized records
+        if (updatedUser.full_name && updatedUser.full_name !== oldUser.full_name) {
+          const newName = updatedUser.full_name;
+          await Promise.allSettled([
+            adminClient.from('leads').update({ counsellor_name: newName }).eq('counsellor_id', id),
+            adminClient.from('admissions').update({ counsellor_name: newName }).eq('counsellor_id', id),
+            adminClient.from('student_fees').update({ counsellor_name: newName }).eq('counsellor_id', id),
+            adminClient.from('student_payments').update({ counsellor_name: newName }).eq('counsellor_id', id),
+            adminClient.from('onboarding_cases').update({ assigned_staff_name: newName }).eq('assigned_staff_id', id),
+            adminClient.from('student_dashboard_profiles').update({ consultant_name: newName }).eq('consultant_id', id),
+            adminClient.from('mock_interview_slots').update({ consultant_name: newName }).eq('consultant_id', id),
+          ]);
+        }
+
         if (assigned_course_ids !== undefined) {
           try {
             await adminClient.from('user_course_scopes').delete().eq('user_id', id);

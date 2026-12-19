@@ -758,7 +758,7 @@ export default function LeadsPage() {
         } catch {
           // Ignore transient lookup errors; server submit enforces rejectOnDuplicate
         }
-      }, 300);
+      }, 600);
     },
     [leads]
   );

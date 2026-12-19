@@ -65,7 +65,7 @@ export async function GET(
           headers: {
             'Content-Type': guessContentType(fileName),
             'Content-Disposition': `inline; filename="${fileName}"`,
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': 'private, max-age=86400, immutable',
           },
         });
       } catch {
@@ -85,7 +85,7 @@ export async function GET(
             headers: {
               'Content-Type': guessContentType(fileName, data.type),
               'Content-Disposition': `inline; filename="${fileName}"`,
-              'Cache-Control': 'private, max-age=3600',
+              'Cache-Control': 'private, max-age=86400, immutable',
             },
           });
         }

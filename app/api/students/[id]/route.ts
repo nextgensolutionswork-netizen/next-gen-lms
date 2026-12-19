@@ -289,6 +289,20 @@ export async function PATCH(
       actor,
     });
 
+    if (isLiveSupabaseEnabled()) {
+      const profileSync: Record<string, any> = {};
+      if (typeof body?.email === 'string' && body.email.trim()) profileSync.email = body.email.trim();
+      if (typeof body?.phone === 'string' && body.phone.trim()) profileSync.mobile_number = body.phone.trim();
+      if (typeof body?.full_name === 'string' && body.full_name.trim()) profileSync.aadhar_full_name = body.full_name.trim();
+      if (Object.keys(profileSync).length > 0) {
+        profileSync.updated_at = new Date().toISOString();
+        await createAdminClient()
+          .from('student_dashboard_profiles')
+          .update(profileSync)
+          .eq('student_id', studentId);
+      }
+    }
+
     return NextResponse.json(
       { success: true, sync: result },
       { status: 200, headers: { 'Cache-Control': 'private, no-store' } }

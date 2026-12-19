@@ -50,16 +50,95 @@ const STAFF_ONLY_FIELDS = [
   'topic_schedule',
 ] as const;
 
-function buildDefaultProfile(studentId: string, tenant: string): StudentDashboardProfile {
-  const student = (store.students || []).find((s) => s.id === studentId);
-  const admission = student
+async function fetchLiveStudentAndAdmission(
+  studentId: string
+): Promise<{ student: any | null; admission: any | null }> {
+  let student: any = (store.students || []).find((s) => s.id === studentId) || null;
+  let admission: any = student
     ? (store.admissions || []).find(
         (a) => a.id === student.admission_id || a.admission_number === student.admission_number
-      )
-    : undefined;
-  const now = new Date().toISOString();
+      ) || null
+    : null;
+
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const db = createAdminClient();
+      const { data: stuRow } = await db
+        .from('students')
+        .select('*')
+        .eq('id', studentId)
+        .maybeSingle();
+      if (stuRow) {
+        student = stuRow;
+        if (stuRow.admission_id || stuRow.admission_number) {
+          const admQuery = stuRow.admission_id
+            ? db.from('admissions').select('*').eq('id', stuRow.admission_id).maybeSingle()
+            : db.from('admissions').select('*').eq('admission_number', stuRow.admission_number).maybeSingle();
+          const { data: admRow } = await admQuery;
+          if (admRow) admission = admRow;
+        }
+      }
+    } catch {
+      // Fallback to in-memory student/admission
+    }
+  }
+
+  return { student, admission };
+}
+
+function mergePersonalDefaults(
+  profile: StudentDashboardProfile,
+  student: any | null,
+  admission: any | null
+): StudentDashboardProfile {
+  if (!student && !admission) return profile;
+  const fallbackPhone = student?.phone || admission?.phone || null;
+  const fallbackAltPhone = student?.alternate_phone || admission?.alternate_phone || null;
+  const fallbackEmail = student?.email || admission?.email || null;
+  const fallbackName = student?.full_name || admission?.student_name || null;
 
   return {
+    ...profile,
+    aadhar_full_name: profile.aadhar_full_name || fallbackName,
+    dob: profile.dob || admission?.dob || student?.dob || null,
+    gender: profile.gender || (admission?.gender as any) || student?.gender || null,
+    mobile_number: profile.mobile_number || fallbackPhone,
+    alternate_mobile_number: profile.alternate_mobile_number || fallbackAltPhone,
+    whatsapp_number: profile.whatsapp_number || admission?.whatsapp_number || fallbackPhone,
+    email: profile.email || fallbackEmail,
+    current_city: profile.current_city || student?.city || admission?.city || null,
+    state: profile.state || student?.state || admission?.state || null,
+    current_address: profile.current_address || student?.address || admission?.address || null,
+    highest_qualification: profile.highest_qualification || admission?.education || null,
+    current_employment_status:
+      profile.current_employment_status || admission?.current_employment_status || null,
+    total_work_experience:
+      profile.total_work_experience ||
+      (admission?.experience_years !== undefined && admission?.experience_years !== null
+        ? String(admission.experience_years)
+        : null),
+  };
+}
+
+function buildDefaultProfile(
+  studentId: string,
+  tenant: string,
+  student?: any | null,
+  admission?: any | null
+): StudentDashboardProfile {
+  const resolvedStudent = student ?? (store.students || []).find((s) => s.id === studentId);
+  const resolvedAdmission =
+    admission ??
+    (resolvedStudent
+      ? (store.admissions || []).find(
+          (a) =>
+            a.id === resolvedStudent.admission_id ||
+            a.admission_number === resolvedStudent.admission_number
+        )
+      : undefined);
+  const now = new Date().toISOString();
+
+  const base: StudentDashboardProfile = {
     id: crypto.randomUUID(),
     tenant_id: tenant,
     student_id: studentId,
@@ -69,26 +148,23 @@ function buildDefaultProfile(studentId: string, tenant: string): StudentDashboar
     support_time_slot: null,
     shift_plan: null,
     current_topic: null,
-    aadhar_full_name: student?.full_name || admission?.student_name || null,
-    dob: admission?.dob || null,
-    gender: (admission?.gender as any) || null,
-    mobile_number: student?.phone || admission?.phone || null,
-    alternate_mobile_number: student?.alternate_phone || admission?.alternate_phone || null,
+    aadhar_full_name: null,
+    dob: null,
+    gender: null,
+    mobile_number: null,
+    alternate_mobile_number: null,
     whatsapp_same_as_mobile: true,
-    whatsapp_number: student?.phone || admission?.phone || null,
-    email: student?.email || admission?.email || null,
-    current_city: student?.city || admission?.city || null,
-    state: student?.state || admission?.state || null,
+    whatsapp_number: null,
+    email: null,
+    current_city: null,
+    state: null,
     native_place: null,
-    current_address: student?.address || admission?.address || null,
-    highest_qualification: admission?.education || null,
+    current_address: null,
+    highest_qualification: null,
     year_of_passing: null,
     percentage_or_cgpa: null,
-    current_employment_status: admission?.current_employment_status || null,
-    total_work_experience:
-      admission?.experience_years !== undefined && admission?.experience_years !== null
-        ? String(admission.experience_years)
-        : null,
+    current_employment_status: null,
+    total_work_experience: null,
     current_or_last_company: null,
     domain_experience: null,
     career_gap_duration: null,
@@ -100,6 +176,8 @@ function buildDefaultProfile(studentId: string, tenant: string): StudentDashboar
     created_at: now,
     updated_at: now,
   };
+
+  return mergePersonalDefaults(base, resolvedStudent || null, resolvedAdmission || null);
 }
 
 export async function getStudentDashboardProfile(
@@ -109,28 +187,34 @@ export async function getStudentDashboardProfile(
   if (isLiveSupabaseEnabled()) {
     try {
       const db = createAdminClient();
-      const { data, error } = await db
-        .from('student_dashboard_profiles')
-        .select('*')
-        .eq('student_id', studentId)
-        .maybeSingle();
+      const [{ data, error }, { student, admission }] = await Promise.all([
+        db
+          .from('student_dashboard_profiles')
+          .select('*')
+          .eq('student_id', studentId)
+          .maybeSingle(),
+        fetchLiveStudentAndAdmission(studentId),
+      ]);
 
       if (!error && data) {
-        const mapped = data as StudentDashboardProfile;
+        const mapped = mergePersonalDefaults(data as StudentDashboardProfile, student, admission);
         store.studentDashboardProfiles = [
           mapped,
           ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== studentId),
         ];
         return mapped;
       }
+
+      return buildDefaultProfile(studentId, tenant, student, admission);
     } catch (err: any) {
       console.warn('[StudentDashboardService] Supabase read warning:', err?.message);
     }
   }
 
   const local = (store.studentDashboardProfiles || []).find((p) => p.student_id === studentId);
-  if (local) return local;
-  return buildDefaultProfile(studentId, tenant);
+  const { student, admission } = await fetchLiveStudentAndAdmission(studentId);
+  if (local) return mergePersonalDefaults(local, student, admission);
+  return buildDefaultProfile(studentId, tenant, student, admission);
 }
 
 export async function upsertStudentDashboardProfile(
@@ -331,7 +415,47 @@ export async function upsertStudentDashboardProfile(
 
     if (Object.keys(studentContactPatch).length > 0) {
       studentContactPatch.updated_at = now;
-      await db.from('students').update(studentContactPatch).eq('id', studentId);
+      const { data: updatedStu } = await db
+        .from('students')
+        .update(studentContactPatch)
+        .eq('id', studentId)
+        .select('admission_id, admission_number')
+        .maybeSingle();
+
+      const admissionPatch: Record<string, any> = {};
+      if (studentContactPatch.full_name) admissionPatch.student_name = studentContactPatch.full_name;
+      if (studentContactPatch.email) admissionPatch.email = studentContactPatch.email;
+      if (studentContactPatch.phone) admissionPatch.phone = studentContactPatch.phone;
+      if ('alternate_phone' in studentContactPatch) {
+        admissionPatch.alternate_phone = studentContactPatch.alternate_phone;
+      }
+      if ('city' in studentContactPatch) admissionPatch.city = studentContactPatch.city;
+      if ('state' in studentContactPatch) admissionPatch.state = studentContactPatch.state;
+      if ('address' in studentContactPatch) admissionPatch.address = studentContactPatch.address;
+      if ('dob' in sanitizedPatch && sanitizedPatch.dob) admissionPatch.dob = sanitizedPatch.dob;
+      if ('gender' in sanitizedPatch && sanitizedPatch.gender) admissionPatch.gender = sanitizedPatch.gender;
+      if ('highest_qualification' in sanitizedPatch) {
+        admissionPatch.education = sanitizedPatch.highest_qualification || null;
+      }
+      if ('current_employment_status' in sanitizedPatch) {
+        admissionPatch.current_employment_status = sanitizedPatch.current_employment_status || null;
+      }
+
+      if (Object.keys(admissionPatch).length > 0 && (updatedStu?.admission_id || updatedStu?.admission_number)) {
+        admissionPatch.updated_at = now;
+        const admQuery = updatedStu.admission_id
+          ? db.from('admissions').update(admissionPatch).eq('id', updatedStu.admission_id)
+          : db.from('admissions').update(admissionPatch).eq('admission_number', updatedStu.admission_number);
+        await admQuery;
+      }
+
+      if (studentContactPatch.full_name) {
+        await db
+          .from('student_fees')
+          .update({ student_name: studentContactPatch.full_name })
+          .eq('student_id', studentId);
+      }
+
       const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
       if (localIdx !== -1) {
         store.students[localIdx] = {

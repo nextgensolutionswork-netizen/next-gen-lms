@@ -877,7 +877,20 @@ export async function createAdmissionWorkflow(
 
   // 3. Automatically Create Student Record with RFC-4122 UUID
   const newStudentId = crypto.randomUUID();
-  const studentCode = generateNextStudentCode(store.students, course?.course_code);
+  let studentCodePool: readonly Pick<Student, 'student_code'>[] = store.students;
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const { data: liveCodes } = await createAdminClient()
+        .from('students')
+        .select('student_code');
+      if (Array.isArray(liveCodes) && liveCodes.length > 0) {
+        studentCodePool = [...store.students, ...(liveCodes as Pick<Student, 'student_code'>[])];
+      }
+    } catch {
+      // Fallback to store.students if live query fails
+    }
+  }
+  const studentCode = generateNextStudentCode(studentCodePool, course?.course_code);
   const newStudent: Student = {
     onboarding_required: true,
     tenant_id: admissionTenant,
