@@ -68,10 +68,7 @@ export default function StudentFeesPage() {
   const canManageDiscontinuation =
     role === 'accountant' || role === 'admin' || role === 'super_admin';
 
-  const [feeAccounts, setFeeAccounts] = React.useState<StudentFeeAccount[]>(() => {
-    store.reconcileDualLedgers();
-    return store.feeAccounts || [];
-  });
+  const [feeAccounts, setFeeAccounts] = React.useState<StudentFeeAccount[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState('');

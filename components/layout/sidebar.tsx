@@ -313,8 +313,23 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Admissions (Only roles with admissions:read or students:read in Admissions section) */}
-        {(hasPermission('admissions:read') || (isAccountant && hasPermission('students:read'))) && (
+        {/* Direct Enrolled Students link for Accountant (no unauthorized Admissions menu) */}
+        {isAccountant && !hasPermission('admissions:read') && hasPermission('students:read') && (
+          <Link
+            href="/students"
+            className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+              isActive('/students')
+                ? 'bg-[#0A6ED1] text-white font-semibold'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <Users className="h-4 w-4 text-amber-400" />
+            <span>Enrolled Students</span>
+          </Link>
+        )}
+
+        {/* Admissions (Only roles with admissions:read; Accountants get direct Enrolled Students link above) */}
+        {hasPermission('admissions:read') && (
           <div>
             <button
               onClick={() => toggleSection('admissions')}

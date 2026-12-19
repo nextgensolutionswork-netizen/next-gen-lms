@@ -28,15 +28,14 @@ export function DashboardShell({ initialUser, children }: DashboardShellProps) {
   const pathname = usePathname();
   const drawer = React.useRef<HTMLDialogElement>(null);
   const [navigationOpen, setNavigationOpen] = React.useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('sidebar_collapsed');
-        if (saved !== null) return saved === 'true';
-      } catch {}
-    }
-    return false;
-  });
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState<boolean>(false);
+
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem('sidebar_collapsed');
+      if (saved === 'true') setSidebarCollapsed(true);
+    } catch {}
+  }, []);
 
   const handleToggleSidebar = React.useCallback(() => {
     setSidebarCollapsed((prev) => {

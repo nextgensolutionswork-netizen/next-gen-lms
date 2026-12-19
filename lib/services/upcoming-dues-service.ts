@@ -123,6 +123,46 @@ export function getDefaultUpcomingDuesReferenceDate(): Date | null {
 }
 
 /**
+ * Computes consistent pending and verified payment KPI totals using the same
+ * status & verification_status rules as financial-reports-service.ts.
+ */
+export interface DuesPaymentKpis {
+  pendingPaymentsAmount: number;
+  pendingPaymentsCount: number;
+  verifiedCollectionsAmount: number;
+}
+
+export function computeDuesPaymentKpis(
+  rows: Array<{ amount?: number | string | null; status?: string | null; verification_status?: string | null }>
+): DuesPaymentKpis {
+  let pendingPaymentsAmount = 0;
+  let pendingPaymentsCount = 0;
+  let verifiedCollectionsAmount = 0;
+
+  for (const p of rows) {
+    const amt = Number(p.amount ?? 0);
+    if (!Number.isFinite(amt) || amt <= 0) continue;
+    const s = (p.status || '').toLowerCase().trim();
+    const v = (p.verification_status || '').toLowerCase().trim();
+
+    if (s === 'approved' || s === 'verified' || s === 'success' || v === 'verified') {
+      verifiedCollectionsAmount += amt;
+    } else if (s === 'rejected' || v === 'rejected') {
+      // Excluded from pending and verified totals
+    } else if (s === 'pending approval' || s === 'pending' || v === 'pending verification') {
+      pendingPaymentsAmount += amt;
+      pendingPaymentsCount += 1;
+    }
+  }
+
+  return {
+    pendingPaymentsAmount: Number(pendingPaymentsAmount.toFixed(2)),
+    pendingPaymentsCount,
+    verifiedCollectionsAmount: Number(verifiedCollectionsAmount.toFixed(2)),
+  };
+}
+
+/**
  * Classifies an obligation's payment status based on its due date relative to today.
  */
 export function classifyPaymentDueStatus(
