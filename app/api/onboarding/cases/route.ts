@@ -48,12 +48,10 @@ export async function GET(request: NextRequest) {
       staffId: staffId && staffId.toLowerCase() !== 'all' ? staffId : undefined,
     };
 
-    const cases = await getOnboardingCases(user, filters);
-    let kpis = undefined;
-
-    if (includeKpis) {
-      kpis = await getOnboardingKpis(user);
-    }
+    const [cases, kpis] = await Promise.all([
+      getOnboardingCases(user, filters),
+      includeKpis ? getOnboardingKpis(user) : Promise.resolve(undefined),
+    ]);
 
     return NextResponse.json(
       {

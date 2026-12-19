@@ -16,6 +16,7 @@ import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-c
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { StudentSyncError, syncLinkedStudentContact } from '@/lib/services/student-sync-service';
+import { fetchContactById, updateCanonicalContact } from '@/lib/services/contact-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,24 +127,53 @@ export async function GET(
       const course = store.courses.find((c) => c.id === (admission?.course_id || currentStudent.course_id));
       student = synchronizeStudentFromAdmission(currentStudent, admission, course);
 
-      let dashProfile: { mobile_number?: string | null; email?: string | null; updated_at?: string | null } | undefined =
+      let dashProfile: Record<string, any> | undefined =
         (store.studentDashboardProfiles || []).find((p) => p.student_id === currentStudent.id);
       if (isLiveSupabaseEnabled()) {
         try {
           const admin = createAdminClient();
-          const { data: dbDash } = await admin
-            .from('student_dashboard_profiles')
-            .select('mobile_number, email, updated_at')
-            .eq('student_id', currentStudent.id)
-            .maybeSingle();
+          const contactId = (currentStudent as any)?.contact_id || (admission as any)?.contact_id;
+          const [contactRow, { data: dbDash }] = await Promise.all([
+            contactId ? fetchContactById(admin, contactId) : Promise.resolve(null),
+            admin
+              .from('student_dashboard_profiles')
+              .select(
+                'aadhar_full_name, dob, gender, mobile_number, alternate_mobile_number, whatsapp_number, email, current_city, state, current_address, highest_qualification, updated_at'
+              )
+              .eq('student_id', currentStudent.id)
+              .maybeSingle(),
+          ]);
+          if (contactRow && student) {
+            student = {
+              ...student,
+              full_name: contactRow.full_name || student.full_name,
+              email: contactRow.email ?? student.email,
+              phone: contactRow.phone ?? student.phone,
+              alternate_phone: contactRow.alternate_phone ?? student.alternate_phone,
+              city: contactRow.current_city ?? student.city,
+              state: contactRow.state ?? student.state,
+              address: contactRow.current_address ?? student.address,
+              dob: contactRow.dob ?? student.dob,
+            };
+          }
           if (dbDash) dashProfile = dbDash;
         } catch {}
       }
-      if (student && dashProfile?.mobile_number) {
+      if (student && dashProfile) {
         const dashTs = dashProfile.updated_at ? new Date(dashProfile.updated_at).getTime() : 0;
         const stuTs = student.updated_at ? new Date(student.updated_at).getTime() : 0;
         if (!stuTs || dashTs >= stuTs) {
-          student = { ...student, phone: dashProfile.mobile_number };
+          student = {
+            ...student,
+            full_name: dashProfile.aadhar_full_name || student.full_name,
+            email: dashProfile.email || student.email,
+            phone: dashProfile.mobile_number || student.phone,
+            alternate_phone: dashProfile.alternate_mobile_number ?? student.alternate_phone,
+            city: dashProfile.current_city ?? student.city,
+            state: dashProfile.state ?? student.state,
+            address: dashProfile.current_address ?? student.address,
+            dob: dashProfile.dob ?? student.dob,
+          };
         }
       }
       const batch = store.batches.find((b) => b.id === student.batch_id);
@@ -290,16 +320,95 @@ export async function PATCH(
     });
 
     if (isLiveSupabaseEnabled()) {
+      const adminDb = createAdminClient();
       const profileSync: Record<string, any> = {};
       if (typeof body?.email === 'string' && body.email.trim()) profileSync.email = body.email.trim();
       if (typeof body?.phone === 'string' && body.phone.trim()) profileSync.mobile_number = body.phone.trim();
       if (typeof body?.full_name === 'string' && body.full_name.trim()) profileSync.aadhar_full_name = body.full_name.trim();
+      if (typeof body?.whatsapp_number === 'string' && body.whatsapp_number.trim()) profileSync.whatsapp_number = body.whatsapp_number.trim();
+      if (body?.alternate_phone !== undefined) profileSync.alternate_mobile_number = body.alternate_phone ? String(body.alternate_phone).trim() : null;
+      if (body?.address !== undefined) profileSync.current_address = body.address ? String(body.address).trim() : null;
+      if (body?.city !== undefined) profileSync.current_city = body.city ? String(body.city).trim() : null;
+      if (body?.state !== undefined) profileSync.state = body.state ? String(body.state).trim() : null;
+      if (body?.dob !== undefined) profileSync.dob = body.dob ? String(body.dob).trim() : null;
+      if (body?.gender !== undefined) profileSync.gender = body.gender ? String(body.gender).trim() : null;
       if (Object.keys(profileSync).length > 0) {
-        profileSync.updated_at = new Date().toISOString();
-        await createAdminClient()
-          .from('student_dashboard_profiles')
-          .update(profileSync)
-          .eq('student_id', studentId);
+        const now = new Date().toISOString();
+        profileSync.updated_at = now;
+
+        const parallelTasks: PromiseLike<any>[] = [
+          adminDb
+            .from('student_dashboard_profiles')
+            .update(profileSync)
+            .eq('student_id', studentId),
+          updateCanonicalContact(
+            adminDb,
+            { studentId },
+            {
+              ...(profileSync.aadhar_full_name ? { full_name: profileSync.aadhar_full_name } : {}),
+              ...(profileSync.email ? { email: profileSync.email } : {}),
+              ...(profileSync.mobile_number ? { phone: profileSync.mobile_number } : {}),
+              ...(profileSync.whatsapp_number ? { whatsapp_number: profileSync.whatsapp_number } : {}),
+              ...('alternate_mobile_number' in profileSync
+                ? { alternate_phone: profileSync.alternate_mobile_number }
+                : {}),
+              ...('current_address' in profileSync
+                ? { current_address: profileSync.current_address }
+                : {}),
+              ...('current_city' in profileSync ? { current_city: profileSync.current_city } : {}),
+              ...('state' in profileSync ? { state: profileSync.state } : {}),
+              ...('dob' in profileSync ? { dob: profileSync.dob } : {}),
+              ...('gender' in profileSync ? { gender: profileSync.gender } : {}),
+            }
+          ),
+        ];
+
+        const leadSync: Record<string, any> = {};
+        if (profileSync.email) leadSync.email = profileSync.email;
+        if (profileSync.mobile_number) leadSync.phone = profileSync.mobile_number;
+        if (profileSync.aadhar_full_name) leadSync.full_name = profileSync.aadhar_full_name;
+        if (profileSync.whatsapp_number) leadSync.whatsapp_number = profileSync.whatsapp_number;
+        if (Object.keys(leadSync).length > 0) {
+          parallelTasks.push(
+            (async () => {
+              const { data: stuRow } = await adminDb
+                .from('students')
+                .select('admission_id, admission_number')
+                .eq('id', studentId)
+                .maybeSingle();
+              if (stuRow?.admission_id || stuRow?.admission_number) {
+                const { data: admRow } = stuRow.admission_id
+                  ? await adminDb.from('admissions').select('lead_id').eq('id', stuRow.admission_id).maybeSingle()
+                  : await adminDb.from('admissions').select('lead_id').eq('admission_number', stuRow.admission_number).maybeSingle();
+                if (admRow?.lead_id) {
+                  leadSync.updated_at = now;
+                  await adminDb.from('leads').update(leadSync).eq('id', admRow.lead_id);
+                }
+              }
+            })()
+          );
+        }
+
+        const onboardingSync: Record<string, any> = {};
+        if (profileSync.aadhar_full_name) onboardingSync.student_name = profileSync.aadhar_full_name;
+        if (profileSync.email) onboardingSync.student_email = profileSync.email;
+        if (profileSync.mobile_number) onboardingSync.student_phone = profileSync.mobile_number;
+        if (Object.keys(onboardingSync).length > 0) {
+          onboardingSync.updated_at = now;
+          parallelTasks.push(
+            adminDb.from('onboarding_cases').update(onboardingSync).eq('student_id', studentId)
+          );
+        }
+        if (profileSync.aadhar_full_name) {
+          parallelTasks.push(
+            adminDb
+              .from('sap_server_allocations')
+              .update({ student_name: profileSync.aadhar_full_name, updated_at: now })
+              .eq('student_id', studentId)
+          );
+        }
+
+        await Promise.all(parallelTasks);
       }
     }
 

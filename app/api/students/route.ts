@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic';
 
 const STUDENT_LIST_COLUMNS = [
   'id',
+  'contact_id',
   'user_id',
   'admission_id',
   'student_code',
@@ -294,12 +295,14 @@ export async function GET(request: NextRequest) {
       // Phone/profile search enrichment so formatted phone numbers (+61 401 916 990 vs +61401916990)
       // and mobile_number stored in student_dashboard_profiles always match
       let searchDashStudentIds: string[] = [];
+      let searchContactIds: string[] = [];
       const searchDigits = search ? search.replace(/\D/g, '') : '';
       const searchDigitPattern =
         searchDigits.length >= 4 ? searchDigits.split('').join('%') : '';
       if (search) {
         const safeSearch = sanitizePostgrestFilterValue(search);
         const dashOrParts: string[] = [];
+        const contactOrParts: string[] = [];
         if (safeSearch) {
           dashOrParts.push(
             `mobile_number.ilike.%${safeSearch}%`,
@@ -307,22 +310,37 @@ export async function GET(request: NextRequest) {
             `email.ilike.%${safeSearch}%`,
             `aadhar_full_name.ilike.%${safeSearch}%`
           );
+          contactOrParts.push(
+            `phone.ilike.%${safeSearch}%`,
+            `alternate_phone.ilike.%${safeSearch}%`,
+            `email.ilike.%${safeSearch}%`,
+            `full_name.ilike.%${safeSearch}%`
+          );
         }
         if (searchDigitPattern) {
           dashOrParts.push(
             `mobile_number.ilike.%${searchDigitPattern}%`,
             `alternate_mobile_number.ilike.%${searchDigitPattern}%`
           );
+          contactOrParts.push(
+            `phone.ilike.%${searchDigitPattern}%`,
+            `alternate_phone.ilike.%${searchDigitPattern}%`
+          );
         }
-        if (dashOrParts.length > 0) {
-          const { data: dashSearchRows } = await db
-            .from('student_dashboard_profiles')
-            .select('student_id')
-            .or(dashOrParts.join(','));
-          searchDashStudentIds = (dashSearchRows || [])
-            .map((r: any) => String(r.student_id || ''))
-            .filter(Boolean);
-        }
+        const [dashSearchRes, contactSearchRes] = await Promise.all([
+          dashOrParts.length > 0
+            ? db.from('student_dashboard_profiles').select('student_id').or(dashOrParts.join(','))
+            : Promise.resolve({ data: [] }),
+          contactOrParts.length > 0
+            ? db.from('contacts').select('id').or(contactOrParts.join(','))
+            : Promise.resolve({ data: [] }),
+        ]);
+        searchDashStudentIds = (dashSearchRes.data || [])
+          .map((r: any) => String(r.student_id || ''))
+          .filter(Boolean);
+        searchContactIds = (contactSearchRes.data || [])
+          .map((r: any) => String(r.id || ''))
+          .filter(Boolean);
       }
 
       const applyQueryFilters = (query: any) => {
@@ -361,6 +379,9 @@ export async function GET(request: NextRequest) {
           }
           if (searchDashStudentIds.length > 0) {
             orParts.push(`id.in.(${searchDashStudentIds.join(',')})`);
+          }
+          if (searchContactIds.length > 0) {
+            orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
           }
           if (orParts.length > 0) {
             q = q.or(orParts.join(','));
@@ -452,7 +473,10 @@ export async function GET(request: NextRequest) {
       if (students.length > 0) {
         const pageStudentIds = students.map((s) => s.id).filter(Boolean);
         const pageAdmissionIds = Array.from(new Set(students.map((s) => s.admission_id).filter(Boolean)));
-        const [profileResult, admResult] = await Promise.all([
+        const pageContactIds = Array.from(
+          new Set(students.map((s: any) => s.contact_id).filter(Boolean))
+        ) as string[];
+        const [profileResult, admResult, contactsResult] = await Promise.all([
           db
             .from('student_dashboard_profiles')
             .select('student_id, consultant_student_status, consultant_id, consultant_name, mobile_number, updated_at')
@@ -460,7 +484,21 @@ export async function GET(request: NextRequest) {
           pageAdmissionIds.length > 0
             ? db.from('admissions').select(STUDENT_ADMISSION_COLUMNS).in('id', pageAdmissionIds)
             : Promise.resolve({ data: [], error: null }),
+          pageContactIds.length > 0
+            ? db
+                .from('contacts')
+                .select('id, full_name, email, phone, alternate_phone')
+                .in('id', pageContactIds)
+            : Promise.resolve({ data: [], error: null }),
         ]);
+
+        const contactsById = new Map<
+          string,
+          { full_name?: string; email?: string; phone?: string; alternate_phone?: string }
+        >();
+        for (const c of contactsResult.data || []) {
+          if (c?.id) contactsById.set(String(c.id), c);
+        }
 
         const dashByStudentId = new Map<
           string,
@@ -491,6 +529,7 @@ export async function GET(request: NextRequest) {
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
           const dash = dashByStudentId.get(s.id);
+          const contact = (s as any).contact_id ? contactsById.get(String((s as any).contact_id)) : undefined;
           const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
           const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;
           const withDash = {
@@ -499,6 +538,14 @@ export async function GET(request: NextRequest) {
             ...(dash?.consultant_id ? { consultant_id: dash.consultant_id } : {}),
             ...(dash?.consultant_name ? { consultant_name: dash.consultant_name } : {}),
             ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
+            ...(contact
+              ? {
+                  full_name: contact.full_name || synced.full_name,
+                  email: contact.email ?? synced.email,
+                  phone: contact.phone ?? synced.phone,
+                  alternate_phone: contact.alternate_phone ?? synced.alternate_phone,
+                }
+              : {}),
           } as Student;
           return stripSensitiveFinancialFields(withDash, actor.role);
         });

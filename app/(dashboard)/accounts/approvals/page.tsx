@@ -113,6 +113,7 @@ export default function FeeApprovalsPage() {
   const [payments, setPayments] = React.useState<EnrichedApprovalPayment[]>([]);
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [isFilteringPayments, setIsFilteringPayments] = React.useState<boolean>(false);
+  const [feeActionBusy, setFeeActionBusy] = React.useState<boolean>(false);
 
   // Server-side filtered summary & dynamic dropdown options
   const [filteredTotalCount, setFilteredTotalCount] = React.useState<number>(0);
@@ -762,10 +763,10 @@ export default function FeeApprovalsPage() {
         activePaymentTab === 'Pending Verification'
           ? prev.filter((p) => p.id !== targetId && p.id !== verifiedPayment.id)
           : prev.map((p) =>
-              p.id === verifiedPayment.id || p.id === targetId
-                ? { ...p, ...verifiedPayment, norm_status: 'Verified' as const }
-                : p
-            )
+            p.id === verifiedPayment.id || p.id === targetId
+              ? { ...p, ...verifiedPayment, norm_status: 'Verified' as const }
+              : p
+          )
       );
       setStatusCounts((prev) => ({
         ...prev,
@@ -846,7 +847,7 @@ export default function FeeApprovalsPage() {
   };
 
   const handleRejectPayment = async () => {
-    if (!selectedPayment) return;
+    if (!selectedPayment || verificationBusy) return;
     if (!user) {
       setActionError('You must be logged in to reject payments.');
       return;
@@ -856,6 +857,7 @@ export default function FeeApprovalsPage() {
       return;
     }
     setActionError(null);
+    setVerificationBusy(true);
     try {
       const targetId = selectedPayment.id;
       const amt = safeAmount(selectedPayment.amount_paid);
@@ -865,10 +867,10 @@ export default function FeeApprovalsPage() {
         activePaymentTab === 'Pending Verification'
           ? prev.filter((p) => p.id !== targetId && p.id !== rejected?.id)
           : prev.map((p) =>
-              p.id === targetId || p.id === rejected?.id
-                ? { ...p, ...rejected, norm_status: 'Rejected' as const }
-                : p
-            )
+            p.id === targetId || p.id === rejected?.id
+              ? { ...p, ...rejected, norm_status: 'Rejected' as const }
+              : p
+          )
       );
       setStatusCounts((prev) => ({
         ...prev,
@@ -890,6 +892,8 @@ export default function FeeApprovalsPage() {
       setPaymentRejectionReason('');
     } catch (err: any) {
       setActionError(err.message || 'Failed to reject payment.');
+    } finally {
+      setVerificationBusy(false);
     }
   };
 
@@ -1068,7 +1072,7 @@ export default function FeeApprovalsPage() {
 
   // Actions
   const handleApprove = async () => {
-    if (!selectedFee) return;
+    if (!selectedFee || feeActionBusy) return;
     if (!canApproveFees) {
       setActionError('Unauthorized: Only an Accountant, Admin, or Super Admin can approve fee proposals.');
       return;
@@ -1082,6 +1086,7 @@ export default function FeeApprovalsPage() {
       return;
     }
     setActionError(null);
+    setFeeActionBusy(true);
     try {
       await paymentWorkflowClient.feeOperation('approveFee', selectedFee.id, user.id, approvalNotes);
       store.reconcileDualLedgers();
@@ -1092,11 +1097,13 @@ export default function FeeApprovalsPage() {
       loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to approve fee.');
+    } finally {
+      setFeeActionBusy(false);
     }
   };
 
   const handleReject = async () => {
-    if (!selectedFee) return;
+    if (!selectedFee || feeActionBusy) return;
     if (!canApproveFees) {
       setActionError('Unauthorized: Only an Accountant, Admin, or Super Admin can reject fee proposals.');
       return;
@@ -1110,6 +1117,7 @@ export default function FeeApprovalsPage() {
       return;
     }
     setActionError(null);
+    setFeeActionBusy(true);
     try {
       await paymentWorkflowClient.feeOperation('rejectFee', selectedFee.id, user.id, rejectionReason);
       setActionSuccess(`Fee proposal rejected.`);
@@ -1118,11 +1126,13 @@ export default function FeeApprovalsPage() {
       loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to reject fee.');
+    } finally {
+      setFeeActionBusy(false);
     }
   };
 
   const handleCorrection = async () => {
-    if (!selectedFee) return;
+    if (!selectedFee || feeActionBusy) return;
     if (!canApproveFees) {
       setActionError('Unauthorized: Only an Accountant, Admin, or Super Admin can request corrections.');
       return;
@@ -1136,8 +1146,9 @@ export default function FeeApprovalsPage() {
       return;
     }
     setActionError(null);
+    setFeeActionBusy(true);
     try {
-      await paymentWorkflowClient.feeOperation('requestFeeCorrection', 
+      await paymentWorkflowClient.feeOperation('requestFeeCorrection',
         selectedFee.id,
         user.id,
         correctionReason,
@@ -1150,6 +1161,8 @@ export default function FeeApprovalsPage() {
       loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to request correction.');
+    } finally {
+      setFeeActionBusy(false);
     }
   };
 
@@ -1158,7 +1171,7 @@ export default function FeeApprovalsPage() {
     setActionError(null);
     try {
       if (isResubmitting && selectedFee) {
-        await paymentWorkflowClient.feeOperation('updateAndResubmitFee', 
+        await paymentWorkflowClient.feeOperation('updateAndResubmitFee',
           selectedFee.id,
           user.id,
           {
@@ -1191,7 +1204,7 @@ export default function FeeApprovalsPage() {
 
       const cat = categories.find((c) => c.name === selectedFeeCategory);
 
-      await paymentWorkflowClient.feeOperation('createFeeProposal', 
+      await paymentWorkflowClient.feeOperation('createFeeProposal',
         {
           student_id: student.id,
           fee_category: selectedFeeCategory,
@@ -1229,18 +1242,19 @@ export default function FeeApprovalsPage() {
   };
 
   const handleCreateRevision = async () => {
-    if (!selectedFee) return;
+    if (!selectedFee || feeActionBusy) return;
     if (!user) {
       setActionError('You must be logged in to create a revision request.');
       return;
     }
     setActionError(null);
+    setFeeActionBusy(true);
     try {
       const netFee = Math.max(0, revisionNewFee - revisionNewDiscount);
       const tax = 0;
       const final = netFee + tax;
 
-      await paymentWorkflowClient.feeOperation('createFeeRevisionRequest', 
+      await paymentWorkflowClient.feeOperation('createFeeRevisionRequest',
         selectedFee.id,
         user.id,
         revisionType,
@@ -1260,6 +1274,8 @@ export default function FeeApprovalsPage() {
       loadData();
     } catch (err: any) {
       setActionError(err.message || 'Failed to submit revision request.');
+    } finally {
+      setFeeActionBusy(false);
     }
   };
 
@@ -1268,7 +1284,7 @@ export default function FeeApprovalsPage() {
     setActionError(null);
     try {
       if (!newCatName || !newCatCode) throw new Error('Category Name and Code are mandatory.');
-      await paymentWorkflowClient.feeOperation('createFeeCategory', 
+      await paymentWorkflowClient.feeOperation('createFeeCategory',
         {
           name: newCatName,
           code: newCatCode.toUpperCase(),
@@ -1426,20 +1442,16 @@ export default function FeeApprovalsPage() {
       {/* Global Separation of Duties Notice */}
       <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-3.5 flex items-start space-x-3 text-xs text-blue-900 shadow-xs">
         <ShieldAlert className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
-        <div>
-          <span className="font-bold">Separation of Duties Invariant:</span> Sales proposes the fee and updates payments, Accountant reviews and approves. The submitter or updater can never verify or financially clear their own submission. Only Accountant-approved fees and payments become finalized and credited to the student ledger.
-        </div>
       </div>
 
       {/* Centralized Approval Desks: Fee Proposals vs Payment Verifications */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         <button
           onClick={() => setActiveDesk('fee_proposals')}
-          className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-            activeDesk === 'fee_proposals'
+          className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${activeDesk === 'fee_proposals'
               ? 'bg-[#0A6ED1] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
+            }`}
         >
           <IndianRupee className="h-4 w-4" />
           <span>Fee Proposals ({fees.length})</span>
@@ -1452,11 +1464,10 @@ export default function FeeApprovalsPage() {
 
         <button
           onClick={() => setActiveDesk('payment_approvals')}
-          className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-            activeDesk === 'payment_approvals'
+          className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${activeDesk === 'payment_approvals'
               ? 'bg-[#0A6ED1] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
+            }`}
         >
           <CreditCard className="h-4 w-4" />
           <span>Payment Approvals ({payments.length})</span>
@@ -1495,13 +1506,12 @@ export default function FeeApprovalsPage() {
 
       {emailStatusNotice && (
         <div
-          className={`p-3 rounded-lg text-xs flex items-center justify-between border ${
-            emailStatusNotice.type === 'success'
+          className={`p-3 rounded-lg text-xs flex items-center justify-between border ${emailStatusNotice.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : emailStatusNotice.type === 'warning'
-              ? 'bg-amber-50 border-amber-200 text-amber-800'
-              : 'bg-blue-50 border-blue-200 text-blue-800'
-          }`}
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-blue-50 border-blue-200 text-blue-800'
+            }`}
         >
           <div className="flex items-center space-x-2">
             <Mail className="h-4 w-4 flex-shrink-0" />
@@ -1543,400 +1553,395 @@ export default function FeeApprovalsPage() {
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Pending Approval
                   </p>
-              <Clock className="h-4 w-4 text-amber-500" />
-            </div>
-            <h3 className="text-2xl font-bold text-amber-700 mt-1">{pendingCount}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Value: <span className="font-semibold text-slate-700">{formatINR(totalPendingAmount)}</span>
-            </p>
-          </CardContent>
-        </Card>
+                  <Clock className="h-4 w-4 text-amber-500" />
+                </div>
+                <h3 className="text-2xl font-bold text-amber-700 mt-1">{pendingCount}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Value: <span className="font-semibold text-slate-700">{formatINR(totalPendingAmount)}</span>
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card className="border-l-4 border-l-emerald-500 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Approved & Payable
-              </p>
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            </div>
-            <h3 className="text-2xl font-bold text-emerald-700 mt-1">{approvedCount}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Value: <span className="font-semibold text-slate-700">{formatINR(totalApprovedAmount)}</span>
-            </p>
-          </CardContent>
-        </Card>
+            <Card className="border-l-4 border-l-emerald-500 shadow-xs">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Approved & Payable
+                  </p>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                </div>
+                <h3 className="text-2xl font-bold text-emerald-700 mt-1">{approvedCount}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Value: <span className="font-semibold text-slate-700">{formatINR(totalApprovedAmount)}</span>
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card className="border-l-4 border-l-rose-500 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Correction Required
-              </p>
-              <AlertTriangle className="h-4 w-4 text-rose-500" />
-            </div>
-            <h3 className="text-2xl font-bold text-rose-700 mt-1">{correctionCount}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Sent back to counsellor</p>
-          </CardContent>
-        </Card>
+            <Card className="border-l-4 border-l-rose-500 shadow-xs">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Correction Required
+                  </p>
+                  <AlertTriangle className="h-4 w-4 text-rose-500" />
+                </div>
+                <h3 className="text-2xl font-bold text-rose-700 mt-1">{correctionCount}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Sent back to counsellor</p>
+              </CardContent>
+            </Card>
 
-        <Card className="border-l-4 border-l-slate-400 shadow-xs">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Total Proposals
-              </p>
-              <FileText className="h-4 w-4 text-slate-500" />
-            </div>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{fees.length}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Across all LMS categories</p>
-          </CardContent>
-        </Card>
-      </div>
+            <Card className="border-l-4 border-l-slate-400 shadow-xs">
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Total Proposals
+                  </p>
+                  <FileText className="h-4 w-4 text-slate-500" />
+                </div>
+                <h3 className="text-2xl font-bold text-slate-900 mt-1">{fees.length}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Across all LMS categories</p>
+              </CardContent>
+            </Card>
+          </div>
 
-      {/* Filter and Search Bar */}
-      <Card className="p-4 shadow-xs">
-        <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
-          {/* Status Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
-            {[
-              { id: 'Pending Accountant Approval', label: 'Pending Approval', count: pendingCount },
-              { id: 'Approved', label: 'Approved', count: approvedCount },
-              { id: 'Correction Required', label: 'Correction Required', count: correctionCount },
-              { id: 'Rejected', label: 'Rejected', count: rejectedCount },
-              { id: 'All', label: 'All Records', count: fees.length },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1.5 ${
-                  activeTab === tab.id
-                    ? 'bg-[#0A6ED1] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                    activeTab === tab.id
-                      ? 'bg-blue-800 text-white'
-                      : 'bg-slate-200 text-slate-700'
-                  }`}
+          {/* Filter and Search Bar */}
+          <Card className="p-4 shadow-xs">
+            <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
+              {/* Status Tabs */}
+              <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+                {[
+                  { id: 'Pending Accountant Approval', label: 'Pending Approval', count: pendingCount },
+                  { id: 'Approved', label: 'Approved', count: approvedCount },
+                  { id: 'Correction Required', label: 'Correction Required', count: correctionCount },
+                  { id: 'Rejected', label: 'Rejected', count: rejectedCount },
+                  { id: 'All', label: 'All Records', count: fees.length },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1.5 ${activeTab === tab.id
+                        ? 'bg-[#0A6ED1] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === tab.id
+                          ? 'bg-blue-800 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                        }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Search & Category Filter */}
+              <div className="flex items-center space-x-2 w-full lg:w-auto">
+                <div className="relative flex-1 lg:w-64">
+                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search student, LMS ID, module..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                  />
+                </div>
+
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
                 >
-                  {tab.count}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* Search & Category Filter */}
-          <div className="flex items-center space-x-2 w-full lg:w-auto">
-            <div className="relative flex-1 lg:w-64">
-              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search student, LMS ID, module..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-              />
+                  <option value="All">All Categories</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.name}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+          </Card>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-            >
-              <option value="All">All Categories</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </Card>
+          {/* Main Table */}
+          <Card className="shadow-xs overflow-hidden">
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold tracking-wider">
+                    <tr>
+                      <th className="px-4 py-3">Student & LMS ID</th>
+                      <th className="px-4 py-3">Course / Module</th>
+                      <th className="px-4 py-3">Fee Category</th>
+                      <th className="px-4 py-3 text-right">Standard</th>
+                      <th className="px-4 py-3 text-right">Proposed</th>
+                      <th className="px-4 py-3 text-right">Discount</th>
+                      <th className="px-4 py-3 text-right">Final Payable</th>
 
-      {/* Main Table */}
-      <Card className="shadow-xs overflow-hidden">
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold tracking-wider">
-                <tr>
-                  <th className="px-4 py-3">Student & LMS ID</th>
-                  <th className="px-4 py-3">Course / Module</th>
-                  <th className="px-4 py-3">Fee Category</th>
-                  <th className="px-4 py-3 text-right">Standard</th>
-                  <th className="px-4 py-3 text-right">Proposed</th>
-                  <th className="px-4 py-3 text-right">Discount</th>
-                  <th className="px-4 py-3 text-right">Final Payable</th>
-                  
-                  <th className="px-4 py-3">Sales</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredFees.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
-                      <div className="flex flex-col items-center justify-center space-y-2">
-                        <FileText className="h-8 w-8 text-slate-300" />
-                        <p className="font-medium text-slate-500">No fee proposals found in this category.</p>
-                        <p className="text-[11px] text-slate-400">Click &ldquo;Propose Student Fee&rdquo; to create a new proposal.</p>
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  pagedFees.items.map((fee) => {
-                    const isOwnSubmission = isCreatorOfFee(fee);
-                    const canAccountantAct = canApproveFees && !isOwnSubmission;
-
-                    return (
-                      <tr key={fee.id} className="hover:bg-slate-50/80 transition-colors">
-                        {/* Student */}
-                        <td className="px-4 py-3 font-medium text-slate-900">
-                          <div>
-                            <span className="font-bold text-slate-800">{fee.student_name}</span>
-                            <div className="flex items-center space-x-1.5 mt-0.5 text-[11px] text-slate-500">
-                              <span className="font-mono bg-slate-100 px-1 py-0.2 rounded text-[10px]">
-                                {fee.student_code}
-                              </span>
-                              <span>•</span>
-                              <span>{fee.admission_number}</span>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Course & Batch */}
-                        <td className="px-4 py-3 text-slate-600">
-                          <div className="max-w-[180px]">
-                            <p className="font-semibold text-slate-800 truncate" title={courseLabel(fee)}>
-                              {courseLabel(fee)}
-                            </p>
-                            <p className="text-[10px] text-slate-400 truncate">
-                              {fee.batch_name || 'Direct Enrollment'}
-                            </p>
-                          </div>
-                        </td>
-
-                        {/* Fee Category */}
-                        <td className="px-4 py-3">
-                          <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            {fee.fee_category}
-                          </span>
-                        </td>
-
-                        {/* Standard Fee */}
-                        <td className="px-4 py-3 text-right font-mono text-slate-500">
-                          {formatINR(fee.standard_fee)}
-                        </td>
-
-                        {/* Proposed Fee */}
-                        <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
-                          {formatINR(fee.proposed_fee)}
-                        </td>
-
-                        {/* Discount */}
-                        <td className="px-4 py-3 text-right">
-                          {fee.discount_amount > 0 ? (
-                            <div>
-                              <span className="font-mono text-emerald-700 font-semibold">
-                                -{formatINR(fee.discount_amount)}
-                              </span>
-                              <span className="text-[10px] text-slate-400 ml-1">
-                                ({fee.discount_percentage}%)
-                              </span>
-                              {fee.discount_reason && (
-                                <p className="text-[10px] text-slate-500 italic truncate max-w-[120px]" title={fee.discount_reason}>
-                                  {fee.discount_reason}
-                                </p>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 font-mono">—</span>
-                          )}
-                        </td>
-
-                        {/* Final Payable */}
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 bg-slate-50/50">
-                          <div>
-                            <span className="text-emerald-700">{formatINR(fee.final_payable)}</span>
-                            
-                          </div>
-                        </td>
-                        
-
-                        {/* Sales */}
-                        <td className="px-4 py-3 text-slate-600">
-                          <div>
-                            <p className="font-medium text-slate-800 truncate max-w-[110px]" title={fee.counsellor_name}>
-                              {fee.counsellor_name}
-                            </p>
-                            <p className="text-[10px] text-slate-400">
-                              {fee.submitted_at?.split('T')[0] || fee.created_at?.split('T')[0] || '—'}
-                            </p>
-                          </div>
-                        </td>
-
-                        {/* Status */}
-                        <td className="px-4 py-3">
-                          {getStatusBadge(fee.approval_status)}
-                          {isOwnSubmission && (
-                            <p className="text-[9px] text-amber-700 font-semibold mt-0.5">
-                              (Your Submission)
-                            </p>
-                          )}
-                        </td>
-
-                        {/* Actions */}
-                        <td className="px-4 py-3 text-center">
-                          <div className="flex items-center justify-center space-x-1">
-                            {fee.approval_status === 'Pending Accountant Approval' && (
-                              <>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!canAccountantAct}
-                                  onClick={() => {
-                                    setSelectedFee(fee);
-                                    setActionError(null);
-                                    setApprovalModalOpen(true);
-                                  }}
-                                  className={`text-xs px-2 py-1 h-7 ${
-                                    canAccountantAct
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                                      : 'opacity-50 cursor-not-allowed text-slate-400'
-                                  }`}
-                                  title={
-                                    isOwnSubmission
-                                      ? 'Separation of duties: You cannot approve your own fee proposal.'
-                                      : 'Approve this fee proposal'
-                                  }
-                                >
-                                  Approve
-                                </Button>
-
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!canAccountantAct}
-                                  onClick={() => {
-                                    setSelectedFee(fee);
-                                    setActionError(null);
-                                    setCorrectionModalOpen(true);
-                                  }}
-                                  className={`text-xs px-2 py-1 h-7 ${
-                                    canAccountantAct
-                                      ? 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
-                                      : 'opacity-50 cursor-not-allowed text-slate-400'
-                                  }`}
-                                  title="Request Correction"
-                                >
-                                  Correct
-                                </Button>
-
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!canAccountantAct}
-                                  onClick={() => {
-                                    setSelectedFee(fee);
-                                    setActionError(null);
-                                    setRejectModalOpen(true);
-                                  }}
-                                  className={`text-xs px-2 py-1 h-7 ${
-                                    canAccountantAct
-                                      ? 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
-                                      : 'opacity-50 cursor-not-allowed text-slate-400'
-                                  }`}
-                                  title="Reject fee proposal"
-                                >
-                                  Reject
-                                </Button>
-                              </>
-                            )}
-
-                            {fee.approval_status === 'Approved' && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedFee(fee);
-                                  setRevisionNewFee(fee.proposed_fee);
-                                  setRevisionNewDiscount(fee.discount_amount);
-                                  setRevisionModalOpen(true);
-                                }}
-                                className="text-xs px-2 py-1 h-7 border-blue-200 text-blue-700 hover:bg-blue-50"
-                                title="Request Fee Revision"
-                              >
-                                Revise
-                              </Button>
-                            )}
-
-                            {(fee.approval_status === 'Correction Required' || fee.approval_status === 'Draft') &&
-                              (isOwnSubmission || (role as string) === 'counsellor' || role === 'admin' || role === 'super_admin') && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedFee(fee);
-                                  setIsResubmitting(true);
-                                  setSelectedStudentId(fee.student_id);
-                                  setSelectedFeeCategory(fee.fee_category);
-                                  setProposedStandardFee(fee.standard_fee);
-                                  setProposedFeeAmount(fee.proposed_fee);
-                                  setProposedDiscount(fee.discount_amount);
-                                  setProposedDiscountPercent(fee.discount_percentage);
-                                  setProposedDiscountReason(fee.discount_reason || '');
-                                  setProposedDueDate(fee.first_due_date || new Date().toISOString().split('T')[0]);
-                                  setProposedNotes(fee.counsellor_notes || fee.notes || '');
-                                  setActionError(null);
-                                  setActionSuccess(null);
-                                  setNewProposalModalOpen(true);
-                                }}
-                                className="text-xs px-2 py-1 h-7 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 font-medium"
-                              >
-                                {fee.approval_status === 'Draft' ? 'Edit & Submit' : 'Edit & Resubmit'}
-                              </Button>
-                            )}
-
-                            {/* Audit History */}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setSelectedFee(fee);
-                                setHistoryModalOpen(true);
-                              }}
-                              className="text-xs p-1 h-7 text-slate-400 hover:text-slate-700"
-                              title="View History & Timeline"
-                            >
-                              <History className="h-4 w-4" />
-                            </Button>
+                      <th className="px-4 py-3">Sales</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredFees.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
+                          <div className="flex flex-col items-center justify-center space-y-2">
+                            <FileText className="h-8 w-8 text-slate-300" />
+                            <p className="font-medium text-slate-500">No fee proposals found in this category.</p>
+                            <p className="text-[11px] text-slate-400">Click &ldquo;Propose Student Fee&rdquo; to create a new proposal.</p>
                           </div>
                         </td>
                       </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            page={pagedFees.page}
-            pageSize={pagedFees.pageSize}
-            totalItems={pagedFees.totalItems}
-            onPageChange={setFeePage}
-            onPageSizeChange={setFeePageSize}
-            itemLabel="fee proposals"
-          />
-        </CardContent>
-      </Card>
-    </div>
-  )}
+                    ) : (
+                      pagedFees.items.map((fee) => {
+                        const isOwnSubmission = isCreatorOfFee(fee);
+                        const canAccountantAct = canApproveFees && !isOwnSubmission;
+
+                        return (
+                          <tr key={fee.id} className="hover:bg-slate-50/80 transition-colors">
+                            {/* Student */}
+                            <td className="px-4 py-3 font-medium text-slate-900">
+                              <div>
+                                <span className="font-bold text-slate-800">{fee.student_name}</span>
+                                <div className="flex items-center space-x-1.5 mt-0.5 text-[11px] text-slate-500">
+                                  <span className="font-mono bg-slate-100 px-1 py-0.2 rounded text-[10px]">
+                                    {fee.student_code}
+                                  </span>
+                                  <span>•</span>
+                                  <span>{fee.admission_number}</span>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Course & Batch */}
+                            <td className="px-4 py-3 text-slate-600">
+                              <div className="max-w-[180px]">
+                                <p className="font-semibold text-slate-800 truncate" title={courseLabel(fee)}>
+                                  {courseLabel(fee)}
+                                </p>
+                                <p className="text-[10px] text-slate-400 truncate">
+                                  {fee.batch_name || 'Direct Enrollment'}
+                                </p>
+                              </div>
+                            </td>
+
+                            {/* Fee Category */}
+                            <td className="px-4 py-3">
+                              <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {fee.fee_category}
+                              </span>
+                            </td>
+
+                            {/* Standard Fee */}
+                            <td className="px-4 py-3 text-right font-mono text-slate-500">
+                              {formatINR(fee.standard_fee)}
+                            </td>
+
+                            {/* Proposed Fee */}
+                            <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
+                              {formatINR(fee.proposed_fee)}
+                            </td>
+
+                            {/* Discount */}
+                            <td className="px-4 py-3 text-right">
+                              {fee.discount_amount > 0 ? (
+                                <div>
+                                  <span className="font-mono text-emerald-700 font-semibold">
+                                    -{formatINR(fee.discount_amount)}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 ml-1">
+                                    ({fee.discount_percentage}%)
+                                  </span>
+                                  {fee.discount_reason && (
+                                    <p className="text-[10px] text-slate-500 italic truncate max-w-[120px]" title={fee.discount_reason}>
+                                      {fee.discount_reason}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 font-mono">—</span>
+                              )}
+                            </td>
+
+                            {/* Final Payable */}
+                            <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 bg-slate-50/50">
+                              <div>
+                                <span className="text-emerald-700">{formatINR(fee.final_payable)}</span>
+
+                              </div>
+                            </td>
+
+
+                            {/* Sales */}
+                            <td className="px-4 py-3 text-slate-600">
+                              <div>
+                                <p className="font-medium text-slate-800 truncate max-w-[110px]" title={fee.counsellor_name}>
+                                  {fee.counsellor_name}
+                                </p>
+                                <p className="text-[10px] text-slate-400">
+                                  {fee.submitted_at?.split('T')[0] || fee.created_at?.split('T')[0] || '—'}
+                                </p>
+                              </div>
+                            </td>
+
+                            {/* Status */}
+                            <td className="px-4 py-3">
+                              {getStatusBadge(fee.approval_status)}
+                              {isOwnSubmission && (
+                                <p className="text-[9px] text-amber-700 font-semibold mt-0.5">
+                                  (Your Submission)
+                                </p>
+                              )}
+                            </td>
+
+                            {/* Actions */}
+                            <td className="px-4 py-3 text-center">
+                              <div className="flex items-center justify-center space-x-1">
+                                {fee.approval_status === 'Pending Accountant Approval' && (
+                                  <>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={!canAccountantAct}
+                                      onClick={() => {
+                                        setSelectedFee(fee);
+                                        setActionError(null);
+                                        setApprovalModalOpen(true);
+                                      }}
+                                      className={`text-xs px-2 py-1 h-7 ${canAccountantAct
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                                          : 'opacity-50 cursor-not-allowed text-slate-400'
+                                        }`}
+                                      title={
+                                        isOwnSubmission
+                                          ? 'Separation of duties: You cannot approve your own fee proposal.'
+                                          : 'Approve this fee proposal'
+                                      }
+                                    >
+                                      Approve
+                                    </Button>
+
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={!canAccountantAct}
+                                      onClick={() => {
+                                        setSelectedFee(fee);
+                                        setActionError(null);
+                                        setCorrectionModalOpen(true);
+                                      }}
+                                      className={`text-xs px-2 py-1 h-7 ${canAccountantAct
+                                          ? 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
+                                          : 'opacity-50 cursor-not-allowed text-slate-400'
+                                        }`}
+                                      title="Request Correction"
+                                    >
+                                      Correct
+                                    </Button>
+
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={!canAccountantAct}
+                                      onClick={() => {
+                                        setSelectedFee(fee);
+                                        setActionError(null);
+                                        setRejectModalOpen(true);
+                                      }}
+                                      className={`text-xs px-2 py-1 h-7 ${canAccountantAct
+                                          ? 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
+                                          : 'opacity-50 cursor-not-allowed text-slate-400'
+                                        }`}
+                                      title="Reject fee proposal"
+                                    >
+                                      Reject
+                                    </Button>
+                                  </>
+                                )}
+
+                                {fee.approval_status === 'Approved' && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setSelectedFee(fee);
+                                      setRevisionNewFee(fee.proposed_fee);
+                                      setRevisionNewDiscount(fee.discount_amount);
+                                      setRevisionModalOpen(true);
+                                    }}
+                                    className="text-xs px-2 py-1 h-7 border-blue-200 text-blue-700 hover:bg-blue-50"
+                                    title="Request Fee Revision"
+                                  >
+                                    Revise
+                                  </Button>
+                                )}
+
+                                {(fee.approval_status === 'Correction Required' || fee.approval_status === 'Draft') &&
+                                  (isOwnSubmission || (role as string) === 'counsellor' || role === 'admin' || role === 'super_admin') && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setSelectedFee(fee);
+                                        setIsResubmitting(true);
+                                        setSelectedStudentId(fee.student_id);
+                                        setSelectedFeeCategory(fee.fee_category);
+                                        setProposedStandardFee(fee.standard_fee);
+                                        setProposedFeeAmount(fee.proposed_fee);
+                                        setProposedDiscount(fee.discount_amount);
+                                        setProposedDiscountPercent(fee.discount_percentage);
+                                        setProposedDiscountReason(fee.discount_reason || '');
+                                        setProposedDueDate(fee.first_due_date || new Date().toISOString().split('T')[0]);
+                                        setProposedNotes(fee.counsellor_notes || fee.notes || '');
+                                        setActionError(null);
+                                        setActionSuccess(null);
+                                        setNewProposalModalOpen(true);
+                                      }}
+                                      className="text-xs px-2 py-1 h-7 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 font-medium"
+                                    >
+                                      {fee.approval_status === 'Draft' ? 'Edit & Submit' : 'Edit & Resubmit'}
+                                    </Button>
+                                  )}
+
+                                {/* Audit History */}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedFee(fee);
+                                    setHistoryModalOpen(true);
+                                  }}
+                                  className="text-xs p-1 h-7 text-slate-400 hover:text-slate-700"
+                                  title="View History & Timeline"
+                                >
+                                  <History className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination
+                page={pagedFees.page}
+                pageSize={pagedFees.pageSize}
+                totalItems={pagedFees.totalItems}
+                onPageChange={setFeePage}
+                onPageSizeChange={setFeePageSize}
+                itemLabel="fee proposals"
+              />
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* DESK 2: STUDENT PAYMENT APPROVALS & VERIFICATION (Sales <-> Accountant) */}
@@ -1955,66 +1960,66 @@ export default function FeeApprovalsPage() {
               ))}
             </div>
           ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <Card className="border-l-4 border-l-amber-500 shadow-xs">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Pending Approval
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <Card className="border-l-4 border-l-amber-500 shadow-xs">
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Pending Approval
+                    </p>
+                    <Clock className="h-4 w-4 text-amber-500" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-amber-700 mt-1">{isLoading ? '—' : pendingPaymentsCount}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalPendingPaymentsAmount)}</span>
                   </p>
-                  <Clock className="h-4 w-4 text-amber-500" />
-                </div>
-                <h3 className="text-2xl font-bold text-amber-700 mt-1">{isLoading ? '—' : pendingPaymentsCount}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalPendingPaymentsAmount)}</span>
-                </p>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            <Card className="border-l-4 border-l-emerald-500 shadow-xs">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Verified Collections
+              <Card className="border-l-4 border-l-emerald-500 shadow-xs">
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Verified Collections
+                    </p>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-emerald-700 mt-1">{isLoading ? '—' : verifiedPaymentsCount}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalVerifiedPaymentsAmount)}</span>
                   </p>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                </div>
-                <h3 className="text-2xl font-bold text-emerald-700 mt-1">{isLoading ? '—' : verifiedPaymentsCount}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Value: <span className="font-semibold text-slate-700">{isLoading ? 'Loading...' : formatINR(totalVerifiedPaymentsAmount)}</span>
-                </p>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            <Card className="border-l-4 border-l-rose-500 shadow-xs">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Rejected / Flagged
-                  </p>
-                  <AlertTriangle className="h-4 w-4 text-rose-500" />
-                </div>
-                <h3 className="text-2xl font-bold text-rose-700 mt-1">{isLoading ? '—' : rejectedPaymentsCount}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Discrepancies / Bounces</p>
-              </CardContent>
-            </Card>
+              <Card className="border-l-4 border-l-rose-500 shadow-xs">
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Rejected / Flagged
+                    </p>
+                    <AlertTriangle className="h-4 w-4 text-rose-500" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-rose-700 mt-1">{isLoading ? '—' : rejectedPaymentsCount}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Discrepancies / Bounces</p>
+                </CardContent>
+              </Card>
 
-            <Card className="border-l-4 border-l-slate-400 shadow-xs">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Total Recorded Payments
+              <Card className="border-l-4 border-l-slate-400 shadow-xs">
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Total Recorded Payments
+                    </p>
+                    <CreditCard className="h-4 w-4 text-slate-500" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? '—' : allPaymentsCount}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Total: <span className="font-semibold text-slate-700">{formatINR(totalPaymentsAmount)}</span>
+                    <span className="block text-[10px] text-slate-400 mt-0.5">All Statuses: Verified, Pending & Rejected</span>
                   </p>
-                  <CreditCard className="h-4 w-4 text-slate-500" />
-                </div>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{isLoading ? '—' : allPaymentsCount}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Total: <span className="font-semibold text-slate-700">{formatINR(totalPaymentsAmount)}</span>
-                  <span className="block text-[10px] text-slate-400 mt-0.5">All Statuses: Verified, Pending & Rejected</span>
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+                </CardContent>
+              </Card>
+            </div>
           )}
 
           {/* Payment Filter and Search Bar */}
@@ -2035,94 +2040,92 @@ export default function FeeApprovalsPage() {
               </div>
             </Card>
           ) : (
-          <Card className="p-4 shadow-xs">
-            <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
-              {/* Payment Status Tabs */}
-              <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
-                {[
-                  { id: 'Pending Verification' as const, label: 'Pending Approval', count: pendingPaymentsCount },
-                  { id: 'Verified' as const, label: 'Approved & Cleared', count: verifiedPaymentsCount },
-                  { id: 'Rejected' as const, label: 'Rejected', count: rejectedPaymentsCount },
-                  { id: 'All' as const, label: 'All Recorded Payments', count: allPaymentsCount },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActivePaymentTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1.5 ${
-                      activePaymentTab === tab.id
-                        ? 'bg-[#0A6ED1] text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                        activePaymentTab === tab.id
-                          ? 'bg-blue-800 text-white'
-                          : 'bg-slate-200 text-slate-700'
-                      }`}
+            <Card className="p-4 shadow-xs">
+              <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
+                {/* Payment Status Tabs */}
+                <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+                  {[
+                    { id: 'Pending Verification' as const, label: 'Pending Approval', count: pendingPaymentsCount },
+                    { id: 'Verified' as const, label: 'Approved & Cleared', count: verifiedPaymentsCount },
+                    { id: 'Rejected' as const, label: 'Rejected', count: rejectedPaymentsCount },
+                    { id: 'All' as const, label: 'All Recorded Payments', count: allPaymentsCount },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActivePaymentTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1.5 ${activePaymentTab === tab.id
+                          ? 'bg-[#0A6ED1] text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
                     >
-                      {tab.count}
-                    </span>
-                  </button>
-                ))}
+                      <span>{tab.label}</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] ${activePaymentTab === tab.id
+                            ? 'bg-blue-800 text-white'
+                            : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Search Box & Reset */}
+                <div className="flex items-center gap-2 flex-1 lg:max-w-md w-full justify-end">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Quick search student, LMS ID, phone, txn ref..."
+                      value={paymentSearchQuery}
+                      onChange={(e) => setPaymentSearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetAllPaymentFilters}
+                    className="h-8 px-2.5 text-xs whitespace-nowrap border-slate-200 text-slate-700 hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                    Reset All Filters
+                    {activePaymentFilterCount > 0 && (
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-blue-100 text-[#0A6ED1] text-[10px] font-semibold">
+                        {activePaymentFilterCount}
+                      </span>
+                    )}
+                  </Button>
+                </div>
               </div>
 
-              {/* Search Box & Reset */}
-              <div className="flex items-center gap-2 flex-1 lg:max-w-md w-full justify-end">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Quick search student, LMS ID, phone, txn ref..."
-                    value={paymentSearchQuery}
-                    onChange={(e) => setPaymentSearchQuery(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleResetAllPaymentFilters}
-                  className="h-8 px-2.5 text-xs whitespace-nowrap border-slate-200 text-slate-700 hover:bg-slate-100"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                  Reset All Filters
-                  {activePaymentFilterCount > 0 && (
-                    <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-blue-100 text-[#0A6ED1] text-[10px] font-semibold">
-                      {activePaymentFilterCount}
+              {/* Filtered Summary Bar */}
+              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span>
+                    Filtered Records:{' '}
+                    <strong className="text-slate-900 font-semibold">{filteredTotalCount}</strong>
+                  </span>
+                  <span>
+                    Total Payment Amount:{' '}
+                    <strong className="text-emerald-700 font-mono font-semibold">
+                      {formatINR(filteredTotalAmount)}
+                    </strong>
+                  </span>
+                  {isFilteringPayments && (
+                    <span className="inline-flex items-center gap-1 text-[#0A6ED1] text-[11px]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Filtering...
                     </span>
                   )}
-                </Button>
-              </div>
-            </div>
-
-            {/* Filtered Summary Bar */}
-            <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-              <div className="flex flex-wrap items-center gap-4">
-                <span>
-                  Filtered Records:{' '}
-                  <strong className="text-slate-900 font-semibold">{filteredTotalCount}</strong>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  Date filter &amp; totals use actual payment date (Asia/Kolkata)
                 </span>
-                <span>
-                  Total Payment Amount:{' '}
-                  <strong className="text-emerald-700 font-mono font-semibold">
-                    {formatINR(filteredTotalAmount)}
-                  </strong>
-                </span>
-                {isFilteringPayments && (
-                  <span className="inline-flex items-center gap-1 text-[#0A6ED1] text-[11px]">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Filtering...
-                  </span>
-                )}
               </div>
-              <span className="text-[11px] text-slate-400">
-                Date filter &amp; totals use actual payment date (Asia/Kolkata)
-              </span>
-            </div>
-          </Card>
+            </Card>
           )}
 
           {/* Payment Approvals Table with Column-wise Filters & Sorting */}
@@ -2440,16 +2443,16 @@ export default function FeeApprovalsPage() {
                         );
                         const linkedFeeAccount = !linkedAdmission
                           ? (store.feeAccounts || []).find(
-                              (fa) =>
-                                (p.student_id && fa.student_id === p.student_id) ||
-                                (p.admission_number && fa.admission_id === p.admission_number) ||
-                                fa.id === p.fee_id
-                            )
+                            (fa) =>
+                              (p.student_id && fa.student_id === p.student_id) ||
+                              (p.admission_number && fa.admission_id === p.admission_number) ||
+                              fa.id === p.fee_id
+                          )
                           : null;
                         const admissionFromFa = linkedFeeAccount?.admission_id
                           ? (store.admissions || []).find(
-                              (a) => a.id === linkedFeeAccount.admission_id || a.admission_number === linkedFeeAccount.admission_id
-                            )
+                            (a) => a.id === linkedFeeAccount.admission_id || a.admission_number === linkedFeeAccount.admission_id
+                          )
                           : null;
                         const effectiveAdm = linkedAdmission || admissionFromFa;
                         const rawCounsellorId = effectiveAdm?.counsellor_id || p.counsellor_id;
@@ -2625,33 +2628,33 @@ export default function FeeApprovalsPage() {
                               const emailStatus = emailRec?.status || 'pending';
                               const sentAtFormatted = emailRec?.sent_at
                                 ? `${new Intl.DateTimeFormat('en-IN', {
-                                    timeZone: 'Asia/Kolkata',
-                                    day: '2-digit',
-                                    month: 'short',
-                                    year: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                    hour12: true,
-                                  }).format(new Date(emailRec.sent_at))} IST`
+                                  timeZone: 'Asia/Kolkata',
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  hour12: true,
+                                }).format(new Date(emailRec.sent_at))} IST`
                                 : '—';
                               const badgeVariant =
                                 emailStatus === 'sent'
                                   ? 'success'
                                   : emailStatus === 'failed'
-                                  ? 'destructive'
-                                  : emailStatus === 'retrying' || emailStatus === 'pending'
-                                  ? 'warning'
-                                  : 'secondary';
+                                    ? 'destructive'
+                                    : emailStatus === 'retrying' || emailStatus === 'pending'
+                                      ? 'warning'
+                                      : 'secondary';
                               const badgeLabel =
                                 emailStatus === 'sent'
                                   ? 'Sent'
                                   : emailStatus === 'retrying'
-                                  ? 'Retrying'
-                                  : emailStatus === 'failed'
-                                  ? 'Failed'
-                                  : emailStatus === 'skipped'
-                                  ? 'Skipped'
-                                  : 'Pending';
+                                    ? 'Retrying'
+                                    : emailStatus === 'failed'
+                                      ? 'Failed'
+                                      : emailStatus === 'skipped'
+                                        ? 'Skipped'
+                                        : 'Pending';
                               return (
                                 <>
                                   <td className="px-4 py-3 whitespace-nowrap">
@@ -2741,17 +2744,16 @@ export default function FeeApprovalsPage() {
                                         setBankDiscrepancyReason('');
                                         setPaymentVerifyModalOpen(true);
                                       }}
-                                      className={`text-xs px-2.5 py-1 h-7 flex items-center space-x-1 ${
-                                        canAccountantVerify
+                                      className={`text-xs px-2.5 py-1 h-7 flex items-center space-x-1 ${canAccountantVerify
                                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                                           : 'opacity-50 cursor-not-allowed bg-slate-300 text-slate-600'
-                                      }`}
+                                        }`}
                                       title={
                                         isOwn && role !== 'admin' && role !== 'super_admin'
                                           ? 'Separation of duties: Payment recorder cannot verify their own payment entry.'
                                           : !canAccessApprovals
-                                          ? 'Restricted to authorized Accountant / Admin users.'
-                                          : 'Accountant: Validate details against attachment and approve or reject'
+                                            ? 'Restricted to authorized Accountant / Admin users.'
+                                            : 'Accountant: Validate details against attachment and approve or reject'
                                       }
                                     >
                                       <CheckCircle2 className="h-3 w-3" />
@@ -2845,7 +2847,7 @@ export default function FeeApprovalsPage() {
                   {formatINR(selectedFee.proposed_fee - selectedFee.discount_amount)}
                 </span>
               </div>
-              
+
               <div className="border-t border-slate-200 pt-1.5 flex justify-between font-bold text-sm text-slate-900">
                 <span>Final Payable Total:</span>
                 <span className="text-emerald-700">{formatINR(selectedFee.final_payable)}</span>
@@ -2872,11 +2874,11 @@ export default function FeeApprovalsPage() {
               <Button
                 variant="sap"
                 size="sm"
-                disabled={isCreatorOfFee(selectedFee)}
+                disabled={feeActionBusy || isCreatorOfFee(selectedFee)}
                 onClick={handleApprove}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                Confirm & Approve Fee Proposal
+                {feeActionBusy ? 'Approving...' : 'Confirm & Approve Fee Proposal'}
               </Button>
             </div>
           </div>
@@ -2927,11 +2929,11 @@ export default function FeeApprovalsPage() {
             <Button
               variant="sap"
               size="sm"
-              disabled={!correctionReason.trim()}
+              disabled={feeActionBusy || !correctionReason.trim()}
               onClick={handleCorrection}
               className="bg-amber-600 hover:bg-amber-700 text-white"
             >
-              Send Back for Correction
+              {feeActionBusy ? 'Sending...' : 'Send Back for Correction'}
             </Button>
           </div>
         </div>
@@ -2975,10 +2977,10 @@ export default function FeeApprovalsPage() {
             <Button
               variant="danger"
               size="sm"
-              disabled={!rejectionReason.trim()}
+              disabled={feeActionBusy || !rejectionReason.trim()}
               onClick={handleReject}
             >
-              Confirm Rejection
+              {feeActionBusy ? 'Rejecting...' : 'Confirm Rejection'}
             </Button>
           </div>
         </div>
@@ -3145,7 +3147,7 @@ export default function FeeApprovalsPage() {
                 {formatINR(Math.max(0, proposedFeeAmount - proposedDiscount))}
               </span>
             </div>
-            
+
             <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1 text-sm">
               <span>Total Final Payable:</span>
               <span className="text-emerald-700">
@@ -3255,7 +3257,7 @@ export default function FeeApprovalsPage() {
                 <option value="Additional Discount">Additional Discount</option>
                 <option value="Wrong Fee Amount">Wrong Fee Amount</option>
                 <option value="Course Change">Course Change</option>
-                
+
                 <option value="Offer Adjustment">Offer Adjustment</option>
                 <option value="Cancellation">Cancellation / Waiver</option>
               </select>
@@ -3303,10 +3305,10 @@ export default function FeeApprovalsPage() {
               <Button
                 variant="sap"
                 size="sm"
-                disabled={!revisionJustification.trim()}
+                disabled={feeActionBusy || !revisionJustification.trim()}
                 onClick={handleCreateRevision}
               >
-                Submit Revision Request
+                {feeActionBusy ? 'Submitting...' : 'Submit Revision Request'}
               </Button>
             </div>
           </div>
@@ -3433,7 +3435,7 @@ export default function FeeApprovalsPage() {
                 </div>
                 <div className="text-right">
                   <span className="font-mono font-bold text-slate-800">{formatINR(cat.default_amount)}</span>
-                  
+
                 </div>
               </div>
             ))}
@@ -3519,8 +3521,8 @@ export default function FeeApprovalsPage() {
                     {originalReceivingAccount
                       ? `${originalReceivingAccount.account_holder_name} — ${originalReceivingAccount.bank_name} (•••• ${originalReceivingAccount.account_number.replace(/\s+/g, '').slice(-4)})`
                       : (selectedPayment.our_bank_account_name || selectedPayment.our_bank_name
-                          ? `${selectedPayment.our_bank_account_name || ''} — ${selectedPayment.our_bank_name || ''} ${selectedPayment.our_bank_account_id ? `(•••• ${selectedPayment.our_bank_account_id.replace(/\s+/g, '').slice(-4)})` : ''}`
-                          : 'Not recorded / Unassigned')}
+                        ? `${selectedPayment.our_bank_account_name || ''} — ${selectedPayment.our_bank_name || ''} ${selectedPayment.our_bank_account_id ? `(•••• ${selectedPayment.our_bank_account_id.replace(/\s+/g, '').slice(-4)})` : ''}`
+                        : 'Not recorded / Unassigned')}
                   </span>
                 </div>
               )}
@@ -3651,10 +3653,10 @@ export default function FeeApprovalsPage() {
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={!paymentRejectionReason.trim()}
+                disabled={verificationBusy || !paymentRejectionReason.trim()}
                 onClick={handleRejectPayment}
               >
-                Reject Payment
+                {verificationBusy ? 'Rejecting...' : 'Reject Payment'}
               </Button>
             </div>
           </div>

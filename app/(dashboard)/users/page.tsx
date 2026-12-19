@@ -98,6 +98,7 @@ export default function UsersPage() {
   const [linkCopied, setLinkCopied] = React.useState(false);
   const [newPassword, setNewPassword] = React.useState('');
   const [resetSuccess, setResetSuccess] = React.useState(false);
+  const [isSavingUser, setIsSavingUser] = React.useState(false);
 
   const refreshList = async () => {
     try {
@@ -214,6 +215,8 @@ export default function UsersPage() {
       return;
     }
     setCourseScopeError(null);
+    if (isSavingUser) return;
+    setIsSavingUser(true);
 
     try {
       const res = await fetch('/api/users', {
@@ -253,6 +256,8 @@ export default function UsersPage() {
       refreshList();
     } catch (err: any) {
       setActionError(err.message || 'Failed to create user.');
+    } finally {
+      setIsSavingUser(false);
     }
   };
 
@@ -324,6 +329,8 @@ export default function UsersPage() {
       return;
     }
     setEditCourseScopeError(null);
+    if (isSavingUser) return;
+    setIsSavingUser(true);
 
     try {
       const res = await fetch('/api/users', {
@@ -351,6 +358,8 @@ export default function UsersPage() {
       setEditingUser(null);
     } catch (err: any) {
       setActionError(err.message || 'Failed to update user profile.');
+    } finally {
+      setIsSavingUser(false);
     }
   };
 
@@ -492,7 +501,8 @@ export default function UsersPage() {
 
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resettingUser || !newPassword) return;
+    if (!resettingUser || !newPassword || isSavingUser) return;
+    setIsSavingUser(true);
 
     try {
       const res = await fetch('/api/users/reset-password', {
@@ -513,6 +523,8 @@ export default function UsersPage() {
       setResetSuccess(true);
     } catch (err: any) {
       setActionError(err.message || 'Failed to apply new password.');
+    } finally {
+      setIsSavingUser(false);
     }
   };
 
@@ -969,8 +981,8 @@ export default function UsersPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setIsEditModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="sap" size="sm">
-              Save Changes
+            <Button type="submit" variant="sap" size="sm" disabled={isSavingUser}>
+              {isSavingUser ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
         </form>
@@ -1113,8 +1125,8 @@ export default function UsersPage() {
                     <Button type="button" variant="outline" size="sm" onClick={() => setIsResetModal(false)}>
                       Cancel
                     </Button>
-                    <Button type="submit" variant="sap" size="sm">
-                      Apply New Password
+                    <Button type="submit" variant="sap" size="sm" disabled={isSavingUser}>
+                      {isSavingUser ? 'Applying...' : 'Apply New Password'}
                     </Button>
                   </div>
                 </>
@@ -1135,8 +1147,8 @@ export default function UsersPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setIsAddModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="create-user-form" variant="sap" size="sm">
-              Create User Account
+            <Button type="submit" form="create-user-form" variant="sap" size="sm" disabled={isSavingUser}>
+              {isSavingUser ? 'Creating...' : 'Create User Account'}
             </Button>
           </div>
         }

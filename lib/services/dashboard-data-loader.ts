@@ -172,15 +172,7 @@ export async function loadDashboardRelationalData(
       )
     : Promise.resolve({ data: null, error: null });
 
-  const batchStudentsQuery = includeBatches
-    ? fetchAllPagedRows((from, to) =>
-        db
-          .from('batch_students')
-          .select('batch_id, student_id, status')
-          .order('batch_id', { ascending: true })
-          .range(from, to)
-      )
-    : Promise.resolve({ data: null, error: null });
+  const batchStudentsQuery = Promise.resolve({ data: [] as any[], error: null });
 
   const expensesQuery = includeExpenses
     ? fetchAllPagedRows((from, to) =>

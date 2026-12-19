@@ -2,6 +2,7 @@ import { authorizedLead } from './lead-security';
 import { VERIFIED_HISTORICAL_LEAD_MAP } from './crm-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createContactRecord, resolveContactId } from './contact-service';
 import { actualPaymentDate, normalizePaymentFields, validatePaymentEntry } from './payment-entry-rules';
 import { store, generateNextStudentCode } from './data-store';
 import {
@@ -1219,9 +1220,34 @@ export async function createAdmissionWorkflow(
     try {
       const supabase = createClient();
 
+      let contactId = await resolveContactId(supabase, {
+        leadId: newAdmission.lead_id || null,
+      });
+      if (!contactId) {
+        contactId = await createContactRecord(supabase, newAdmission.tenant_id || 'default', {
+          full_name: newAdmission.student_name,
+          email: newAdmission.email || null,
+          phone: newAdmission.phone || null,
+          alternate_phone: newAdmission.alternate_phone || null,
+          dob: newAdmission.dob || null,
+          gender: newAdmission.gender || null,
+          current_address: newAdmission.address || null,
+          current_city: newAdmission.city || null,
+          state: newAdmission.state || null,
+          highest_qualification: newAdmission.education || null,
+          current_employment_status: newAdmission.current_employment_status || null,
+          total_work_experience:
+            newAdmission.experience_years !== undefined && newAdmission.experience_years !== null
+              ? String(newAdmission.experience_years)
+              : null,
+          photo_url: newAdmission.photo_url || null,
+        });
+      }
+
     // 1. Direct insert to admissions table
     const { error: admErr } = await supabase.from('admissions').insert({
       id: newAdmission.id,
+      contact_id: contactId,
       admission_number: newAdmission.admission_number,
       student_name: newAdmission.student_name,
       phone: newAdmission.phone,
@@ -1254,6 +1280,7 @@ export async function createAdmissionWorkflow(
     // 2. Direct insert to students table
     const { error: stuErr } = await supabase.from('students').insert({
       id: newStudent.id,
+      contact_id: contactId,
       user_id: newStudent.user_id,
       admission_id: newAdmission.id,
       student_code: newStudent.student_code,

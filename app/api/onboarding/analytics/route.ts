@@ -31,18 +31,16 @@ export async function GET(request: NextRequest) {
 
     const { user } = auth;
     return await paymentTransaction(user, async () => {
-    const kpis = await getOnboardingKpis(user);
-
     const isAdmin = canAssignOnboardingStaff(user);
-    let staffPerformance = undefined;
-    let unbackfilledCount = undefined;
-    let eligibleStaff = undefined;
-
-    if (isAdmin) {
-      staffPerformance = await getOnboardingStaffPerformance(user);
-      unbackfilledCount = await getUnbackfilledAdmissionsCount(user);
-      eligibleStaff = (await getEligibleOnboardingStaff()).filter((u) => tenantId(u) === tenantId(user));
-    }
+    const [kpis, staffPerformance, unbackfilledCount, allEligibleStaff] = await Promise.all([
+      getOnboardingKpis(user),
+      isAdmin ? getOnboardingStaffPerformance(user) : Promise.resolve(undefined),
+      isAdmin ? getUnbackfilledAdmissionsCount(user) : Promise.resolve(undefined),
+      isAdmin ? getEligibleOnboardingStaff() : Promise.resolve(undefined),
+    ]);
+    const eligibleStaff = allEligibleStaff
+      ? allEligibleStaff.filter((u) => tenantId(u) === tenantId(user))
+      : undefined;
 
     return NextResponse.json(
       {

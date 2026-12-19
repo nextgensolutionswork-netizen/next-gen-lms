@@ -12,6 +12,7 @@ import { concurrencyGuard, RecordConflictError } from './concurrency-guard';
 import { emitSyncEvent } from './sync-events';
 import { resolveValidatedConsultant } from './consultant-service';
 import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import { createContactRecord, updateCanonicalContact } from './contact-service';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -82,12 +83,16 @@ export interface LeadConversionStatusInfo {
  */
 export function getLeadAdmission(lead: Lead, admissions?: Admission[]): Admission | undefined {
   const list = admissions || store.admissions || [];
+  const leadPhoneDigits = (lead.phone || '').replace(/\D/g, '').slice(-10);
   return list.find(
     (a) =>
       a.lead_id === lead.id ||
       (a as any).lead_id === lead.id ||
       (lead.notes && a.admission_number && lead.notes.includes(a.admission_number) && (!lead.email || !a.email || a.email.toLowerCase() === lead.email.toLowerCase())) ||
-      (a.email && lead.email && a.email.toLowerCase() === lead.email.toLowerCase() && (a.course_id === lead.interested_course_id || matchesCourseId(a.course_id, lead.interested_course_id)))
+      (a.email && lead.email && a.email.toLowerCase() === lead.email.toLowerCase() && (a.course_id === lead.interested_course_id || matchesCourseId(a.course_id, lead.interested_course_id))) ||
+      (leadPhoneDigits.length >= 10 &&
+        (a.phone || '').replace(/\D/g, '').slice(-10) === leadPhoneDigits &&
+        a.status !== 'Cancelled')
   );
 }
 
@@ -339,7 +344,7 @@ const LEAD_LIST_COLUMNS = [
   'updated_at',
 ].join(',');
 
-const LEAD_ADMISSION_COLUMNS = 'id,lead_id,admission_number,email,course_id,status,tenant_id';
+const LEAD_ADMISSION_COLUMNS = 'id,lead_id,admission_number,email,phone,course_id,status,tenant_id';
 
 function sanitizePostgrestFilterValue(raw: string): string {
   return raw.replace(/[,()]/g, ' ').trim();
@@ -628,13 +633,27 @@ export async function getLeadsPaginated(
   let pageAdmissions: Admission[] = [];
   if (rawLeads.length > 0) {
     const pageLeadIds = rawLeads.map((l) => l.id).filter(Boolean);
-    const pageEmails = Array.from(new Set(rawLeads.map((l) => l.email).filter(Boolean)));
+    const pageEmails = Array.from(
+      new Set(
+        rawLeads
+          .flatMap((l) => (l.email ? [l.email.trim(), l.email.trim().toLowerCase()] : []))
+          .filter(Boolean)
+      )
+    );
+    const pagePhones = Array.from(
+      new Set(rawLeads.map((l) => (l.phone || '').trim()).filter(Boolean))
+    );
     const admQueries: PromiseLike<any>[] = [
       db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('lead_id', pageLeadIds),
     ];
     if (pageEmails.length > 0) {
       admQueries.push(
         db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('email', pageEmails)
+      );
+    }
+    if (pagePhones.length > 0) {
+      admQueries.push(
+        db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('phone', pagePhones)
       );
     }
     const admResults = await Promise.all(admQueries);
@@ -1072,6 +1091,25 @@ export async function createLead(
           created_at: newLead.created_at,
           updated_at: newLead.updated_at,
         };
+
+        const contactId = await createContactRecord(supabase, newLead.tenant_id || 'default', {
+          full_name: newLead.full_name,
+          email: newLead.email || null,
+          phone: newLead.phone || null,
+          whatsapp_number: newLead.whatsapp_number || null,
+          country_code: newLead.country_code || null,
+          whatsapp_country_code: newLead.whatsapp_country_code || null,
+          dob: newLead.dob || null,
+          current_address: newLead.address || null,
+          highest_qualification: newLead.education || null,
+          total_work_experience:
+            newLead.experience_years !== undefined && newLead.experience_years !== null
+              ? String(newLead.experience_years)
+              : null,
+        });
+        if (contactId) {
+          insertPayload.contact_id = contactId;
+        }
 
         const { error } = await supabase.from('leads').insert(insertPayload);
         if (!error) break;
@@ -1548,18 +1586,81 @@ export async function updateLeadDetails(
           admPatch.student_name = lead.full_name;
           stuPatch.full_name = lead.full_name;
         }
-        const { data: admRows } = await adminDb
-          .from('admissions')
-          .update(admPatch)
-          .eq('lead_id', leadId)
-          .eq('tenant_id', scope.actor.tenant_id || 'default')
-          .select('id');
+        const [{ data: admRows }] = await Promise.all([
+          adminDb
+            .from('admissions')
+            .update(admPatch)
+            .eq('lead_id', leadId)
+            .eq('tenant_id', scope.actor.tenant_id || 'default')
+            .select('id'),
+          updateCanonicalContact(adminDb, { leadId }, {
+            ...(updates.full_name !== undefined ? { full_name: lead.full_name } : {}),
+            ...(updates.email !== undefined ? { email: lead.email || null } : {}),
+            ...(updates.phone !== undefined ? { phone: lead.phone } : {}),
+            ...(updates.whatsapp_number !== undefined ? { whatsapp_number: lead.whatsapp_number || null } : {}),
+            ...(updates.dob !== undefined ? { dob: lead.dob || null } : {}),
+            ...(updates.address !== undefined ? { current_address: lead.address || null } : {}),
+            ...(updates.education !== undefined ? { highest_qualification: lead.education || null } : {}),
+            ...(updates.experience_years !== undefined
+              ? {
+                  total_work_experience:
+                    lead.experience_years !== undefined && lead.experience_years !== null
+                      ? String(lead.experience_years)
+                      : null,
+                }
+              : {}),
+          }),
+        ]);
         const admIdsToSync = (admRows || []).map((r: any) => r.id).filter(Boolean);
         if (admIdsToSync.length > 0) {
-          await adminDb
+          const { data: syncedStudents } = await adminDb
             .from('students')
             .update(stuPatch)
-            .in('admission_id', admIdsToSync);
+            .in('admission_id', admIdsToSync)
+            .select('id');
+          const syncedStudentIds = (syncedStudents || []).map((r: any) => r.id).filter(Boolean);
+          if (syncedStudentIds.length > 0) {
+            const now = new Date().toISOString();
+            const downstreamSyncs: PromiseLike<any>[] = [];
+            const profilePatch: Record<string, any> = {};
+            if (updates.email !== undefined) profilePatch.email = lead.email || null;
+            if (updates.full_name !== undefined) profilePatch.aadhar_full_name = lead.full_name;
+            if (updates.phone !== undefined) profilePatch.mobile_number = lead.phone;
+            if (updates.whatsapp_number !== undefined) profilePatch.whatsapp_number = lead.whatsapp_number || null;
+            if (Object.keys(profilePatch).length > 0) {
+              profilePatch.updated_at = now;
+              downstreamSyncs.push(
+                adminDb
+                  .from('student_dashboard_profiles')
+                  .update(profilePatch)
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            if (updates.full_name !== undefined && lead.full_name) {
+              downstreamSyncs.push(
+                adminDb
+                  .from('sap_server_allocations')
+                  .update({ student_name: lead.full_name, updated_at: now })
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            const onboardingPatch: Record<string, any> = {};
+            if (updates.full_name !== undefined && lead.full_name) onboardingPatch.student_name = lead.full_name;
+            if (updates.email !== undefined) onboardingPatch.student_email = lead.email || null;
+            if (updates.phone !== undefined && lead.phone) onboardingPatch.student_phone = lead.phone;
+            if (Object.keys(onboardingPatch).length > 0) {
+              onboardingPatch.updated_at = now;
+              downstreamSyncs.push(
+                adminDb
+                  .from('onboarding_cases')
+                  .update(onboardingPatch)
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            if (downstreamSyncs.length > 0) {
+              await Promise.all(downstreamSyncs);
+            }
+          }
         }
       } catch (err: any) {
         console.warn('[CRM updateLeadDetails] Contact propagation warning:', err?.message);

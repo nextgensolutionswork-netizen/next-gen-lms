@@ -215,15 +215,18 @@ export default function StudentFeesPage() {
     );
   }
 
-  const totalOutstanding = (store.feeAccounts || []).reduce(
+  const totalOutstanding = feeAccounts.reduce(
     (sum, f) => sum + safeAmount(f.outstanding_amount),
     0
   );
-  const totalCollected = (store.feeAccounts || []).reduce(
+  const totalCollected = feeAccounts.reduce(
     (sum, f) => sum + safeAmount(f.paid_amount),
     0
   );
-  const activeCount = (store.feeAccounts || []).length;
+  const activeCount = feeAccounts.length;
+  const isStudentScopedView = /^ADM-\d{4}-[\w-]+$/i.test(search.trim());
+  const scopedStudentName =
+    isStudentScopedView && feeAccounts.length > 0 ? feeAccounts[0].student_name : '';
 
   const handleExport = () => {
     exportToCSV('student_fee_ledger', feeAccounts);
@@ -237,13 +240,28 @@ export default function StudentFeesPage() {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Student Fee Accounts Ledger</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            {isStudentScopedView
+              ? `Payment Desk${scopedStudentName ? ` — ${scopedStudentName}` : ''}`
+              : 'Student Fee Accounts Ledger'}
+          </h1>
           {isLoading ? (
             <Skeleton className="h-5 w-24 rounded-full" aria-hidden="true" />
           ) : (
             <Badge variant="outline" className="text-xs font-semibold bg-blue-50 text-blue-700 border-blue-200">
-              {feeAccounts.length} Accounts
+              {isStudentScopedView ? search.trim().toUpperCase() : `${feeAccounts.length} Accounts`}
             </Badge>
+          )}
+          {isStudentScopedView && !isLoading && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSearch('')}
+              className="text-xs text-[#0A6ED1] hover:bg-blue-50 h-7 px-2.5"
+            >
+              View All Fee Accounts
+            </Button>
           )}
           {isRefreshing && (
             <span
@@ -327,8 +345,12 @@ export default function StudentFeesPage() {
 
         <Card className="border-l-4 border-l-blue-500 shadow-xs">
           <CardContent className="p-3.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Fee Accounts</p>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{activeCount} Students</h3>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {isStudentScopedView ? 'Student Fee Accounts' : 'Active Fee Accounts'}
+            </p>
+            <h3 className="text-2xl font-bold text-slate-900 mt-1">
+              {activeCount} {isStudentScopedView ? (activeCount === 1 ? 'Account' : 'Accounts') : 'Students'}
+            </h3>
             <p className="text-xs text-blue-600 font-semibold mt-0.5">100% Dual-ledger reconciliation</p>
           </CardContent>
         </Card>
@@ -347,8 +369,8 @@ export default function StudentFeesPage() {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      {isLoading ? (
+      {/* Filter and Search Bar (hidden when scoped to a single student's Admission Number) */}
+      {!isStudentScopedView && (isLoading ? (
         <FilterBarSkeleton pills={6} controls={1} />
       ) : (
       <Card className="p-3 shadow-xs">
@@ -398,7 +420,7 @@ export default function StudentFeesPage() {
           </div>
         </div>
       </Card>
-      )}
+      ))}
 
       {/* Fee Ledger Table */}
       <Card className="shadow-xs overflow-hidden">

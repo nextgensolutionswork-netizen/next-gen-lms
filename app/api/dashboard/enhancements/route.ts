@@ -126,25 +126,21 @@ export async function GET(request: NextRequest) {
     }
 
     const timeZone = getInstituteTimezone();
-    const dashboardData = await loadDashboardRelationalData(actor, {
-      includeCourses: true,
-      includeLeads: true,
-    });
+    const [dashboardData, rejoinCases] = await Promise.all([
+      loadDashboardRelationalData(actor, {
+        includeCourses: true,
+        includeLeads: true,
+      }),
+      canManageWantsToRejoin(actor.role)
+        ? listRejoinCases(actor, { view: 'wants_to_rejoin' }).catch(() => [] as StudentAccessRejoinCase[])
+        : Promise.resolve([] as StudentAccessRejoinCase[]),
+    ]);
 
     let duesRes: { dues: any[]; asOfDate: string } = { dues: [], asOfDate: '' };
     try {
       duesRes = getUpcomingPaymentDues(actor);
     } catch {
       duesRes = { dues: [], asOfDate: '' };
-    }
-
-    let rejoinCases: StudentAccessRejoinCase[] = [];
-    if (canManageWantsToRejoin(actor.role)) {
-      try {
-        rejoinCases = await listRejoinCases(actor, { view: 'wants_to_rejoin' });
-      } catch {
-        rejoinCases = [];
-      }
     }
 
     const computed = computeDashboardEnhancements({

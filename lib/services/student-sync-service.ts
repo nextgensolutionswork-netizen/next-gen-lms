@@ -11,6 +11,7 @@ import {
   validateAlternatePhoneNumber,
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
+import { updateCanonicalContact } from '@/lib/services/contact-service';
 import type { Admission, Lead, Student, UserProfile } from '@/types';
 
 export class StudentSyncError extends Error {
@@ -442,6 +443,21 @@ export async function syncLinkedStudentContact(
   }
 
   if (dbStudent?.id) {
+    await updateCanonicalContact(
+      admin,
+      {
+        studentId: dbStudent.id as string,
+        admissionId: dbAdmission?.id as string | undefined,
+        leadId: dbLead?.id as string | undefined,
+      },
+      {
+        ...(normalizedName !== undefined ? { full_name: normalizedName } : {}),
+        ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
+        ...(normalizedAltPhone !== undefined ? { alternate_phone: normalizedAltPhone || null } : {}),
+        ...(normalizedWhatsapp !== undefined ? { whatsapp_number: normalizedWhatsapp || null } : {}),
+        ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
+      }
+    );
     const dashPatch: Record<string, unknown> = {};
     if (normalizedName !== undefined) dashPatch.aadhar_full_name = normalizedName;
     if (normalizedPhone !== undefined) dashPatch.mobile_number = normalizedPhone;
@@ -453,6 +469,27 @@ export async function syncLinkedStudentContact(
       await admin
         .from('student_dashboard_profiles')
         .update(dashPatch)
+        .eq('student_id', dbStudent.id as string);
+    }
+    const onboardingSync: Record<string, unknown> = {};
+    if (normalizedName !== undefined) onboardingSync.student_name = normalizedName;
+    if (normalizedEmail !== undefined) onboardingSync.student_email = normalizedEmail;
+    if (normalizedPhone !== undefined) onboardingSync.student_phone = normalizedPhone;
+    if (Object.keys(onboardingSync).length > 0) {
+      onboardingSync.updated_at = modificationDate;
+      await admin
+        .from('onboarding_cases')
+        .update(onboardingSync)
+        .eq('student_id', dbStudent.id as string);
+    }
+    if (normalizedName !== undefined) {
+      await admin
+        .from('student_fees')
+        .update({ student_name: normalizedName })
+        .eq('student_id', dbStudent.id as string);
+      await admin
+        .from('sap_server_allocations')
+        .update({ student_name: normalizedName, updated_at: modificationDate })
         .eq('student_id', dbStudent.id as string);
     }
   }

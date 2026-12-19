@@ -130,6 +130,8 @@ export default function OnboardingPage() {
   const [actionSuccessMsg, setActionSuccessMsg] = React.useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = React.useState<string | null>(null);
   const [togglingChecklistKeys, setTogglingChecklistKeys] = React.useState<Record<string, boolean>>({});
+  const [isCompletingOnboarding, setIsCompletingOnboarding] = React.useState(false);
+  const [isUploadingDoc, setIsUploadingDoc] = React.useState(false);
 
   // Reassignment Modal (Admin only)
   const [isReassignModal, setIsReassignModal] = React.useState(false);
@@ -430,9 +432,10 @@ export default function OnboardingPage() {
   // Upload Document Handler
   const handleUploadDoc = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCase || !docUrl) return;
+    if (!selectedCase || !docUrl || isUploadingDoc) return;
     const finalDocName = docName.trim() || `${docType.replace(/_/g, ' ').toUpperCase()}`;
     setActionErrorMsg(null);
+    setIsUploadingDoc(true);
     try {
       const json = await patchOnboardingCase(selectedCase.id, {
         action: 'upload_document',
@@ -447,6 +450,8 @@ export default function OnboardingPage() {
       setActionSuccessMsg(`✓ Document "${finalDocName}" uploaded and attached successfully.`);
     } catch (err: any) {
       setActionErrorMsg(err?.message || 'Failed to upload document');
+    } finally {
+      setIsUploadingDoc(false);
     }
   };
 
@@ -542,8 +547,9 @@ export default function OnboardingPage() {
 
   // Complete Onboarding Handler
   const handleCompleteOnboarding = async () => {
-    if (!selectedCase) return;
+    if (!selectedCase || isCompletingOnboarding) return;
     setActionErrorMsg(null);
+    setIsCompletingOnboarding(true);
     try {
       const json = await patchOnboardingCase(selectedCase.id, { action: 'complete_workflow' });
       const updated = json.case!;
@@ -557,6 +563,8 @@ export default function OnboardingPage() {
       const errMsg = err?.message || 'Failed to complete onboarding';
       setActionErrorMsg(errMsg);
       toast.error('Error completing onboarding', errMsg);
+    } finally {
+      setIsCompletingOnboarding(false);
     }
   };
 
@@ -1497,11 +1505,12 @@ export default function OnboardingPage() {
                   <Button
                     size="sm"
                     variant="sap"
+                    disabled={isCompletingOnboarding}
                     onClick={handleCompleteOnboarding}
                     className="flex items-center space-x-1"
                   >
                     <CheckSquare className="h-3.5 w-3.5" />
-                    <span>Complete Onboarding</span>
+                    <span>{isCompletingOnboarding ? 'Completing...' : 'Complete Onboarding'}</span>
                   </Button>
                 )}
               </div>
@@ -1941,8 +1950,8 @@ export default function OnboardingPage() {
               <Button type="button" variant="outline" size="sm" onClick={() => setIsUploadDocModal(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="sap" size="sm" disabled={!docUrl}>
-                Upload & Attach
+              <Button type="submit" variant="sap" size="sm" disabled={!docUrl || isUploadingDoc}>
+                {isUploadingDoc ? 'Uploading...' : 'Upload & Attach'}
               </Button>
             </div>
           </form>

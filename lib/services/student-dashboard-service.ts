@@ -8,6 +8,7 @@ import {
   isEligibleConsultant,
   matchesCourseFilter,
 } from '@/lib/services/consultant-service';
+import { fetchContactById, updateCanonicalContact } from '@/lib/services/contact-service';
 import type { StudentDashboardProfile, UserProfile } from '@/types';
 
 const STUDENT_EDITABLE_FIELDS = [
@@ -70,12 +71,52 @@ async function fetchLiveStudentAndAdmission(
         .maybeSingle();
       if (stuRow) {
         student = stuRow;
-        if (stuRow.admission_id || stuRow.admission_number) {
-          const admQuery = stuRow.admission_id
-            ? db.from('admissions').select('*').eq('id', stuRow.admission_id).maybeSingle()
-            : db.from('admissions').select('*').eq('admission_number', stuRow.admission_number).maybeSingle();
-          const { data: admRow } = await admQuery;
-          if (admRow) admission = admRow;
+        const admPromise =
+          stuRow.admission_id || stuRow.admission_number
+            ? (stuRow.admission_id
+                ? db.from('admissions').select('*').eq('id', stuRow.admission_id).maybeSingle()
+                : db.from('admissions').select('*').eq('admission_number', stuRow.admission_number).maybeSingle())
+            : Promise.resolve({ data: null });
+        const directContactId = (stuRow as any).contact_id;
+        const [{ data: admRow }, directContact] = await Promise.all([
+          admPromise,
+          directContactId ? fetchContactById(db, directContactId) : Promise.resolve(null),
+        ]);
+        if (admRow) admission = admRow;
+        const contactId = directContactId || (admission as any)?.contact_id;
+        if (contactId) {
+          const contact = directContact || (await fetchContactById(db, contactId));
+          if (contact) {
+            student = {
+              ...student,
+              full_name: contact.full_name || student.full_name,
+              email: contact.email ?? student.email,
+              phone: contact.phone ?? student.phone,
+              alternate_phone: contact.alternate_phone ?? student.alternate_phone,
+              city: contact.current_city ?? student.city,
+              state: contact.state ?? student.state,
+              address: contact.current_address ?? student.address,
+              dob: contact.dob ?? student.dob,
+            };
+            if (admission) {
+              admission = {
+                ...admission,
+                student_name: contact.full_name || admission.student_name,
+                email: contact.email ?? admission.email,
+                phone: contact.phone ?? admission.phone,
+                alternate_phone: contact.alternate_phone ?? admission.alternate_phone,
+                city: contact.current_city ?? admission.city,
+                state: contact.state ?? admission.state,
+                address: contact.current_address ?? admission.address,
+                dob: contact.dob ?? admission.dob,
+                gender: contact.gender ?? admission.gender,
+                education: contact.highest_qualification ?? admission.education,
+                current_employment_status:
+                  contact.current_employment_status ?? admission.current_employment_status,
+                whatsapp_number: contact.whatsapp_number ?? admission.whatsapp_number,
+              };
+            }
+          }
         }
       }
     } catch {
@@ -403,9 +444,6 @@ export async function upsertStudentDashboardProfile(
     }
     if (sanitizedPatch.email) studentContactPatch.email = sanitizedPatch.email;
     if (sanitizedPatch.aadhar_full_name) studentContactPatch.full_name = sanitizedPatch.aadhar_full_name;
-    if ('current_city' in sanitizedPatch && sanitizedPatch.current_city !== undefined) {
-      studentContactPatch.city = sanitizedPatch.current_city || null;
-    }
     if ('state' in sanitizedPatch && sanitizedPatch.state !== undefined) {
       studentContactPatch.state = sanitizedPatch.state || null;
     }
@@ -413,56 +451,192 @@ export async function upsertStudentDashboardProfile(
       studentContactPatch.address = sanitizedPatch.current_address || null;
     }
 
+    let stuMeta: { admission_id?: string | null; admission_number?: string | null; user_id?: string | null; contact_id?: string | null } | null = null;
     if (Object.keys(studentContactPatch).length > 0) {
       studentContactPatch.updated_at = now;
       const { data: updatedStu } = await db
         .from('students')
         .update(studentContactPatch)
         .eq('id', studentId)
-        .select('admission_id, admission_number')
+        .select('admission_id, admission_number, user_id, contact_id')
         .maybeSingle();
+      stuMeta = updatedStu || null;
+    } else {
+      const { data: existingStu } = await db
+        .from('students')
+        .select('admission_id, admission_number, user_id, contact_id')
+        .eq('id', studentId)
+        .maybeSingle();
+      stuMeta = existingStu || null;
+    }
 
-      const admissionPatch: Record<string, any> = {};
-      if (studentContactPatch.full_name) admissionPatch.student_name = studentContactPatch.full_name;
-      if (studentContactPatch.email) admissionPatch.email = studentContactPatch.email;
-      if (studentContactPatch.phone) admissionPatch.phone = studentContactPatch.phone;
-      if ('alternate_phone' in studentContactPatch) {
-        admissionPatch.alternate_phone = studentContactPatch.alternate_phone;
+    const contactWritePromise = updateCanonicalContact(
+      db,
+      { contactId: stuMeta?.contact_id, studentId, admissionId: stuMeta?.admission_id },
+      {
+        ...(sanitizedPatch.aadhar_full_name ? { full_name: sanitizedPatch.aadhar_full_name } : {}),
+        ...(sanitizedPatch.email ? { email: sanitizedPatch.email } : {}),
+        ...(sanitizedPatch.mobile_number ? { phone: sanitizedPatch.mobile_number } : {}),
+        ...('alternate_mobile_number' in sanitizedPatch
+          ? { alternate_phone: sanitizedPatch.alternate_mobile_number || null }
+          : {}),
+        ...('whatsapp_same_as_mobile' in sanitizedPatch
+          ? { whatsapp_same_as_mobile: Boolean(sanitizedPatch.whatsapp_same_as_mobile) }
+          : {}),
+        ...('whatsapp_number' in sanitizedPatch
+          ? { whatsapp_number: sanitizedPatch.whatsapp_number || null }
+          : {}),
+        ...('dob' in sanitizedPatch ? { dob: sanitizedPatch.dob || null } : {}),
+        ...('gender' in sanitizedPatch ? { gender: sanitizedPatch.gender || null } : {}),
+        ...('current_address' in sanitizedPatch
+          ? { current_address: sanitizedPatch.current_address || null }
+          : {}),
+        ...('current_city' in sanitizedPatch
+          ? { current_city: sanitizedPatch.current_city || null }
+          : {}),
+        ...('state' in sanitizedPatch ? { state: sanitizedPatch.state || null } : {}),
+        ...('native_place' in sanitizedPatch
+          ? { native_place: sanitizedPatch.native_place || null }
+          : {}),
+        ...('highest_qualification' in sanitizedPatch
+          ? { highest_qualification: sanitizedPatch.highest_qualification || null }
+          : {}),
+        ...('year_of_passing' in sanitizedPatch
+          ? { year_of_passing: sanitizedPatch.year_of_passing || null }
+          : {}),
+        ...('percentage_or_cgpa' in sanitizedPatch
+          ? { percentage_or_cgpa: sanitizedPatch.percentage_or_cgpa || null }
+          : {}),
+        ...('current_employment_status' in sanitizedPatch
+          ? { current_employment_status: sanitizedPatch.current_employment_status || null }
+          : {}),
+        ...('total_work_experience' in sanitizedPatch
+          ? { total_work_experience: sanitizedPatch.total_work_experience || null }
+          : {}),
+        ...('current_or_last_company' in sanitizedPatch
+          ? { current_or_last_company: sanitizedPatch.current_or_last_company || null }
+          : {}),
+        ...('domain_experience' in sanitizedPatch
+          ? { domain_experience: sanitizedPatch.domain_experience || null }
+          : {}),
+        ...('career_gap_duration' in sanitizedPatch
+          ? { career_gap_duration: sanitizedPatch.career_gap_duration || null }
+          : {}),
       }
-      if ('city' in studentContactPatch) admissionPatch.city = studentContactPatch.city;
-      if ('state' in studentContactPatch) admissionPatch.state = studentContactPatch.state;
-      if ('address' in studentContactPatch) admissionPatch.address = studentContactPatch.address;
-      if ('dob' in sanitizedPatch && sanitizedPatch.dob) admissionPatch.dob = sanitizedPatch.dob;
-      if ('gender' in sanitizedPatch && sanitizedPatch.gender) admissionPatch.gender = sanitizedPatch.gender;
-      if ('highest_qualification' in sanitizedPatch) {
-        admissionPatch.education = sanitizedPatch.highest_qualification || null;
-      }
-      if ('current_employment_status' in sanitizedPatch) {
-        admissionPatch.current_employment_status = sanitizedPatch.current_employment_status || null;
-      }
+    );
 
-      if (Object.keys(admissionPatch).length > 0 && (updatedStu?.admission_id || updatedStu?.admission_number)) {
-        admissionPatch.updated_at = now;
-        const admQuery = updatedStu.admission_id
-          ? db.from('admissions').update(admissionPatch).eq('id', updatedStu.admission_id)
-          : db.from('admissions').update(admissionPatch).eq('admission_number', updatedStu.admission_number);
-        await admQuery;
-      }
+    const admissionPatch: Record<string, any> = {};
+    if (studentContactPatch.full_name) admissionPatch.student_name = studentContactPatch.full_name;
+    if (studentContactPatch.email) admissionPatch.email = studentContactPatch.email;
+    if (studentContactPatch.phone) admissionPatch.phone = studentContactPatch.phone;
+    if ('alternate_phone' in studentContactPatch) {
+      admissionPatch.alternate_phone = studentContactPatch.alternate_phone;
+    }
+    if ('current_city' in sanitizedPatch && sanitizedPatch.current_city !== undefined) {
+      admissionPatch.city = sanitizedPatch.current_city || null;
+    }
+    if ('state' in studentContactPatch) admissionPatch.state = studentContactPatch.state;
+    if ('address' in studentContactPatch) admissionPatch.address = studentContactPatch.address;
+    if ('dob' in sanitizedPatch && sanitizedPatch.dob) admissionPatch.dob = sanitizedPatch.dob;
+    if ('gender' in sanitizedPatch && sanitizedPatch.gender) admissionPatch.gender = sanitizedPatch.gender;
+    if ('highest_qualification' in sanitizedPatch) {
+      admissionPatch.education = sanitizedPatch.highest_qualification || null;
+    }
+    if ('current_employment_status' in sanitizedPatch) {
+      admissionPatch.current_employment_status = sanitizedPatch.current_employment_status || null;
+    }
+    if ('total_work_experience' in sanitizedPatch && sanitizedPatch.total_work_experience !== undefined) {
+      const parsedExp = Number(sanitizedPatch.total_work_experience);
+      if (Number.isFinite(parsedExp)) admissionPatch.experience_years = parsedExp;
+    }
 
-      if (studentContactPatch.full_name) {
-        await db
-          .from('student_fees')
-          .update({ student_name: studentContactPatch.full_name })
-          .eq('student_id', studentId);
-      }
+    const parallelSyncs: PromiseLike<any>[] = [contactWritePromise];
 
-      const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
-      if (localIdx !== -1) {
-        store.students[localIdx] = {
-          ...store.students[localIdx],
-          ...studentContactPatch,
-        };
+    let linkedLeadId: string | null = null;
+    if (Object.keys(admissionPatch).length > 0 && (stuMeta?.admission_id || stuMeta?.admission_number)) {
+      admissionPatch.updated_at = now;
+      const admQuery = stuMeta.admission_id
+        ? db.from('admissions').update(admissionPatch).eq('id', stuMeta.admission_id).select('lead_id').maybeSingle()
+        : db.from('admissions').update(admissionPatch).eq('admission_number', stuMeta.admission_number).select('lead_id').maybeSingle();
+      parallelSyncs.push(
+        admQuery.then(({ data: updatedAdm }) => {
+          linkedLeadId = (updatedAdm as any)?.lead_id || null;
+        })
+      );
+
+      const localAdm = (store.admissions || []).find(
+        (a) => (stuMeta?.admission_id && a.id === stuMeta.admission_id) || (stuMeta?.admission_number && a.admission_number === stuMeta.admission_number)
+      );
+      if (localAdm) {
+        Object.assign(localAdm, admissionPatch);
       }
+    }
+
+    if (studentContactPatch.full_name) {
+      parallelSyncs.push(
+        db
+          .from('sap_server_allocations')
+          .update({ student_name: studentContactPatch.full_name, updated_at: now })
+          .eq('student_id', studentId)
+      );
+    }
+
+    const onboardingPatch: Record<string, any> = {};
+    if (studentContactPatch.full_name) onboardingPatch.student_name = studentContactPatch.full_name;
+    if (studentContactPatch.email) onboardingPatch.student_email = studentContactPatch.email;
+    if (studentContactPatch.phone) onboardingPatch.student_phone = studentContactPatch.phone;
+    if (Object.keys(onboardingPatch).length > 0) {
+      onboardingPatch.updated_at = now;
+      parallelSyncs.push(db.from('onboarding_cases').update(onboardingPatch).eq('student_id', studentId));
+    }
+
+    if (stuMeta?.user_id) {
+      const profileAccountPatch: Record<string, any> = {};
+      if (studentContactPatch.full_name) profileAccountPatch.full_name = studentContactPatch.full_name;
+      if (studentContactPatch.email) profileAccountPatch.email = studentContactPatch.email;
+      if (studentContactPatch.phone) profileAccountPatch.phone = studentContactPatch.phone;
+      if (Object.keys(profileAccountPatch).length > 0) {
+        profileAccountPatch.updated_at = now;
+        parallelSyncs.push(db.from('profiles').update(profileAccountPatch).eq('id', stuMeta.user_id));
+      }
+    }
+
+    await Promise.all(parallelSyncs);
+
+    const leadPatch: Record<string, any> = {};
+    if (studentContactPatch.full_name) leadPatch.full_name = studentContactPatch.full_name;
+    if (studentContactPatch.email) leadPatch.email = studentContactPatch.email;
+    if (studentContactPatch.phone) leadPatch.phone = studentContactPatch.phone;
+    if (sanitizedPatch.whatsapp_number) leadPatch.whatsapp_number = sanitizedPatch.whatsapp_number;
+    if (Object.keys(leadPatch).length > 0) {
+      if (!linkedLeadId && (stuMeta?.admission_id || stuMeta?.admission_number)) {
+        const admLookup = stuMeta.admission_id
+          ? db.from('admissions').select('lead_id').eq('id', stuMeta.admission_id).maybeSingle()
+          : db.from('admissions').select('lead_id').eq('admission_number', stuMeta.admission_number).maybeSingle();
+        const { data: admRow } = await admLookup;
+        linkedLeadId = (admRow as any)?.lead_id || null;
+      }
+      if (linkedLeadId) {
+        leadPatch.updated_at = now;
+        await db.from('leads').update(leadPatch).eq('id', linkedLeadId);
+        const localLead = (store.leads || []).find((l) => l.id === linkedLeadId);
+        if (localLead) {
+          Object.assign(localLead, leadPatch);
+        }
+      }
+    }
+
+    const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
+    if (localIdx !== -1) {
+      store.students[localIdx] = {
+        ...store.students[localIdx],
+        ...studentContactPatch,
+        ...('current_city' in sanitizedPatch && sanitizedPatch.current_city !== undefined
+          ? { city: sanitizedPatch.current_city || undefined }
+          : {}),
+        ...('dob' in sanitizedPatch && sanitizedPatch.dob ? { dob: sanitizedPatch.dob } : {}),
+        ...('gender' in sanitizedPatch && sanitizedPatch.gender ? { gender: sanitizedPatch.gender as any } : {}),
+      };
     }
 
     store.persist();

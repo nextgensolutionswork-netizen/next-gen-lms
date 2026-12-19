@@ -12,6 +12,7 @@ import { createInAppNotification } from '@/lib/services/ticketing-service';
 import { getStandardFeeForCourseAndTraining, type TrainingCategory } from '@/lib/services/fee-config-service';
 import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
+import { updateCanonicalContact } from '@/lib/services/contact-service';
 import type { Admission, Student, UserProfile } from '@/types';
 
 export class AdmissionUpdateError extends Error {
@@ -580,41 +581,99 @@ export async function updateStudentAdmissionAndConvert(params: {
     }
 
     if (student) {
-      await db
-        .from('students')
-        .update({
-          full_name: updatedAdmission.student_name,
-          phone: updatedAdmission.phone,
-          alternate_phone: updatedAdmission.alternate_phone || null,
-          email: updatedAdmission.email,
-          address: updatedAdmission.address || null,
-          city: updatedAdmission.city || null,
-          state: updatedAdmission.state || null,
-          course_id: updatedAdmission.course_id,
-          course_name: updatedAdmission.course_name,
-          batch_id: updatedAdmission.batch_id || null,
-          total_fee: newNetFee,
-          discount: newDiscount,
-          outstanding_amount: revisedOutstanding,
-          updated_at: now,
-        })
-        .eq('id', student.id);
-
-      await db
-        .from('student_dashboard_profiles')
-        .upsert(
-          {
-            student_id: student.id,
-            tenant_id: activeTenant,
-            aadhar_full_name: updatedAdmission.student_name,
-            mobile_number: updatedAdmission.phone,
+      await Promise.all([
+        db
+          .from('students')
+          .update({
+            full_name: updatedAdmission.student_name,
+            phone: updatedAdmission.phone,
+            alternate_phone: updatedAdmission.alternate_phone || null,
             email: updatedAdmission.email,
-            consultant_id: nextConsultantId,
-            consultant_name: nextConsultantName,
+            address: updatedAdmission.address || null,
+            state: updatedAdmission.state || null,
+            course_id: updatedAdmission.course_id,
+            course_name: updatedAdmission.course_name,
+            batch_id: updatedAdmission.batch_id || null,
+            total_fee: newNetFee,
+            discount: newDiscount,
+            outstanding_amount: revisedOutstanding,
             updated_at: now,
+          })
+          .eq('id', student.id),
+        db
+          .from('student_dashboard_profiles')
+          .upsert(
+            {
+              student_id: student.id,
+              tenant_id: activeTenant,
+              aadhar_full_name: updatedAdmission.student_name,
+              mobile_number: updatedAdmission.phone,
+              alternate_mobile_number: updatedAdmission.alternate_phone || null,
+              email: updatedAdmission.email,
+              current_address: updatedAdmission.address || null,
+              current_city: updatedAdmission.city || null,
+              state: updatedAdmission.state || null,
+              dob: updatedAdmission.dob || null,
+              gender: updatedAdmission.gender || null,
+              consultant_id: nextConsultantId,
+              consultant_name: nextConsultantName,
+              updated_at: now,
+            },
+            { onConflict: 'student_id' }
+          ),
+        db
+          .from('onboarding_cases')
+          .update({
+            student_name: updatedAdmission.student_name,
+            student_email: updatedAdmission.email,
+            student_phone: updatedAdmission.phone,
+            updated_at: now,
+          })
+          .eq('student_id', student.id),
+        db
+          .from('sap_server_allocations')
+          .update({ student_name: updatedAdmission.student_name, updated_at: now })
+          .eq('student_id', student.id),
+        ...(updatedAdmission.lead_id
+          ? [
+              db
+                .from('leads')
+                .update({
+                  full_name: updatedAdmission.student_name,
+                  email: updatedAdmission.email,
+                  phone: updatedAdmission.phone,
+                  updated_at: now,
+                })
+                .eq('id', updatedAdmission.lead_id),
+            ]
+          : []),
+        updateCanonicalContact(
+          db,
+          {
+            admissionId: updatedAdmission.id,
+            studentId: student.id,
+            leadId: updatedAdmission.lead_id,
           },
-          { onConflict: 'student_id' }
-        );
+          {
+            full_name: updatedAdmission.student_name,
+            email: updatedAdmission.email,
+            phone: updatedAdmission.phone,
+            alternate_phone: updatedAdmission.alternate_phone || null,
+            current_address: updatedAdmission.address || null,
+            current_city: updatedAdmission.city || null,
+            state: updatedAdmission.state || null,
+            dob: updatedAdmission.dob || null,
+            gender: updatedAdmission.gender || null,
+            highest_qualification: updatedAdmission.education || null,
+            current_employment_status: updatedAdmission.current_employment_status || null,
+            total_work_experience:
+              updatedAdmission.experience_years !== undefined &&
+              updatedAdmission.experience_years !== null
+                ? String(updatedAdmission.experience_years)
+                : null,
+          }
+        ),
+      ]);
 
       await db
         .from('fee_accounts')
