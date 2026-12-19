@@ -178,6 +178,7 @@ export async function GET(request: NextRequest) {
     let allocations: SapServerAllocation[] = [...(store.sapAllocations || [])];
     let students: Student[] = [...(store.students || [])];
     let contactsById = new Map<string, { email?: string; phone?: string }>();
+    let coursesById = new Map<string, string>();
     let totalItems: number | undefined;
 
     if (isLiveSupabaseEnabled()) {
@@ -218,21 +219,29 @@ export async function GET(request: NextRequest) {
       if (allocStudentIds.length > 0) {
         const { data: stuData, error: stuErr } = await db
           .from('students')
-          .select('id, user_id, contact_id, email, phone, tenant_id, institute_id')
+          .select('id, user_id, contact_id, course_id, email, phone, tenant_id, institute_id')
           .in('id', allocStudentIds);
         if (!stuErr && Array.isArray(stuData)) {
           students = stuData as unknown as Student[];
           const contactIds = Array.from(
             new Set(stuData.map((s: any) => s.contact_id).filter(Boolean))
           ) as string[];
-          if (contactIds.length > 0) {
-            const { data: cData } = await db
-              .from('contacts')
-              .select('id, email, phone')
-              .in('id', contactIds);
-            for (const c of cData || []) {
-              if (c?.id) contactsById.set(String(c.id), c);
-            }
+          const courseIds = Array.from(
+            new Set(stuData.map((s: any) => s.course_id).filter(Boolean))
+          ) as string[];
+          const [contactsRes, coursesRes] = await Promise.all([
+            contactIds.length > 0
+              ? db.from('contacts').select('id, email, phone').in('id', contactIds)
+              : Promise.resolve({ data: [] }),
+            courseIds.length > 0
+              ? db.from('courses').select('id, course_name').in('id', courseIds)
+              : Promise.resolve({ data: [] }),
+          ]);
+          for (const c of contactsRes.data || []) {
+            if (c?.id) contactsById.set(String(c.id), c);
+          }
+          for (const cr of coursesRes.data || []) {
+            if (cr?.id && cr?.course_name) coursesById.set(String(cr.id), String(cr.course_name));
           }
         }
       } else {
@@ -248,8 +257,11 @@ export async function GET(request: NextRequest) {
       .map((alloc) => {
         const stu = studentsById.get(alloc.student_id) as any;
         const contact = stu?.contact_id ? contactsById.get(String(stu.contact_id)) : undefined;
+        const liveCourseName = stu?.course_id ? coursesById.get(String(stu.course_id)) : undefined;
         return {
           ...sanitizeAllocationListRow(alloc),
+          course_id: stu?.course_id || alloc.course_id,
+          course_name: liveCourseName || alloc.course_name,
           student_email: contact?.email ?? stu?.email ?? (alloc as any).student_email ?? undefined,
           student_phone: contact?.phone ?? stu?.phone ?? (alloc as any).student_phone ?? undefined,
         };

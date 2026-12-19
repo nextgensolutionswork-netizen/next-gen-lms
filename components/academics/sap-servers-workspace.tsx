@@ -126,7 +126,7 @@ export function SapServersWorkspace({
   const [editAlloc, setEditAlloc] = React.useState<SapServerAllocation | null>(null);
   const [editAllocServerType, setEditAllocServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
   const [editAllocSystemId, setEditAllocSystemId] = React.useState('');
-  const [editAllocClient, setEditAllocClient] = React.useState('100');
+  const [editAllocClient, setEditAllocClient] = React.useState('800');
   const [editAllocUserId, setEditAllocUserId] = React.useState('');
   const [editAllocValidFrom, setEditAllocValidFrom] = React.useState('');
   const [editAllocValidTo, setEditAllocValidTo] = React.useState('');
@@ -142,7 +142,7 @@ export function SapServersWorkspace({
       'SAP_ECC';
     setEditAllocServerType(resolvedType === 'SAP_S4HANA' ? 'SAP_S4HANA' : 'SAP_ECC');
     setEditAllocSystemId(alloc.system_id || '');
-    setEditAllocClient(alloc.client_number || '100');
+    setEditAllocClient(alloc.client_number || '800');
     setEditAllocUserId(alloc.sap_user_id === 'PENDING' ? '' : alloc.sap_user_id || '');
     setEditAllocValidFrom(alloc.valid_from ? String(alloc.valid_from).slice(0, 10) : '');
     setEditAllocValidTo(alloc.valid_to ? String(alloc.valid_to).slice(0, 10) : '');
@@ -200,7 +200,7 @@ export function SapServersWorkspace({
   const [activateAlloc, setActivateAlloc] = React.useState<SapServerAllocation | null>(null);
   const [activateServerType, setActivateServerType] = React.useState<SapServerTypeCode>('SAP_ECC');
   const [activateSystemId, setActivateSystemId] = React.useState('');
-  const [activateClient, setActivateClient] = React.useState('100');
+  const [activateClient, setActivateClient] = React.useState('800');
   const [activateServerHost, setActivateServerHost] = React.useState('183.82.125.202');
   const [activateInstanceNumber, setActivateInstanceNumber] = React.useState('');
   const [activateSid, setActivateSid] = React.useState('');
@@ -505,10 +505,11 @@ export function SapServersWorkspace({
     (alloc: SapServerAllocation | null, serverType: SapServerTypeCode) => {
       const matchingActive = getActiveSystemsByServerType(systems, serverType);
       if (!alloc) return matchingActive;
-      const courseName =
-        alloc.course_name || eligibleStudents.find((s) => s.id === alloc.student_id)?.course_name;
+      const liveStudent = eligibleStudents.find((s) => s.id === alloc.student_id);
+      const courseName = liveStudent?.course_name || alloc.course_name;
       const courseMod = detectSapModuleFromSystemName(courseName);
       if (!courseMod) return matchingActive;
+      // Filter to only systems matching the student's current course module (fallback to all if none exist)
       const byCourse = matchingActive.filter(
         (s) => (s.sap_module || detectSapModuleFromSystemName(s.system_name)) === courseMod
       );
@@ -529,7 +530,11 @@ export function SapServersWorkspace({
     setActivateAlloc(alloc);
     setActivateServerType(initialType);
     setActivateSystemId(matchedSys?.id || '');
-    setActivateClient(alloc.client_number || matchedSys?.default_client || (initialType === 'SAP_ECC' ? '100' : '800'));
+    setActivateClient(
+      alloc.status === 'Pending Allocation'
+        ? '800'
+        : alloc.client_number || matchedSys?.default_client || '800'
+    );
     setActivateServerHost('183.82.125.202');
     setActivateInstanceNumber(matchedSys?.instance_number || alloc.instance_number || '');
     setActivateSid(initialType === 'SAP_ECC' ? 'NSP' : 'A4H');
@@ -2092,7 +2097,7 @@ export function SapServersWorkspace({
                       const nextSystems = getActivateSystemsForAllocation(activateAlloc, nextType);
                       const first = nextSystems[0];
                       setActivateSystemId(first?.id || '');
-                      setActivateClient(first?.default_client || (nextType === 'SAP_ECC' ? '100' : '800'));
+                      setActivateClient(first?.default_client || '800');
                       setActivateInstanceNumber(first?.instance_number || '');
                       setActivateSid(nextType === 'SAP_ECC' ? 'NSP' : 'A4H');
                     }}

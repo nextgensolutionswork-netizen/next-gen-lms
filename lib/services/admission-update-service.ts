@@ -632,7 +632,12 @@ export async function updateStudentAdmissionAndConvert(params: {
           .eq('student_id', student.id),
         db
           .from('sap_server_allocations')
-          .update({ student_name: updatedAdmission.student_name, updated_at: now })
+          .update({
+            student_name: updatedAdmission.student_name,
+            course_id: updatedAdmission.course_id,
+            course_name: updatedAdmission.course_name,
+            updated_at: now,
+          })
           .eq('student_id', student.id),
         ...(updatedAdmission.lead_id
           ? [

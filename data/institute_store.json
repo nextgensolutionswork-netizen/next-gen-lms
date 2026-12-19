@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "timestamp": "2026-12-19T12:47:36.189Z",
+  "timestamp": "2026-12-19T13:40:25.082Z",
   "settings": {
     "id": "sys-01",
     "institute_name": "Test Institute Persist",
@@ -3744,6 +3744,23 @@
       "tenant_wide_access": false
     },
     {
+      "id": "724ad5e3-8498-4bba-b0f1-0ea5da2d67e9",
+      "email": "narendragoud786j@gmail.com",
+      "full_name": "Ediga Narendra Goud",
+      "role": "student",
+      "phone": "+91 94940 40892",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:24:47.719341+00:00",
+      "updated_at": "2026-12-19T13:24:47.839+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
       "id": "ef95761c-f2c5-4882-8a02-40192bcb9604",
       "email": "gadiparthipa1kumar@gmail.com",
       "full_name": "Gadiparthi pavan kumar",
@@ -3755,6 +3772,227 @@
       "assigned_course_ids": [],
       "created_at": "2026-12-19T11:29:25.761099+00:00",
       "updated_at": "2026-12-19T11:30:12.423+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "6f2473ff-b29e-49c1-8578-09ff332bbe06",
+      "email": "ghariprasad7816@gmail.com",
+      "full_name": "Goppu Hariprasad",
+      "role": "student",
+      "phone": "+91 96767 44121",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:21:02.033416+00:00",
+      "updated_at": "2026-12-19T13:21:02.437+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "3f8ed6d6-f218-49d3-84d6-bac32fe0325b",
+      "email": "ravichandra0044@gmail.com",
+      "full_name": "Ravi Chandra prakash",
+      "role": "student",
+      "phone": "+91 75697 68438",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:21:43.091077+00:00",
+      "updated_at": "2026-12-19T13:21:43.331+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "e93dab41-423f-4fc0-aea5-e85c0ae7eabf",
+      "email": "kanakammadhav3@gmail.com",
+      "full_name": "Kanakam madhava rao",
+      "role": "student",
+      "phone": "+91 81849 83210",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:22:47.970778+00:00",
+      "updated_at": "2026-12-19T13:22:48.095+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "b0794c31-0668-48d6-a7fb-b58042bc8a53",
+      "email": "ramu1274@gmail.com",
+      "full_name": "Avula Ramu",
+      "role": "student",
+      "phone": "+91 97044 41119",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:23:48.304202+00:00",
+      "updated_at": "2026-12-19T13:23:48.436+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "fdfd1489-d6c6-4ab9-9635-1bc26468270c",
+      "email": "bhavanieluru123@gmail.com",
+      "full_name": "Eluru bhavani",
+      "role": "student",
+      "phone": "+91 81848 89172",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:26:57.677289+00:00",
+      "updated_at": "2026-12-19T13:26:57.814+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "3afcb520-9a69-4ba6-9b34-01a3319c27d0",
+      "email": "ramanjaneyareddy.md@gmail.com",
+      "full_name": "Ram Reddy Modugula",
+      "role": "student",
+      "phone": "+91 84980 60651",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:25:49.866683+00:00",
+      "updated_at": "2026-12-19T13:25:50.036+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "de3d837c-fb4c-4913-97b2-20be68dfb68d",
+      "email": "manitellabati957@gmail.com",
+      "full_name": "Manideep",
+      "role": "student",
+      "phone": "+91 63011 91489",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:26:15.21707+00:00",
+      "updated_at": "2026-12-19T13:26:15.344+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "6762c765-25d4-4c7a-bca9-62c0c9cc87fa",
+      "email": "hariharapravins@gmail.com",
+      "full_name": "Harihara pravin",
+      "role": "student",
+      "phone": "+91 87540 51154",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:28:32.885612+00:00",
+      "updated_at": "2026-12-19T13:28:33.046+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "f2b8ea50-f4e5-4641-a0d6-6de4b4d91a7b",
+      "email": "tummimadhuri123@gmail.com",
+      "full_name": "Madhuri Tummy",
+      "role": "student",
+      "phone": "+91 97013 78239",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:27:28.424948+00:00",
+      "updated_at": "2026-12-19T13:27:52.691+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "0e5c46a7-cb34-45d0-8e76-c3ebca477cd1",
+      "email": "saibhargavi6300@gmail.com",
+      "full_name": "Bhargavi",
+      "role": "student",
+      "phone": "+91 63014 21061",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:29:20.173312+00:00",
+      "updated_at": "2026-12-19T13:29:20.325+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "7e190a6a-cc13-4d55-9307-63993e30851f",
+      "email": "vivekrajanala01536@gmail.com",
+      "full_name": "Rajanala vivek",
+      "role": "student",
+      "phone": "+91 85200 78369",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:29:48.687533+00:00",
+      "updated_at": "2026-12-19T13:29:48.812+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "b6597aeb-ca0d-48fa-ab81-ece10b5226c3",
+      "email": "bsivakrishna86@gmail.com",
+      "full_name": "Bathula siva krishna",
+      "role": "student",
+      "phone": "+91 94915 67788",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:38:46.716373+00:00",
+      "updated_at": "2026-12-19T13:38:47.272+00:00",
+      "tenant_id": "default",
+      "institute_id": null,
+      "allowed_institutes": [],
+      "tenant_wide_access": false
+    },
+    {
+      "id": "221d5a4e-b862-4685-9529-1e3fcc20b0c8",
+      "email": "shreyasharma0699@gmail.com",
+      "full_name": "Shreya Sharma",
+      "role": "student",
+      "phone": "+91 75664 37215",
+      "avatar_url": null,
+      "is_active": true,
+      "branch_id": null,
+      "assigned_course_ids": [],
+      "created_at": "2026-12-19T13:39:41.269947+00:00",
+      "updated_at": "2026-12-19T13:39:41.432+00:00",
       "tenant_id": "default",
       "institute_id": null,
       "allowed_institutes": [],
@@ -3771,7 +4009,7 @@
       "state": "Telangana",
       "gender": "Male",
       "status": "Confirmed",
-      "address": "Nandigama,NTR district AP, Hyderabad, Telangana",
+      "address": "Nandigama,NTR district AP",
       "lead_id": "ba96b27b-ffb9-45ff-8e3d-8078b429e4cd",
       "batch_id": "6e39c21d-66f6-4c35-9ca6-be96aa2d2065",
       "discount": 2000,
@@ -3784,7 +4022,7 @@
       "state_code": "36",
       "student_id": "6e37b3cd-0fe3-4cf3-8207-8dbb75038a19",
       "trainer_id": "894006a1-ae0a-462f-a760-5b2b9d1cfc17",
-      "updated_at": "2026-12-19T12:47:34.512Z",
+      "updated_at": "2026-12-19T12:47:34.512+00:00",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "net_payable": 33000,
       "fee_due_date": "2026-12-25",
@@ -3937,13 +4175,13 @@
       "state_code": "36",
       "student_id": "e3e8510d-33df-42b9-b6f8-77466eb443ee",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:36:36.859+00:00",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "net_payable": 33000,
       "fee_due_date": "2026-12-28",
       "institute_id": "inst-nextgen",
       "payment_plan": "Full Payment",
-      "student_name": "Nandyala mallikarjun reddy",
+      "student_name": "Nandyala Mallikarjun Reddy",
       "trainer_name": "Sandhya Badavath",
       "consultant_id": "9f8c3917-1cb3-4856-ae77-0705e0621e3d",
       "counsellor_id": "f25da21c-73ae-4bab-a432-bdc2e39806bf",
@@ -4090,7 +4328,7 @@
       "state_code": "36",
       "student_id": "f739c383-6ecc-46c2-b859-14f85d65c1a6",
       "trainer_id": "894006a1-ae0a-462f-a760-5b2b9d1cfc17",
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "net_payable": 30000,
       "fee_due_date": "2026-12-18",
@@ -4104,7 +4342,7 @@
       "training_mode": "Classroom",
       "admission_date": "2026-12-18",
       "institute_name": "MyERP Hub",
-      "alternate_phone": null,
+      "alternate_phone": "+91 70363 34957",
       "consultant_name": "Komalika Girijala",
       "counsellor_name": "Sandhya Badavath",
       "discount_reason": "Management Approval",
@@ -6467,13 +6705,13 @@
       "state_code": "36",
       "student_id": "306c6136-a531-4cf7-b20e-bdab1523d2b3",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP MM PERSONAL TRAINING",
       "net_payable": 32000,
       "fee_due_date": "2026-12-15",
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": "Mahesh anumala",
+      "student_name": "Mahesh Anumala",
       "counsellor_id": "f25da21c-73ae-4bab-a432-bdc2e39806bf",
       "our_bank_name": "HDFC Bank",
       "training_mode": "Online",
@@ -8058,7 +8296,7 @@
       "id": "da5d493f-fccd-4f94-bbea-a306a5cabe05",
       "dob": "1998-06-15",
       "city": "Hyderabad",
-      "email": "yaseensharief@gmail.com",
+      "email": "yaseensharief28@gmail.com",
       "gstin": null,
       "phone": "+91 86604 78523",
       "state": "Telangana",
@@ -8077,7 +8315,7 @@
       "state_code": "36",
       "student_id": "f1bcbfe5-987d-4172-9f41-88651cf2df48",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "FICO Training To Placement",
       "net_payable": 25000,
       "institute_id": "inst-myerp-hub",
@@ -8516,13 +8754,13 @@
       "state_code": "36",
       "student_id": "e2189637-1060-4a60-89ff-edd6358ea279",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP FICO NORMAL TRAINING",
       "net_payable": 27000,
       "fee_due_date": "2026-12-05",
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": "Hammanthugari Umesh ",
+      "student_name": "Hammanthugari Umesh",
       "counsellor_id": "33dc6980-d1a6-4e70-8386-932aae1cf672",
       "our_bank_name": "Canara - Thenebanda",
       "training_mode": "Online",
@@ -8742,7 +8980,7 @@
       "id": "bd8dc0f7-a996-4086-80bd-21e45f2f78fb",
       "dob": "1998-06-15",
       "city": "Hyderabad",
-      "email": "adityareddy.dondapati@gmail.com",
+      "email": "konapalasridevi1998@gmail.com",
       "gstin": null,
       "phone": "+91 70931 82984",
       "state": "Telangana",
@@ -8761,7 +8999,7 @@
       "state_code": "36",
       "student_id": "981d84c7-b778-4da2-a5b4-d0ccaa7120ee",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP FICO NORMAL TRAINING",
       "net_payable": 26000,
       "fee_due_date": "2026-12-05",
@@ -9005,13 +9243,13 @@
       "state_code": "36",
       "student_id": "1146942e-050f-4e77-aa96-ad9785052af1",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "FICO Direct Placement",
       "net_payable": 32000,
       "fee_due_date": "2026-12-15",
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": " Pradeep Kumar lellela",
+      "student_name": "Pradeep Kumar lellela",
       "counsellor_id": "33dc6980-d1a6-4e70-8386-932aae1cf672",
       "our_bank_name": "Canara - Thenebanda",
       "training_mode": "Online",
@@ -9338,7 +9576,7 @@
       "lead_id": "e5843476-0673-4437-b27e-b07edbae974d",
       "batch_id": null,
       "discount": 5000,
-      "course_id": "c1000000-0000-4000-a000-000000000102",
+      "course_id": "c1000000-0000-4000-a000-000000000103",
       "education": "Working Professional",
       "photo_url": null,
       "tenant_id": "default",
@@ -9347,13 +9585,13 @@
       "state_code": "36",
       "student_id": "f6227b7b-3e9e-41db-a691-93a7b0610c89",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:40:23.092Z",
       "course_name": "SAP FICO NORMAL TRAINING",
       "net_payable": 23000,
       "fee_due_date": "2026-12-26",
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": "V ajay shankar",
+      "student_name": "V Ajay Shankar",
       "counsellor_id": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
       "our_bank_name": "HDFC Bank",
       "training_mode": "Online",
@@ -9377,9 +9615,9 @@
       "id": "0b401085-1366-4796-81c6-4e4a101fceec",
       "dob": "1998-06-15",
       "city": "Hyderabad",
-      "email": "mukeshbandham1111@gmail.com",
+      "email": "mukeshbandam1111@gmail.com",
       "gstin": null,
-      "phone": "+91 95501 91219",
+      "phone": "+61 401 916 990",
       "state": "Telangana",
       "gender": "Male",
       "status": "Confirmed",
@@ -9396,7 +9634,7 @@
       "state_code": "36",
       "student_id": "08ac2f35-7735-47de-b97d-047a3f46f966",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP MM PERSONAL TRAINING",
       "net_payable": 35000,
       "fee_due_date": "2026-12-25",
@@ -9426,7 +9664,7 @@
       "id": "8af7338c-8a13-493c-ace6-807b1e1976d7",
       "dob": "1998-06-15",
       "city": "Hyderabad",
-      "email": "satiinarayanareddy2@gmail.com",
+      "email": "sattinarayanareddy2@gmail.com",
       "gstin": null,
       "phone": "+91 79896 30335",
       "state": "Telangana",
@@ -9445,12 +9683,12 @@
       "state_code": "36",
       "student_id": "8ca542b9-a2c3-436e-bec9-537bcef8cb06",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:32:25.795+00:00",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "net_payable": 33000,
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": "Narayana reddy setti",
+      "student_name": "Narayana Reddy Setti",
       "counsellor_id": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
       "our_bank_name": "Canara - Thenebanda",
       "training_mode": "Classroom",
@@ -9474,7 +9712,7 @@
       "id": "cd3e6efd-0860-4e8c-bd40-ad997b0e71ff",
       "dob": "1998-06-15",
       "city": "Hyderabad",
-      "email": "nagabhushan31423@gmail.com",
+      "email": "nagabhushana31423@gmail.com",
       "gstin": null,
       "phone": "+91 81052 69036",
       "state": "Telangana",
@@ -9493,7 +9731,7 @@
       "state_code": "36",
       "student_id": "e2d43dea-da8b-4c57-8cb8-2c353edfbfa4",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:39:05.503+00:00",
       "course_name": "SAP MM PERSONAL TRAINING",
       "net_payable": 33000,
       "fee_due_date": "2026-12-15",
@@ -10177,13 +10415,13 @@
       "state_code": "36",
       "student_id": "0ade3e23-587a-44ed-9fd2-35e10f4f5983",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T12:53:50.153882+00:00",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "net_payable": 33000,
       "fee_due_date": "2026-12-21",
       "institute_id": "inst-myerp-hub",
       "payment_plan": "Full Payment",
-      "student_name": "Anishetty Sowmya",
+      "student_name": "SOWMYA ANISHETTY",
       "counsellor_id": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
       "our_bank_name": "Canara - Thenebanda",
       "training_mode": "Online",
@@ -11871,7 +12109,7 @@
       "created_at": "2026-12-19T11:16:44.529Z",
       "state_code": "36",
       "trainer_id": "894006a1-ae0a-462f-a760-5b2b9d1cfc17",
-      "updated_at": "2026-12-19T12:47:34.512Z",
+      "updated_at": "2026-12-19T11:16:44.529Z",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "paid_amount": 0,
       "admission_id": "01e158cb-90ca-4246-91a5-b8f88874a2a4",
@@ -11890,9 +12128,7 @@
       "student_unique_id": "NGERP-2026-00187",
       "outstanding_amount": 33000,
       "onboarding_required": true,
-      "attendance_percentage": 0,
-      "alternate_phone": null,
-      "gender": "Male"
+      "attendance_percentage": 0
     },
     {
       "id": "a2f5a941-72a2-45f3-9dfd-6e823f6d5a2b",
@@ -15925,14 +16161,14 @@
       "user_id": "64dec30f-0c68-4707-b8aa-7fa0a4e12dfe",
       "batch_id": "",
       "discount": 5000,
-      "course_id": "c1000000-0000-4000-a000-000000000102",
-      "full_name": "V ajay shankar",
+      "course_id": "c1000000-0000-4000-a000-000000000103",
+      "full_name": "V Ajay Shankar",
       "tenant_id": "default",
       "total_fee": 23000,
       "created_at": "2026-12-05T12:39:31.391Z",
       "state_code": "36",
-      "updated_at": "2026-12-19T11:57:44.499Z",
-      "course_name": "SAP FICO NORMAL TRAINING",
+      "updated_at": "2026-12-19T13:40:23.092Z",
+      "course_name": "SAP MM PERSONAL TRAINING",
       "paid_amount": 11000,
       "admission_id": "8b596d29-05da-48a4-8e73-f00ec372f212",
       "institute_id": "inst-myerp-hub",
@@ -42326,33 +42562,37 @@
       "user_id": "71d3fe5c-f857-4d88-a9a0-e0a2e4b9a630",
       "user_name": "Dilip Palukuri",
       "user_role": "super_admin",
-      "action": "UPDATE_STUDENT_DASHBOARD_PROFILE",
-      "module": "Students",
-      "record_id": "6e37b3cd-0fe3-4cf3-8207-8dbb75038a19",
-      "new_value": {
-        "aadhar_full_name": "Goppu Hariprasad",
-        "dob": "1986-06-26",
-        "gender": "Male",
-        "mobile_number": "+91 96767 44121",
-        "alternate_mobile_number": "",
-        "whatsapp_same_as_mobile": true,
-        "whatsapp_number": "+91 96767 44121",
-        "email": "ghariprasad7816@gmail.com",
-        "current_city": "Hyderabad",
-        "state": "Telangana",
-        "native_place": null,
-        "current_address": "Nandigama,NTR district AP, Hyderabad, Telangana",
-        "highest_qualification": "Experienced + Career Gap",
-        "year_of_passing": null,
-        "percentage_or_cgpa": null,
-        "current_employment_status": "Career Gap",
-        "total_work_experience": "5",
-        "current_or_last_company": null,
-        "domain_experience": null,
-        "career_gap_duration": null
+      "action": "LEAD_DETAILS_UPDATED",
+      "module": "CRM",
+      "record_id": "e5843476-0673-4437-b27e-b07edbae974d",
+      "old_value": {
+        "full_name": "V Ajay Shankar",
+        "phone": "+91 99486 98818",
+        "country_code": "+91",
+        "whatsapp_number": "+91 99486 98818",
+        "current_status": "Working Professional",
+        "training_preference": "Online",
+        "lead_source": "Google Ads",
+        "stage": "Converted",
+        "counsellor_id": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
+        "counsellor_name": null,
+        "institute_id": "inst-myerp-hub",
+        "institute_name": "MyERP Hub"
       },
-      "id": "aud-1797684455980-572",
-      "created_at": "2026-12-19T12:47:35.980Z"
+      "new_value": {
+        "full_name": "V Ajay Shankar",
+        "phone": "+91 99486 98818",
+        "current_status": "Working Professional",
+        "training_preference": "Online",
+        "lead_source": "Google Ads",
+        "stage": "Converted",
+        "counsellor_id": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
+        "counsellor_name": "Vineethaa Addala",
+        "institute_id": "inst-myerp-hub",
+        "institute_name": "MyERP Hub"
+      },
+      "id": "aud-1797687624874-360",
+      "created_at": "2026-12-19T13:40:24.874Z"
     },
     {
       "id": "683e5ee4-afe2-413c-895a-3574e7968d3e",
@@ -87614,23 +87854,29 @@
       "id": "711e88dd-07cd-49ac-8e64-8f5b79ed03f1",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
         "server_access": {
           "key": "server_access",
           "title": "Server Access",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Activate the required SAP server access."
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:21:11.187Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "whatsapp_group": {
           "key": "whatsapp_group",
           "title": "WhatsApp Group",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Add the student to the respective batch group for class updates and communication."
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:21:00.965Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "batch_allocation": {
           "key": "batch_allocation",
@@ -87642,30 +87888,44 @@
         "whatsapp_community": {
           "key": "whatsapp_community",
           "title": "WhatsApp Community",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Add the student to the relevant WhatsApp community."
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:21:14.792Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
+          "notes": "Welcome credentials and login link (/login) dispatched to ghariprasad7816@gmail.com",
           "title": "Welcome Notification",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Send the welcome notification and onboarding kit."
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:21:03.292Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
+          "notes": "LMS Portal activated for ghariprasad7816@gmail.com",
           "title": "Drive / LMS Access",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Provide the required Google Drive or LMS access."
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:21:03.292Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "class_consultant_assignment": {
           "key": "class_consultant_assignment",
           "title": "Class & Consultant Assignment",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Assign the student to the appropriate class and consultant."
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:21:12.502Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -87675,16 +87935,16 @@
       "created_at": "2026-12-19T11:16:48.653754+00:00",
       "student_id": "6e37b3cd-0fe3-4cf3-8207-8dbb75038a19",
       "trainer_id": null,
-      "updated_at": "2026-12-19T12:47:16.531+00:00",
+      "updated_at": "2026-12-19T13:21:18.504+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0169",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "01e158cb-90ca-4246-91a5-b8f88874a2a4",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:21:18.504+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-nextgen",
-      "student_name": "Goppu hariprasad",
+      "student_name": "Goppu Hariprasad",
       "trainer_name": null,
       "consultant_id": null,
       "counsellor_id": null,
@@ -87701,33 +87961,39 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:21:03.292+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "6e8840a7-9c88-4247-a1c1-9cf2c875eacc",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
         "server_access": {
           "key": "server_access",
           "title": "Server Access",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Activate the required SAP server access."
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:21:30.236Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "whatsapp_group": {
           "key": "whatsapp_group",
           "title": "WhatsApp Group",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Add the student to the respective batch group for class updates and communication."
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:21:37.275Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "batch_allocation": {
           "key": "batch_allocation",
@@ -87739,30 +88005,44 @@
         "whatsapp_community": {
           "key": "whatsapp_community",
           "title": "WhatsApp Community",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Add the student to the relevant WhatsApp community."
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:21:36.184Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
+          "notes": "Welcome credentials and login link (/login) dispatched to ravichandra0044@gmail.com",
           "title": "Welcome Notification",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Send the welcome notification and onboarding kit."
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:21:43.781Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
+          "notes": "LMS Portal activated for ravichandra0044@gmail.com",
           "title": "Drive / LMS Access",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Provide the required Google Drive or LMS access."
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:21:43.781Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "class_consultant_assignment": {
           "key": "class_consultant_assignment",
           "title": "Class & Consultant Assignment",
-          "completed": false,
+          "completed": true,
           "mandatory": true,
-          "description": "Assign the student to the appropriate class and consultant."
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:21:33.786Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -87772,14 +88052,14 @@
       "created_at": "2026-12-19T10:57:04.862735+00:00",
       "student_id": "a2f5a941-72a2-45f3-9dfd-6e823f6d5a2b",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:22:06.184+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0168",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "a251af34-7ad3-44b7-bc7d-5166451b2860",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:22:06.184+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Ravi Chandra prakash",
       "trainer_name": null,
@@ -87798,11 +88078,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:21:43.781+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "9c4e8713-7891-41ee-9607-8fa1b575df6b",
@@ -88006,7 +88286,7 @@
       "created_at": "2026-12-18T11:28:54.460454+00:00",
       "student_id": "e3e8510d-33df-42b9-b6f8-77466eb443ee",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:36:38.074+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0165",
       "course_name": "SAP FICO PERSONAL TRAINING",
@@ -88015,7 +88295,7 @@
       "completed_at": "2026-12-18T12:33:54.34+00:00",
       "completed_by": "Onboarding Team",
       "institute_id": null,
-      "student_name": "Nandyala mallikarjun reddy",
+      "student_name": "Nandyala Mallikarjun Reddy",
       "trainer_name": null,
       "consultant_id": null,
       "counsellor_id": null,
@@ -95469,94 +95749,78 @@
       "id": "33eeb42c-d226-4e01-a598-6bd3532346fc",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:22:38.280Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:22:41.332Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:22:42.330Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0143 confirmed with course SAP MM PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to kanakammadhav3@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-05T15:57:28.674Z",
-          "completed_by": "f25da21c-73ae-4bab-a432-bdc2e39806bf",
-          "completed_by_name": "Radhika"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:22:48.802Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796486248673-vd7r; receipt REC-2026-000104. Verified paid (₹10000/30000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for kanakammadhav3@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-07T18:36:04.427Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:22:48.802Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:22:39.630Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000103",
@@ -95566,14 +95830,14 @@
       "created_at": "2026-12-05T15:57:30.673961+00:00",
       "student_id": "9765aa08-49a6-44ce-ae0f-4641c3599077",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:23:10.782+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0099",
       "course_name": "SAP MM PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "a9fb06e3-3ed0-4377-906a-ed55c934b623",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:23:10.782+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Kanakam madhava rao",
       "trainer_name": null,
@@ -95592,11 +95856,11 @@
       "orientation_mode": null,
       "assigned_staff_id": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
       "assigned_staff_name": "Onboarding Team",
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:22:48.802+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "c2e73d43-6c5e-4cf5-ab5e-1bfac5334a55",
@@ -95719,94 +95983,78 @@
       "id": "39557a4b-2e4e-41f5-be60-30a8a171d49d",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:38:33.918Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:38:38.677Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:38:38.675Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0141 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to bsivakrishna86@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-05T15:53:40.236Z",
-          "completed_by": "f25da21c-73ae-4bab-a432-bdc2e39806bf",
-          "completed_by_name": "Radhika"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:38:47.576Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796899424504-btr6; receipt REC-2026-000154. Verified paid (₹23000/33000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for bsivakrishna86@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-15T01:42:31.231Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:38:47.576Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:38:34.208Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -95816,14 +96064,14 @@
       "created_at": "2026-12-05T15:53:43.538592+00:00",
       "student_id": "9f16eef2-92ae-464c-b1c2-364177c209ae",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:39:18.199+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0097",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "f8b99457-23b6-4618-9505-25aabb352496",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:39:18.199+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Bathula siva krishna",
       "trainer_name": null,
@@ -95842,11 +96090,11 @@
       "orientation_mode": null,
       "assigned_staff_id": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
       "assigned_staff_name": "Onboarding Team",
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:38:47.576+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "296eedcd-e708-45e3-84fe-78455bbbc9fb",
@@ -96599,94 +96847,78 @@
       "id": "e6fd5adb-15f9-41a1-b959-aa5bcd95cd87",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:39:32.174Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:39:37.446Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:39:33.409Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0134 confirmed with course SAP MM PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to shreyasharma0699@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-05T15:32:26.430Z",
-          "completed_by": "894006a1-ae0a-462f-a760-5b2b9d1cfc17",
-          "completed_by_name": "Sandhya"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:39:41.716Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796484746428-4o8k; receipt REC-2026-000049. Verified paid (₹30000/30000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for shreyasharma0699@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-07T10:53:21.990Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:39:41.716Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:39:30.413Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000103",
@@ -96696,14 +96928,14 @@
       "created_at": "2026-12-05T15:32:28.708866+00:00",
       "student_id": "a8350ec4-b112-4358-84f9-4c6ed83ebfd1",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:39:45.325+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0090",
       "course_name": "SAP MM PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "c3bdcb6f-97f4-48df-8be9-7e4c5b7f1ea6",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:39:45.325+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Shreya Sharma",
       "trainer_name": null,
@@ -96722,11 +96954,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:39:41.716+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "b2e06f05-590a-40d9-ae16-9bb3aa0d7f98",
@@ -101722,23 +101954,23 @@
           "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
         }
       },
-      "course_id": "c1000000-0000-4000-a000-000000000102",
+      "course_id": "bfe66de4-bff8-404c-8c1f-0e19f964953f",
       "documents": [],
       "tenant_id": "default",
       "batch_name": null,
       "created_at": "2026-12-05T12:39:32.794049+00:00",
       "student_id": "f6227b7b-3e9e-41db-a691-93a7b0610c89",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:39:51.182+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0052",
-      "course_name": "SAP FICO NORMAL TRAINING",
+      "course_name": "FICO Direct Placement",
       "sap_package": null,
       "admission_id": "8b596d29-05da-48a4-8e73-f00ec372f212",
       "completed_at": null,
       "completed_by": null,
       "institute_id": "inst-myerp-hub",
-      "student_name": "V ajay shankar",
+      "student_name": "V Ajay Shankar",
       "trainer_name": null,
       "consultant_id": null,
       "counsellor_id": null,
@@ -101995,7 +102227,7 @@
       "created_at": "2026-12-05T12:32:14.4598+00:00",
       "student_id": "8ca542b9-a2c3-436e-bec9-537bcef8cb06",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:32:25.795+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0050",
       "course_name": "SAP FICO PERSONAL TRAINING",
@@ -102004,11 +102236,11 @@
       "completed_at": null,
       "completed_by": null,
       "institute_id": "inst-myerp-hub",
-      "student_name": "Narayana reddy setti",
+      "student_name": "Narayana Reddy Setti",
       "trainer_name": null,
       "consultant_id": null,
       "counsellor_id": null,
-      "student_email": "satiinarayanareddy2@gmail.com",
+      "student_email": "sattinarayanareddy2@gmail.com",
       "student_phone": "+91 79896 30335",
       "training_type": null,
       "admission_date": null,
@@ -102128,7 +102360,7 @@
       "created_at": "2026-12-05T12:28:19.634922+00:00",
       "student_id": "e2d43dea-da8b-4c57-8cb8-2c353edfbfa4",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:39:07.181+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0049",
       "course_name": "SAP MM PERSONAL TRAINING",
@@ -102141,7 +102373,7 @@
       "trainer_name": null,
       "consultant_id": null,
       "counsellor_id": null,
-      "student_email": "nagabhushan31423@gmail.com",
+      "student_email": "nagabhushana31423@gmail.com",
       "student_phone": "+91 81052 69036",
       "training_type": null,
       "admission_date": null,
@@ -105862,94 +106094,78 @@
       "id": "0f619de5-6476-42c7-b988-82bcf119381f",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:23:42.131Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:23:45.303Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:23:45.703Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0030 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to ramu1274@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-04T06:37:23.811Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:23:48.731Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796366243809-892w; receipt REC-2026-000025. Verified paid (₹30000/30000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for ramu1274@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-07T06:36:49.438Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:23:48.730Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:23:43.941Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -105959,14 +106175,14 @@
       "created_at": "2026-12-04T06:37:24.684082+00:00",
       "student_id": "343fc65e-9456-4ebf-9e5e-9f9b9a7b9ff3",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:24:25.549+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0020",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "c502386b-822c-4d7d-9bea-200b3e97125a",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:24:25.549+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Avula Ramu",
       "trainer_name": null,
@@ -105985,104 +106201,88 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:23:48.73+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "89bd3116-5d11-432a-8088-038dbf6d69b0",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:24:40.248Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:24:45.386Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:24:42.882Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0029 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to narendragoud786j@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-04T06:28:49.585Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:24:48.075Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796365729584-kkse; receipt REC-2026-000024. Verified paid (₹10000/31000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for narendragoud786j@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-07T06:31:02.296Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:24:48.075Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:24:42.049Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -106092,14 +106292,14 @@
       "created_at": "2026-12-04T06:28:50.953153+00:00",
       "student_id": "a014b2ad-47af-44c3-8eec-20ce595cbfec",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:24:52.334+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0019",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "684bcce3-dd1a-40a3-b592-5510a2bd129a",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:24:52.334+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Ediga Narendra Goud",
       "trainer_name": null,
@@ -106118,11 +106318,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:24:48.075+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "66224ac8-30c1-437d-96e1-a2389aaa6085",
@@ -106391,91 +106591,78 @@
       "id": "bb21cc9c-108a-4f76-8965-42aa41463419",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:29:06.764Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:29:16.434Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:29:14.180Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0026 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to saibhargavi6300@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-03T06:10:02.559Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:29:20.565Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
+          "notes": "LMS Portal activated for saibhargavi6300@gmail.com",
+          "title": "Drive / LMS Access",
+          "completed": true,
           "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:29:20.565Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Payment of ₹2000 (UPI) submitted; pending Finance verification. Non-financial onboarding steps can proceed in parallel.",
-          "title": "Financial Clearance Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers"
-        },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:29:09.413Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -106485,14 +106672,14 @@
       "created_at": "2026-12-03T06:10:03.316336+00:00",
       "student_id": "2a1f4d45-6a5f-4a1e-9965-df7a35b662fa",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:29:24.74+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0016",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "7d3268cf-a008-49c3-968e-e830fea16041",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:29:24.74+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Bhargavi",
       "trainer_name": null,
@@ -106511,11 +106698,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:29:20.565+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "ceb82724-d3ab-45f0-831d-6a29b92fd47d",
@@ -106784,94 +106971,78 @@
       "id": "506ba7e1-4578-46bb-8516-857f820f55d6",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:29:37.817Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:29:42.401Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:29:41.444Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0023 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to vivekrajanala01536@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-01T12:24:15.369Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:29:49.082Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796127855368-9zl0; receipt REC-2026-000019. Verified paid (₹15000/33000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for vivekrajanala01536@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-06T08:56:17.271Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:29:49.082Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:29:39.352Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -106881,14 +107052,14 @@
       "created_at": "2026-12-01T12:24:16.071208+00:00",
       "student_id": "af1d1a24-6291-4fbe-8215-e0b175dff785",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:29:54.162+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0013",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "7c6a1b99-ce43-42bd-bc2d-66a6f19a2df8",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:29:54.162+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Rajanala vivek",
       "trainer_name": null,
@@ -106907,104 +107078,88 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:29:49.082+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "f8a2238d-642d-484e-9df8-d44b19cfddef",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:28:23.067Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:28:27.419Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:28:26.431Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0021 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to hariharapravins@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-01T12:16:26.800Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:28:33.303Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796901708159-fqlz; receipt REC-2026-000200. Verified paid (₹33000/33000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for hariharapravins@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-18T11:58:44.425Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:28:33.302Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:28:23.926Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -107014,14 +107169,14 @@
       "created_at": "2026-12-01T12:16:27.476992+00:00",
       "student_id": "ff2b8aa2-b77b-4aeb-9572-fe4bce3a33e4",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:28:36.97+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0012",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "b00c8163-e13b-4612-932a-6f41b15aaaa2",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:28:36.97+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Harihara pravin",
       "trainer_name": null,
@@ -107040,104 +107195,88 @@
       "orientation_mode": null,
       "assigned_staff_id": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
       "assigned_staff_name": "Onboarding Team",
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:28:33.302+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "bb965c2d-30b8-454e-a385-cc1cdbde83d9",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:28:03.362Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:28:01.142Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:28:02.205Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0020 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to tummimadhuri123@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-12-01T12:12:51.807Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:27:52.566Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796127171806-cm1v; receipt REC-2026-000017. Verified paid (₹32000/32000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for tummimadhuri123@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-05T12:59:43.258Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:27:52.565Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:28:02.961Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -107147,14 +107286,14 @@
       "created_at": "2026-12-01T12:12:52.884105+00:00",
       "student_id": "f0307448-ff72-4c8a-9275-abc67d426202",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:28:09.046+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0011",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "d282218b-afe4-4cf0-a062-1c53c8e3e155",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:28:09.046+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Madhuri Tummy",
       "trainer_name": null,
@@ -107173,11 +107312,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:27:52.565+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "37aef0ef-41ae-45c2-9cc7-c3e5ad3ab22e",
@@ -107842,94 +107981,78 @@
       "id": "fcf5a7ca-23e6-421b-b7c4-f87a0fe18bd1",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:26:49.373Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:26:53.753Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:26:54.691Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0006 confirmed with course SAP FICO PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to bhavanieluru123@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-11-30T11:23:56.843Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:26:58.085Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796904446677-owxw; receipt REC-2026-000194. Verified paid (₹10000/32000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for bhavanieluru123@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-15T03:55:45.184Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:26:58.085Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:26:50.301Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000101",
@@ -107939,14 +108062,14 @@
       "created_at": "2026-11-30T11:23:57.244978+00:00",
       "student_id": "27f221b9-bc85-4ec5-89d5-4bbb991e30ee",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:27:05.195+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0005",
       "course_name": "SAP FICO PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "5c34057d-5c77-439c-a98c-e74b831834ed",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:27:05.195+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Eluru bhavani",
       "trainer_name": null,
@@ -107965,104 +108088,88 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:26:58.085+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "80ad9896-5e21-4785-aceb-b5eb136a2ba3",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:26:07.267Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:26:12.164Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:26:09.854Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0005 confirmed with course SAP MM PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to manitellabati957@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-11-30T11:12:02.610Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:26:15.576Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796037122609-s4el; receipt REC-2026-000004. Verified paid (₹15000/31000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for manitellabati957@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-05T10:19:27.524Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:26:15.576Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:26:09.442Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000103",
@@ -108072,14 +108179,14 @@
       "created_at": "2026-11-30T11:12:03.448586+00:00",
       "student_id": "444cb275-3fc6-40e0-955c-e0cd8bcf0985",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:26:38.074+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0004",
       "course_name": "SAP MM PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "c35b2490-a9cc-4f92-ab3f-8256535f5507",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:26:38.074+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Manideep",
       "trainer_name": null,
@@ -108098,104 +108205,88 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:26:15.576+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "36f31f88-3adb-4ca5-a155-6ebbeb2de712",
       "notes": null,
       "lms_id": null,
-      "status": "pending",
+      "status": "completed",
       "batch_id": null,
       "due_date": null,
       "checklist": {
+        "server_access": {
+          "key": "server_access",
+          "title": "Server Access",
+          "completed": true,
+          "mandatory": true,
+          "description": "Activate the required SAP server access.",
+          "completed_at": "2026-12-19T13:25:28.627Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
+        "whatsapp_group": {
+          "key": "whatsapp_group",
+          "title": "WhatsApp Group",
+          "completed": true,
+          "mandatory": true,
+          "description": "Add the student to the respective batch group for class updates and communication.",
+          "completed_at": "2026-12-19T13:25:44.606Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
+        },
         "batch_allocation": {
           "key": "batch_allocation",
-          "title": "Batch Assignment Coordination",
+          "title": "Batch Assignment",
           "completed": false,
           "mandatory": true,
-          "description": "Coordinate batch timetable, schedule slot, and primary faculty assignment"
+          "description": "Assign the student to the appropriate batch based on their preferred timing (9 AM, 10 AM, 11 AM, 12 PM, 2 PM, 3 PM or 4 PM)."
         },
-        "academic_handover": {
-          "key": "academic_handover",
-          "title": "Academic Operations Handover",
-          "completed": false,
+        "whatsapp_community": {
+          "key": "whatsapp_community",
+          "title": "WhatsApp Community",
+          "completed": true,
           "mandatory": true,
-          "description": "Formal handover to academic operations desk, trainer, and support mentor"
-        },
-        "course_confirmation": {
-          "key": "course_confirmation",
-          "title": "Course Selection Verification",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify registered SAP module curriculum, training mode, and syllabus alignment"
+          "description": "Add the student to the relevant WhatsApp community.",
+          "completed_at": "2026-12-19T13:25:41.185Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "welcome_notification": {
           "key": "welcome_notification",
-          "title": "Welcome Notification & Guidelines Dispatched",
-          "completed": false,
-          "mandatory": true,
-          "description": "Send official onboarding kit, LMS access guide, and academic calendar"
-        },
-        "document_verification": {
-          "key": "document_verification",
-          "title": "Required Student Documents Check",
-          "completed": false,
-          "mandatory": true,
-          "description": "Verify government ID proof, degree certificates, and passport photo in storage"
-        },
-        "admission_confirmation": {
-          "key": "admission_confirmation",
-          "notes": "Admission ADM-2026-0004 confirmed with course SAP MM PERSONAL TRAINING",
-          "title": "Admission & Enrollment Verification",
+          "notes": "Welcome credentials and login link (/login) dispatched to ramanjaneyareddy.md@gmail.com",
+          "title": "Welcome Notification",
           "completed": true,
           "mandatory": true,
-          "description": "Confirm verified admission number, student code, and enrollment record",
-          "completed_at": "2026-11-30T10:54:46.218Z",
-          "completed_by": "7ead8be8-7101-4a59-bec6-7a01a1c98f09",
-          "completed_by_name": "Vineethaa"
+          "description": "Send the welcome notification and onboarding kit.",
+          "completed_at": "2026-12-19T13:25:50.693Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
         "lms_account_activation": {
           "key": "lms_account_activation",
-          "title": "LMS Account Provisioning & Activation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate LMS portal credentials and ensure active student portal access"
-        },
-        "first_class_confirmation": {
-          "key": "first_class_confirmation",
-          "title": "First-Class Session Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Confirm successful first class attendance, live lab, and server connectivity"
-        },
-        "orientation_confirmation": {
-          "key": "orientation_confirmation",
-          "title": "Student Orientation Confirmation",
-          "completed": false,
-          "mandatory": true,
-          "description": "Coordinate and confirm attendance at scheduled orientation session"
-        },
-        "fee_clearance_verification": {
-          "key": "fee_clearance_verification",
-          "notes": "Accounts approved payment spr-1796036086217-fe0i; receipt REC-2026-000003. Verified paid (₹15000/30000) satisfies financial clearance policy.",
-          "title": "Financial Clearance Verification",
+          "notes": "LMS Portal activated for ramanjaneyareddy.md@gmail.com",
+          "title": "Drive / LMS Access",
           "completed": true,
           "mandatory": true,
-          "description": "Verify initial fee payment clearance without modifying accounts or ledgers",
-          "completed_at": "2026-12-05T10:16:56.298Z",
-          "completed_by": "5014623e-dfc0-4375-aee4-b273b7baed61",
-          "completed_by_name": "Padmaja"
+          "description": "Provide the required Google Drive or LMS access.",
+          "completed_at": "2026-12-19T13:25:50.693Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         },
-        "student_details_verification": {
-          "key": "student_details_verification",
-          "title": "Student Details & Contact Confirmation",
-          "completed": false,
+        "class_consultant_assignment": {
+          "key": "class_consultant_assignment",
+          "title": "Class & Consultant Assignment",
+          "completed": true,
           "mandatory": true,
-          "description": "Confirm phone, email, WhatsApp, residential address, and qualification background"
+          "description": "Assign the student to the appropriate class and consultant.",
+          "completed_at": "2026-12-19T13:25:34.423Z",
+          "completed_by": "8ad8e054-3c8f-410b-88e4-47125b7015fa",
+          "completed_by_name": "Onboarding Team"
         }
       },
       "course_id": "c1000000-0000-4000-a000-000000000103",
@@ -108205,14 +108296,14 @@
       "created_at": "2026-11-30T10:54:46.557631+00:00",
       "student_id": "dccb8bca-efdd-4039-84eb-8d3be887d8cb",
       "trainer_id": null,
-      "updated_at": "2026-12-19T11:57:48.772106+00:00",
+      "updated_at": "2026-12-19T13:25:57.014+00:00",
       "assigned_at": null,
       "case_number": "ONB-2026-0003",
       "course_name": "SAP MM PERSONAL TRAINING",
       "sap_package": null,
       "admission_id": "53d4172a-032e-4c48-b108-d8ab897c70da",
-      "completed_at": null,
-      "completed_by": null,
+      "completed_at": "2026-12-19T13:25:57.014+00:00",
+      "completed_by": "Onboarding Team",
       "institute_id": "inst-myerp-hub",
       "student_name": "Ram Reddy Modugula",
       "trainer_name": null,
@@ -108231,11 +108322,11 @@
       "orientation_mode": null,
       "assigned_staff_id": null,
       "assigned_staff_name": null,
-      "lms_account_created": false,
+      "lms_account_created": true,
       "completion_percentage": 0,
       "portal_access_confirmed": false,
-      "lms_account_activated_at": null,
-      "academic_handover_confirmed": false
+      "lms_account_activated_at": "2026-12-19T13:25:50.693+00:00",
+      "academic_handover_confirmed": true
     },
     {
       "id": "47a3e41a-62a3-47b8-be22-9f14156591ec",

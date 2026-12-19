@@ -221,7 +221,7 @@ function resolveSystemForServerType(serverType: SapServerTypeCode): SapServerSys
       serverType === 'SAP_ECC'
         ? 'ecc.lab.next-generpsolutions.com'
         : 's4h.lab.next-generpsolutions.com',
-    default_client: serverType === 'SAP_ECC' ? '100' : '800',
+    default_client: '800',
     description: getSapServerTypeLabel(serverType),
     status: 'Online',
   };
