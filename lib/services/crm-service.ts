@@ -1139,8 +1139,12 @@ export async function createLead(
           institute_id: newLead.institute_id ?? null,
           institute_name: newLead.institute_name ?? null,
           counsellor_id: isUUID(newLead.counsellor_id) ? newLead.counsellor_id : null,
-          consultant_id: isUUID(newLead.consultant_id) ? newLead.consultant_id : null,
-          consultant_name: newLead.consultant_name || null,
+          ...(isUUID(newLead.consultant_id)
+            ? {
+                consultant_id: newLead.consultant_id,
+                consultant_name: newLead.consultant_name || null,
+              }
+            : {}),
           demo_preference: newLead.demo_preference,
           demo_date: newLead.demo_date,
           follow_up_date: newLead.follow_up_date,
@@ -1171,6 +1175,7 @@ export async function createLead(
 
         const { error } = await supabase.from('leads').insert(insertPayload);
         if (!error) break;
+        let activeError = error;
         if (
           (error.code === '42703' || error.code === 'PGRST204') &&
           /consultant_id|consultant_name/i.test(error.message || '')
@@ -1178,12 +1183,13 @@ export async function createLead(
           const { consultant_id: _cid, consultant_name: _cname, ...fallbackPayload } = insertPayload;
           const { error: retryErr } = await supabase.from('leads').insert(fallbackPayload);
           if (!retryErr) break;
+          activeError = retryErr;
         }
-        if (error.code === '23505' && error.message.includes('leads_lead_code_key') && attempt < 2) {
+        if (activeError.code === '23505' && (activeError.message || '').includes('leads_lead_code_key') && attempt < 2) {
           newLead.lead_code = `LD-${new Date().getFullYear()}-${globalThis.crypto.randomUUID()}`;
           continue;
         }
-        throw new Error(`Database error creating lead: ${error.message}`);
+        throw new Error(`Database error creating lead: ${activeError.message}`);
       }
     } catch (err: any) {
       throw new Error(`Failed to create lead in database: ${err.message}`);
