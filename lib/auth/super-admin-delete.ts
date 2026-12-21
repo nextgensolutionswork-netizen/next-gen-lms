@@ -706,7 +706,6 @@ export async function executeSuperAdminDeletion(
         await Promise.all([
           admin.from('sap_server_allocations').delete().in('student_id', uniqueIds),
           admin.from('student_dashboard_profiles').delete().in('student_id', uniqueIds),
-          admin.from('batch_students').delete().in('student_id', uniqueIds),
           admin.from('module_mock_interviews').delete().in('student_id', uniqueIds),
           admin.from('student_doubts').delete().in('student_id', uniqueIds),
           admin.from('student_access_rejoin_cases').delete().in('student_id', uniqueIds),

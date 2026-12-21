@@ -1133,7 +1133,6 @@ export async function createLead(
             ? (resolveCanonicalCourseUuid(newLead.interested_course_id) || newLead.interested_course_id)
             : null,
           current_status: newLead.current_status,
-          experience_years: newLead.experience_years,
           training_preference: newLead.training_preference,
           lead_source: newLead.lead_source,
           campaign: newLead.campaign,

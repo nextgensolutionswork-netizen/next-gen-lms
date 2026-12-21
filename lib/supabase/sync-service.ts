@@ -84,7 +84,6 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealthReport> {
       'batches',
       'payments',
       'leads',
-      'attendance_records',
       'student_doubts',
     ];
 
@@ -215,7 +214,6 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
         full_name: s.full_name,
         email: s.email,
         phone: s.phone,
-        address: s.address,
         course_id: s.course_id,
         batch_id: s.batch_id,
         trainer_id: s.trainer_id,
@@ -240,31 +238,7 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
   }
 
   // Lead mutations are persisted through the authenticated CRM API, never snapshot upserts.
-
-  // 5. Attendance Records
-  try {
-    for (const a of store.attendanceRecords) {
-      const { error } = await db.from('attendance_records').upsert({
-        id: a.id,
-        student_id: a.student_id,
-        session_id: a.session_id,
-        batch_id: a.batch_id,
-        attendance_date: a.attendance_date,
-        status: a.status,
-        notes: a.notes,
-        marked_by: a.marked_by,
-        marked_at: a.marked_at,
-      });
-      if (error) {
-        errors.push(`attendance_records (${a.id}): ${error.message}`);
-      } else {
-        totalSynced++;
-      }
-    }
-    syncedTables.push('attendance_records');
-  } catch (err: any) {
-    errors.push(`attendance_records: ${err.message}`);
-  }
+  // attendance_records table was removed in Phase 3 cleanup (20261219_phase3_drop_unused_zero_row_tables.sql).
 
   // 6. Admissions
   try {

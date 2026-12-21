@@ -1426,6 +1426,16 @@ export async function getClassSessions(batchId?: string): Promise<ClassSession[]
       }
       const { data, error } = await query;
       if (error) {
+        if (
+          error.code === 'PGRST205' ||
+          error.code === '42P01' ||
+          /could not find the table .*class_sessions|relation .*class_sessions.* does not exist/i.test(
+            error.message || ''
+          )
+        ) {
+          console.warn('[academics-service] class_sessions table is unavailable (removed in Phase 3 cleanup); returning empty list.');
+          return [];
+        }
         console.error('[academics-service] Supabase class_sessions query error:', error.message || error);
         throw new Error(`Failed to retrieve authoritative class sessions: ${error.message || error}`);
       }
