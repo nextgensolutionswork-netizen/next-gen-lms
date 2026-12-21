@@ -86,7 +86,7 @@ async function commitDeltaToSupabase(
           .maybeSingle();
 
   if (revResult.error) {
-    throw mapRpcCommitError(revResult.error, tenant, revision);
+    throw mapRpcCommitError(revResult.error, tenant, revision, 'commitDeltaToSupabase:fee_workflow_state');
   }
   if (!revResult.data) {
     throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
@@ -130,7 +130,7 @@ async function commitDeltaToSupabase(
       updated_at: new Date().toISOString(),
     }));
     const { error } = await db.from('admissions').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:admissions');
   }
 
   if (changedStudents.length > 0) {
@@ -152,7 +152,7 @@ async function commitDeltaToSupabase(
       updated_at: new Date().toISOString(),
     }));
     const { error } = await db.from('students').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:students');
 
     const lmsAccessRows: Array<{ user_id: string; tenant_id: string; enabled: boolean; updated_at: string }> = [];
     for (const stu of changedStudents as any[]) {
@@ -199,7 +199,7 @@ async function commitDeltaToSupabase(
       updated_at: new Date().toISOString(),
     }));
     const { error } = await db.from('student_fee_accounts').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:student_fee_accounts');
   }
 
   if (changedInstallments.length > 0) {
@@ -216,7 +216,7 @@ async function commitDeltaToSupabase(
       tenant_id: tenant,
     }));
     const { error } = await db.from('installments').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:installments');
   }
 
   if (changedPayments.length > 0) {
@@ -255,7 +255,7 @@ async function commitDeltaToSupabase(
       };
     });
     const { error } = await db.from('payments').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
+    if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:payments');
   }
 
   if (changedReceipts.length > 0) {
@@ -302,7 +302,7 @@ async function commitDeltaToSupabase(
       const { error } = await db
         .from('receipts')
         .upsert(newReceipts, { onConflict: 'receipt_number', ignoreDuplicates: true });
-      if (error) throw mapRpcCommitError(error, tenant, revision);
+      if (error) throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:receipts');
     }
   }
 
@@ -335,9 +335,9 @@ async function commitDeltaToSupabase(
       if ((error.code === '42703' || error.code === 'PGRST204') && /assigned_staff/i.test(error.message || '')) {
         const stripped = rows.map(({ assigned_staff_id: _sid, assigned_staff_name: _sname, ...rest }) => rest);
         const { error: retryErr } = await db.from('onboarding_cases').upsert(stripped, { onConflict: 'id' });
-        if (retryErr) throw mapRpcCommitError(retryErr, tenant, revision);
+        if (retryErr) throw mapRpcCommitError(retryErr, tenant, revision, 'commitDeltaToSupabase:onboarding_cases');
       } else {
-        throw mapRpcCommitError(error, tenant, revision);
+        throw mapRpcCommitError(error, tenant, revision, 'commitDeltaToSupabase:onboarding_cases');
       }
     }
   }
@@ -372,10 +372,16 @@ export function onTransactionCommit(task: () => Promise<void>): void {
   }
 }
 
-function mapRpcCommitError(error: { code?: string; message?: string; details?: string; hint?: string; constraint?: string }, tenant: string, revision: number): Error {
+function mapRpcCommitError(
+  error: { code?: string; message?: string; details?: string; hint?: string; constraint?: string },
+  tenant: string,
+  revision: number,
+  source = 'unknown'
+): Error {
   const pgCode = error.code;
   const pgMsg = error.message || '';
   console.error('[paymentTransaction] RPC commit failed:', {
+    source,
     code: pgCode,
     message: pgMsg,
     tenant,
@@ -601,7 +607,7 @@ export function paymentTransactionDelta<T>(
       });
 
       if (commitRes.error) {
-        throw mapRpcCommitError(commitRes.error as any, tenant, revision);
+        throw mapRpcCommitError(commitRes.error as any, tenant, revision, 'commit_fee_payment_delta');
       }
 
       console.info('[paymentTransactionDelta] Committed delta:', {
@@ -1057,7 +1063,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                 timedOutTenants.add(tenant);
                 useDeltaCommit = true;
               } else {
-                throw mapRpcCommitError(response.error, tenant, revision);
+                throw mapRpcCommitError(response.error, tenant, revision, 'commit_fee_workflow');
               }
             } else if (!response.data) {
               throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');

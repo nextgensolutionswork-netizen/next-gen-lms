@@ -6,7 +6,7 @@ import { PROFILE_AUTH_COLUMNS, PROFILE_IDENTITY_COLUMNS } from '@/lib/db/project
 import { store } from './data-store';
 
 const LEAD_DETAIL_COLUMNS =
-  'id, lead_code, full_name, phone, email, interested_course_id, current_status, experience_years, training_preference, lead_source, campaign, counsellor_id, demo_preference, demo_date, follow_up_date, notes, stage, created_at, updated_at, country_code, whatsapp_country_code, whatsapp_number, tenant_id, created_by, canonical_phone, external_lead_id, idempotency_key, institute_id, institute_name, dob, address, education';
+  'id, contact_id, lead_code, full_name, phone, email, interested_course_id, current_status, training_preference, lead_source, campaign, counsellor_id, demo_preference, demo_date, follow_up_date, notes, stage, created_at, updated_at, country_code, whatsapp_country_code, whatsapp_number, tenant_id, created_by, canonical_phone, external_lead_id, idempotency_key, institute_id, institute_name';
 
 // Server callers pass only the profile returned by verified request authentication.
 // Privileged queries are always tenant AND creator scoped, including writes.
@@ -63,9 +63,39 @@ export async function authorizedLead(id: string, actor: UserProfile): Promise<Le
   const scope = await resolveLeadScope(actor);
   let lead: Lead | undefined;
   if (isLiveSupabaseEnabled()) {
-    const result = await scopeLeadQuery(createAdminClient().from('leads').select(LEAD_DETAIL_COLUMNS).eq('id', id), scope).maybeSingle();
-    if (result.error) throw new Error('CRM lookup unavailable.');
+    const db = createAdminClient();
+    const result = await scopeLeadQuery(db.from('leads').select(LEAD_DETAIL_COLUMNS).eq('id', id), scope).maybeSingle();
+    if (result.error) {
+      console.error('[authorizedLead] Lead lookup failed:', result.error.message);
+      throw new Error('CRM lookup unavailable.');
+    }
     lead = result.data;
+    if (lead && (lead as any).contact_id) {
+      const { data: contact } = await db
+        .from('contacts')
+        .select('full_name,email,phone,whatsapp_number,country_code,whatsapp_country_code,dob,current_address,highest_qualification,total_work_experience')
+        .eq('id', (lead as any).contact_id)
+        .maybeSingle();
+      if (contact) {
+        const parsedExp =
+          contact.total_work_experience !== null && contact.total_work_experience !== undefined && contact.total_work_experience !== ''
+            ? Number(contact.total_work_experience)
+            : NaN;
+        lead = {
+          ...lead,
+          full_name: contact.full_name || lead.full_name,
+          email: contact.email ?? lead.email,
+          phone: contact.phone ?? lead.phone,
+          whatsapp_number: contact.whatsapp_number ?? lead.whatsapp_number,
+          country_code: contact.country_code ?? lead.country_code,
+          whatsapp_country_code: contact.whatsapp_country_code ?? lead.whatsapp_country_code,
+          dob: contact.dob ?? lead.dob,
+          address: contact.current_address ?? lead.address,
+          education: contact.highest_qualification ?? lead.education,
+          ...(Number.isFinite(parsedExp) ? { experience_years: parsedExp } : {}),
+        };
+      }
+    }
   } else lead = store.leads.find(l => l.id === id);
   assertLeadAccess(scope, lead);
   return { ...lead };
