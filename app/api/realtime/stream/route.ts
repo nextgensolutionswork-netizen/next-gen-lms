@@ -50,47 +50,108 @@ export async function GET(request: NextRequest) {
   const topics = requestedTopics;
   const encoder = new TextEncoder();
 
+  // Gracefully close SSE streams before Vercel's serverless timeout (300s) so
+  // EventSource reconnects cleanly instead of crashing with Runtime Timeout Errors.
+  const MAX_STREAM_DURATION_MS = 50_000;
+  const RETRY_DELAY_MS = 5_000;
+
   let unsubs: Array<() => void> = [];
   let heartbeatTimer: NodeJS.Timeout | null = null;
+  let maxDurationTimer: NodeJS.Timeout | null = null;
+  let closed = false;
 
-  const stream = new ReadableStream({
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (maxDurationTimer) {
+      clearTimeout(maxDurationTimer);
+      maxDurationTimer = null;
+    }
+    unsubs.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // Ignore listener teardown errors
+      }
+    });
+    unsubs = [];
+    request.signal.removeEventListener('abort', handleAbort);
+  };
+
+  const closeStream = () => {
+    if (closed) return;
+    const ctrl = streamController;
+    cleanup();
+    if (ctrl) {
+      try {
+        ctrl.close();
+      } catch {
+        // Stream may already be closed by the runtime
+      }
+    }
+  };
+
+  const handleAbort = () => {
+    closeStream();
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      // 1. Initial connection handshake
+      streamController = controller;
+      if (request.signal.aborted) {
+        closeStream();
+        return;
+      }
+      request.signal.addEventListener('abort', handleAbort, { once: true });
+
+      // 1. Initial connection handshake + reconnect interval hint
       const handshakePayload = JSON.stringify({
         connected: true,
         topics,
         user_id: user.id,
         timestamp: new Date().toISOString(),
       });
-      controller.enqueue(encoder.encode(`event: connected\ndata: ${handshakePayload}\n\n`));
+      controller.enqueue(
+        encoder.encode(`retry: ${RETRY_DELAY_MS}\nevent: connected\ndata: ${handshakePayload}\n\n`)
+      );
 
       // 2. Subscribe to each requested topic
       topics.forEach((topic) => {
         const unsub = subscribeRealtimeTopic(topic, (event: RealtimeMessageEvent) => {
+          if (closed) return;
           try {
             const chunk = `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event)}\n\n`;
             controller.enqueue(encoder.encode(chunk));
-          } catch (err) {
-            console.error('Error streaming realtime event:', err);
+          } catch {
+            closeStream();
           }
         });
         unsubs.push(unsub);
       });
 
-      // 3. Heartbeat ping every 15 seconds to prevent client/proxy timeout
+      // 3. Heartbeat ping every 15 seconds to keep active connections alive
       heartbeatTimer = setInterval(() => {
+        if (closed) return;
         try {
           controller.enqueue(encoder.encode(': heartbeat\n\n'));
         } catch {
-          if (heartbeatTimer) clearInterval(heartbeatTimer);
+          closeStream();
         }
-      }, 15000);
+      }, 15_000);
+
+      // 4. Graceful recycle well before serverless function timeout
+      maxDurationTimer = setTimeout(() => {
+        closeStream();
+      }, MAX_STREAM_DURATION_MS);
     },
     cancel() {
-      // Clean up subscribers and interval
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
-      unsubs.forEach((unsub) => unsub());
-      unsubs = [];
+      cleanup();
     },
   });
 

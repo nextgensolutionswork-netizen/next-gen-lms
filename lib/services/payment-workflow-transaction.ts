@@ -11,6 +11,11 @@ import {
   STUDENT_DETAIL_COLUMNS,
 } from '@/lib/db/projections';
 import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot, WorkflowSnapshot } from './payment-workflow-state';
+import {
+  clearReceiptSequenceFloor,
+  parseReceiptSequenceNumber,
+  setReceiptSequenceFloor,
+} from './fee-workflow-service';
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
@@ -557,6 +562,38 @@ export function paymentTransactionDelta<T>(
     store.persist = () => {};
     currentPostCommitTasks = postCommitTasks;
 
+    // Delta hydration only loads this single student's receipts/payments; query the
+    // global max REC-YYYY-NNNNNN sequence from Postgres so newly issued receipt numbers
+    // never collide with another student's existing receipt.
+    const receiptYear = new Date().getFullYear();
+    // 6 underscores match exact 6-digit REC-YYYY-NNNNNN format (excludes shorter legacy
+    // REC-YYYY-NNNN numbers that sort lexicographically higher in Postgres DESC order).
+    const receiptPattern = `REC-${receiptYear}-______`;
+    try {
+      const [maxRcptRes, maxPayRes] = await Promise.all([
+        db
+          .from('receipts')
+          .select('receipt_number')
+          .like('receipt_number', receiptPattern)
+          .order('receipt_number', { ascending: false })
+          .limit(5),
+        db
+          .from('payments')
+          .select('receipt_number')
+          .like('receipt_number', receiptPattern)
+          .order('receipt_number', { ascending: false })
+          .limit(5),
+      ]);
+      let maxSeq = 0;
+      for (const row of [...(maxRcptRes.data || []), ...(maxPayRes.data || [])] as Array<{ receipt_number?: string }>) {
+        const seq = parseReceiptSequenceNumber(row?.receipt_number, receiptYear);
+        if (seq > maxSeq) maxSeq = seq;
+      }
+      if (maxSeq > 0) setReceiptSequenceFloor(receiptYear, maxSeq);
+    } catch (seqErr) {
+      console.warn('[paymentTransactionDelta] Failed to query max receipt sequence:', seqErr);
+    }
+
     try {
       const result = await operation();
       const spId = ctx.studentPayment?.id || paymentId.replace(/^pay-/, '');
@@ -631,6 +668,7 @@ export function paymentTransactionDelta<T>(
 
       return { ok: true as const, value: result };
     } finally {
+      clearReceiptSequenceFloor();
       currentPostCommitTasks = previousPostCommitTasks;
       store.persist = originalPersist;
     }

@@ -51,6 +51,34 @@ import {
   Installment,
 } from '@/types';
 
+const receiptSequenceFloorByYear = new Map<number, number>();
+
+export function setReceiptSequenceFloor(year: number, seq: number): void {
+  if (!Number.isSafeInteger(seq) || seq <= 0) {
+    receiptSequenceFloorByYear.delete(year);
+    return;
+  }
+  const current = receiptSequenceFloorByYear.get(year) || 0;
+  if (seq > current) {
+    receiptSequenceFloorByYear.set(year, seq);
+  }
+}
+
+export function clearReceiptSequenceFloor(): void {
+  receiptSequenceFloorByYear.clear();
+}
+
+export function parseReceiptSequenceNumber(number: string | null | undefined, year: number): number {
+  const prefix = `REC-${year}-`;
+  if (!number || !/^REC-\d{4}-\d{6,}$/.test(number) || !number.startsWith(prefix)) return 0;
+  const seq = Number(number.slice(prefix.length));
+  return Number.isSafeInteger(seq) && seq > 0 ? seq : 0;
+}
+
+function getReceiptSequenceFloor(year: number): number {
+  return receiptSequenceFloorByYear.get(year) || 0;
+}
+
 export class FeeWorkflowService {
   /**
    * List all fee categories
@@ -1738,7 +1766,7 @@ export class FeeWorkflowService {
       if (tenantId(p) === tenantId(fee)) addReceiptNumber(p.receipt_number);
     }
 
-    let maxReceiptSeq = 0;
+    let maxReceiptSeq = getReceiptSequenceFloor(receiptYear);
     for (const number of allocatedReceiptNumbers) {
       if (!number.startsWith(receiptPrefix)) continue;
       const seq = Number(number.slice(receiptPrefix.length));
