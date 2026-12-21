@@ -40,7 +40,7 @@ export function validateManualPaymentVerification(
     const stored = payment.transaction_reference?.trim() || payment.bank_upi_reference?.trim();
     const entered = input?.reference?.trim() || '';
     if (!entered) {
-      errors.reference = PAYMENT_REFERENCE_ERROR;
+      errors.reference = 'UTR Number is required. Please enter exactly 5 digits.';
     } else if (!stored) {
       errors.reference = 'Stored payment reference is missing. Return this payment for correction.';
     } else if (isValidPaymentReference(stored)) {
@@ -59,8 +59,11 @@ export function validateManualPaymentVerification(
   }
 
   // 2. Amount Received validation
-  const amount = typeof input?.amount === 'string' ? cents(input.amount) : null;
-  if (amount === null || amount <= BigInt(0)) {
+  const rawAmount = typeof input?.amount === 'string' ? input.amount.trim() : '';
+  const amount = rawAmount ? cents(rawAmount) : null;
+  if (!rawAmount) {
+    errors.amount = 'Amount is required.';
+  } else if (amount === null || amount <= BigInt(0)) {
     errors.amount = 'Amount Received is required with at most two decimal places.';
   } else if (amount !== cents(String(payment.amount_paid))) {
     errors.amount = 'Amount Received does not match this payment.';
@@ -68,11 +71,14 @@ export function validateManualPaymentVerification(
 
   // 3. Actual Payment Date validation
   const storedDate = payment.payment_date?.split('T')[0];
-  if (!input?.payment_date || !validPaymentDate(input.payment_date)) {
+  const rawDate = typeof input?.payment_date === 'string' ? input.payment_date.trim() : '';
+  if (!rawDate) {
+    errors.payment_date = 'Payment Date is required.';
+  } else if (!validPaymentDate(rawDate)) {
     errors.payment_date = 'Actual Payment Date is required and must be valid.';
   } else if (!storedDate || !validPaymentDate(storedDate)) {
     errors.payment_date = 'Stored actual payment date is missing or invalid.';
-  } else if (input.payment_date !== storedDate) {
+  } else if (rawDate !== storedDate) {
     errors.payment_date = 'Actual Payment Date does not match this payment.';
   }
 

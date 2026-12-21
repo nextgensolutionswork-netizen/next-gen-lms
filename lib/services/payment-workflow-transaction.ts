@@ -15,6 +15,7 @@ import { workflowKeys, workflowSnapshot, mergeWorkflowSnapshot, WorkflowSnapshot
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
 const READ_HYDRATION_TTL_MS = 600_000;
+const LARGE_SNAPSHOT_ROW_THRESHOLD = 150;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
 const timedOutTenants = new Set<string>();
@@ -471,22 +472,55 @@ export function paymentTransactionDelta<T>(
   const run = transactionQueue.then(async () => {
     const tenant = tenantId(actor);
     const db = createAdminClient();
+    const deltaStartMs = Date.now();
 
-    const ctxRes = await db.rpc('get_payment_delta_context', {
+    let ctxRes = await db.rpc('get_payment_delta_context', {
       p_tenant: tenant,
       p_payment_id: paymentId,
     });
 
-    const rpcMissing =
-      ctxRes.error &&
-      (ctxRes.error.code === 'PGRST202' ||
-        ctxRes.error.code === '42883' ||
-        /get_payment_delta_context/i.test(ctxRes.error.message || ''));
+    const isRpcMissing = (err: any) =>
+      Boolean(
+        err &&
+          (err.code === 'PGRST202' ||
+            err.code === '42883' ||
+            /get_payment_delta_context/i.test(err.message || ''))
+      );
+
+    // If caller passed a normalized public.payments UUID (or pay-<id>) that didn't match
+    // snapshot.studentPayments[].id directly, resolve external_payment_id and retry once.
+    if (!ctxRes.error && !ctxRes.data?.found) {
+      const strippedId = paymentId.replace(/^pay-/, '');
+      if (UUID_REGEX.test(strippedId)) {
+        const { data: normPay } = await db
+          .from('payments')
+          .select('id, external_payment_id')
+          .eq('tenant_id', tenant)
+          .eq('id', strippedId)
+          .maybeSingle();
+        if (normPay?.external_payment_id && normPay.external_payment_id !== paymentId) {
+          ctxRes = await db.rpc('get_payment_delta_context', {
+            p_tenant: tenant,
+            p_payment_id: String(normPay.external_payment_id),
+          });
+        }
+      }
+    }
+
+    const rpcMissing = isRpcMissing(ctxRes.error);
 
     if (rpcMissing || ctxRes.error || !ctxRes.data?.found) {
-      if (ctxRes.error && !rpcMissing) {
-        console.warn('[paymentTransactionDelta] Falling back to full transaction:', ctxRes.error.message);
-      }
+      const reason = rpcMissing
+        ? 'rpc_missing'
+        : ctxRes.error
+          ? `rpc_error (${ctxRes.error.code || 'unknown'}: ${ctxRes.error.message})`
+          : 'payment_not_in_snapshot';
+      console.warn('[paymentTransactionDelta] Falling back to full transaction:', {
+        tenant,
+        paymentId,
+        reason,
+        elapsedMs: Date.now() - deltaStartMs,
+      });
       return null;
     }
 
@@ -550,6 +584,7 @@ export function paymentTransactionDelta<T>(
         : null;
       const newAudits = (store.auditLogs || []).slice(0, Math.max(0, (store.auditLogs || []).length - prevAuditLen));
 
+      const commitStartMs = Date.now();
       const commitRes = await db.rpc('commit_fee_payment_delta', {
         p_tenant: tenant,
         p_revision: revision,
@@ -568,6 +603,14 @@ export function paymentTransactionDelta<T>(
       if (commitRes.error) {
         throw mapRpcCommitError(commitRes.error as any, tenant, revision);
       }
+
+      console.info('[paymentTransactionDelta] Committed delta:', {
+        tenant,
+        paymentId,
+        ctxElapsedMs: commitStartMs - deltaStartMs,
+        commitElapsedMs: Date.now() - commitStartMs,
+        totalElapsedMs: Date.now() - deltaStartMs,
+      });
 
       hydrationCacheByTenant.set(tenant, { revision: revision + 1, hydratedAt: Date.now() });
 
@@ -990,8 +1033,21 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         store.reconcileDualLedgers();
         const snapshot = workflowSnapshot(tenant);
         if (db) {
-          let rpcTimedOut = timedOutTenants.has(tenant);
-          if (!rpcTimedOut) {
+          const snapshotRowCount =
+            (snapshot.admissions?.length || 0) +
+            (snapshot.students?.length || 0) +
+            (snapshot.studentPayments?.length || 0) +
+            (snapshot.receipts?.length || 0);
+          let useDeltaCommit =
+            timedOutTenants.has(tenant) || snapshotRowCount > LARGE_SNAPSHOT_ROW_THRESHOLD;
+          if (useDeltaCommit && !timedOutTenants.has(tenant)) {
+            console.info('[paymentTransaction] Large snapshot detected; bypassing commit_fee_workflow loop:', {
+              tenant,
+              snapshotRowCount,
+              threshold: LARGE_SNAPSHOT_ROW_THRESHOLD,
+            });
+          }
+          if (!useDeltaCommit) {
             const response = await db.rpc('commit_fee_workflow', { p_tenant: tenant, p_revision: revision, p_snapshot: snapshot });
             if (response.error) {
               const pgCode = response.error.code;
@@ -999,7 +1055,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
                 console.warn('[paymentTransaction] commit_fee_workflow timed out (57014); switching to fast delta commit for tenant:', tenant);
                 timedOutTenants.add(tenant);
-                rpcTimedOut = true;
+                useDeltaCommit = true;
               } else {
                 throw mapRpcCommitError(response.error, tenant, revision);
               }
@@ -1007,8 +1063,14 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
             }
           }
-          if (rpcTimedOut) {
+          if (useDeltaCommit) {
+            const deltaCommitStart = Date.now();
             await commitDeltaToSupabase(db, tenant, revision, snapshot, before as Record<string, any[]>);
+            console.info('[paymentTransaction] Delta fallback commit completed:', {
+              tenant,
+              snapshotRowCount,
+              elapsedMs: Date.now() - deltaCommitStart,
+            });
           }
           hydrationCacheByTenant.set(tenant, { revision: revision + 1, hydratedAt: Date.now() });
         } else if (!store.persistSync()) {

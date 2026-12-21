@@ -104,6 +104,29 @@ const command = z.discriminatedUnion('action', [
 ]);
 
 function failure(error: unknown) {
+  if (error instanceof z.ZodError) {
+    const fieldErrors: Record<string, string> = {};
+    const labelMap: Record<string, string> = {
+      reference: 'UTR Number',
+      amount: 'Amount',
+      payment_date: 'Payment Date',
+      receiving_bank_profile_id: 'Receiving Bank Account',
+      bank_account_discrepancy_reason: 'Bank Account Discrepancy Reason',
+    };
+    for (const issue of error.issues) {
+      const leafKey = String(issue.path[issue.path.length - 1] || 'general');
+      const label = labelMap[leafKey];
+      if (label && issue.code === 'invalid_type') {
+        fieldErrors[leafKey] = `${label} is required.`;
+      } else if (label) {
+        fieldErrors[leafKey] = `${label}: ${issue.message}`;
+      } else {
+        fieldErrors[leafKey] = issue.message;
+      }
+    }
+    const summary = Object.values(fieldErrors).join(' ') || 'Invalid payment request details.';
+    return NextResponse.json({ success: false, error: summary, fieldErrors }, { status: 400 });
+  }
   const message = error instanceof Error ? error.message : 'Payment operation failed.';
   const status = error instanceof IdempotencyConflictError
     ? 409
