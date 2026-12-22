@@ -394,20 +394,18 @@ export async function listExpensesServer(
     bank_name: b.bank_name,
   }));
 
-  const loadInstitutes = async (): Promise<{ id: string; name: string; code: string }[]> => {
-    try {
-      const instList = await getInstitutes({ activeOnly: true });
-      return instList
-        .filter((inst) => ((inst as { tenant_id?: string }).tenant_id || 'default') === tenant)
-        .filter((inst) => actor.role === 'super_admin' || !actor.institute_id || inst.id === actor.institute_id)
-        .map((inst) => ({ id: inst.id, name: inst.name, code: inst.code || '' }));
-    } catch {
-      return [];
-    }
-  };
+  let institutes: { id: string; name: string; code: string }[] = [];
+  try {
+    const instList = await getInstitutes({ activeOnly: true });
+    institutes = instList
+      .filter((inst) => ((inst as { tenant_id?: string }).tenant_id || 'default') === tenant)
+      .filter((inst) => actor.role === 'super_admin' || !actor.institute_id || inst.id === actor.institute_id)
+      .map((inst) => ({ id: inst.id, name: inst.name, code: inst.code || '' }));
+  } catch {
+    institutes = [];
+  }
 
   if (!isLiveSupabaseEnabled()) {
-    const institutes = await loadInstitutes();
     const vendorMap = new Map<string, string>();
     const vendors = (store.vendors || []).filter(
       (v: Vendor) => ((v as Vendor & { tenant_id?: string }).tenant_id || 'default') === tenant
@@ -436,8 +434,7 @@ export async function listExpensesServer(
   }
 
   const admin = createAdminClient();
-  const [institutes, rawRows, vendorsRes, profilesRes, categoriesRes] = await Promise.all([
-    loadInstitutes(),
+  const [rawRows, vendorsRes, profilesRes, categoriesRes] = await Promise.all([
     fetchLiveExpensesRows(admin, tenant),
     admin.from('vendors').select('id, vendor_name, contact_person, phone, email, gstin, category, status, created_at').eq('tenant_id', tenant),
     admin.from('profiles').select('id, full_name').eq('tenant_id', tenant),

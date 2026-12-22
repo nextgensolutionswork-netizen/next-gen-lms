@@ -50,41 +50,16 @@ export async function GET(req: NextRequest) {
       (async () => {
         if (isLiveSupabaseEnabled()) {
           const db = createAdminClient();
-          const [faRes, stuRes] = await Promise.all([
-            db
-              .from('student_fee_accounts')
-              .select('outstanding_balance, student_id')
-              .eq('tenant_id', actorTenant),
-            institute !== 'All'
-              ? db
-                  .from('students')
-                  .select('id, institute_id, institute_name')
-                  .eq('tenant_id', actorTenant)
-              : Promise.resolve({ data: null, error: null }),
-          ]);
-          if (faRes.error) {
-            console.warn('[accountant dashboard] student_fee_accounts query error:', faRes.error.message);
-            return 0;
-          }
-          let allowedStudentIds: Set<string> | null = null;
-          if (institute !== 'All' && Array.isArray(stuRes.data)) {
-            const target = institute.trim().toLowerCase();
-            allowedStudentIds = new Set(
-              stuRes.data
-                .filter(
-                  (s: any) =>
-                    String(s.institute_id || '').trim().toLowerCase() === target ||
-                    String(s.institute_name || '').trim().toLowerCase() === target
-                )
-                .map((s: any) => s.id)
-            );
-          }
-          return (faRes.data || []).reduce((sum: number, row: any) => {
-            if (allowedStudentIds && !allowedStudentIds.has(row.student_id)) return sum;
-            return sum + Math.max(0, Number(row.outstanding_balance ?? 0));
-          }, 0);
+          const { data } = await db
+            .from('student_fees')
+            .select('outstanding_amount')
+            .eq('tenant_id', actorTenant);
+          return (data || []).reduce(
+            (sum: number, row: any) => sum + Math.max(0, Number(row.outstanding_amount || 0)),
+            0
+          );
         }
-        return (store.feeAccounts || [])
+        return (store.studentFees || [])
           .filter((f) => ((f as any).tenant_id || 'default') === actorTenant)
           .reduce((sum, f) => sum + Math.max(0, Number(f.outstanding_amount || 0)), 0);
       })().catch(() => 0),

@@ -51,56 +51,31 @@ export default function FinanceReportsPage() {
     (role === 'accountant' || role === 'admin' || role === 'super_admin');
 
   const [period, setPeriod] = React.useState<TemporalPeriod>(() => getCurrentIndianFinancialYearPeriod());
-  const [customStart, setCustomStart] = React.useState('2026-04-01');
-  const [customEnd, setCustomEnd] = React.useState('2026-12-31');
+  const [customStart, setCustomStart] = React.useState('2026-01-01');
+  const [customEnd, setCustomEnd] = React.useState(new Date().toISOString().slice(0, 10));
   const [refreshTick, setRefreshTick] = React.useState(0);
-  const [apiPayments, setApiPayments] = React.useState<any[]>([]);
-  const [apiExpenses, setApiExpenses] = React.useState<Expense[]>([]);
-  const [hasLoadedApi, setHasLoadedApi] = React.useState(false);
 
   const [loadingReports, setLoadingReports] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const isInitialLoading = canAccessReports && loadingReports;
 
   React.useEffect(() => {
-    const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    setCustomEnd(todayIst);
-  }, []);
-
-  const loadAuthoritativeReports = React.useCallback(async () => {
-    try {
-      const [_, repRes] = await Promise.all([
-        paymentWorkflowClient.refresh().catch(() => null),
-        fetch('/api/fees/reports?export=true&status=All', { cache: 'no-store' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ]);
-      if (repRes?.report?.transactions && Array.isArray(repRes.report.transactions)) {
-        setApiPayments(
-          repRes.report.transactions.map((item: any) => ({
-            ...item,
-            raw_id: item.id,
-          }))
-        );
-      }
-      if (repRes?.report?.expenses && Array.isArray(repRes.report.expenses)) {
-        setApiExpenses(repRes.report.expenses as Expense[]);
-      }
-      setHasLoadedApi(true);
-    } finally {
-      store.reconcileDualLedgers();
-      setRefreshTick((t) => t + 1);
-    }
-  }, []);
-
-  React.useEffect(() => {
     if (!canAccessReports) {
       return;
     }
-    void loadAuthoritativeReports().finally(() => {
-      setLoadingReports(false);
-    });
-  }, [canAccessReports, loadAuthoritativeReports]);
+    paymentWorkflowClient
+      .refresh()
+      .then(() => {
+        store.reconcileDualLedgers();
+        setRefreshTick((t) => t + 1);
+      })
+      .catch(() => {
+        store.reconcileDualLedgers();
+      })
+      .finally(() => {
+        setLoadingReports(false);
+      });
+  }, [canAccessReports]);
 
   React.useEffect(() => {
     store.reconcileDualLedgers();
@@ -108,7 +83,11 @@ export default function FinanceReportsPage() {
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await loadAuthoritativeReports();
+    try {
+      await paymentWorkflowClient.refresh();
+    } catch {}
+    store.reconcileDualLedgers();
+    setRefreshTick((t) => t + 1);
     setIsRefreshing(false);
   };
 
@@ -123,8 +102,6 @@ export default function FinanceReportsPage() {
   const dateRange = getDateRangeForPeriod(period, customStart, customEnd);
 
   const allUnifiedPayments = React.useMemo(() => {
-    if (!hasLoadedApi) return [];
-    if (apiPayments.length > 0) return apiPayments;
     void refreshTick;
     store.reconcileDualLedgers();
     return unifyDualLedgerPayments(
@@ -139,7 +116,7 @@ export default function FinanceReportsPage() {
         refunds: store.studentRefunds || [],
       }
     );
-  }, [hasLoadedApi, apiPayments, refreshTick]);
+  }, [refreshTick]);
 
   // Filtered Payments & Expenses for Selected Temporal Range
   const filteredPayments = React.useMemo(() => {
@@ -148,13 +125,11 @@ export default function FinanceReportsPage() {
     );
   }, [allUnifiedPayments, dateRange.start, dateRange.end]);
 
-  const filteredExpenses = React.useMemo(() => {
-    if (!hasLoadedApi) return [];
-    const source = apiExpenses.length > 0 ? apiExpenses : store.expenses || [];
-    return source.filter((e) =>
+  const filteredExpenses = (() => {
+    return (store.expenses || []).filter((e) =>
       isDateInRange(e.expense_date, dateRange.start, dateRange.end)
     );
-  }, [hasLoadedApi, apiExpenses, dateRange.start, dateRange.end]);
+  })();
 
   // Only verified/approved payments count as collected revenue.
   // Pending and rejected payments are excluded from all aggregations so that

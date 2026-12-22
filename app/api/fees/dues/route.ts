@@ -1,42 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
-import { tenantId } from '@/lib/auth/tenant';
-import {
-  computeDuesPaymentKpis,
-  getAllPaymentDues,
-  type DuesPaymentKpis,
-} from '@/lib/services/upcoming-dues-service';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { getAllPaymentDues } from '@/lib/services/upcoming-dues-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-async function fetchLivePaymentKpis(actorTenant: string): Promise<DuesPaymentKpis | null> {
-  if (!isLiveSupabaseEnabled()) return null;
-  const admin = createAdminClient();
-  const batchSize = 1000;
-  const allRows: Array<{ amount?: number | string | null; status?: string | null; verification_status?: string | null }> = [];
-  let offset = 0;
-
-  while (true) {
-    const { data, error } = await admin
-      .from('payments')
-      .select('amount,status,verification_status')
-      .eq('tenant_id', actorTenant)
-      .range(offset, offset + batchSize - 1);
-
-    if (error) {
-      throw new Error(`Failed to fetch payment KPIs: ${error.message}`);
-    }
-    if (!Array.isArray(data) || data.length === 0) break;
-    allRows.push(...data);
-    if (data.length < batchSize) break;
-    offset += batchSize;
-  }
-
-  return computeDuesPaymentKpis(allRows);
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -78,29 +45,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const isFinanceRole = ['super_admin', 'admin', 'accountant'].includes(actor.role);
-    const [result, livePaymentKpis] = await Promise.all([
-      Promise.resolve(
-        getAllPaymentDues(actor, {
-          scope,
-          search,
-          statusFilter,
-          courseId,
-          startDate,
-          endDate,
-          page,
-          pageSize,
-          baseDate,
-        })
-      ),
-      isFinanceRole ? fetchLivePaymentKpis(tenantId(actor) || 'default') : Promise.resolve(null),
-    ]);
-
-    if (livePaymentKpis && result.summary) {
-      result.summary.pendingPaymentsAmount = livePaymentKpis.pendingPaymentsAmount;
-      result.summary.pendingPaymentsCount = livePaymentKpis.pendingPaymentsCount;
-      result.summary.verifiedCollectionsAmount = livePaymentKpis.verifiedCollectionsAmount;
-    }
+    const result = getAllPaymentDues(actor, {
+      scope,
+      search,
+      statusFilter,
+      courseId,
+      startDate,
+      endDate,
+      page,
+      pageSize,
+      baseDate,
+    });
 
     return NextResponse.json(result, {
       headers: {
