@@ -137,9 +137,7 @@ export async function GET(
             contactId ? fetchContactById(admin, contactId) : Promise.resolve(null),
             admin
               .from('student_dashboard_profiles')
-              .select(
-                'aadhar_full_name, dob, gender, mobile_number, alternate_mobile_number, whatsapp_number, email, current_city, state, current_address, highest_qualification, updated_at'
-              )
+              .select('aadhar_full_name, updated_at')
               .eq('student_id', currentStudent.id)
               .maybeSingle(),
           ]);
@@ -159,20 +157,13 @@ export async function GET(
           if (dbDash) dashProfile = dbDash;
         } catch {}
       }
-      if (student && dashProfile) {
+      if (student && dashProfile && dashProfile.aadhar_full_name) {
         const dashTs = dashProfile.updated_at ? new Date(dashProfile.updated_at).getTime() : 0;
         const stuTs = student.updated_at ? new Date(student.updated_at).getTime() : 0;
         if (!stuTs || dashTs >= stuTs) {
           student = {
             ...student,
             full_name: dashProfile.aadhar_full_name || student.full_name,
-            email: dashProfile.email || student.email,
-            phone: dashProfile.mobile_number || student.phone,
-            alternate_phone: dashProfile.alternate_mobile_number ?? student.alternate_phone,
-            city: dashProfile.current_city ?? student.city,
-            state: dashProfile.state ?? student.state,
-            address: dashProfile.current_address ?? student.address,
-            dob: dashProfile.dob ?? student.dob,
           };
         }
       }
@@ -337,10 +328,14 @@ export async function PATCH(
         profileSync.updated_at = now;
 
         const parallelTasks: PromiseLike<any>[] = [
-          adminDb
-            .from('student_dashboard_profiles')
-            .update(profileSync)
-            .eq('student_id', studentId),
+          ...(profileSync.aadhar_full_name
+            ? [
+                adminDb
+                  .from('student_dashboard_profiles')
+                  .update({ aadhar_full_name: profileSync.aadhar_full_name, updated_at: now })
+                  .eq('student_id', studentId),
+              ]
+            : []),
           updateCanonicalContact(
             adminDb,
             { studentId },

@@ -1528,7 +1528,7 @@ export default function StudentDetailsPage() {
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
-                Payment Amount (â‚¹){' '}
+                Payment Amount (₹){' '}
                 <span className="text-amber-600 font-normal">
                   {payFeeId === 'SERVER_FEE'
                     ? `(Auto-calculated â€” Course Due remains ${formatINR(authoritativeFinancials.outstandingDue)})`
@@ -1583,7 +1583,7 @@ export default function StudentDetailsPage() {
             </div>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Charges (â‚¹) (Optional)</label>
+              <label className="font-semibold text-slate-700 block mb-1">Charges (₹) (Optional)</label>
               <Input
                 type="number"
                 min="0"

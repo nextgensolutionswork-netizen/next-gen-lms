@@ -460,10 +460,6 @@ export async function syncLinkedStudentContact(
     );
     const dashPatch: Record<string, unknown> = {};
     if (normalizedName !== undefined) dashPatch.aadhar_full_name = normalizedName;
-    if (normalizedPhone !== undefined) dashPatch.mobile_number = normalizedPhone;
-    if (normalizedAltPhone !== undefined) dashPatch.alternate_mobile_number = normalizedAltPhone || null;
-    if (normalizedWhatsapp !== undefined) dashPatch.whatsapp_number = normalizedWhatsapp || null;
-    if (normalizedEmail !== undefined) dashPatch.email = normalizedEmail;
     if (Object.keys(dashPatch).length > 0) {
       dashPatch.updated_at = modificationDate;
       await admin

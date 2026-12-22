@@ -614,6 +614,9 @@ export async function createAdmissionWorkflow(
       if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payment_date) || !Number.isFinite(parsedPaymentDate.getTime())) {
         throw new Error('Please enter a valid initial payment date.');
       }
+      if (input.payment_date > actualPaymentDate()) {
+        throw new Error('Payment date cannot be in the future.');
+      }
     }
   }
 
@@ -944,7 +947,8 @@ export async function createAdmissionWorkflow(
   newAdmission.student_id = newStudent.id;
   store.students.unshift(newStudent);
 
-  // Sync Assigned Consultant to Student Dashboard Profile (store + Supabase)
+  // Sync Assigned Consultant to Student Dashboard Profile (store + Supabase).
+  // Contact/demographic fields live canonically in public.contacts.
   const consultantDashboardProfile = assignedConsultant
     ? {
         id: crypto.randomUUID(),
@@ -957,28 +961,7 @@ export async function createAdmissionWorkflow(
         shift_plan: null,
         current_topic: null,
         aadhar_full_name: newStudent.full_name,
-        dob: newAdmission.dob || null,
-        gender: (newAdmission.gender as any) || null,
-        mobile_number: newStudent.phone || null,
-        alternate_mobile_number: newStudent.alternate_phone || null,
         whatsapp_same_as_mobile: true,
-        whatsapp_number: newStudent.phone || null,
-        email: newStudent.email || null,
-        current_city: newStudent.city || null,
-        state: newStudent.state || null,
-        native_place: null,
-        current_address: newStudent.address || null,
-        highest_qualification: newAdmission.education || null,
-        year_of_passing: null,
-        percentage_or_cgpa: null,
-        current_employment_status: newAdmission.current_employment_status || null,
-        total_work_experience:
-          newAdmission.experience_years !== undefined && newAdmission.experience_years !== null
-            ? String(newAdmission.experience_years)
-            : null,
-        current_or_last_company: null,
-        domain_experience: null,
-        career_gap_duration: null,
         planned_start_date: null,
         planned_end_date: null,
         actual_start_date: null,

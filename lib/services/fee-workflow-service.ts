@@ -1061,30 +1061,30 @@ export class FeeWorkflowService {
       computedServerExpiryDate = addCalendarMonthsYmd(validatedServerStartDate, validatedServerMonths);
     }
 
+    const paymentDate = input.payment_date || actualPaymentDate();
     this.validatePaymentDetails(
       fee,
       amountPaid,
       input.transaction_reference || input.bank_upi_reference,
       undefined,
-      isAddonCategory
+      isAddonCategory,
+      paymentDate
     );
     validatePaymentEntry(input);
 
     const recorderUser = store.users.find((u) => u.id === recorderUserId);
     const recorderName = recorderUser?.full_name || 'Staff User';
     const now = new Date().toISOString();
-    const paymentDate = input.payment_date || actualPaymentDate();
     const pendingCourseAmount = isAddonCategory
       ? 0
-      : (store.studentPayments || [])
-          .filter(
-            (p) =>
-              tenantId(p) === tenantId(recorder) &&
-              p.fee_id === fee.id &&
-              !isNonCourseAddonPayment(p) &&
-              isPaymentPending({ status: p.status, verification_status: p.verification_status })
-          )
-          .reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+      : this.getPendingCoursePaymentAmount(fee.id, tenantId(recorder));
+    const approvedRemaining = Number((fee.final_payable - fee.paid_amount).toFixed(2));
+    const availableAfterPending = Number((approvedRemaining - pendingCourseAmount).toFixed(2));
+    if (!isAddonCategory && amountPaid > availableAfterPending) {
+      throw new Error(
+        `Payment exceeds the remaining balance after pending approvals. (Payment: ₹${amountPaid.toLocaleString('en-IN')}, Fee Total: ₹${Number(fee.final_payable || 0).toLocaleString('en-IN')}, Already Paid: ₹${Number(fee.paid_amount || 0).toLocaleString('en-IN')}, Pending Approval: ₹${pendingCourseAmount.toLocaleString('en-IN')}, Available to Record: ₹${Math.max(0, availableAfterPending).toLocaleString('en-IN')})`
+      );
+    }
     const remainingAfterPayment = Math.max(
       0,
       Number((fee.outstanding_amount - pendingCourseAmount - amountPaid).toFixed(2))
@@ -1281,8 +1281,21 @@ export class FeeWorkflowService {
       updates.amount_paid ?? payment.amount_paid,
       updates.payment_mode === 'Cash' ? undefined : updates.transaction_reference ?? payment.transaction_reference ?? updates.bank_upi_reference ?? payment.bank_upi_reference,
       payment.id,
-      isAddonCategory
+      isAddonCategory,
+      updates.payment_date ?? payment.payment_date
     );
+
+    if (!isAddonCategory) {
+      const targetAmt = updates.amount_paid ?? payment.amount_paid;
+      const otherPendingAmount = this.getPendingCoursePaymentAmount(fee.id, tenantId(fee), payment.id);
+      const approvedRemaining = Number((fee.final_payable - fee.paid_amount).toFixed(2));
+      const availableAfterPending = Number((approvedRemaining - otherPendingAmount).toFixed(2));
+      if (targetAmt > availableAfterPending) {
+        throw new Error(
+          `Payment exceeds the remaining balance after pending approvals. (Payment: ₹${Number(targetAmt).toLocaleString('en-IN')}, Fee Total: ₹${Number(fee.final_payable || 0).toLocaleString('en-IN')}, Already Paid: ₹${Number(fee.paid_amount || 0).toLocaleString('en-IN')}, Pending Approval: ₹${otherPendingAmount.toLocaleString('en-IN')}, Available to Record: ₹${Math.max(0, availableAfterPending).toLocaleString('en-IN')})`
+        );
+      }
+    }
 
     const updaterUser = store.users.find((u) => u.id === updaterUserId);
     const updaterName = updaterUser?.full_name || 'Counsellor';
@@ -1444,7 +1457,8 @@ export class FeeWorkflowService {
       payment.amount_paid,
       payment.payment_mode === 'Cash' ? undefined : payment.transaction_reference || payment.bank_upi_reference,
       payment.id,
-      isNonCourseAddonPayment(payment)
+      isNonCourseAddonPayment(payment),
+      payment.payment_date
     );
     if (store.receipts.some((r) => r.payment_id === payment.id) || store.studentFinancialLedgers.some((l) => l.reference_id === payment.id && l.entry_type === 'Payment Verified')) throw new Error('Payment already has financial entries.');
     const enteredVerification = validateManualPaymentVerification(payment, verification);
@@ -1480,7 +1494,19 @@ export class FeeWorkflowService {
     paymentAudit('PAYMENT_APPROVED', payment, accountantUser, before);
     forwardApprovedPaymentToOnboarding(payment, accountantUser);
     const recorder = store.users.find((u) => u.id === payment.recorded_by && tenantId(u) === tenantId(payment));
-    if (recorder) paymentNotification(recorder, 'Payment approved', `${payment.student_name}: payment approved and receipt ${payment.receipt_number} generated.`, '/accounts/payments', `payment-approved:${payment.id}`);
+    if (recorder) {
+      const approvedUrl =
+        recorder.role === 'counsellor' || recorder.role === 'counsellor_lead'
+          ? `/students/${encodeURIComponent(payment.admission_number || payment.student_id)}?tab=fees`
+          : `/accounts/approvals?desk=payments&status=Verified&paymentId=${encodeURIComponent(payment.id)}`;
+      paymentNotification(
+        recorder,
+        'Payment approved',
+        `${payment.student_name}: payment approved and receipt ${payment.receipt_number} generated.`,
+        approvedUrl,
+        `payment-approved:${payment.id}`
+      );
+    }
 
     store.reconcileDualLedgers();
     store.persist();
@@ -1549,8 +1575,36 @@ export class FeeWorkflowService {
     payment.rejected_at = new Date().toISOString();
     payment.verification_notes = `Rejected by ${accountantName}: ${rejectionReason}`;
     paymentAudit('PAYMENT_REJECTED', payment, accountantUser, before);
-    const recorder = store.users.find((u) => u.id === payment.recorded_by && tenantId(u) === tenantId(payment));
-    if (recorder) paymentNotification(recorder, 'Payment returned for correction', `${payment.student_name}: ${rejectionReason.trim()}`, '/accounts/payments', `payment-rejected:${payment.id}:${payment.rejected_at}`);
+    const linkedAdmission = (store.admissions || []).find(
+      (a) =>
+        (payment.enrollment_id && a.id === payment.enrollment_id) ||
+        (payment.admission_number && a.admission_number === payment.admission_number) ||
+        (payment.student_id && a.student_id === payment.student_id)
+    );
+    const recipientIds = new Set<string>(
+      [payment.recorded_by, linkedAdmission?.counsellor_id, payment.counsellor_id]
+        .filter((id): id is string => Boolean(id && String(id).trim()))
+    );
+    const adminRejectUrl = `/accounts/approvals?desk=payments&status=Rejected&paymentId=${encodeURIComponent(payment.id)}`;
+    const salesRejectUrl = `/students/${encodeURIComponent(payment.admission_number || payment.student_id)}?recordPayment=1`;
+    for (const recipientId of recipientIds) {
+      const recipient = store.users.find(
+        (u) => u.id === recipientId && u.is_active !== false && tenantId(u) === tenantId(payment)
+      );
+      if (recipient) {
+        const targetUrl =
+          recipient.role === 'counsellor' || recipient.role === 'counsellor_lead'
+            ? salesRejectUrl
+            : adminRejectUrl;
+        paymentNotification(
+          recipient,
+          'Payment returned for correction',
+          `${payment.student_name}: ${rejectionReason.trim()}`,
+          targetUrl,
+          `payment-rejected:${payment.id}:${payment.rejected_at}`
+        );
+      }
+    }
 
     if (store.payments) {
       const legacyPayment = store.payments.find(
@@ -1578,20 +1632,61 @@ export class FeeWorkflowService {
   /**
    * Finalize a verified payment: update fee paid/outstanding, ledger, and issue a payment receipt
    */
+  private getPendingCoursePaymentAmount(feeId: string, tenant: string, excludePaymentId?: string): number {
+    return Number(
+      (store.studentPayments || [])
+        .filter(
+          (p) =>
+            p.id !== excludePaymentId &&
+            tenantId(p) === tenant &&
+            p.fee_id === feeId &&
+            !isNonCourseAddonPayment(p) &&
+            isPaymentPending({ status: p.status, verification_status: p.verification_status })
+        )
+        .reduce((sum, p) => sum + Number(p.amount_paid || 0), 0)
+        .toFixed(2)
+    );
+  }
+
   private validatePaymentDetails(
     fee: StudentFee,
     amount: number,
     reference?: string,
     excludeId?: string,
-    isAddonCategory = false
+    isAddonCategory = false,
+    paymentDate?: string
   ): void {
     const student = store.students.find((s) => s.id === fee.student_id);
     if (!student || tenantId(student) !== tenantId(fee)) throw new Error('Student does not belong to this tenant.');
     if (!fee.is_payable || fee.approval_status !== 'Approved') throw new Error('Fee must be approved before collecting payment.');
     if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error('Payment amount must be positive with at most two decimal places.');
-    if (!isAddonCategory && amount > Number((fee.final_payable - fee.paid_amount).toFixed(2))) throw new Error('Payment exceeds the outstanding fee balance.');
+    const availableBalance = Number((fee.final_payable - fee.paid_amount).toFixed(2));
+    if (!isAddonCategory && amount > availableBalance) {
+      throw new Error(
+        `Payment exceeds the outstanding fee balance. (Payment: ₹${amount.toLocaleString('en-IN')}, Fee Total: ₹${Number(fee.final_payable || 0).toLocaleString('en-IN')}, Already Paid: ₹${Number(fee.paid_amount || 0).toLocaleString('en-IN')}, Remaining: ₹${Math.max(0, availableBalance).toLocaleString('en-IN')})`
+      );
+    }
     const normalizedRef = reference?.trim().toLowerCase();
-    if (normalizedRef && store.studentPayments.some((p) => p.id !== excludeId && tenantId(p) === tenantId(fee) && p.verification_status !== 'Rejected' && (p.transaction_reference || p.bank_upi_reference)?.trim().toLowerCase() === normalizedRef)) throw new Error('Duplicate transaction reference.');
+    const normalizedDate = paymentDate ? paymentDate.split('T')[0].trim() : '';
+    if (
+      normalizedRef &&
+      store.studentPayments.some((p) => {
+        if (p.id === excludeId) return false;
+        if (tenantId(p) !== tenantId(fee)) return false;
+        if (p.verification_status === 'Rejected' || p.status === 'Rejected') return false;
+        const existingRef = (p.transaction_reference || p.bank_upi_reference)?.trim().toLowerCase();
+        if (existingRef !== normalizedRef) return false;
+        // Allow shared 5-digit references across different students, amounts, or dates.
+        // Block only exact duplicates (same student + same amount + same payment date).
+        const sameStudent = p.student_id === fee.student_id;
+        const sameAmount = Math.abs(Number(p.amount_paid || 0) - amount) < 0.01;
+        const existingDate = (p.payment_date || '').split('T')[0].trim();
+        const sameDate = !normalizedDate || !existingDate || existingDate === normalizedDate;
+        return sameStudent && sameAmount && sameDate;
+      })
+    ) {
+      throw new Error('Duplicate transaction reference. An identical payment (same student, reference, amount, and date) already exists.');
+    }
 
   }
 

@@ -209,6 +209,11 @@ export function filterAndPaginateApprovalPayments(
       : null;
     const effectiveAdm = matchingAdmission || admissionFromFa;
 
+    const studentName =
+      matchingStudent?.full_name ||
+      effectiveAdm?.student_name ||
+      base.student_name ||
+      'Student';
     const studentUniqueId =
       base.student_unique_id || matchingStudent?.student_unique_id || effectiveAdm?.student_unique_id;
     const studentCode = base.student_code || matchingStudent?.student_code;
@@ -220,9 +225,9 @@ export function filterAndPaginateApprovalPayments(
       (usr) => rawCounsellorId && usr.id === rawCounsellorId
     );
     const counsellorName =
+      counsellorStaff?.full_name ||
       effectiveAdm?.counsellor_name ||
       base.counsellor_name ||
-      counsellorStaff?.full_name ||
       'Unassigned';
 
     const instituteId =
@@ -277,6 +282,7 @@ export function filterAndPaginateApprovalPayments(
 
     return {
       ...base,
+      student_name: studentName,
       student_unique_id: studentUniqueId,
       student_code: studentCode,
       student_phone: studentPhone,

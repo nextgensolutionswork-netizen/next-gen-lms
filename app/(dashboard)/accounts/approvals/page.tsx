@@ -5,9 +5,11 @@ import * as React from 'react';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
+  actualPaymentDate,
   doesVerificationReferenceMatch,
   findPotentialDuplicatePayments,
   isValidPaymentReference,
+  PAYMENT_DATE_FUTURE_ERROR,
   PAYMENT_REFERENCE_ERROR,
 } from '@/lib/services/payment-entry-rules';
 import { useDataSync } from '@/lib/hooks/use-data-sync';
@@ -144,7 +146,19 @@ export default function FeeApprovalsPage() {
   const [searchQuery, setSearchQuery] = React.useState<string>('');
 
   // Payment Approvals filters (column-wise + status + sort)
-  const [activePaymentTab, setActivePaymentTab] = React.useState<PaymentApprovalStatusFilter>('Pending Verification');
+  const [activePaymentTab, setActivePaymentTab] = React.useState<PaymentApprovalStatusFilter>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const statusParam = (params.get('status') || '').trim().toLowerCase();
+      if (statusParam === 'rejected') return 'Rejected';
+      if (statusParam === 'verified' || statusParam === 'approved') return 'Verified';
+      if (statusParam === 'all') return 'All';
+      if (statusParam === 'pending' || statusParam === 'pending verification' || statusParam === 'pending approval') {
+        return 'Pending Verification';
+      }
+    }
+    return 'Pending Verification';
+  });
   const [paymentSearchQuery, setPaymentSearchQuery] = React.useState<string>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -1009,6 +1023,11 @@ export default function FeeApprovalsPage() {
       return;
     }
 
+    if (editDate && editDate > actualPaymentDate()) {
+      setActionError(PAYMENT_DATE_FUTURE_ERROR);
+      return;
+    }
+
     if (editPaymentMode !== 'Cash' && !isValidPaymentReference(editTxnRef)) {
       setActionError(PAYMENT_REFERENCE_ERROR);
       return;
@@ -1065,7 +1084,7 @@ export default function FeeApprovalsPage() {
     setRecFeeId(approvedList[0]?.id || (store.studentFees[0]?.id || ''));
     setRecAmount(approvedList[0]?.outstanding_amount || 15000);
     setRecMode('UPI');
-    setRecDate(new Date().toISOString().slice(0, 10));
+    setRecDate(actualPaymentDate());
     setRecTxnRef('');
     setRecBankRef('');
     setRecProofUrl('');
@@ -1085,6 +1104,10 @@ export default function FeeApprovalsPage() {
     if (!user) return;
     if (!recFeeId) {
       setActionError('Please select a student fee account.');
+      return;
+    }
+    if (recDate && recDate > actualPaymentDate()) {
+      setActionError(PAYMENT_DATE_FUTURE_ERROR);
       return;
     }
     if (recMode !== 'Cash' && !isValidPaymentReference(recTxnRef)) {
@@ -2767,6 +2790,21 @@ export default function FeeApprovalsPage() {
                                       </Button>
                                     )}
                                   </div>
+                                ) : p.verification_status === 'Rejected' || p.status === 'Rejected' ? (
+                                  <div className="flex items-center space-x-1.5">
+                                    {(role === 'admin' || role === 'super_admin' || isOwn) && (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleOpenUpdatePaymentModal(p)}
+                                        className="text-xs px-2.5 py-1 h-7 text-amber-700 border-amber-300 hover:bg-amber-50 flex items-center space-x-1"
+                                        title={p.rejection_reason ? `Rejected: ${p.rejection_reason} — Click to edit & resubmit` : 'Edit & resubmit this rejected payment'}
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                        <span>Edit &amp; Resubmit</span>
+                                      </Button>
+                                    )}
+                                  </div>
                                 ) : (
                                   <>
                                     {/* Action: Approve (Validate against attachment & approve or reject) */}
@@ -3890,6 +3928,7 @@ export default function FeeApprovalsPage() {
                 <label className="block text-slate-700 font-medium mb-1">Payment Date</label>
                 <input
                   type="date"
+                  max={actualPaymentDate()}
                   value={editDate}
                   onChange={(e) => setEditDate(e.target.value)}
                   className="w-full text-xs p-2 border border-slate-300 rounded-lg"
@@ -4183,6 +4222,7 @@ export default function FeeApprovalsPage() {
               <label className="block text-slate-700 font-medium mb-1">Payment Date</label>
               <input
                 type="date"
+                max={actualPaymentDate()}
                 value={recDate}
                 onChange={(e) => setRecDate(e.target.value)}
                 className="w-full text-xs p-2 border border-slate-300 rounded-lg"

@@ -137,6 +137,8 @@ export function normalizePaymentFields<T extends PaymentFields>(input: T): T {
   };
 }
 
+export const PAYMENT_DATE_FUTURE_ERROR = 'Payment date cannot be in the future.';
+
 export function validatePaymentEntry(input: PaymentFields & { payment_date?: string }): void {
   if (requiresTransactionReference(input.payment_mode ?? 'UPI')) {
     const ref = (input.transaction_reference ?? '').trim();
@@ -144,7 +146,14 @@ export function validatePaymentEntry(input: PaymentFields & { payment_date?: str
       throw new Error(PAYMENT_REFERENCE_ERROR);
     }
   }
-  if (input.payment_date !== undefined && !validPaymentDate(input.payment_date)) throw new Error('Actual payment date must be a valid calendar date.');
+  if (input.payment_date !== undefined) {
+    if (!validPaymentDate(input.payment_date)) {
+      throw new Error('Actual payment date must be a valid calendar date.');
+    }
+    if (input.payment_date > actualPaymentDate()) {
+      throw new Error(PAYMENT_DATE_FUTURE_ERROR);
+    }
+  }
 }
 
 export interface DuplicatePaymentCandidate {

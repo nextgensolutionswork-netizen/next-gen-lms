@@ -304,12 +304,7 @@ export async function GET(request: NextRequest) {
         const dashOrParts: string[] = [];
         const contactOrParts: string[] = [];
         if (safeSearch) {
-          dashOrParts.push(
-            `mobile_number.ilike.%${safeSearch}%`,
-            `alternate_mobile_number.ilike.%${safeSearch}%`,
-            `email.ilike.%${safeSearch}%`,
-            `aadhar_full_name.ilike.%${safeSearch}%`
-          );
+          dashOrParts.push(`aadhar_full_name.ilike.%${safeSearch}%`);
           contactOrParts.push(
             `phone.ilike.%${safeSearch}%`,
             `alternate_phone.ilike.%${safeSearch}%`,
@@ -318,10 +313,6 @@ export async function GET(request: NextRequest) {
           );
         }
         if (searchDigitPattern) {
-          dashOrParts.push(
-            `mobile_number.ilike.%${searchDigitPattern}%`,
-            `alternate_mobile_number.ilike.%${searchDigitPattern}%`
-          );
           contactOrParts.push(
             `phone.ilike.%${searchDigitPattern}%`,
             `alternate_phone.ilike.%${searchDigitPattern}%`
@@ -479,7 +470,7 @@ export async function GET(request: NextRequest) {
         const [profileResult, admResult, contactsResult] = await Promise.all([
           db
             .from('student_dashboard_profiles')
-            .select('student_id, consultant_student_status, consultant_id, consultant_name, mobile_number, updated_at')
+            .select('student_id, consultant_student_status, consultant_id, consultant_name, updated_at')
             .in('student_id', pageStudentIds),
           pageAdmissionIds.length > 0
             ? db.from('admissions').select(STUDENT_ADMISSION_COLUMNS).in('id', pageAdmissionIds)
@@ -506,7 +497,6 @@ export async function GET(request: NextRequest) {
             status?: string;
             consultant_id?: string;
             consultant_name?: string;
-            mobile_number?: string;
             updated_at?: string;
           }
         >();
@@ -516,7 +506,6 @@ export async function GET(request: NextRequest) {
             status: r.consultant_student_status ? String(r.consultant_student_status) : undefined,
             consultant_id: r.consultant_id ? String(r.consultant_id) : undefined,
             consultant_name: r.consultant_name ? String(r.consultant_name) : undefined,
-            mobile_number: r.mobile_number ? String(r.mobile_number) : undefined,
             updated_at: r.updated_at ? String(r.updated_at) : undefined,
           });
         }
@@ -530,14 +519,11 @@ export async function GET(request: NextRequest) {
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
           const dash = dashByStudentId.get(s.id);
           const contact = (s as any).contact_id ? contactsById.get(String((s as any).contact_id)) : undefined;
-          const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
-          const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;
           const withDash = {
             ...synced,
             ...(dash?.status ? { consultant_student_status: dash.status } : {}),
             ...(dash?.consultant_id ? { consultant_id: dash.consultant_id } : {}),
             ...(dash?.consultant_name ? { consultant_name: dash.consultant_name } : {}),
-            ...(dash?.mobile_number && (!stuTs || dashTs >= stuTs) ? { phone: dash.mobile_number } : {}),
             ...(contact
               ? {
                   full_name: contact.full_name || synced.full_name,

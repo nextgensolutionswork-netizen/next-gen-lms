@@ -129,15 +129,31 @@ describe('Automated payment approval', () => {
     expect(audit.find((a) => a.action === 'PAYMENT_REJECTED')?.new_value?.rejection_reason).toBe('Reference does not match proof');
   });
 
-  it('supports partial payments against one balance and rechecks it at approval', () => {
+  it('blocks overlapping pending payments exceeding balance and still rechecks balance at approval', () => {
     const one = fees.recordPayment({ ...input(), amount_paid: 20000 }, counsellor.id);
-    const two = fees.recordPayment({ ...input(), amount_paid: 20000, transaction_reference: '10003' }, counsellor.id);
-    fees.verifyPayment(one.id, accountant.id, undefined, enteredPaymentVerification(one.id));
-    expect(() => fees.verifyPayment(two.id, accountant.id, undefined, enteredPaymentVerification(two.id))).toThrow(/outstanding/);
-    expect(two.status).toBe('Pending Approval');
+    // While ₹20,000 is pending on a ₹30,000 fee, another ₹20,000 cannot be submitted
+    expect(() =>
+      fees.recordPayment({ ...input(), amount_paid: 20000, transaction_reference: '10003' }, counsellor.id)
+    ).toThrow(/remaining balance after pending approvals/i);
+    // Submitting the exact remaining ₹10,000 succeeds
     const final = fees.recordPayment({ ...input(), amount_paid: 10000, transaction_reference: '10004' }, counsellor.id);
+    fees.verifyPayment(one.id, accountant.id, undefined, enteredPaymentVerification(one.id));
     fees.verifyPayment(final.id, accountant.id, undefined, enteredPaymentVerification(final.id));
     expect(fee.outstanding_amount).toBe(0);
+    // Approval still rejects any legacy pre-existing pending payment that would overpay
+    const legacyPending = {
+      ...final,
+      id: 'spr-legacy-overlap',
+      transaction_reference: '10009',
+      amount_paid: 5000,
+      status: 'Pending Approval' as const,
+      verification_status: 'Pending Verification' as const,
+      receipt_number: undefined,
+    };
+    store.studentPayments.push(legacyPending);
+    expect(() =>
+      fees.verifyPayment(legacyPending.id, accountant.id, undefined, enteredPaymentVerification(legacyPending.id))
+    ).toThrow(/outstanding/);
     expect(store.installments).toHaveLength(0);
   });
 

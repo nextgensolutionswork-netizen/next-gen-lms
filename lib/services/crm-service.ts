@@ -1636,6 +1636,7 @@ export async function updateLeadDetails(
         linkedAdmIds.add(adm.id);
       }
     }
+    const linkedStudentIds = new Set<string>();
     for (const stu of store.students || []) {
       if (stu.admission_id && linkedAdmIds.has(stu.admission_id)) {
         if (updates.phone !== undefined) stu.phone = lead.phone;
@@ -1646,6 +1647,32 @@ export async function updateLeadDetails(
           if (resolvedCourseName) stu.course_name = resolvedCourseName;
         }
         stu.updated_at = syncNow;
+        linkedStudentIds.add(stu.id);
+      }
+    }
+    if (linkedAdmIds.size > 0 || linkedStudentIds.size > 0) {
+      for (const sf of store.studentFees || []) {
+        if (
+          (sf.student_id && linkedStudentIds.has(sf.student_id)) ||
+          (sf.enrollment_id && linkedAdmIds.has(sf.enrollment_id))
+        ) {
+          if (updates.full_name !== undefined) sf.student_name = lead.full_name;
+          if (resolvedCourseId) {
+            sf.course_id = resolvedCourseId;
+            if (resolvedCourseName) sf.course_name = resolvedCourseName;
+          }
+          sf.updated_at = syncNow;
+        }
+      }
+      for (const sp of store.studentPayments || []) {
+        if (
+          (sp.student_id && linkedStudentIds.has(sp.student_id)) ||
+          (sp.enrollment_id && linkedAdmIds.has(sp.enrollment_id))
+        ) {
+          if (updates.full_name !== undefined) sp.student_name = lead.full_name;
+          if (updates.phone !== undefined) sp.student_phone = lead.phone;
+          sp.updated_at = syncNow;
+        }
       }
     }
     if (isLiveSupabaseEnabled()) {
@@ -1716,10 +1743,7 @@ export async function updateLeadDetails(
             const now = new Date().toISOString();
             const downstreamSyncs: PromiseLike<any>[] = [];
             const profilePatch: Record<string, any> = {};
-            if (updates.email !== undefined) profilePatch.email = lead.email || null;
             if (updates.full_name !== undefined) profilePatch.aadhar_full_name = lead.full_name;
-            if (updates.phone !== undefined) profilePatch.mobile_number = lead.phone;
-            if (updates.whatsapp_number !== undefined) profilePatch.whatsapp_number = lead.whatsapp_number || null;
             if (Object.keys(profilePatch).length > 0) {
               profilePatch.updated_at = now;
               downstreamSyncs.push(

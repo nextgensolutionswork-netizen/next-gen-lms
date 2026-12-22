@@ -51,15 +51,48 @@ const STAFF_ONLY_FIELDS = [
   'topic_schedule',
 ] as const;
 
+const DASHBOARD_PROFILE_DB_FIELDS = new Set<string>([
+  'id',
+  'tenant_id',
+  'student_id',
+  'course_duration',
+  'consultant_id',
+  'consultant_name',
+  'consultant_student_status',
+  'support_time_slot',
+  'shift_plan',
+  'current_topic',
+  'aadhar_full_name',
+  'whatsapp_same_as_mobile',
+  'planned_start_date',
+  'planned_end_date',
+  'actual_start_date',
+  'actual_end_date',
+  'topic_schedule',
+  'created_at',
+  'updated_at',
+]);
+
+function pickDashboardProfileDbRow(row: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const key of Object.keys(row)) {
+    if (DASHBOARD_PROFILE_DB_FIELDS.has(key)) {
+      out[key] = row[key];
+    }
+  }
+  return out;
+}
+
 async function fetchLiveStudentAndAdmission(
   studentId: string
-): Promise<{ student: any | null; admission: any | null }> {
+): Promise<{ student: any | null; admission: any | null; contact: any | null }> {
   let student: any = (store.students || []).find((s) => s.id === studentId) || null;
   let admission: any = student
     ? (store.admissions || []).find(
         (a) => a.id === student.admission_id || a.admission_number === student.admission_number
       ) || null
     : null;
+  let contact: any | null = null;
 
   if (isLiveSupabaseEnabled()) {
     try {
@@ -85,7 +118,7 @@ async function fetchLiveStudentAndAdmission(
         if (admRow) admission = admRow;
         const contactId = directContactId || (admission as any)?.contact_id;
         if (contactId) {
-          const contact = directContact || (await fetchContactById(db, contactId));
+          contact = directContact || (await fetchContactById(db, contactId));
           if (contact) {
             student = {
               ...student,
@@ -124,40 +157,52 @@ async function fetchLiveStudentAndAdmission(
     }
   }
 
-  return { student, admission };
+  return { student, admission, contact };
 }
 
 function mergePersonalDefaults(
   profile: StudentDashboardProfile,
   student: any | null,
-  admission: any | null
+  admission: any | null,
+  contact?: any | null
 ): StudentDashboardProfile {
-  if (!student && !admission) return profile;
-  const fallbackPhone = student?.phone || admission?.phone || null;
-  const fallbackAltPhone = student?.alternate_phone || admission?.alternate_phone || null;
-  const fallbackEmail = student?.email || admission?.email || null;
-  const fallbackName = student?.full_name || admission?.student_name || null;
+  if (!student && !admission && !contact) return profile;
+  const fallbackPhone = contact?.phone || student?.phone || admission?.phone || null;
+  const fallbackAltPhone = contact?.alternate_phone || student?.alternate_phone || admission?.alternate_phone || null;
+  const fallbackEmail = contact?.email || student?.email || admission?.email || null;
+  const fallbackName = contact?.full_name || student?.full_name || admission?.student_name || null;
 
   return {
     ...profile,
     aadhar_full_name: profile.aadhar_full_name || fallbackName,
-    dob: profile.dob || admission?.dob || student?.dob || null,
-    gender: profile.gender || (admission?.gender as any) || student?.gender || null,
-    mobile_number: profile.mobile_number || fallbackPhone,
-    alternate_mobile_number: profile.alternate_mobile_number || fallbackAltPhone,
-    whatsapp_number: profile.whatsapp_number || admission?.whatsapp_number || fallbackPhone,
-    email: profile.email || fallbackEmail,
-    current_city: profile.current_city || student?.city || admission?.city || null,
-    state: profile.state || student?.state || admission?.state || null,
-    current_address: profile.current_address || student?.address || admission?.address || null,
-    highest_qualification: profile.highest_qualification || admission?.education || null,
+    dob: contact?.dob ?? profile.dob ?? admission?.dob ?? student?.dob ?? null,
+    gender: (contact?.gender as any) ?? profile.gender ?? (admission?.gender as any) ?? student?.gender ?? null,
+    mobile_number: contact?.phone ?? profile.mobile_number ?? fallbackPhone,
+    alternate_mobile_number: contact?.alternate_phone ?? profile.alternate_mobile_number ?? fallbackAltPhone,
+    whatsapp_same_as_mobile:
+      typeof contact?.whatsapp_same_as_mobile === 'boolean'
+        ? contact.whatsapp_same_as_mobile
+        : profile.whatsapp_same_as_mobile,
+    whatsapp_number: contact?.whatsapp_number ?? profile.whatsapp_number ?? admission?.whatsapp_number ?? fallbackPhone,
+    email: contact?.email ?? profile.email ?? fallbackEmail,
+    current_city: contact?.current_city ?? profile.current_city ?? student?.city ?? admission?.city ?? null,
+    state: contact?.state ?? profile.state ?? student?.state ?? admission?.state ?? null,
+    native_place: contact?.native_place ?? profile.native_place ?? null,
+    current_address: contact?.current_address ?? profile.current_address ?? student?.address ?? admission?.address ?? null,
+    highest_qualification: contact?.highest_qualification ?? profile.highest_qualification ?? admission?.education ?? null,
+    year_of_passing: contact?.year_of_passing ?? profile.year_of_passing ?? null,
+    percentage_or_cgpa: contact?.percentage_or_cgpa ?? profile.percentage_or_cgpa ?? null,
     current_employment_status:
-      profile.current_employment_status || admission?.current_employment_status || null,
+      contact?.current_employment_status ?? profile.current_employment_status ?? admission?.current_employment_status ?? null,
     total_work_experience:
-      profile.total_work_experience ||
+      contact?.total_work_experience ??
+      profile.total_work_experience ??
       (admission?.experience_years !== undefined && admission?.experience_years !== null
         ? String(admission.experience_years)
         : null),
+    current_or_last_company: contact?.current_or_last_company ?? profile.current_or_last_company ?? null,
+    domain_experience: contact?.domain_experience ?? profile.domain_experience ?? null,
+    career_gap_duration: contact?.career_gap_duration ?? profile.career_gap_duration ?? null,
   };
 }
 
@@ -228,7 +273,7 @@ export async function getStudentDashboardProfile(
   if (isLiveSupabaseEnabled()) {
     try {
       const db = createAdminClient();
-      const [{ data, error }, { student, admission }] = await Promise.all([
+      const [{ data, error }, { student, admission, contact }] = await Promise.all([
         db
           .from('student_dashboard_profiles')
           .select('*')
@@ -238,7 +283,7 @@ export async function getStudentDashboardProfile(
       ]);
 
       if (!error && data) {
-        const mapped = mergePersonalDefaults(data as StudentDashboardProfile, student, admission);
+        const mapped = mergePersonalDefaults(data as StudentDashboardProfile, student, admission, contact);
         store.studentDashboardProfiles = [
           mapped,
           ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== studentId),
@@ -246,16 +291,26 @@ export async function getStudentDashboardProfile(
         return mapped;
       }
 
-      return buildDefaultProfile(studentId, tenant, student, admission);
+      return mergePersonalDefaults(
+        buildDefaultProfile(studentId, tenant, student, admission),
+        student,
+        admission,
+        contact
+      );
     } catch (err: any) {
       console.warn('[StudentDashboardService] Supabase read warning:', err?.message);
     }
   }
 
   const local = (store.studentDashboardProfiles || []).find((p) => p.student_id === studentId);
-  const { student, admission } = await fetchLiveStudentAndAdmission(studentId);
-  if (local) return mergePersonalDefaults(local, student, admission);
-  return buildDefaultProfile(studentId, tenant, student, admission);
+  const { student, admission, contact } = await fetchLiveStudentAndAdmission(studentId);
+  if (local) return mergePersonalDefaults(local, student, admission, contact);
+  return mergePersonalDefaults(
+    buildDefaultProfile(studentId, tenant, student, admission),
+    student,
+    admission,
+    contact
+  );
 }
 
 export async function upsertStudentDashboardProfile(
@@ -422,16 +477,20 @@ export async function upsertStudentDashboardProfile(
 
   if (isLiveSupabaseEnabled()) {
     const db = createAdminClient();
+    const dbRow = pickDashboardProfileDbRow(merged);
     const { data, error } = await db
       .from('student_dashboard_profiles')
-      .upsert(merged, { onConflict: 'student_id' })
+      .upsert(dbRow, { onConflict: 'student_id' })
       .select('*')
       .single();
 
     if (error) {
       throw new Error(error.message || 'Failed to save student dashboard profile.');
     }
-    const saved = data as StudentDashboardProfile;
+    const saved: StudentDashboardProfile = {
+      ...merged,
+      ...(data as StudentDashboardProfile),
+    };
     store.studentDashboardProfiles = [
       saved,
       ...(store.studentDashboardProfiles || []).filter((p) => p.student_id !== studentId),
