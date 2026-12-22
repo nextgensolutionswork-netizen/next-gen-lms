@@ -39,7 +39,7 @@ export const COURSE_SUMMARY_COLUMNS =
   'id, course_name, course_code, duration_weeks, category, trainer_id, price, status' as const;
 
 export const ONBOARDING_CASE_WORKFLOW_COLUMNS =
-  'id, case_number, admission_id, admission_number, student_id, student_name, student_email, student_phone, course_id, course_name, batch_id, batch_name, trainer_id, trainer_name, assigned_staff_id, assigned_staff_name, assigned_at, status, blocked_reason, orientation_date, orientation_mode, lms_account_created, lms_account_activated_at, portal_access_confirmed, academic_handover_confirmed, completed_at, completed_by, due_date, created_at, updated_at, tenant_id, institute_id, institute_name, lms_id, training_type, admission_date, counsellor_id, counsellor_name, consultant_id, consultant_name, sap_package, completion_percentage' as const;
+  'id, case_number, admission_id, admission_number, student_id, course_id, course_name, batch_id, batch_name, trainer_id, trainer_name, assigned_staff_id, assigned_staff_name, assigned_at, status, blocked_reason, orientation_date, orientation_mode, lms_account_created, lms_account_activated_at, portal_access_confirmed, academic_handover_confirmed, completed_at, completed_by, due_date, created_at, updated_at, tenant_id, institute_id, institute_name, lms_id, training_type, admission_date, counsellor_id, counsellor_name, consultant_id, consultant_name, sap_package, completion_percentage' as const;
 
 export const ONBOARDING_CASE_DETAIL_COLUMNS =
   `${ONBOARDING_CASE_WORKFLOW_COLUMNS}, checklist, documents, notes` as const;

@@ -604,15 +604,6 @@ export async function updateStudentAdmissionAndConvert(params: {
             { onConflict: 'student_id' }
           ),
         db
-          .from('onboarding_cases')
-          .update({
-            student_name: updatedAdmission.student_name,
-            student_email: updatedAdmission.email,
-            student_phone: updatedAdmission.phone,
-            updated_at: now,
-          })
-          .eq('student_id', student.id),
-        db
           .from('sap_server_allocations')
           .update({
             course_id: updatedAdmission.course_id,

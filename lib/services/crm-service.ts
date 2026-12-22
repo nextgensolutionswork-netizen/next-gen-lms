@@ -1769,16 +1769,12 @@ export async function updateLeadDetails(
                   .in('student_id', syncedStudentIds)
               );
             }
-            const onboardingPatch: Record<string, any> = {};
-            if (updates.full_name !== undefined && lead.full_name) onboardingPatch.student_name = lead.full_name;
-            if (updates.email !== undefined) onboardingPatch.student_email = lead.email || null;
-            if (updates.phone !== undefined && lead.phone) onboardingPatch.student_phone = lead.phone;
             if (resolvedCourseId) {
-              onboardingPatch.course_id = resolvedCourseId;
+              const onboardingPatch: Record<string, any> = {
+                course_id: resolvedCourseId,
+                updated_at: now,
+              };
               if (dbCourseName) onboardingPatch.course_name = dbCourseName;
-            }
-            if (Object.keys(onboardingPatch).length > 0) {
-              onboardingPatch.updated_at = now;
               downstreamSyncs.push(
                 adminDb
                   .from('onboarding_cases')

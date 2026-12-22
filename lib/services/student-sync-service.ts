@@ -467,17 +467,6 @@ export async function syncLinkedStudentContact(
         .update(dashPatch)
         .eq('student_id', dbStudent.id as string);
     }
-    const onboardingSync: Record<string, unknown> = {};
-    if (normalizedName !== undefined) onboardingSync.student_name = normalizedName;
-    if (normalizedEmail !== undefined) onboardingSync.student_email = normalizedEmail;
-    if (normalizedPhone !== undefined) onboardingSync.student_phone = normalizedPhone;
-    if (Object.keys(onboardingSync).length > 0) {
-      onboardingSync.updated_at = modificationDate;
-      await admin
-        .from('onboarding_cases')
-        .update(onboardingSync)
-        .eq('student_id', dbStudent.id as string);
-    }
     if (normalizedName !== undefined) {
       await admin
         .from('student_fees')

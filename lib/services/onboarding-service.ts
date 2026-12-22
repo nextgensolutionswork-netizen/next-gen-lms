@@ -41,10 +41,7 @@ export async function persistOnboardingCaseToSupabase(caseRecord: OnboardingCase
     case_number: caseRecord.case_number,
     admission_id: caseRecord.admission_id,
     admission_number: caseRecord.admission_number,
-    student_id: caseRecord.student_id,
-    student_name: caseRecord.student_name,
-    student_email: caseRecord.student_email,
-    student_phone: caseRecord.student_phone,
+    student_id: caseRecord.student_id && UUID_RE.test(caseRecord.student_id) ? caseRecord.student_id : null,
     course_id: caseRecord.course_id && UUID_RE.test(caseRecord.course_id) ? caseRecord.course_id : null,
     course_name: caseRecord.course_name || 'SAP Course',
     batch_id: caseRecord.batch_id && UUID_RE.test(caseRecord.batch_id) ? caseRecord.batch_id : null,
@@ -403,6 +400,20 @@ export async function getOnboardingCases(
     return [];
   }
 
+  const studentsById = new Map((store.students || []).map((s) => [s.id, s]));
+  const admissionsById = new Map((store.admissions || []).map((a) => [a.id, a]));
+  const hydrateCaseContact = (c: OnboardingCase): OnboardingCase => {
+    const stu = c.student_id ? studentsById.get(c.student_id) : undefined;
+    const adm = c.admission_id ? admissionsById.get(c.admission_id) : undefined;
+    return {
+      ...c,
+      student_name: stu?.full_name || adm?.student_name || c.student_name || 'Student',
+      student_email: stu?.email ?? adm?.email ?? c.student_email ?? '',
+      student_phone: stu?.phone ?? adm?.phone ?? c.student_phone ?? '',
+    };
+  };
+  cases = cases.map(hydrateCaseContact);
+
   if (filters?.search?.trim()) {
     const q = filters.search.toLowerCase().trim();
     cases = cases.filter(
@@ -511,8 +522,17 @@ export async function getOnboardingCaseById(
     dashboardConsultantByStudentId
   );
   const checklist = normalizeOnboardingChecklist(caseRecord.checklist);
+  const stu = caseRecord.student_id
+    ? (store.students || []).find((s) => s.id === caseRecord.student_id)
+    : undefined;
+  const adm = caseRecord.admission_id
+    ? (store.admissions || []).find((a) => a.id === caseRecord.admission_id)
+    : undefined;
   return {
     ...caseRecord,
+    student_name: stu?.full_name || adm?.student_name || caseRecord.student_name || 'Student',
+    student_email: stu?.email ?? adm?.email ?? caseRecord.student_email ?? '',
+    student_phone: stu?.phone ?? adm?.phone ?? caseRecord.student_phone ?? '',
     consultant_id: consultant.consultant_id,
     consultant_name: consultant.consultant_name,
     counsellor_name: consultant.counsellor_name,

@@ -108,7 +108,16 @@ export const paymentWorkflowClient = {
     if (pending.has(signature)) return pending.get(signature)!;
     const key = keys.get(signature) || crypto.randomUUID();
     keys.set(signature, key);
-    const task = request({ action: 'record', input: { ...input, idempotency_key: key } }).then((data) => { keys.delete(signature); return data.payment; }).finally(() => pending.delete(signature));
+    const task = request({ action: 'record', input: { ...input, idempotency_key: key } })
+      .then((data) => {
+        keys.delete(signature);
+        return data.payment;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
+      })
+      .finally(() => pending.delete(signature));
     pending.set(signature, task);
     return task;
   },
@@ -121,6 +130,10 @@ export const paymentWorkflowClient = {
       .then((data) => {
         keys.delete(signature);
         return data.payment as StudentPaymentRecord;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
       })
       .finally(() => pending.delete(signature));
     pending.set(signature, task);
@@ -139,6 +152,10 @@ export const paymentWorkflowClient = {
           payment.email_delivery = data.emailDelivery;
         }
         return payment;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
       })
       .finally(() => pending.delete(signature));
     pending.set(signature, task);

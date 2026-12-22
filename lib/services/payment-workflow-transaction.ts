@@ -321,9 +321,6 @@ async function commitDeltaToSupabase(
         admission_id: oc.admission_id,
         admission_number: oc.admission_number,
         student_id: oc.student_id,
-        student_name: oc.student_name || 'Student',
-        student_email: oc.student_email || '',
-        student_phone: oc.student_phone || '',
         course_id: oc.course_id || null,
         course_name: oc.course_name || 'Course',
         status: validOnbStatuses.has(normStatus) ? normStatus : 'in_progress',
@@ -740,7 +737,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               ? fetchPagedNormalizedRows(() => db.from('admissions').select(ADMISSION_WORKFLOW_COLUMNS).eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? fetchPagedNormalizedRows(() => db.from('students').select('id, student_code, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
+              ? fetchPagedNormalizedRows(() => db.from('students').select('id, student_code, full_name, email, phone, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
               ? fetchPagedNormalizedRows(() => db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant))
@@ -950,6 +947,19 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                 const matchedDbIds = new Set<string>();
                 const seenLogicalKeys = new Set<string>();
                 const dedupedCases: any[] = [];
+                const validStuMap = new Map(store.students.filter((s) => tenantId(s) === tenant).map((s) => [s.id, s]));
+                const validAdmMap = new Map(store.admissions.filter((a) => tenantId(a) === tenant).map((a) => [a.id, a]));
+                const hydrateOnbContact = (row: any) => {
+                  const stu = row?.student_id ? validStuMap.get(row.student_id) : undefined;
+                  const adm = row?.admission_id ? validAdmMap.get(row.admission_id) : undefined;
+                  return {
+                    ...row,
+                    student_name: stu?.full_name || adm?.student_name || row.student_name || 'Student',
+                    student_email: stu?.email ?? adm?.email ?? row.student_email ?? '',
+                    student_phone: stu?.phone ?? adm?.phone ?? row.student_phone ?? '',
+                    tenant_id: row.tenant_id || tenant,
+                  };
+                };
                 for (const c of store.onboardingCases || []) {
                   if (tenantId(c) !== tenant) {
                     dedupedCases.push(c);
@@ -965,10 +975,11 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   matchedDbIds.add(row.id);
                   const rowUpdated = row.updated_at ? new Date(row.updated_at).getTime() : 0;
                   const curUpdated = c.updated_at ? new Date(c.updated_at).getTime() : 0;
-                  const merged =
+                  const merged = hydrateOnbContact(
                     rowUpdated >= curUpdated
                       ? { ...c, ...row, tenant_id: row.tenant_id || c.tenant_id || tenant }
-                      : { ...row, ...c, tenant_id: row.tenant_id || c.tenant_id || tenant };
+                      : { ...row, ...c, tenant_id: row.tenant_id || c.tenant_id || tenant }
+                  );
                   if (!isValidOnboardingLink(merged)) continue;
                   const logicalKey = merged.admission_id || merged.student_id || merged.case_number || merged.id;
                   if (seenLogicalKeys.has(logicalKey)) continue;
@@ -981,7 +992,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
                   if (seenLogicalKeys.has(logicalKey)) continue;
                   if (isValidOnboardingLink(row)) {
                     seenLogicalKeys.add(logicalKey);
-                    dedupedCases.push({ ...row, tenant_id: row.tenant_id || tenant });
+                    dedupedCases.push(hydrateOnbContact(row));
                   }
                 }
                 store.onboardingCases = dedupedCases;

@@ -608,15 +608,6 @@ export async function upsertStudentDashboardProfile(
       }
     }
 
-    const onboardingPatch: Record<string, any> = {};
-    if (studentContactPatch.full_name) onboardingPatch.student_name = studentContactPatch.full_name;
-    if (studentContactPatch.email) onboardingPatch.student_email = studentContactPatch.email;
-    if (studentContactPatch.phone) onboardingPatch.student_phone = studentContactPatch.phone;
-    if (Object.keys(onboardingPatch).length > 0) {
-      onboardingPatch.updated_at = now;
-      parallelSyncs.push(db.from('onboarding_cases').update(onboardingPatch).eq('student_id', studentId));
-    }
-
     if (stuMeta?.user_id) {
       const profileAccountPatch: Record<string, any> = {};
       if (studentContactPatch.full_name) profileAccountPatch.full_name = studentContactPatch.full_name;

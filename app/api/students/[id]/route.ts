@@ -384,17 +384,6 @@ export async function PATCH(
           );
         }
 
-        const onboardingSync: Record<string, any> = {};
-        if (profileSync.aadhar_full_name) onboardingSync.student_name = profileSync.aadhar_full_name;
-        if (profileSync.email) onboardingSync.student_email = profileSync.email;
-        if (profileSync.mobile_number) onboardingSync.student_phone = profileSync.mobile_number;
-        if (Object.keys(onboardingSync).length > 0) {
-          onboardingSync.updated_at = now;
-          parallelTasks.push(
-            adminDb.from('onboarding_cases').update(onboardingSync).eq('student_id', studentId)
-          );
-        }
-
         await Promise.all(parallelTasks);
       }
     }

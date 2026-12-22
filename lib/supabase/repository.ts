@@ -456,7 +456,13 @@ export class OnboardingRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        await db.from('onboarding_cases').upsert(onbCase);
+        const {
+          student_name: _sn,
+          student_email: _se,
+          student_phone: _sp,
+          ...dbOnbCase
+        } = onbCase as any;
+        await db.from('onboarding_cases').upsert(dbOnbCase);
       } catch (err) {
         console.warn('OnboardingRepository.save Postgres error:', err);
       }
