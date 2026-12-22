@@ -16,6 +16,7 @@ import {
   parseReceiptSequenceNumber,
   setReceiptSequenceFloor,
 } from './fee-workflow-service';
+import { createContactRecord, resolveContactId } from './contact-service';
 
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
@@ -107,10 +108,49 @@ async function commitDeltaToSupabase(
   const changedAuditLogs = getChangedRows(before.auditLogs, snapshot.auditLogs);
 
   const todayDate = new Date().toISOString().slice(0, 10);
+  const contactIdByAdmissionId = new Map<string, string>();
+  const contactIdByStudentId = new Map<string, string>();
 
   if (changedAdmissions.length > 0) {
+    for (const adm of changedAdmissions as any[]) {
+      let cId: string | null = adm.contact_id || null;
+      if (!cId) {
+        cId = await resolveContactId(db, {
+          admissionId: adm.id || null,
+          leadId: adm.lead_id || null,
+          studentId: adm.student_id || null,
+        });
+      }
+      if (!cId) {
+        cId = await createContactRecord(db, tenant, {
+          full_name: adm.student_name || 'Student',
+          email: adm.email || null,
+          phone: adm.phone || null,
+          alternate_phone: adm.alternate_phone || null,
+          dob: adm.dob || null,
+          gender: adm.gender || null,
+          current_address: adm.address || null,
+          current_city: adm.city || null,
+          state: adm.state || null,
+          highest_qualification: adm.education || null,
+          current_employment_status: adm.current_employment_status || null,
+          total_work_experience:
+            adm.experience_years !== undefined && adm.experience_years !== null
+              ? String(adm.experience_years)
+              : null,
+          photo_url: adm.photo_url || null,
+        });
+      }
+      if (cId) {
+        adm.contact_id = cId;
+        if (adm.id) contactIdByAdmissionId.set(String(adm.id), cId);
+        if (adm.student_id) contactIdByStudentId.set(String(adm.student_id), cId);
+      }
+    }
+
     const rows = changedAdmissions.map((adm: any) => ({
       id: adm.id,
+      ...(adm.contact_id ? { contact_id: adm.contact_id } : {}),
       admission_number: adm.admission_number,
       student_name: adm.student_name || 'Student',
       phone: adm.phone || '',
@@ -139,8 +179,40 @@ async function commitDeltaToSupabase(
   }
 
   if (changedStudents.length > 0) {
+    for (const stu of changedStudents as any[]) {
+      let cId: string | null =
+        stu.contact_id ||
+        (stu.id ? contactIdByStudentId.get(String(stu.id)) : null) ||
+        (stu.admission_id ? contactIdByAdmissionId.get(String(stu.admission_id)) : null) ||
+        null;
+      if (!cId) {
+        cId = await resolveContactId(db, {
+          studentId: stu.id || null,
+          admissionId: stu.admission_id || null,
+          leadId: stu.lead_id || null,
+        });
+      }
+      if (!cId) {
+        cId = await createContactRecord(db, tenant, {
+          full_name: stu.full_name || 'Student',
+          email: stu.email || null,
+          phone: stu.phone || null,
+          alternate_phone: stu.alternate_phone || null,
+          dob: stu.dob || null,
+          current_address: stu.address || null,
+          current_city: stu.city || null,
+          state: stu.state || null,
+          photo_url: stu.photo_url || stu.profile_photo || null,
+        });
+      }
+      if (cId) {
+        stu.contact_id = cId;
+      }
+    }
+
     const rows = changedStudents.map((stu: any) => ({
       id: stu.id,
+      ...(stu.contact_id ? { contact_id: stu.contact_id } : {}),
       admission_id: stu.admission_id || null,
       student_code: stu.student_code,
       admission_number: stu.admission_number,
