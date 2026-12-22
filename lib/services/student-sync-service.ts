@@ -483,10 +483,6 @@ export async function syncLinkedStudentContact(
         .from('student_fees')
         .update({ student_name: normalizedName })
         .eq('student_id', dbStudent.id as string);
-      await admin
-        .from('sap_server_allocations')
-        .update({ student_name: normalizedName, updated_at: modificationDate })
-        .eq('student_id', dbStudent.id as string);
     }
   }
 

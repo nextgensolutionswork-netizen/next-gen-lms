@@ -615,7 +615,6 @@ export async function updateStudentAdmissionAndConvert(params: {
         db
           .from('sap_server_allocations')
           .update({
-            student_name: updatedAdmission.student_name,
             course_id: updatedAdmission.course_id,
             course_name: updatedAdmission.course_name,
             updated_at: now,

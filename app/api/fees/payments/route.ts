@@ -445,7 +445,6 @@ export async function POST(request: NextRequest) {
             await adminDb.from('sap_server_allocations').upsert({
               id: alloc.id,
               student_id: alloc.student_id,
-              student_name: alloc.student_name,
               admission_number: alloc.admission_number,
               course_id: alloc.course_id || null,
               course_name: alloc.course_name,

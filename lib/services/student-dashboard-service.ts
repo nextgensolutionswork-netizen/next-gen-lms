@@ -608,15 +608,6 @@ export async function upsertStudentDashboardProfile(
       }
     }
 
-    if (studentContactPatch.full_name) {
-      parallelSyncs.push(
-        db
-          .from('sap_server_allocations')
-          .update({ student_name: studentContactPatch.full_name, updated_at: now })
-          .eq('student_id', studentId)
-      );
-    }
-
     const onboardingPatch: Record<string, any> = {};
     if (studentContactPatch.full_name) onboardingPatch.student_name = studentContactPatch.full_name;
     if (studentContactPatch.email) onboardingPatch.student_email = studentContactPatch.email;

@@ -90,7 +90,6 @@ export const SAFE_SAP_ALLOCATION_COLUMNS = [
   'institute_name',
   'student_id',
   'enrollment_id',
-  'student_name',
   'admission_number',
   'course_id',
   'course_name',
@@ -125,6 +124,48 @@ function withRedactedPassword(row: any): SapServerAllocation {
     ...(row as SapServerAllocation),
     sap_password: '',
   };
+}
+
+async function hydrateSapAllocationStudentNames(
+  supabase: any,
+  rows: SapServerAllocation[]
+): Promise<SapServerAllocation[]> {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const studentIds = Array.from(new Set(rows.map((r) => r.student_id).filter(Boolean)));
+  if (studentIds.length === 0) return rows;
+  try {
+    const { data: stuRows } = await supabase
+      .from('students')
+      .select('id, full_name, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+    ) as string[];
+    const contactNameById = new Map<string, string>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await supabase
+        .from('contacts')
+        .select('id, full_name')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id && c?.full_name) contactNameById.set(String(c.id), String(c.full_name));
+      }
+    }
+    return rows.map((row) => {
+      const stu = row.student_id ? stuById.get(String(row.student_id)) : undefined;
+      const liveName =
+        (stu?.contact_id ? contactNameById.get(String(stu.contact_id)) : undefined) ||
+        stu?.full_name ||
+        row.student_name ||
+        'Student';
+      return { ...row, student_name: liveName };
+    });
+  } catch (err) {
+    console.warn('[sap-lab-service] Failed to hydrate student names:', err);
+    return rows;
+  }
 }
 
 export async function revealSapCredentials(
@@ -190,10 +231,13 @@ export async function getSapAllocations(): Promise<SapServerAllocation[]> {
       }
 
       if (Array.isArray(data)) {
-        const sanitized = data.map(withRedactedPassword);
-        store.sapAllocations = sanitized;
+        const hydrated = await hydrateSapAllocationStudentNames(
+          supabase,
+          data.map(withRedactedPassword)
+        );
+        store.sapAllocations = hydrated;
         syncSapAllocationExpirations();
-        return sanitized;
+        return hydrated;
       }
     } catch (err: any) {
       if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
@@ -233,7 +277,10 @@ export async function getAllocationForStudent(studentId: string): Promise<SapSer
         .maybeSingle();
 
       if (!error && data) {
-        return withRedactedPassword(data);
+        const [hydrated] = await hydrateSapAllocationStudentNames(supabase, [
+          withRedactedPassword(data),
+        ]);
+        return hydrated;
       }
     } catch (err) {
       console.warn('Supabase getAllocationForStudent error, checking local store:', err);
@@ -332,7 +379,6 @@ export async function provisionSapAccess(
       await supabase.from('sap_server_allocations').insert({
         id: newAllocation.id,
         student_id: newAllocation.student_id,
-        student_name: newAllocation.student_name,
         admission_number: newAllocation.admission_number,
         course_id: newAllocation.course_id,
         course_name: newAllocation.course_name,

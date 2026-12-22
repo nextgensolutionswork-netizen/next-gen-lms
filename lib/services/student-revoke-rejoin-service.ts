@@ -76,6 +76,48 @@ function normalizeFollowupStatus(raw?: string | null): RejoinFollowupStatus {
   return 'Pending Follow-up';
 }
 
+async function hydrateRejoinCaseContacts(
+  db: any,
+  cases: StudentAccessRejoinCase[]
+): Promise<StudentAccessRejoinCase[]> {
+  if (!Array.isArray(cases) || cases.length === 0) return cases;
+  const studentIds = Array.from(new Set(cases.map((c) => c.student_id).filter(Boolean)));
+  if (studentIds.length === 0) return cases;
+  try {
+    const { data: stuRows } = await db
+      .from('students')
+      .select('id, full_name, phone, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+    ) as string[];
+    const contactById = new Map<string, any>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await db
+        .from('contacts')
+        .select('id, full_name, phone')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id) contactById.set(String(c.id), c);
+      }
+    }
+    return cases.map((c) => {
+      const stu = c.student_id ? stuById.get(String(c.student_id)) : undefined;
+      const contact = stu?.contact_id ? contactById.get(String(stu.contact_id)) : undefined;
+      return {
+        ...c,
+        student_name: contact?.full_name || stu?.full_name || c.student_name || 'Student',
+        mobile_number: contact?.phone ?? stu?.phone ?? c.mobile_number ?? null,
+      };
+    });
+  } catch (err) {
+    console.warn('[student-revoke-rejoin-service] Failed to hydrate contacts:', err);
+    return cases;
+  }
+}
+
 async function resolveStudentForRevoke(studentIdOrCode: string, activeTenant: string): Promise<{
   student: Student;
   instituteId: string | null;
@@ -243,8 +285,6 @@ export async function revokeStudentAccess(params: {
       student_id: student.id,
       enrollment_id: student.admission_id || student.id,
       admission_number: student.admission_number || null,
-      student_name: student.full_name,
-      mobile_number: student.phone || null,
       course_id: student.course_id || null,
       course_name: courseName,
       access_status: 'Revoked',
@@ -312,7 +352,11 @@ export async function revokeStudentAccess(params: {
       },
     });
 
-    return inserted as unknown as StudentAccessRejoinCase;
+    return {
+      ...(inserted as unknown as StudentAccessRejoinCase),
+      student_name: student.full_name,
+      mobile_number: student.phone || null,
+    };
   }
 
   // In-memory / Vitest store mode
@@ -516,7 +560,10 @@ export async function removeActiveChecklistForRevoke(params: {
       },
     });
 
-    return updated as unknown as StudentAccessRejoinCase;
+    const [hydrated] = await hydrateRejoinCaseContacts(db, [
+      updated as unknown as StudentAccessRejoinCase,
+    ]);
+    return hydrated;
   }
 
   // In-memory / Vitest store mode
@@ -724,8 +771,11 @@ export async function addRejoinFollowup(params: {
       },
     });
 
+    const [hydratedCase] = await hydrateRejoinCaseContacts(db, [
+      updatedCase as unknown as StudentAccessRejoinCase,
+    ]);
     return {
-      caseRecord: updatedCase as unknown as StudentAccessRejoinCase,
+      caseRecord: hydratedCase,
       followup: insertedFollowup as unknown as StudentRejoinFollowup,
     };
   }
@@ -924,7 +974,10 @@ export async function confirmStudentRejoin(params: {
       },
     });
 
-    return updated as unknown as StudentAccessRejoinCase;
+    const [hydrated] = await hydrateRejoinCaseContacts(db, [
+      updated as unknown as StudentAccessRejoinCase,
+    ]);
+    return hydrated;
   }
 
   // In-memory / Vitest store mode
@@ -1060,7 +1113,7 @@ export async function listRejoinCases(
     if (error) {
       throw new RevokeRejoinError(500, error.message || 'Failed to load revoke/rejoin cases.');
     }
-    cases = (data || []) as unknown as StudentAccessRejoinCase[];
+    cases = await hydrateRejoinCaseContacts(db, (data || []) as unknown as StudentAccessRejoinCase[]);
 
     if (cases.length > 0) {
       const caseIds = cases.map((c) => c.id);

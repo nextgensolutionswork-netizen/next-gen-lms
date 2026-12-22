@@ -10,6 +10,45 @@ import {
   buildDoubtReplyEmailHtml,
 } from './notification-service';
 
+async function hydrateDoubtStudentNames(supabase: any, rows: StudentDoubt[]): Promise<StudentDoubt[]> {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const studentIds = Array.from(new Set(rows.map((r) => r.student_id).filter((id): id is string => Boolean(id))));
+  if (studentIds.length === 0) return rows;
+  try {
+    const { data: stuRows } = await supabase
+      .from('students')
+      .select('id, full_name, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter((id: any): id is string => Boolean(id)))
+    );
+    const contactNameById = new Map<string, string>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await supabase
+        .from('contacts')
+        .select('id, full_name')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id && c?.full_name) contactNameById.set(String(c.id), String(c.full_name));
+      }
+    }
+    return rows.map((row) => {
+      const stu = row.student_id ? stuById.get(String(row.student_id)) : undefined;
+      const liveName =
+        (stu?.contact_id ? contactNameById.get(String(stu.contact_id)) : undefined) ||
+        stu?.full_name ||
+        row.student_name ||
+        'Student';
+      return { ...row, student_name: liveName };
+    });
+  } catch (err) {
+    console.warn('[doubt-service] Failed to hydrate student names from students/contacts:', err);
+    return rows;
+  }
+}
+
 export async function getDoubts(filters?: {
   student_id?: string;
   assigned_to_id?: string;
@@ -50,9 +89,6 @@ export async function getDoubts(filters?: {
       if (filters?.category && filters.category !== 'All') {
         query = query.eq('category', filters.category);
       }
-      if (filters?.search && filters.search.trim()) {
-        query = query.ilike('title', `%${filters.search.trim()}%`);
-      }
 
       const { data, error } = await query;
       if (error) {
@@ -60,8 +96,19 @@ export async function getDoubts(filters?: {
         throw new Error(`Failed to retrieve authoritative doubts: ${error.message || error}`);
       }
       if (Array.isArray(data)) {
-        store.doubts = data as StudentDoubt[];
-        return data as StudentDoubt[];
+        let hydrated = await hydrateDoubtStudentNames(supabase, data as StudentDoubt[]);
+        store.doubts = hydrated;
+        if (filters?.search && filters.search.trim()) {
+          const q = filters.search.trim().toLowerCase();
+          hydrated = hydrated.filter(
+            (d) =>
+              (d.title || '').toLowerCase().includes(q) ||
+              (d.ticket_number || '').toLowerCase().includes(q) ||
+              (d.student_name || '').toLowerCase().includes(q) ||
+              Boolean(d.sap_tcode && d.sap_tcode.toLowerCase().includes(q))
+          );
+        }
+        return hydrated;
       }
     } catch (err: any) {
       if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
@@ -126,7 +173,8 @@ export async function getDoubtById(id: string): Promise<StudentDoubt | undefined
         .maybeSingle();
 
       if (!error && data) {
-        return data as StudentDoubt;
+        const [hydrated] = await hydrateDoubtStudentNames(supabase, [data as StudentDoubt]);
+        return hydrated;
       }
     } catch (err) {
       console.warn('Supabase getDoubtById error, checking local store:', err);
@@ -210,7 +258,6 @@ export async function createStudentDoubt(
         id: newDoubt.id,
         ticket_number: newDoubt.ticket_number,
         student_id: newDoubt.student_id,
-        student_name: newDoubt.student_name,
         admission_number: newDoubt.admission_number,
         course_id: newDoubt.course_id,
         course_name: newDoubt.course_name,

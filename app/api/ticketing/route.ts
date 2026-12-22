@@ -66,6 +66,41 @@ export async function GET(req: NextRequest) {
           .map(normalizeTicketRecord)
           .filter((t) => canActorAccessTicket(auth.user, t, authorizedStudentIds));
       }
+
+      // Hydrate live student_name from students/contacts since student_doubts.student_name is normalized away
+      const ticketStudentIds = Array.from(
+        new Set(allScopedTickets.map((t) => t.student_id).filter(Boolean))
+      );
+      if (ticketStudentIds.length > 0) {
+        const { data: stuRows } = await db
+          .from('students')
+          .select('id, full_name, contact_id')
+          .in('id', ticketStudentIds);
+        const stuList = Array.isArray(stuRows) ? stuRows : [];
+        const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+        const contactIds = Array.from(
+          new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+        ) as string[];
+        const contactNameById = new Map<string, string>();
+        if (contactIds.length > 0) {
+          const { data: cRows } = await db
+            .from('contacts')
+            .select('id, full_name')
+            .in('id', contactIds);
+          for (const c of cRows || []) {
+            if (c?.id && c?.full_name) contactNameById.set(String(c.id), String(c.full_name));
+          }
+        }
+        allScopedTickets = allScopedTickets.map((t) => {
+          const stu = t.student_id ? stuById.get(String(t.student_id)) : undefined;
+          const liveName =
+            (stu?.contact_id ? contactNameById.get(String(stu.contact_id)) : undefined) ||
+            stu?.full_name ||
+            t.student_name ||
+            'Student';
+          return { ...t, student_name: liveName };
+        });
+      }
     } else {
       allScopedTickets = (store.doubts || [])
         .map(normalizeTicketRecord)

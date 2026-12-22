@@ -1753,13 +1753,12 @@ export async function updateLeadDetails(
                   .in('student_id', syncedStudentIds)
               );
             }
-            if ((updates.full_name !== undefined && lead.full_name) || resolvedCourseId) {
-              const sapPatch: Record<string, any> = { updated_at: now };
-              if (updates.full_name !== undefined && lead.full_name) sapPatch.student_name = lead.full_name;
-              if (resolvedCourseId) {
-                sapPatch.course_id = resolvedCourseId;
-                if (dbCourseName) sapPatch.course_name = dbCourseName;
-              }
+            if (resolvedCourseId) {
+              const sapPatch: Record<string, any> = {
+                updated_at: now,
+                course_id: resolvedCourseId,
+              };
+              if (dbCourseName) sapPatch.course_name = dbCourseName;
               downstreamSyncs.push(
                 adminDb
                   .from('sap_server_allocations')

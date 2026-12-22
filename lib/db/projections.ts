@@ -45,7 +45,7 @@ export const ONBOARDING_CASE_DETAIL_COLUMNS =
   `${ONBOARDING_CASE_WORKFLOW_COLUMNS}, checklist, documents, notes` as const;
 
 export const SAP_ALLOCATION_LIST_COLUMNS =
-  'id, student_id, student_name, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, valid_from, valid_to, status, allocated_by, created_at, updated_at, enrollment_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, tenant_id, institute_id, institute_name, provisioning_status, sap_provisioned_at, provisioning_reference' as const;
+  'id, student_id, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, valid_from, valid_to, status, allocated_by, created_at, updated_at, enrollment_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, tenant_id, institute_id, institute_name, provisioning_status, sap_provisioned_at, provisioning_reference' as const;
 
 export const SAP_ALLOCATION_DETAIL_COLUMNS =
   `${SAP_ALLOCATION_LIST_COLUMNS}, sap_password, applied_payment_ids` as const;

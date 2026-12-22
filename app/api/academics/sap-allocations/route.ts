@@ -177,7 +177,7 @@ export async function GET(request: NextRequest) {
 
     let allocations: SapServerAllocation[] = [...(store.sapAllocations || [])];
     let students: Student[] = [...(store.students || [])];
-    let contactsById = new Map<string, { email?: string; phone?: string }>();
+    let contactsById = new Map<string, { full_name?: string; email?: string; phone?: string }>();
     let coursesById = new Map<string, string>();
     let totalItems: number | undefined;
 
@@ -196,9 +196,36 @@ export async function GET(request: NextRequest) {
       if (searchFilter) {
         const safe = searchFilter.replace(/[,()]/g, ' ').trim();
         if (safe) {
-          allocQuery = allocQuery.or(
-            `student_name.ilike.%${safe}%,admission_number.ilike.%${safe}%,sap_user_id.ilike.%${safe}%,system_name.ilike.%${safe}%,course_name.ilike.%${safe}%`
+          const [stuNameRes, contactNameRes] = await Promise.all([
+            db.from('students').select('id').eq('tenant_id', actorTenant).ilike('full_name', `%${safe}%`),
+            db.from('contacts').select('id').ilike('full_name', `%${safe}%`),
+          ]);
+          const matchedStuIds = new Set<string>(
+            (stuNameRes.data || []).map((s: any) => String(s.id)).filter(Boolean)
           );
+          const matchedContactIds = (contactNameRes.data || [])
+            .map((c: any) => String(c.id))
+            .filter(Boolean);
+          if (matchedContactIds.length > 0) {
+            const { data: contactStus } = await db
+              .from('students')
+              .select('id')
+              .eq('tenant_id', actorTenant)
+              .in('contact_id', matchedContactIds);
+            for (const s of contactStus || []) {
+              if (s?.id) matchedStuIds.add(String(s.id));
+            }
+          }
+          const orClauses = [
+            `admission_number.ilike.%${safe}%`,
+            `sap_user_id.ilike.%${safe}%`,
+            `system_name.ilike.%${safe}%`,
+            `course_name.ilike.%${safe}%`,
+          ];
+          if (matchedStuIds.size > 0) {
+            orClauses.push(`student_id.in.(${Array.from(matchedStuIds).join(',')})`);
+          }
+          allocQuery = allocQuery.or(orClauses.join(','));
         }
       }
       if (hasPaginationParam) {
@@ -219,7 +246,7 @@ export async function GET(request: NextRequest) {
       if (allocStudentIds.length > 0) {
         const { data: stuData, error: stuErr } = await db
           .from('students')
-          .select('id, user_id, contact_id, course_id, email, phone, tenant_id, institute_id')
+          .select('id, user_id, contact_id, course_id, full_name, email, phone, tenant_id, institute_id')
           .in('id', allocStudentIds);
         if (!stuErr && Array.isArray(stuData)) {
           students = stuData as unknown as Student[];
@@ -231,7 +258,7 @@ export async function GET(request: NextRequest) {
           ) as string[];
           const [contactsRes, coursesRes] = await Promise.all([
             contactIds.length > 0
-              ? db.from('contacts').select('id, email, phone').in('id', contactIds)
+              ? db.from('contacts').select('id, full_name, email, phone').in('id', contactIds)
               : Promise.resolve({ data: [] }),
             courseIds.length > 0
               ? db.from('courses').select('id, course_name').in('id', courseIds)
@@ -260,6 +287,7 @@ export async function GET(request: NextRequest) {
         const liveCourseName = stu?.course_id ? coursesById.get(String(stu.course_id)) : undefined;
         return {
           ...sanitizeAllocationListRow(alloc),
+          student_name: contact?.full_name ?? stu?.full_name ?? alloc.student_name ?? 'Student',
           course_id: stu?.course_id || alloc.course_id,
           course_name: liveCourseName || alloc.course_name,
           student_email: contact?.email ?? stu?.email ?? (alloc as any).student_email ?? undefined,

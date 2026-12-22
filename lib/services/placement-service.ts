@@ -791,6 +791,52 @@ export async function withdrawJobApplication(
 // PLACEMENT ENROLLMENT, STATUS LIFECYCLE & ELIGIBILITY RULES ENGINE
 // ============================================================================
 
+async function hydratePlacementEnrollmentContacts(
+  supabase: any,
+  rows: PlacementEnrollment[]
+): Promise<PlacementEnrollment[]> {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const studentIds = Array.from(new Set(rows.map((r) => r.student_id).filter(Boolean)));
+  if (studentIds.length === 0) return rows;
+  try {
+    const { data: stuRows } = await supabase
+      .from('students')
+      .select('id, full_name, email, phone, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+    ) as string[];
+    const contactById = new Map<string, any>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await supabase
+        .from('contacts')
+        .select('id, full_name, email, phone, whatsapp_number, highest_qualification, percentage_or_cgpa')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id) contactById.set(String(c.id), c);
+      }
+    }
+    return rows.map((row) => {
+      const stu = row.student_id ? stuById.get(String(row.student_id)) : undefined;
+      const contact = stu?.contact_id ? contactById.get(String(stu.contact_id)) : undefined;
+      return {
+        ...row,
+        student_name: contact?.full_name || stu?.full_name || row.student_name || 'Student',
+        email: contact?.email ?? stu?.email ?? row.email ?? '',
+        mobile_number: contact?.phone ?? stu?.phone ?? row.mobile_number ?? '',
+        whatsapp_number: contact?.whatsapp_number ?? contact?.phone ?? stu?.phone ?? row.whatsapp_number ?? '',
+        highest_qualification: contact?.highest_qualification ?? row.highest_qualification ?? '',
+        percentage_or_cgpa: contact?.percentage_or_cgpa ?? row.percentage_or_cgpa ?? '',
+      };
+    });
+  } catch (err) {
+    console.warn('[placement-service] Failed to hydrate enrollment contact fields:', err);
+    return rows;
+  }
+}
+
 export async function getPlacementEnrollments(
   filters?: {
     status?: PlacementEnrollmentStatus | 'all';
@@ -808,7 +854,10 @@ export async function getPlacementEnrollments(
         throw new Error(`Failed to retrieve authoritative placement enrollments: ${error.message || error}`);
       }
       if (Array.isArray(data)) {
-        store.placementEnrollments = data as PlacementEnrollment[];
+        store.placementEnrollments = await hydratePlacementEnrollmentContacts(
+          supabase,
+          data as PlacementEnrollment[]
+        );
       }
     } catch (err: any) {
       if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
@@ -834,7 +883,7 @@ export async function getPlacementEnrollments(
     const q = filters.search.trim().toLowerCase();
     list = list.filter(
       (e) =>
-        e.student_name.toLowerCase().includes(q) ||
+        (e.student_name || '').toLowerCase().includes(q) ||
         e.student_code?.toLowerCase().includes(q) ||
         e.admission_number?.toLowerCase().includes(q) ||
         e.email?.toLowerCase().includes(q) ||
@@ -1337,11 +1386,8 @@ export async function createPlacementEnrollment(
           id: newEnrollment.id,
           tenant_id: (newEnrollment as any).tenant_id || 'default-tenant',
           student_id: student.id,
-          student_name: newEnrollment.student_name,
           admission_number: newEnrollment.admission_number,
           student_code: newEnrollment.student_code,
-          email: newEnrollment.email,
-          mobile_number: newEnrollment.mobile_number,
           sap_module: newEnrollment.sap_module,
           enrollment_status: newEnrollment.enrollment_status,
           is_placement_eligible: newEnrollment.is_placement_eligible,
@@ -1561,7 +1607,10 @@ export async function overridePlacementEligibility(
       const supabase = await getPlacementDbClient();
       const { data } = await supabase.from('placement_enrollments').select('*').eq('id', enrollmentId).maybeSingle();
       if (data) {
-        enrollment = data as PlacementEnrollment;
+        const [hydrated] = await hydratePlacementEnrollmentContacts(supabase, [
+          data as PlacementEnrollment,
+        ]);
+        enrollment = hydrated;
         store.placementEnrollments.push(enrollment);
       }
     } catch (err) {

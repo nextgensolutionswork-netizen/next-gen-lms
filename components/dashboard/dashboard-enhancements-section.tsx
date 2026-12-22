@@ -146,16 +146,33 @@ export function DashboardEnhancementsSection({
   const periodLabel = ENHANCEMENT_PERIOD_LABELS[period] || 'This month';
   const internalState = useDashboardEnhancements(externalState ? undefined : userId);
   const { data, loading, error, reload, summaryMode } = externalState || internalState;
-  const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
+  const [drilldown, setDrilldown] = React.useState<(DrilldownConfig & { getRows?: (d: typeof data) => any[] }) | null>(null);
   const [isWantsToRejoinOpen, setIsWantsToRejoinOpen] = React.useState(false);
   const fullHydratedRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (drilldown && summaryMode && !fullHydratedRef.current) {
+    fullHydratedRef.current = false;
+  }, [period]);
+
+  React.useEffect(() => {
+    if (!summaryMode) {
+      fullHydratedRef.current = true;
+    } else if (drilldown && !fullHydratedRef.current) {
       fullHydratedRef.current = true;
       void reload(true);
     }
   }, [drilldown, summaryMode, reload]);
+
+  const activeDrilldown = React.useMemo<DrilldownConfig | null>(() => {
+    if (!drilldown) return null;
+    const liveRows = drilldown.getRows && data ? drilldown.getRows(data) : drilldown.rows;
+    const loadingSuffix = summaryMode ? ' — loading full list...' : '';
+    return {
+      ...drilldown,
+      rows: liveRows,
+      subtitle: drilldown.subtitle ? `${drilldown.subtitle}${loadingSuffix}` : loadingSuffix ? 'Loading full list...' : undefined,
+    };
+  }, [drilldown, data, summaryMode]);
   const [rejoinTarget, setRejoinTarget] = React.useState<HardBalanceCaseRow | null>(null);
   const [rejoinDateInput, setRejoinDateInput] = React.useState('');
   const [hbActionBusy, setHbActionBusy] = React.useState(false);
@@ -166,6 +183,7 @@ export function DashboardEnhancementsSection({
       title: `Fee Follow-ups — ${box.label}`,
       subtitle: `Due date: ${formatDate(box.date)} • ${box.count} student(s) • Total ${formatINR(box.totalAmount)}`,
       rows: box.items,
+      getRows: (d) => d?.feeFollowupDays.find((b) => b.key === box.key)?.items || box.items,
       searchPlaceholder: 'Search student or course...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.followup_status}`,
       emptyMessage: `No fee follow-ups due on ${formatDate(box.date)}.`,
@@ -196,11 +214,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openEnrollmentDrilldown = (title: string, subtitle: string, rows: CourseCategoryEnrollmentRow[]) => {
+  const openEnrollmentDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: CourseCategoryEnrollmentRow[],
+    getRows?: (d: typeof data) => CourseCategoryEnrollmentRow[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or sales member...',
       getSearchText: (r) => `${r.student_name} ${r.course} ${r.assigned_sales_member}`,
       emptyMessage: 'No enrollments found for this selection.',
@@ -236,11 +260,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openLeadsDrilldown = (title: string, subtitle: string, rows: LeadSummaryItem[]) => {
+  const openLeadsDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: LeadSummaryItem[],
+    getRows?: (d: typeof data) => LeadSummaryItem[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search lead name, phone, course, or counsellor...',
       getSearchText: (r) => `${r.lead_code} ${r.full_name} ${r.phone} ${r.course_name} ${r.stage} ${r.counsellor_name}`,
       emptyMessage: 'No leads found.',
@@ -260,6 +290,7 @@ export function DashboardEnhancementsSection({
       title: 'This Month Collection (Approved Payments)',
       subtitle: `${rows.length} approved payment(s) in the current month`,
       rows,
+      getRows: (d) => d?.financialSummary.thisMonthCollectionItems || rows,
       searchPlaceholder: 'Search student, receipt #, or payment mode...',
       getSearchText: (r) => `${r.receipt_number} ${r.student_name} ${r.course_name} ${r.payment_mode}`,
       emptyMessage: 'No approved payments recorded this month.',
@@ -287,11 +318,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openOutstandingDrilldown = (title: string, subtitle: string, rows: OutstandingStudentRow[]) => {
+  const openOutstandingDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: OutstandingStudentRow[],
+    getRows?: (d: typeof data) => OutstandingStudentRow[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or phone...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.phone}`,
       emptyMessage: 'No outstanding balances found.',
@@ -374,13 +411,15 @@ export function DashboardEnhancementsSection({
     title: string,
     subtitle: string,
     rows: HardBalanceCaseRow[],
-    allowActions = true
+    allowActions = true,
+    getRows?: (d: typeof data) => HardBalanceCaseRow[]
   ) => {
     setHbActionError(null);
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or status...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.status} ${r.phone}`,
       emptyMessage: 'No cases in this category.',
@@ -491,7 +530,8 @@ export function DashboardEnhancementsSection({
           openOutstandingDrilldown(
             'This Month Outstanding Fee',
             'Pending balances for enrollments made during the current month',
-            data.financialSummary.thisMonthOutstandingItems
+            data.financialSummary.thisMonthOutstandingItems,
+            (d) => d?.financialSummary.thisMonthOutstandingItems || []
           )
         }
         className="text-left p-4 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors shadow-xs h-full flex flex-col justify-between"
@@ -509,7 +549,8 @@ export function DashboardEnhancementsSection({
           openOutstandingDrilldown(
             'Total Outstanding Fee',
             'Pending balances across all enrollments including previous months',
-            data.financialSummary.totalOutstandingItems
+            data.financialSummary.totalOutstandingItems,
+            (d) => d?.financialSummary.totalOutstandingItems || []
           )
         }
         className="text-left p-4 rounded-xl border border-rose-200 bg-rose-50/50 hover:bg-rose-50 transition-colors shadow-xs h-full flex flex-col justify-between"
@@ -589,7 +630,8 @@ export function DashboardEnhancementsSection({
                     openEnrollmentDrilldown(
                       `Total Admissions (${periodLabel})`,
                       `${data.leadSummary.thisMonthEnrollmentsCount} confirmed admission(s) (${periodLabel.toLowerCase()})`,
-                      data.leadSummary.thisMonthEnrollments
+                      data.leadSummary.thisMonthEnrollments,
+                      (d) => d?.leadSummary.thisMonthEnrollments || []
                     )
                   }
                   className="text-left p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors flex flex-col justify-between"
@@ -605,7 +647,8 @@ export function DashboardEnhancementsSection({
                     openLeadsDrilldown(
                       'Pending to Convert',
                       `${data.leadSummary.pendingToConvertCount} lead(s) pending conversion`,
-                      data.leadSummary.pendingToConvert
+                      data.leadSummary.pendingToConvert,
+                      (d) => d?.leadSummary.pendingToConvert || []
                     )
                   }
                   className="text-left p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors flex flex-col justify-between"
@@ -693,7 +736,9 @@ export function DashboardEnhancementsSection({
                   openHardBalanceDrilldown(
                     'Hard Balance — Active Cases',
                     `${data.hardBalance.activeCount} active hard balance case(s)`,
-                    data.hardBalance.activeItems
+                    data.hardBalance.activeItems,
+                    true,
+                    (d) => d?.hardBalance.activeItems || []
                   )
                 }
                 className="w-full text-left px-4 py-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3"
@@ -738,7 +783,8 @@ export function DashboardEnhancementsSection({
                     'Hard Balance — Closed',
                     `${data.hardBalance.closedCount} closed / discontinued case(s)`,
                     data.hardBalance.closedItems,
-                    false
+                    false,
+                    (d) => d?.hardBalance.closedItems || []
                   )
                 }
                 className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between gap-3"
@@ -773,7 +819,8 @@ export function DashboardEnhancementsSection({
                     openEnrollmentDrilldown(
                       `${slice.module} Enrollments`,
                       `${slice.count} enrollment(s) (${slice.percentage}% of total)`,
-                      slice.items
+                      slice.items,
+                      (d) => d?.salesVisualizations.moduleWiseEnrollments.find((s) => s.module === slice.module)?.items || slice.items
                     )
                   }
                 />
@@ -849,8 +896,8 @@ export function DashboardEnhancementsSection({
         </>
       )}
 
-      {Boolean(drilldown) && (
-        <DashboardDrilldownModal config={drilldown} onClose={() => setDrilldown(null)} />
+      {Boolean(activeDrilldown) && (
+        <DashboardDrilldownModal config={activeDrilldown} onClose={() => setDrilldown(null)} />
       )}
 
       {rejoinTarget && (

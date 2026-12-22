@@ -394,14 +394,6 @@ export async function PATCH(
             adminDb.from('onboarding_cases').update(onboardingSync).eq('student_id', studentId)
           );
         }
-        if (profileSync.aadhar_full_name) {
-          parallelTasks.push(
-            adminDb
-              .from('sap_server_allocations')
-              .update({ student_name: profileSync.aadhar_full_name, updated_at: now })
-              .eq('student_id', studentId)
-          );
-        }
 
         await Promise.all(parallelTasks);
       }
