@@ -20,22 +20,22 @@ DECLARE
 BEGIN
   SELECT COUNT(*) INTO unlinked_doubts
   FROM public.student_doubts t
-  JOIN public.students s ON s.id = t.student_id
+  JOIN public.students s ON s.id::text = t.student_id::text
   WHERE s.contact_id IS NULL;
 
   SELECT COUNT(*) INTO unlinked_sap
   FROM public.sap_server_allocations t
-  JOIN public.students s ON s.id = t.student_id
+  JOIN public.students s ON s.id::text = t.student_id::text
   WHERE s.contact_id IS NULL;
 
   SELECT COUNT(*) INTO unlinked_rejoin
   FROM public.student_access_rejoin_cases t
-  JOIN public.students s ON s.id = t.student_id
+  JOIN public.students s ON s.id::text = t.student_id::text
   WHERE s.contact_id IS NULL;
 
   SELECT COUNT(*) INTO unlinked_placement
   FROM public.placement_enrollments t
-  JOIN public.students s ON s.id = t.student_id
+  JOIN public.students s ON s.id::text = t.student_id::text
   WHERE s.contact_id IS NULL;
 
   IF unlinked_doubts + unlinked_sap + unlinked_rejoin + unlinked_placement > 0 THEN
@@ -56,7 +56,7 @@ SET
   percentage_or_cgpa = COALESCE(NULLIF(BTRIM(c.percentage_or_cgpa), ''), NULLIF(BTRIM(pe.percentage_or_cgpa), '')),
   updated_at = GREATEST(c.updated_at, COALESCE(pe.updated_at, c.updated_at))
 FROM public.students s
-JOIN public.placement_enrollments pe ON pe.student_id = s.id
+JOIN public.placement_enrollments pe ON pe.student_id::text = s.id::text
 WHERE s.contact_id = c.id;
 
 UPDATE public.contacts c
@@ -65,7 +65,7 @@ SET
   phone = COALESCE(NULLIF(BTRIM(c.phone), ''), NULLIF(BTRIM(rc.mobile_number), '')),
   updated_at = GREATEST(c.updated_at, COALESCE(rc.updated_at, c.updated_at))
 FROM public.students s
-JOIN public.student_access_rejoin_cases rc ON rc.student_id = s.id
+JOIN public.student_access_rejoin_cases rc ON rc.student_id::text = s.id::text
 WHERE s.contact_id = c.id;
 
 UPDATE public.contacts c
@@ -73,7 +73,7 @@ SET
   full_name = COALESCE(NULLIF(BTRIM(c.full_name), ''), NULLIF(BTRIM(sa.student_name), '')),
   updated_at = GREATEST(c.updated_at, COALESCE(sa.updated_at, c.updated_at))
 FROM public.students s
-JOIN public.sap_server_allocations sa ON sa.student_id = s.id
+JOIN public.sap_server_allocations sa ON sa.student_id::text = s.id::text
 WHERE s.contact_id = c.id;
 
 UPDATE public.contacts c
@@ -81,7 +81,7 @@ SET
   full_name = COALESCE(NULLIF(BTRIM(c.full_name), ''), NULLIF(BTRIM(sd.student_name), '')),
   updated_at = GREATEST(c.updated_at, COALESCE(sd.updated_at, c.updated_at))
 FROM public.students s
-JOIN public.student_doubts sd ON sd.student_id = s.id
+JOIN public.student_doubts sd ON sd.student_id::text = s.id::text
 WHERE s.contact_id = c.id;
 
 -- 2. Drop the 10 redundant contact/demographic columns across the 4 workflow tables

@@ -97,6 +97,14 @@ export async function authorizedLead(id: string, actor: UserProfile): Promise<Le
       }
     }
   } else lead = store.leads.find(l => l.id === id);
+  if (!lead) {
+    console.warn('[authorizedLead] Lead missing or outside actor scope:', {
+      leadId: id,
+      actorId: actor.id,
+      actorRole: actor.role,
+      tenant: scope.actor.tenant_id,
+    });
+  }
   assertLeadAccess(scope, lead);
   return { ...lead };
 }

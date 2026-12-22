@@ -972,14 +972,20 @@ export async function createLead(
   }
 
   const creationPromise = (async (): Promise<Lead> => {
-    // 4. Duplicate mobile number check across the entire tenant
+    // 4. Duplicate mobile number check across the entire tenant.
+    // On the browser, skip local cachedLeads() so stale/deleted leads in browser memory
+    // never block recreating a deleted lead or return a deleted lead's ID; POST /api/crm/leads
+    // performs the authoritative server-side check against live Supabase.
     const allTenantLeads: Lead[] = typeof window === 'undefined'
       ? (isLiveSupabaseEnabled()
-          ? (((await createAdminClient().from('leads').select('id, tenant_id, full_name, phone, canonical_phone, country_code, stage, institute_id, institute_name').eq('tenant_id', targetTenant)).data as unknown as Lead[]) || store.leads)
+          ? (((await createAdminClient()
+              .from('leads')
+              .select('id, tenant_id, lead_code, full_name, email, phone, canonical_phone, country_code, whatsapp_number, whatsapp_country_code, interested_course_id, notes, counsellor_id, created_by, stage, institute_id, institute_name, external_lead_id, idempotency_key')
+              .eq('tenant_id', targetTenant)).data as unknown as Lead[]) || store.leads)
           : store.leads)
-      : (cachedLeads() || store.leads);
+      : [];
 
-    let duplicate = !data.allowDuplicate
+    let duplicate = typeof window === 'undefined' && !data.allowDuplicate
       ? findDuplicateLeadByPhone(
           allTenantLeads,
           normalizedPhone,
@@ -989,7 +995,7 @@ export async function createLead(
         )
       : undefined;
 
-    if (!duplicate && !data.allowDuplicate && (data.external_lead_id || data.idempotency_key)) {
+    if (typeof window === 'undefined' && !duplicate && !data.allowDuplicate && (data.external_lead_id || data.idempotency_key)) {
       duplicate = allTenantLeads.find((l: any) =>
         l.tenant_id === targetTenant &&
         ((data.external_lead_id && l.external_lead_id === data.external_lead_id) ||
@@ -1084,11 +1090,8 @@ export async function createLead(
         throw new Error(result.error || 'Failed to create lead');
       }
       const createdLead: Lead = result.lead;
-      cacheLeads([...cachedLeads(), createdLead], token);
-      store.leads = [...cachedLeads()];
-      if (!store.leads.some((l) => l.id === createdLead.id)) {
-        store.leads.unshift(createdLead);
-      }
+      const remaining = cachedLeads().filter((l) => l.id !== createdLead.id);
+      store.leads = [createdLead, ...remaining];
       cacheLeads(store.leads, token);
       return createdLead;
     }
