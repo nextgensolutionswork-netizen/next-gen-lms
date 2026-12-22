@@ -45,6 +45,8 @@ import {
 } from '@/lib/services/payment-entry-rules';
 import {
   TrainingCategory,
+  evaluateDiscountPolicy,
+  getDiscountPolicyForCourse,
   getStandardFeeForCourseAndTraining,
 } from '@/lib/services/fee-config-service';
 import { resolveState, INDIAN_STATE_CODES } from '@/lib/services/finance-formatters';
@@ -601,9 +603,27 @@ function NewAdmissionModalInner({
   const courseFee = feeInfo.standard_fee;
   const discountAmount = typeof discount === 'number' ? discount : 0;
   const netPayable = Math.max(0, courseFee - discountAmount);
-  const MIN_FEE_AFTER_DISCOUNT = 20000;
-  const maxAllowedDiscount = Math.max(0, courseFee - MIN_FEE_AFTER_DISCOUNT);
-  const isBelowMinFeeAfterDiscount = courseFee >= MIN_FEE_AFTER_DISCOUNT && netPayable < MIN_FEE_AFTER_DISCOUNT;
+  const isSuperAdminUser = role === 'super_admin' || user?.role === 'super_admin';
+  const discountPolicy = React.useMemo(
+    () => getDiscountPolicyForCourse({ course: selectedCourse, courseFee }),
+    [selectedCourse, courseFee]
+  );
+  const discountEval = React.useMemo(
+    () =>
+      evaluateDiscountPolicy({
+        course: selectedCourse,
+        courseFee,
+        discount: discountAmount,
+        actorRole: isSuperAdminUser ? 'super_admin' : role || user?.role,
+      }),
+    [selectedCourse, courseFee, discountAmount, isSuperAdminUser, role, user?.role]
+  );
+  const MIN_FEE_AFTER_DISCOUNT = discountPolicy.minNetFee;
+  const maxAllowedDiscount = discountPolicy.maxSalesDiscount;
+  const isRecCourse = discountPolicy.isRecordingCourse;
+  const isSuperAdminOverride = discountEval.isSuperAdminOverride;
+  const requiresSuperAdminFeeApproval = discountEval.requiresSuperAdminApproval;
+  const isBelowMinFeeAfterDiscount = false;
   const isFullPayment =
     (collectInitialPayment && numericInitialPayment >= netPayable) || netPayable === 0;
   const isFeeDueDateRequired = !isFullPayment;
@@ -840,7 +860,7 @@ function NewAdmissionModalInner({
     }
     setIsSubmitting(true);
 
-    if (!isPtCourse && !batchId && normalCourseBatches.length > 0) {
+    if (!isPtCourse && !isRecCourse && !batchId && normalCourseBatches.length > 0) {
       setBatchError(
         'Please select a batch with available seats. All full batches are disabled.'
       );
@@ -1063,7 +1083,7 @@ function NewAdmissionModalInner({
                 (!isEditMode && isPaymentProofUploading) ||
                 (!isEditMode && isBelowMinFeeAfterDiscount) ||
                 (!isEditMode && Boolean(payDateError)) ||
-                (!isEditMode && courseBatches.length > 0 && !batchId)
+                (!isEditMode && !isRecCourse && courseBatches.length > 0 && !batchId)
               }
             >
               {isEditMode
@@ -1491,7 +1511,7 @@ function NewAdmissionModalInner({
 
               <div className="md:col-span-3">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Assign Batch * {isPtCourse && <span className="text-[10px] normal-case text-blue-700">(Auto-assigned &amp; locked)</span>}
+                  Assign Batch {isRecCourse ? '(Optional)' : '*'} {isPtCourse && <span className="text-[10px] normal-case text-blue-700">(Auto-assigned &amp; locked)</span>}
                 </label>
                 {isPtCourse ? (
                   <>
@@ -1518,10 +1538,12 @@ function NewAdmissionModalInner({
                       }
                     }}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
-                    required={normalCourseBatches.length > 0}
+                    required={!isRecCourse && normalCourseBatches.length > 0}
                   >
-                    <option value="" disabled>
-                      {normalCourseBatches.length > 0
+                    <option value="" disabled={!isRecCourse}>
+                      {isRecCourse
+                        ? 'No batch required (Self-paced Recordings)'
+                        : normalCourseBatches.length > 0
                         ? 'Select a batch timing (9 AM – 4 PM)'
                         : 'No active batches for this course'}
                     </option>
@@ -1706,6 +1728,8 @@ function NewAdmissionModalInner({
                     const clamped = num < 0 ? 0 : num > courseFee ? courseFee : num;
                     setDiscount(clamped);
                     if (
+                      !isSuperAdminUser &&
+                      !discountPolicy.isRecordingCourse &&
                       courseFee >= MIN_FEE_AFTER_DISCOUNT &&
                       courseFee - clamped < MIN_FEE_AFTER_DISCOUNT
                     ) {
@@ -1719,6 +1743,21 @@ function NewAdmissionModalInner({
                   }
                 }}
               />
+              <p className="md:col-span-3 text-[11px] text-slate-500">
+                {isSuperAdminUser
+                  ? `Super Admin limit: up to 100% (${formatINR(courseFee)}).`
+                  : `Max direct Sales discount: ${formatINR(maxAllowedDiscount)} (Min Sales fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}).`}
+              </p>
+              {isSuperAdminOverride && (
+                <p className="md:col-span-3 text-[11px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md px-2.5 py-1.5">
+                  Super Admin Override: Discount ({formatINR(discountAmount)}) exceeds standard course limit ({formatINR(maxAllowedDiscount)}). Override reason is required; no separate approval needed.{netPayable === 0 ? ' Final fee ₹0 (100% Scholarship — no receipt generated).' : ''}
+                </p>
+              )}
+              {requiresSuperAdminFeeApproval && (
+                <p className="md:col-span-3 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                  Discount exceeds the Sales limit ({formatINR(maxAllowedDiscount)}, min net fee {formatINR(MIN_FEE_AFTER_DISCOUNT)}). Submitting will route this fee to the Super Admin approval workflow.
+                </p>
+              )}
               {!isEditMode && (
               <>
               <Input

@@ -31,6 +31,12 @@ export interface TrainingCategoryFeeConfig {
   description: string;
 }
 
+export interface RecordingCourseDiscountPolicy {
+  max_sales_discount: number;
+  min_net_fee: number;
+  course_overrides?: Record<string, { max_sales_discount: number; min_net_fee: number }>;
+}
+
 export interface SystemFeeConfiguration {
   version: string;
   last_updated: string;
@@ -38,6 +44,7 @@ export interface SystemFeeConfiguration {
     'Normal Training': TrainingCategoryFeeConfig;
     'Personal Training': TrainingCategoryFeeConfig;
   };
+  recording_course_policy: RecordingCourseDiscountPolicy;
 }
 
 /**
@@ -64,13 +71,227 @@ let systemFeeConfig: SystemFeeConfiguration = {
       description: '1-on-1 dedicated faculty training with customized pace and personal mentorship',
     },
   },
+  recording_course_policy: {
+    max_sales_discount: 6000,
+    min_net_fee: 14000,
+  },
 };
+
+export interface CourseSalesDiscountRule {
+  courseIds: string[];
+  match: RegExp;
+  standardFee: number;
+  maxSalesDiscount: number;
+  minSalesFee: number;
+}
+
+export const COURSE_SALES_DISCOUNT_RULES: CourseSalesDiscountRule[] = [
+  {
+    courseIds: ['c1000000-0000-4000-a000-000000000102'],
+    match: /sap\s*fico.*normal\s*training/i,
+    standardFee: 28000,
+    maxSalesDiscount: 8000,
+    minSalesFee: 20000,
+  },
+  {
+    courseIds: ['c1000000-0000-4000-a000-000000000101'],
+    match: /sap\s*fico.*personal\s*training/i,
+    standardFee: 35000,
+    maxSalesDiscount: 5000,
+    minSalesFee: 30000,
+  },
+  {
+    courseIds: ['c1000000-0000-4000-a000-000000000103'],
+    match: /sap\s*mm.*personal\s*training/i,
+    standardFee: 35000,
+    maxSalesDiscount: 7000,
+    minSalesFee: 28000,
+  },
+  {
+    courseIds: [],
+    match: /sap\s*sd.*personal\s*training/i,
+    standardFee: 35000,
+    maxSalesDiscount: 7000,
+    minSalesFee: 28000,
+  },
+  {
+    courseIds: ['b7a8d9ac-270b-4452-a169-655f817ff2b4'],
+    match: /sap\s*fico.*recording/i,
+    standardFee: 20000,
+    maxSalesDiscount: 6000,
+    minSalesFee: 14000,
+  },
+  {
+    courseIds: [],
+    match: /sap\s*abap.*recording/i,
+    standardFee: 20000,
+    maxSalesDiscount: 6000,
+    minSalesFee: 14000,
+  },
+  {
+    courseIds: ['25692951-640f-4d00-aa11-a6e28c61f8fd'],
+    match: /sap\s*mm.*recording/i,
+    standardFee: 20000,
+    maxSalesDiscount: 6000,
+    minSalesFee: 14000,
+  },
+  {
+    courseIds: ['bfe66de4-bff8-404c-8c1f-0e19f964953f'],
+    match: /sap\s*fico.*direct\s*placement/i,
+    standardFee: 35000,
+    maxSalesDiscount: 5000,
+    minSalesFee: 30000,
+  },
+  {
+    courseIds: ['0e8a4d3d-9062-41ce-bcfa-146d3e8a746c'],
+    match: /sap\s*mm.*direct\s*placement/i,
+    standardFee: 35000,
+    maxSalesDiscount: 5000,
+    minSalesFee: 30000,
+  },
+  {
+    courseIds: [],
+    match: /sap\s*sd.*direct\s*placement/i,
+    standardFee: 35000,
+    maxSalesDiscount: 5000,
+    minSalesFee: 30000,
+  },
+  {
+    courseIds: ['ffd5a71e-8493-44cb-81b9-142cf61bbde5'],
+    match: /training\s*to\s*placement/i,
+    standardFee: 25000,
+    maxSalesDiscount: 5000,
+    minSalesFee: 20000,
+  },
+  {
+    courseIds: ['d681d4ea-9e5f-470c-8079-405315605ad3'],
+    match: /sap\s*fico.*real[\s-]*time/i,
+    standardFee: 100000,
+    maxSalesDiscount: 10000,
+    minSalesFee: 90000,
+  },
+];
 
 /**
  * Retrieves the current system standard fee configuration.
  */
 export function getSystemFeeConfiguration(): SystemFeeConfiguration {
   return JSON.parse(JSON.stringify(systemFeeConfig));
+}
+
+export function isRecordingCourse(course?: Pick<Course, 'course_name' | 'course_code'> | null): boolean {
+  if (!course) return false;
+  const hay = `${course.course_name || ''} ${course.course_code || ''}`.toLowerCase();
+  return hay.includes('recording');
+}
+
+export function updateRecordingCourseDiscountPolicy(
+  updates: Partial<RecordingCourseDiscountPolicy>
+): SystemFeeConfiguration {
+  systemFeeConfig.recording_course_policy = {
+    ...systemFeeConfig.recording_course_policy,
+    ...updates,
+  };
+  systemFeeConfig.last_updated = new Date().toISOString();
+  return getSystemFeeConfiguration();
+}
+
+export function getDiscountPolicyForCourse(params: {
+  course?: (Course & { max_sales_discount?: number; min_net_fee?: number }) | null;
+  courseFee: number;
+}): {
+  isRecordingCourse: boolean;
+  maxSalesDiscount: number;
+  minNetFee: number;
+} {
+  const { course, courseFee } = params;
+  const fee = Math.max(0, Number(courseFee) || 0);
+  const recording = isRecordingCourse(course);
+
+  // 1. Explicit course-level override (from course record or test config)
+  const override = course?.id ? systemFeeConfig.recording_course_policy.course_overrides?.[course.id] : undefined;
+  if (typeof course?.min_net_fee === 'number' || typeof course?.max_sales_discount === 'number' || override) {
+    const configuredMin =
+      typeof course?.min_net_fee === 'number'
+        ? course.min_net_fee
+        : override?.min_net_fee ?? systemFeeConfig.recording_course_policy.min_net_fee;
+    const configuredMaxDiscount =
+      typeof course?.max_sales_discount === 'number'
+        ? course.max_sales_discount
+        : override?.max_sales_discount ?? systemFeeConfig.recording_course_policy.max_sales_discount;
+    const minNetFee = Math.min(fee, Math.max(0, configuredMin));
+    const maxSalesDiscount = Math.min(Math.max(0, fee - minNetFee), Math.max(0, configuredMaxDiscount));
+    return { isRecordingCourse: recording, maxSalesDiscount, minNetFee };
+  }
+
+  // 2. Match configured 12-course Sales discount policy by ID or canonical name/code
+  if (course) {
+    const hay = `${course.course_name || ''} ${course.course_code || ''}`;
+    const matchedRule = COURSE_SALES_DISCOUNT_RULES.find(
+      (rule) => (course.id && rule.courseIds.includes(course.id)) || rule.match.test(hay)
+    );
+    if (matchedRule) {
+      const minNetFee = Math.min(fee, Math.max(0, matchedRule.minSalesFee));
+      const maxSalesDiscount = Math.min(Math.max(0, fee - minNetFee), matchedRule.maxSalesDiscount);
+      return {
+        isRecordingCourse: recording,
+        maxSalesDiscount,
+        minNetFee,
+      };
+    }
+  }
+
+  // 3. Generic recording fallback (e.g. SAP SD Recordings)
+  if (recording) {
+    const minNetFee = Math.min(fee, Math.max(0, systemFeeConfig.recording_course_policy.min_net_fee));
+    const maxSalesDiscount = Math.min(
+      Math.max(0, fee - minNetFee),
+      Math.max(0, systemFeeConfig.recording_course_policy.max_sales_discount)
+    );
+    return { isRecordingCourse: true, maxSalesDiscount, minNetFee };
+  }
+
+  // 4. Default fallback for other live courses
+  const standardMinNetFee = 20000;
+  const maxSalesDiscount = Math.max(0, fee - standardMinNetFee);
+  return {
+    isRecordingCourse: false,
+    maxSalesDiscount,
+    minNetFee: standardMinNetFee,
+  };
+}
+
+export function evaluateDiscountPolicy(params: {
+  course?: (Course & { max_sales_discount?: number; min_net_fee?: number }) | null;
+  courseFee: number;
+  discount: number;
+  actorRole?: string | null;
+}): {
+  isRecordingCourse: boolean;
+  maxSalesDiscount: number;
+  minNetFee: number;
+  netPayable: number;
+  exceedsCourseLimit: boolean;
+  isSuperAdminOverride: boolean;
+  requiresSuperAdminApproval: boolean;
+} {
+  const { course, courseFee, discount, actorRole } = params;
+  const policy = getDiscountPolicyForCourse({ course, courseFee });
+  const fee = Math.max(0, Number(courseFee) || 0);
+  const cleanDiscount = Math.max(0, Number(discount) || 0);
+  const netPayable = Math.max(0, fee - cleanDiscount);
+  const exceedsCourseLimit =
+    cleanDiscount > 0 &&
+    (cleanDiscount > policy.maxSalesDiscount || (fee >= policy.minNetFee && netPayable < policy.minNetFee));
+  const isSuperAdmin = actorRole === 'super_admin';
+
+  return {
+    ...policy,
+    netPayable,
+    exceedsCourseLimit,
+    isSuperAdminOverride: isSuperAdmin && exceedsCourseLimit,
+    requiresSuperAdminApproval: !isSuperAdmin && exceedsCourseLimit,
+  };
 }
 
 /**

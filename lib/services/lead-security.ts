@@ -6,7 +6,7 @@ import { PROFILE_AUTH_COLUMNS, PROFILE_IDENTITY_COLUMNS } from '@/lib/db/project
 import { store } from './data-store';
 
 const LEAD_DETAIL_COLUMNS =
-  'id, lead_code, full_name, phone, email, interested_course_id, current_status, experience_years, training_preference, lead_source, campaign, counsellor_id, demo_preference, demo_date, follow_up_date, notes, stage, created_at, updated_at, country_code, whatsapp_country_code, whatsapp_number, tenant_id, created_by, canonical_phone, external_lead_id, idempotency_key, institute_id, institute_name, dob, address, education';
+  'id, lead_code, full_name, phone, email, interested_course_id, current_status, training_preference, lead_source, campaign, counsellor_id, demo_preference, demo_date, follow_up_date, notes, stage, created_at, updated_at, country_code, whatsapp_country_code, whatsapp_number, tenant_id, created_by, canonical_phone, external_lead_id, idempotency_key, institute_id, institute_name';
 
 // Server callers pass only the profile returned by verified request authentication.
 // Privileged queries are always tenant AND creator scoped, including writes.
