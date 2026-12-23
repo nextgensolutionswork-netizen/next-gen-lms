@@ -145,8 +145,24 @@ export async function GET(
         throw new Error(error.message || 'Failed to load tickets.');
       }
 
+      const { data: stuRow } = await db
+        .from('students')
+        .select('id, full_name, contact_id')
+        .eq('id', id)
+        .maybeSingle();
+      let liveStudentName = stuRow?.full_name || 'Student';
+      if (stuRow?.contact_id) {
+        const { data: contactRow } = await db
+          .from('contacts')
+          .select('full_name')
+          .eq('id', stuRow.contact_id)
+          .maybeSingle();
+        if (contactRow?.full_name) liveStudentName = contactRow.full_name;
+      }
+
       const tickets = ((data || []) as StudentDoubt[]).map((t) => ({
         ...t,
+        student_name: liveStudentName,
         messages: [...(t.messages || [])].sort(
           (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
         ),
@@ -590,7 +606,6 @@ export async function POST(
         id: doubtId,
         ticket_number: ticketNumber,
         student_id: studentRow.id,
-        student_name: studentRow.full_name,
         admission_number: studentRow.admission_number || 'N/A',
         course_id: studentRow.course_id || null,
         course_name: courseName,
@@ -639,6 +654,7 @@ export async function POST(
 
       const ticket: StudentDoubt = {
         ...newTicketPayload,
+        student_name: studentRow.full_name,
         course_id: newTicketPayload.course_id || '',
         batch_id: newTicketPayload.batch_id || undefined,
         batch_name: newTicketPayload.batch_name || undefined,
