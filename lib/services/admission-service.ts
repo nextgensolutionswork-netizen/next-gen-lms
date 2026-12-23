@@ -1,3 +1,4 @@
+import { evaluateDiscountPolicy } from './fee-config-service';
 import { authorizedLead } from './lead-security';
 import { VERIFIED_HISTORICAL_LEAD_MAP } from './crm-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
@@ -596,6 +597,17 @@ export async function createAdmissionWorkflow(
   const studentUniqueId = generateStudentUniqueId(studentSequence);
 
   const net_payable = Math.max(0, input.course_fee - discount);
+  const discountEval = evaluateDiscountPolicy({
+    course,
+    courseFee: input.course_fee,
+    discount,
+    actorRole: performingUser.role,
+  });
+  if (discountEval.isSuperAdminOverride && !(input.discount_reason || '').trim()) {
+    throw new Error('Override reason is mandatory when Super Admin applies a discount exceeding normal course limits.');
+  }
+  const withinCourseSalesLimit = !discountEval.exceedsCourseLimit;
+  const requiresSuperAdminDiscountApproval = discountEval.requiresSuperAdminApproval;
 
   if (input.collect_initial_payment && (!input.initial_payment_amount || input.initial_payment_amount <= 0)) throw new Error('Amount to Collect must be greater than zero.');
   // B08: Shared Strict Payment Validation for Initial Payments
@@ -1014,7 +1026,7 @@ export async function createAdmissionWorkflow(
     paid_amount: 0,
     outstanding_amount: net_payable,
     payment_plan: input.payment_plan || 'Full Payment',
-    status: 'Unpaid',
+    status: net_payable === 0 ? 'Paid' : 'Unpaid',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -1065,7 +1077,8 @@ export async function createAdmissionWorkflow(
     discount_amount: discountAmount,
     discount_percentage: discountPct,
     discount_reason: input.discount_reason || 'Admission Discount',
-    discount_approval_level: discountPct > 10 ? 'Management' : 'Accountant',
+    discount_approval_level:
+      requiresSuperAdminDiscountApproval || discountPct > 10 ? 'Management' : 'Accountant',
     tax_gst_amount: taxGstAmount,
     additional_charges: Number(input.charges || 0),
     final_payable: net_payable,
@@ -1077,26 +1090,61 @@ export async function createAdmissionWorkflow(
     counsellor_id: counsellor.id,
     counsellor_name: counsellor.full_name || 'Counsellor Staff',
     counsellor_notes: `Admission confirmed: ${newAdmission.admission_number}`,
-    approval_status: 'Approved',
+    approval_status: requiresSuperAdminDiscountApproval ? 'Pending Accountant Approval' : 'Approved',
     submitted_by: counsellor.id,
     submitted_by_name: counsellor.full_name || 'Counsellor Staff',
     submitted_at: nowStr,
-    approved_by: approverUser.id,
-    approved_by_name: approverUser.full_name || 'Accounts Department',
-    approved_at: nowStr,
+    approved_by: requiresSuperAdminDiscountApproval ? undefined : approverUser.id,
+    approved_by_name: requiresSuperAdminDiscountApproval ? undefined : approverUser.full_name || 'Accounts Department',
+    approved_at: requiresSuperAdminDiscountApproval ? undefined : nowStr,
     approved_fee: courseFee,
     approved_discount: discountAmount,
     approved_tax: taxGstAmount,
     approved_total: net_payable,
-    approval_notes: 'Auto-approved on admission workflow with Accounts authorization',
+    approval_notes: discountEval.isSuperAdminOverride
+      ? `Super Admin Override: ${(input.discount_reason || '').trim()}`
+      : requiresSuperAdminDiscountApproval
+      ? 'Discount exceeds course Sales limit; routed to Super Admin / Management approval.'
+      : !discountEval.exceedsCourseLimit && discountAmount > 0
+      ? 'Auto-approved within configured Sales discount limit.'
+      : 'Auto-approved on admission workflow with Accounts authorization',
     version: 1,
-    is_payable: true,
+    is_payable: !requiresSuperAdminDiscountApproval,
     created_at: nowStr,
     updated_at: nowStr,
   };
 
   if (!store.studentFees) store.studentFees = [];
   store.studentFees.unshift(newStudentFee);
+
+  if (discountAmount > 0) {
+    recordAuditLog({
+      module: 'ADMISSIONS',
+      action: 'ADMISSION_DISCOUNT_APPLIED',
+      record_id: newAdmission.id,
+      user_id: performingUser.id,
+      user_name: performingUser.full_name || performingUser.email || 'Staff',
+      user_role: performingUser.role,
+      tenant_id: admissionTenant,
+      new_value: {
+        admission_id: newAdmission.id,
+        admission_number: newAdmission.admission_number,
+        course_id: input.course_id,
+        course_name: course?.course_name,
+        is_recording_course: discountEval.isRecordingCourse,
+        original_fee: courseFee,
+        discount_amount: discountAmount,
+        final_fee: net_payable,
+        discount_reason: input.discount_reason || null,
+        sales_user_id: counsellor.id,
+        actor_user_id: performingUser.id,
+        super_admin_override: discountEval.isSuperAdminOverride,
+        within_sales_limit: withinCourseSalesLimit,
+        approval_status: newStudentFee.approval_status,
+        timestamp: nowStr,
+      },
+    });
+  }
 
   // B06: Generate Installments if payment plan specifies installments
   const newInstallments: Installment[] =
