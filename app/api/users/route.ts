@@ -413,8 +413,6 @@ export async function PATCH(req: NextRequest) {
           await Promise.allSettled([
             adminClient.from('leads').update({ counsellor_name: newName }).eq('counsellor_id', id),
             adminClient.from('admissions').update({ counsellor_name: newName }).eq('counsellor_id', id),
-            adminClient.from('student_fees').update({ counsellor_name: newName }).eq('counsellor_id', id),
-            adminClient.from('student_payments').update({ counsellor_name: newName }).eq('counsellor_id', id),
             adminClient.from('onboarding_cases').update({ assigned_staff_name: newName }).eq('assigned_staff_id', id),
             adminClient.from('student_dashboard_profiles').update({ consultant_name: newName }).eq('consultant_id', id),
             adminClient.from('mock_interview_slots').update({ consultant_name: newName }).eq('consultant_id', id),

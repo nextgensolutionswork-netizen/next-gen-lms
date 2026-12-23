@@ -370,9 +370,7 @@ export async function GET(request: NextRequest) {
           studentIds.length > 0
             ? db.from('payments').select('id,student_id,fee_account_id,amount,payment_date,status,created_at,tenant_id').in('student_id', studentIds)
             : Promise.resolve({ data: [], error: null }),
-          studentIds.length > 0
-            ? db.from('student_payments').select('id,student_id,fee_id,enrollment_id,amount_paid,payment_date,status,verification_status,created_at,tenant_id').in('student_id', studentIds)
-            : Promise.resolve({ data: [], error: null }),
+          Promise.resolve({ data: [], error: null }),
           missingCounsellorIds.length > 0
             ? db.from('profiles').select('id,full_name').in('id', missingCounsellorIds)
             : Promise.resolve({ data: [], error: null }),

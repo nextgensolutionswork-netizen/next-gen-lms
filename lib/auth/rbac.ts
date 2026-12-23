@@ -482,7 +482,7 @@ export function getSafeRedirectUrl(
   }
 
   // 7. Sensitive Admin Settings, Security Audit Logs, and User RBAC Management
-  const adminOnlyPaths = ['/settings', '/audit-logs', '/users'];
+  const adminOnlyPaths = ['/settings', '/configurations', '/audit-logs', '/users'];
   if (adminOnlyPaths.some((p) => pathname === p || pathname.startsWith(p + '/'))) {
     if (safeRole === 'super_admin' || safeRole === 'admin') {
       return cleanTarget;

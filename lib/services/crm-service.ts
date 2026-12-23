@@ -64,6 +64,7 @@ export const VERIFIED_HISTORICAL_LEAD_MAP: Readonly<Record<string, string>> = Ob
 export type LeadConversionLifecycleStatus =
   | 'unconverted'
   | 'active'
+  | 'payment_rejected'
   | 'historical'
   | 'cancelled'
   | 'integrity_error';
@@ -74,6 +75,9 @@ export interface LeadConversionStatusInfo {
   admissionNumber?: string;
   historicalReference?: string;
   isIntegrityError: boolean;
+  latestPaymentStatus?: string;
+  rejectionReason?: string;
+  rejectedPaymentId?: string;
   message: string;
 }
 
@@ -123,7 +127,8 @@ export function getLeadHistoricalAdmissionNumber(lead: Lead): string | undefined
 export function classifyLeadConversion(
   lead: Lead,
   admissions?: Admission[],
-  verifiedHistoricalList: readonly string[] = VERIFIED_HISTORICAL_ADMISSIONS
+  verifiedHistoricalList: readonly string[] = VERIFIED_HISTORICAL_ADMISSIONS,
+  payments?: readonly any[]
 ): LeadConversionStatusInfo {
   const matchingAdmission = getLeadAdmission(lead, admissions);
   const historicalRef = (lead as any).historical_admission_reference || getLeadHistoricalAdmissionNumber(lead);
@@ -141,6 +146,56 @@ export function classifyLeadConversion(
         message: `Linked admission ${matchingAdmission.admission_number} is cancelled.`,
       };
     }
+
+    const paymentPool =
+      payments ||
+      [
+        ...(Array.isArray(store.studentPayments) ? store.studentPayments : []),
+        ...(Array.isArray(store.payments) ? store.payments : []),
+      ];
+    if (paymentPool.length > 0) {
+      const admId = matchingAdmission.id;
+      const admNumber = matchingAdmission.admission_number;
+      const admStudentId = (matchingAdmission as any).student_id;
+      const linkedPays = paymentPool
+        .filter((p: any) => {
+          if (!p) return false;
+          const cat = String(p.payment_category || 'COURSE_FEE').toUpperCase();
+          if (cat === 'SERVER_FEE' || cat === 'REJOINING_FEE') return false;
+          return (
+            (admId && (p.enrollment_id === admId || p.admission_id === admId)) ||
+            (admNumber && p.admission_number === admNumber) ||
+            (admStudentId && p.student_id === admStudentId)
+          );
+        })
+        .sort((a: any, b: any) => {
+          const ta = new Date(a.updated_at || a.rejected_at || a.created_at || a.payment_date || 0).getTime();
+          const tb = new Date(b.updated_at || b.rejected_at || b.created_at || b.payment_date || 0).getTime();
+          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        });
+      const latestPay = linkedPays[0];
+      const latestStatus = String(latestPay?.verification_status || latestPay?.status || '').toLowerCase();
+      const hasVerifiedCoursePay = linkedPays.some((p: any) => {
+        const s = String(p?.verification_status || p?.status || '').toLowerCase();
+        return s === 'verified' || s === 'approved' || s === 'success';
+      });
+      if (latestPay && latestStatus === 'rejected' && !hasVerifiedCoursePay) {
+        return {
+          status: 'payment_rejected',
+          matchingAdmission,
+          admissionNumber: matchingAdmission.admission_number,
+          historicalReference: historicalRef,
+          isIntegrityError: false,
+          latestPaymentStatus: 'Rejected',
+          rejectionReason: latestPay.rejection_reason || undefined,
+          rejectedPaymentId: latestPay.external_payment_id || latestPay.id,
+          message: latestPay.rejection_reason
+            ? `Payment rejected: ${latestPay.rejection_reason}`
+            : `Payment for ${matchingAdmission.admission_number} was rejected by Accounts.`,
+        };
+      }
+    }
+
     return {
       status: 'active',
       matchingAdmission,
@@ -354,14 +409,14 @@ function resolveMatchingCourseIds(courseIdFilter: string): string[] {
   return matches.length > 0 ? Array.from(new Set([courseIdFilter, ...matches])) : [courseIdFilter];
 }
 
-function enrichLeadRows(leads: Lead[], admissions: Admission[]): Lead[] {
+function enrichLeadRows(leads: Lead[], admissions: Admission[], payments?: readonly any[]): Lead[] {
   store.reconcileAuthoritativeCourses();
   const reconciled = reconcileLeadsWithAdmissions(
     leads.map((l) => ({ ...l })),
     admissions
   );
   for (const lead of reconciled) {
-    (lead as any).conversion_info = classifyLeadConversion(lead, admissions);
+    (lead as any).conversion_info = classifyLeadConversion(lead, admissions, VERIFIED_HISTORICAL_ADMISSIONS, payments);
     const resolved = resolveLeadCourseFromMaster(lead.interested_course_id, store.courses);
     if (resolved.status === 'Valid') {
       lead.interested_course_id = resolved.course_id!;
@@ -651,6 +706,7 @@ export async function getLeadsPaginated(
   }
 
   let pageAdmissions: Admission[] = [];
+  let pagePayments: any[] = [];
   if (rawLeads.length > 0) {
     const pageLeadIds = rawLeads.map((l) => l.id).filter(Boolean);
     const pageEmails = Array.from(
@@ -701,6 +757,40 @@ export async function getLeadsPaginated(
     }
     pageAdmissions = Array.from(admMap.values());
 
+    if (pageAdmissions.length > 0) {
+      const pageAdmIds = pageAdmissions.map((a) => a.id).filter(Boolean);
+      try {
+        const stuRes = await db
+          .from('students')
+          .select('id,admission_id')
+          .eq('tenant_id', scope.actor.tenant_id!)
+          .in('admission_id', pageAdmIds);
+        const stuRows = Array.isArray(stuRes?.data) ? stuRes.data : [];
+        const stuByAdmId = new Map<string, string>();
+        for (const s of stuRows) {
+          if (s?.admission_id && s?.id) stuByAdmId.set(String(s.admission_id), String(s.id));
+        }
+        pageAdmissions = pageAdmissions.map((a) =>
+          stuByAdmId.has(a.id) ? { ...a, student_id: stuByAdmId.get(a.id) } : a
+        );
+        const stuIds = Array.from(new Set(stuRows.map((s: any) => s.id).filter(Boolean)));
+        if (stuIds.length > 0) {
+          const payRes = await db
+            .from('payments')
+            .select(
+              'id,external_payment_id,student_id,status,verification_status,rejection_reason,payment_date,created_at,updated_at,payment_category'
+            )
+            .eq('tenant_id', scope.actor.tenant_id!)
+            .in('student_id', stuIds);
+          if (!payRes?.error && Array.isArray(payRes?.data)) {
+            pagePayments = payRes.data;
+          }
+        }
+      } catch {
+        // Non-fatal: keep lead conversion classification working even if payment status lookup fails
+      }
+    }
+
     const contactById = new Map<string, any>(
       (contactRes.data || []).filter((c: any) => c.id).map((c: any) => [String(c.id), c])
     );
@@ -730,7 +820,7 @@ export async function getLeadsPaginated(
   }
 
   return {
-    leads: enrichLeadRows(rawLeads, pageAdmissions),
+    leads: enrichLeadRows(rawLeads, pageAdmissions, pagePayments),
     pagination: {
       page,
       pageSize,

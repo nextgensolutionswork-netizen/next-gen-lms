@@ -1581,9 +1581,16 @@ export class FeeWorkflowService {
         (payment.admission_number && a.admission_number === payment.admission_number) ||
         (payment.student_id && a.student_id === payment.student_id)
     );
+    const linkedLead = linkedAdmission?.lead_id
+      ? (store.leads || []).find((l) => l.id === linkedAdmission.lead_id)
+      : undefined;
     const recipientIds = new Set<string>(
-      [payment.recorded_by, linkedAdmission?.counsellor_id, payment.counsellor_id]
-        .filter((id): id is string => Boolean(id && String(id).trim()))
+      [
+        payment.recorded_by,
+        linkedAdmission?.counsellor_id,
+        payment.counsellor_id,
+        linkedLead?.counsellor_id,
+      ].filter((id): id is string => Boolean(id && String(id).trim()))
     );
     const adminRejectUrl = `/accounts/approvals?desk=payments&status=Rejected&paymentId=${encodeURIComponent(payment.id)}`;
     const salesRejectUrl = `/students/${encodeURIComponent(payment.admission_number || payment.student_id)}?recordPayment=1`;

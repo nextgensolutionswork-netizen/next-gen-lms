@@ -27,6 +27,7 @@ import type {
   LeadSummaryItem,
   ModuleEnrollmentSlice,
   OutstandingStudentRow,
+  RejectedAdmissionRow,
 } from '@/lib/services/dashboard-enhancements-service';
 import type { DrilldownConfig } from './dashboard-drilldown-modal';
 
@@ -666,6 +667,126 @@ export function DashboardEnhancementsSection({
 
       {showBottom && (
         <>
+          {/* Dedicated Rejected Admissions / Returned Payments Section */}
+          {data.rejectedAdmissions && (
+            <Card className="border-l-4 border-l-rose-500">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-rose-600" />
+                    <span>Rejected Admissions &amp; Returned Payments</span>
+                    <Badge variant={data.rejectedAdmissions.count > 0 ? 'destructive' : 'secondary'}>
+                      {data.rejectedAdmissions.count}
+                    </Badge>
+                  </CardTitle>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {data.rejectedAdmissions.count > 0
+                      ? `${formatINR(data.rejectedAdmissions.totalAmount)} returned by Accounts for correction & resubmission`
+                      : 'All submitted admissions and payments are clear of rejections.'}
+                  </p>
+                </div>
+                {data.rejectedAdmissions.count > data.rejectedAdmissions.items.length && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() =>
+                      setDrilldown({
+                        title: 'Rejected Admissions & Returned Payments',
+                        subtitle: `${data.rejectedAdmissions!.count} returned entry(s) totaling ${formatINR(data.rejectedAdmissions!.totalAmount)}`,
+                        rows: data.rejectedAdmissions!.items,
+                        getRows: (d) => d?.rejectedAdmissions?.items || [],
+                        searchPlaceholder: 'Search student, admission #, course, reason, or sales rep...',
+                        getSearchText: (r: RejectedAdmissionRow) =>
+                          `${r.student_name} ${r.admission_number} ${r.course_name} ${r.rejection_reason} ${r.counsellor_name}`,
+                        emptyMessage: 'No rejected admissions or returned payments.',
+                        columns: [
+                          {
+                            key: 'student_name',
+                            label: 'Student',
+                            render: (r: RejectedAdmissionRow) => (
+                              <Link
+                                href={`/students/${encodeURIComponent(r.admission_number !== '—' ? r.admission_number : r.student_id)}?recordPayment=1`}
+                                className="font-semibold text-[#0A6ED1] hover:underline"
+                              >
+                                {r.student_name}
+                              </Link>
+                            ),
+                          },
+                          { key: 'admission_number', label: 'Admission #', render: (r: RejectedAdmissionRow) => <span className="font-mono text-xs">{r.admission_number}</span> },
+                          { key: 'course_name', label: 'Course', render: (r: RejectedAdmissionRow) => r.course_name },
+                          {
+                            key: 'amount',
+                            label: 'Amount',
+                            align: 'right',
+                            render: (r: RejectedAdmissionRow) => <span className="font-semibold text-rose-700">{formatINR(r.amount)}</span>,
+                          },
+                          { key: 'counsellor_name', label: 'Sales Rep', render: (r: RejectedAdmissionRow) => r.counsellor_name },
+                          { key: 'rejection_reason', label: 'Rejection Reason', render: (r: RejectedAdmissionRow) => <span className="text-rose-700 text-[11px]">{r.rejection_reason}</span> },
+                        ],
+                      })
+                    }
+                  >
+                    View all ({data.rejectedAdmissions.count})
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="p-0">
+                {data.rejectedAdmissions.items.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    No rejected admissions or returned payments right now.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-[340px]">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-rose-50/70 text-rose-900 uppercase border-b border-rose-100 font-semibold sticky top-0">
+                        <tr>
+                          <th className="px-4 py-2.5">Student</th>
+                          <th className="px-4 py-2.5">Admission #</th>
+                          <th className="px-4 py-2.5">Course</th>
+                          <th className="px-4 py-2.5 text-right">Amount</th>
+                          <th className="px-4 py-2.5">Sales Rep</th>
+                          <th className="px-4 py-2.5">Reason</th>
+                          <th className="px-4 py-2.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.rejectedAdmissions.items.map((row) => {
+                          const targetHref = isSalesRole
+                            ? `/students/${encodeURIComponent(row.admission_number !== '—' ? row.admission_number : row.student_id)}?recordPayment=1`
+                            : `/accounts/approvals?desk=payments&status=Rejected&paymentId=${encodeURIComponent(row.payment_id)}`;
+                          return (
+                            <tr key={row.payment_id} className="hover:bg-rose-50/30">
+                              <td className="px-4 py-2.5 font-semibold text-slate-900">{row.student_name}</td>
+                              <td className="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">{row.admission_number}</td>
+                              <td className="px-4 py-2.5 text-slate-600 truncate max-w-[160px]">{row.course_name}</td>
+                              <td className="px-4 py-2.5 text-right font-semibold text-rose-700 tabular-nums whitespace-nowrap">
+                                {formatINR(row.amount)}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{row.counsellor_name}</td>
+                              <td className="px-4 py-2.5 text-rose-700 max-w-[240px] truncate" title={row.rejection_reason}>
+                                {row.rejection_reason}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                <Link
+                                  href={targetHref}
+                                  className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                >
+                                  {isSalesRole ? 'Fix Payment' : 'Review'}
+                                </Link>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {courseReconciliationSlot && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               {courseReconciliationSlot}

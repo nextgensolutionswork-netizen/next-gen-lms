@@ -67,6 +67,12 @@ function trimEnhancementsForSummary(
       })),
       below5000Outstanding: data.salesVisualizations.below5000Outstanding.slice(0, limit),
     },
+    rejectedAdmissions: data.rejectedAdmissions
+      ? {
+          ...data.rejectedAdmissions,
+          items: data.rejectedAdmissions.items.slice(0, limit),
+        }
+      : undefined,
   };
 }
 

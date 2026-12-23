@@ -467,12 +467,6 @@ export async function syncLinkedStudentContact(
         .update(dashPatch)
         .eq('student_id', dbStudent.id as string);
     }
-    if (normalizedName !== undefined) {
-      await admin
-        .from('student_fees')
-        .update({ student_name: normalizedName })
-        .eq('student_id', dbStudent.id as string);
-    }
   }
 
   await recordAuditLog({

@@ -201,7 +201,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           supabase.from('students').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
           supabase.from('admissions').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
           supabase.from('onboarding_cases').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
-          supabase.from('student_fees').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
           supabase.from('student_fee_accounts').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
           supabase.from('batches').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
           supabase.from('leads').update({ interested_course_name: nextCourseName }).eq('interested_course_id', canonicalId),

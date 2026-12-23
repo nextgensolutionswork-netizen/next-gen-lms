@@ -192,15 +192,15 @@ async function resolveAdmissionAndStudent(
     try {
       const db = createAdminClient();
       const { data: dbPays } = await db
-        .from('student_payments')
-        .select('paid_amount, verification_status, status')
+        .from('payments')
+        .select('amount, verification_status, status')
         .eq('student_id', student.id);
       if (Array.isArray(dbPays) && dbPays.length > 0) {
         const verified = dbPays.filter(
           (p: any) => p.verification_status === 'Verified' || p.status === 'Approved'
         );
         verifiedPaidAmount = Number(
-          verified.reduce((sum: number, p: any) => sum + Number(p.paid_amount || 0), 0).toFixed(2)
+          verified.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0).toFixed(2)
         );
       }
     } catch {}
@@ -653,12 +653,12 @@ export async function updateStudentAdmissionAndConvert(params: {
       ]);
 
       await db
-        .from('fee_accounts')
+        .from('student_fee_accounts')
         .update({
-          course_fee: newTrainingFee,
+          original_fee: newTrainingFee,
           discount: newDiscount,
           net_payable: newNetFee,
-          outstanding_amount: revisedOutstanding,
+          outstanding_balance: revisedOutstanding,
           updated_at: now,
         })
         .eq('admission_id', admission.id);

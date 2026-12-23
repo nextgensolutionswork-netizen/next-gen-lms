@@ -691,6 +691,17 @@ export function Sidebar({
         {/* Admin Tools */}
         {isAdmin && (
           <div className="pt-2 border-t border-slate-800 space-y-1">
+            <Link
+              href="/configurations"
+              prefetch={false}
+              className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
+                isActive('/configurations') ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Layers className="h-4 w-4 text-sky-400" />
+              <span>Configurations</span>
+            </Link>
+
             {(hasPermission('users:read') || hasPermission('users:manage')) && (
               <Link
                 href="/users"

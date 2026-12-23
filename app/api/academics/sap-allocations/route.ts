@@ -660,14 +660,20 @@ export async function POST(request: NextRequest) {
 
         if (isLiveSupabaseEnabled()) {
           const db = createAdminClient();
+          const isPaymentUuid =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId);
           const [{ data: existingPaidAlloc }, { data: dbPay }, { data: dbFee }] = await Promise.all([
             db
               .from('sap_server_allocations')
               .select('id')
               .contains('applied_payment_ids', [paymentId])
               .limit(1),
-            db.from('student_payments').select('*').eq('id', paymentId).maybeSingle(),
-            db.from('student_fees').select('*').eq('student_id', targetAlloc.student_id).maybeSingle(),
+            db
+              .from('payments')
+              .select('*')
+              .eq(isPaymentUuid ? 'id' : 'external_payment_id', paymentId)
+              .maybeSingle(),
+            db.from('student_fee_accounts').select('*').eq('student_id', targetAlloc.student_id).maybeSingle(),
           ]);
           if (Array.isArray(existingPaidAlloc) && existingPaidAlloc.length > 0) {
             return NextResponse.json(
@@ -675,8 +681,19 @@ export async function POST(request: NextRequest) {
               { status: 409, headers: { 'Cache-Control': 'no-store' } }
             );
           }
-          payment = (dbPay || undefined) as StudentPaymentRecord | undefined;
-          fee = (dbFee || undefined) as StudentFee | undefined;
+          payment = dbPay
+            ? ({
+                ...dbPay,
+                amount_paid: Number((dbPay as any).amount_paid ?? (dbPay as any).amount ?? 0),
+              } as StudentPaymentRecord)
+            : undefined;
+          fee = dbFee
+            ? ({
+                ...dbFee,
+                outstanding_amount: Number((dbFee as any).outstanding_amount ?? (dbFee as any).outstanding_balance ?? 0),
+                paid_amount: Number((dbFee as any).paid_amount ?? (dbFee as any).collected_amount ?? 0),
+              } as StudentFee)
+            : undefined;
         } else {
           payment = (store.studentPayments || []).find((p) => p.id === paymentId) as StudentPaymentRecord | undefined;
           fee = (store.studentFees || []).find((f) => f.student_id === targetAlloc!.student_id) as StudentFee | undefined;

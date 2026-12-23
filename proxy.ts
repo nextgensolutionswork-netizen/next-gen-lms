@@ -317,7 +317,7 @@ export async function proxy(request: NextRequest) {
 
   // 12. Staff boundary: sensitive admin settings, audit logs, and users directory restricted strictly to super_admin and admin
   if (isAuthenticated && !['super_admin', 'admin'].includes(userRole || '')) {
-    const restrictedToAdmins = ['/settings', '/audit-logs', '/audit', '/users', '/todos'];
+    const restrictedToAdmins = ['/settings', '/configurations', '/audit-logs', '/audit', '/users', '/todos'];
     if (restrictedToAdmins.some((p) => pathname.startsWith(p))) {
       const fallback =
         {

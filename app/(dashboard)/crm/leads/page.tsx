@@ -1897,6 +1897,23 @@ export default function LeadsPage() {
                                   {conversionInfo.admissionNumber}
                                 </Link>
                               </div>
+                            ) : conversionInfo.status === 'payment_rejected' && conversionInfo.matchingAdmission ? (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge
+                                  variant="destructive"
+                                  className="whitespace-nowrap font-semibold bg-rose-100 text-rose-800 border border-rose-300"
+                                  title={conversionInfo.rejectionReason || 'Payment rejected by Accounts'}
+                                >
+                                  Payment Rejected
+                                </Badge>
+                                <Link
+                                  href={`/students/${encodeURIComponent(conversionInfo.admissionNumber || (conversionInfo.matchingAdmission as any).student_id || '')}?recordPayment=1`}
+                                  className="text-[10px] text-rose-700 font-semibold hover:underline"
+                                  title={conversionInfo.rejectionReason ? `Reason: ${conversionInfo.rejectionReason}` : 'Click to resubmit payment'}
+                                >
+                                  {conversionInfo.admissionNumber}
+                                </Link>
+                              </div>
                             ) : admissionsLoading && (lead.stage === 'Converted' || lead.stage === 'Enrolled') ? (
                               <Badge variant="outline" className="whitespace-nowrap font-medium text-slate-500">
                                 Checking Admission...
@@ -1969,6 +1986,21 @@ export default function LeadsPage() {
                                 title={`View live admission record ${conversionInfo.matchingAdmission.admission_number}`}
                               >
                                 View Admission
+                              </Button>
+                            ) : conversionInfo.status === 'payment_rejected' && conversionInfo.matchingAdmission?.admission_number ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const target =
+                                    conversionInfo.matchingAdmission!.admission_number ||
+                                    (conversionInfo.matchingAdmission as any).student_id;
+                                  router.push(`/students/${encodeURIComponent(target)}?recordPayment=1`);
+                                }}
+                                className="h-7 px-2.5 text-xs text-rose-700 hover:text-rose-900 border-rose-300 bg-rose-50 hover:bg-rose-100 font-semibold"
+                                title={conversionInfo.rejectionReason ? `Rejected: ${conversionInfo.rejectionReason}` : 'Resubmit rejected payment'}
+                              >
+                                Fix Payment
                               </Button>
                             ) : conversionInfo.status === 'historical' ? (
                               <span

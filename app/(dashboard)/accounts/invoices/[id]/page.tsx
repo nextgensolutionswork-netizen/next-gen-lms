@@ -360,7 +360,10 @@ export default function InvoiceViewPage() {
                   {invoice.authorized_signatory_title || 'Authorized signatory'}
                 </p>
                 <p className="text-[11px] text-slate-600">
-                  {invoice.authorized_signatory_name || 'Accounts Department'}
+                  {invoice.authorized_signatory_name &&
+                  invoice.authorized_signatory_name.trim() !== 'Dr. Rajesh Kumar'
+                    ? invoice.authorized_signatory_name
+                    : invoice.institute_name || 'Next-Gen ERP Solutions'}
                 </p>
               </div>
             </div>
