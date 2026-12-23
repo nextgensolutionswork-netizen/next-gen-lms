@@ -513,10 +513,32 @@ export async function GET(request: NextRequest) {
           ((admResult.data || []) as Admission[]).map((a) => [a.id, a])
         );
 
+        // Single batch lookup of profiles.full_name for all linked counsellor_ids (avoids N+1)
+        const counsellorIds = Array.from(
+          new Set(
+            [
+              ...Array.from(admissionsById.values()).map((a) => a.counsellor_id),
+              ...students.map((s) => s.counsellor_id),
+            ].filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          )
+        );
+        const counsellorNameById = new Map<string, string>();
+        if (counsellorIds.length > 0) {
+          const { data: profileRows } = await db
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', counsellorIds);
+          for (const p of profileRows || []) {
+            if (p?.id && p?.full_name) {
+              counsellorNameById.set(String(p.id), String(p.full_name).trim());
+            }
+          }
+        }
+
         students = students.map((s) => {
           const linkedAdmission = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
-          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course, counsellorNameById);
           const dash = dashByStudentId.get(s.id);
           const contact = (s as any).contact_id ? contactsById.get(String((s as any).contact_id)) : undefined;
           const withDash = {
@@ -548,6 +570,12 @@ export async function GET(request: NextRequest) {
           .filter((p) => p.student_id)
           .map((p) => [p.student_id, p])
       );
+      const counsellorNameById = new Map<string, string>();
+      for (const u of store.users || []) {
+        if (u?.id && u?.full_name) {
+          counsellorNameById.set(u.id, u.full_name.trim());
+        }
+      }
 
       let scoped = (store.students || [])
         .map((s) => {
@@ -555,7 +583,7 @@ export async function GET(request: NextRequest) {
             admissionsById.get(s.admission_id) ||
             (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
-          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course, counsellorNameById);
           const dash = dashByStudentId.get(s.id);
           const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
           const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;

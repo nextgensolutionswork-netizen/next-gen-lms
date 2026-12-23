@@ -113,7 +113,7 @@ export async function GET(
         ...(isSnehaKulkarni ? ['stu-02', '51000000-0000-0000-0000-000000000002'] : []),
       ]);
 
-      const admission = store.admissions.find(
+      let admission = store.admissions.find(
         (a) =>
           a.id === currentStudent.admission_id ||
           a.admission_number === currentStudent.admission_number ||
@@ -121,11 +121,47 @@ export async function GET(
           (isSnehaKulkarni && (a.id === 'adm-02' || a.admission_number === 'ADM-2026-0002' || a.admission_number === 'ADM-2026-002'))
       );
 
+      const counsellorNameById = new Map<string, string>();
+      for (const u of store.users || []) {
+        if (u?.id && u?.full_name) {
+          counsellorNameById.set(u.id, u.full_name.trim());
+        }
+      }
+
+      if (!admission && isLiveSupabaseEnabled() && currentStudent.admission_id) {
+        try {
+          const admin = createAdminClient();
+          const { data: dbAdm } = await admin
+            .from('admissions')
+            .select('id,admission_number,course_id,counsellor_id,counsellor_name,institute_id,institute_name,training_category,training_mode')
+            .eq('id', currentStudent.admission_id)
+            .maybeSingle();
+          if (dbAdm) {
+            admission = dbAdm as any;
+          }
+        } catch {}
+      }
+
+      const resolvedCounsellorId = admission?.counsellor_id || currentStudent.counsellor_id;
+      if (resolvedCounsellorId && !counsellorNameById.has(resolvedCounsellorId) && isLiveSupabaseEnabled()) {
+        try {
+          const admin = createAdminClient();
+          const { data: prof } = await admin
+            .from('profiles')
+            .select('id, full_name')
+            .eq('id', resolvedCounsellorId)
+            .maybeSingle();
+          if (prof?.id && prof?.full_name) {
+            counsellorNameById.set(String(prof.id), String(prof.full_name).trim());
+          }
+        } catch {}
+      }
+
       // Unified role, tenant, and counsellor/team ownership enforcement
       assertStudentAccess(scope, currentStudent, admission);
 
       const course = store.courses.find((c) => c.id === (admission?.course_id || currentStudent.course_id));
-      student = synchronizeStudentFromAdmission(currentStudent, admission, course);
+      student = synchronizeStudentFromAdmission(currentStudent, admission, course, counsellorNameById);
 
       let dashProfile: Record<string, any> | undefined =
         (store.studentDashboardProfiles || []).find((p) => p.student_id === currentStudent.id);

@@ -32,7 +32,10 @@ import { Skeleton, TableSkeleton, ActionButtonsSkeleton } from '@/components/ui/
 import { AppErrorState } from '@/components/ui/app-design-system';
 import { Pagination } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
-import { formatStudentExportConsultant } from '@/lib/utils/student-export';
+import {
+  formatStudentExportConsultant,
+  formatStudentSalesPerson,
+} from '@/lib/utils/student-export';
 import {
   fetchAuthoritativeConsultants,
   type EligibleConsultantOption,
@@ -210,7 +213,7 @@ export default function StudentsListPage() {
           'Phone': s.phone || 'N/A',
           'Course': s.course_name || 'N/A',
           'DOJ': s.joining_date ? formatDate(s.joining_date) : '—',
-          'Sales Person': s.counsellor_name || 'N/A',
+          'Sales Person': formatStudentSalesPerson(s.counsellor_name),
           'Status': (s as any).consultant_student_status || s.status || 'Active',
         }
         : {
@@ -224,7 +227,7 @@ export default function StudentsListPage() {
           'Consultant': formatStudentExportConsultant(s.course_name, s.consultant_name),
           'Joining Date': formatDate(s.joining_date),
           'Status': (s as any).consultant_student_status || s.status,
-          'Sales Person': s.counsellor_name || 'N/A',
+          'Sales Person': formatStudentSalesPerson(s.counsellor_name),
           'Course Progress %': `${s.course_progress || 0}%`,
           'Total Fee (INR)': s.total_fee,
           'Paid Amount (INR)': s.paid_amount,
@@ -588,7 +591,7 @@ export default function StudentsListPage() {
                             {stu.joining_date ? formatDate(stu.joining_date) : '—'}
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
-                            {stu.counsellor_name || '—'}
+                            {formatStudentSalesPerson(stu.counsellor_name)}
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
                             {(() => {
@@ -615,7 +618,7 @@ export default function StudentsListPage() {
                             </span>
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap text-xs text-slate-700">
-                            {stu.counsellor_name || '—'}
+                            {formatStudentSalesPerson(stu.counsellor_name)}
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
                             <div className="flex items-center space-x-1.5">
