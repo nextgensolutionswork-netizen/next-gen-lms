@@ -101,7 +101,14 @@ export type Permission =
   | 'onboarding:activate'
   | 'onboarding:complete'
   | 'mock_interviews:read'
-  | 'mock_interviews:write';
+  | 'mock_interviews:write'
+  | 'timesheet:read_own'
+  | 'timesheet:write_own'
+  | 'timesheet:submit_own'
+  | 'timesheet:read_team'
+  | 'timesheet:approve'
+  | 'timesheet:export'
+  | 'timesheet:audit';
 
 export type LeadStage =
   | 'New'
@@ -2128,6 +2135,126 @@ export interface StudentAccessRejoinCase {
   followups?: StudentRejoinFollowup[];
   has_active_checklist?: boolean;
   checklist_status_label?: string;
+}
+
+export type TimesheetActivityType =
+  | 'ONBOARDING'
+  | 'STUDENT_TRACKING'
+  | 'ERROR_SOLVING'
+  | 'CONCEPTUAL_DOUBTS'
+  | 'MOCK_INTERVIEWS'
+  | 'RESUME_REVIEW'
+  | 'OTHERS';
+
+export type TimesheetEntryStatus =
+  | 'DRAFT'
+  | 'SAVED'
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'RETURNED';
+
+export type TimesheetSubmissionStatus = 'SUBMITTED' | 'APPROVED' | 'RETURNED';
+
+export type TimesheetEntryMethod = 'MANUAL' | 'TIMER';
+
+export interface ConsultantTimesheetEntry {
+  id: string;
+  tenant_id: string;
+  institute_id?: string | null;
+  consultant_user_id: string;
+  consultant_name: string;
+  activity_date: string; // YYYY-MM-DD in Asia/Kolkata
+  activity_type: TimesheetActivityType;
+  sub_activity?: string | null;
+  student_id?: string | null;
+  student_name?: string | null;
+  course_id?: string | null;
+  course_name?: string | null;
+  enrollment_id?: string | null;
+  ticket_id?: string | null;
+  ticket_number?: string | null;
+  is_ticket_linked: boolean;
+  mock_interview_id?: string | null;
+  onboarding_case_id?: string | null;
+  entry_method: TimesheetEntryMethod;
+  started_at?: string | null;
+  ended_at?: string | null;
+  start_time_ist?: string | null;
+  end_time_ist?: string | null;
+  crosses_midnight: boolean;
+  duration_minutes: number;
+  description: string;
+  work_status?: string | null;
+  remarks?: string | null;
+  status: TimesheetEntryStatus;
+  submission_id?: string | null;
+  submitted_at?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  approved_by_name?: string | null;
+  returned_at?: string | null;
+  returned_by?: string | null;
+  return_reason?: string | null;
+  retroactive_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultantTimesheetSubmission {
+  id: string;
+  tenant_id: string;
+  consultant_user_id: string;
+  consultant_name?: string;
+  reporting_date: string; // YYYY-MM-DD
+  status: TimesheetSubmissionStatus;
+  total_entries: number;
+  total_minutes: number;
+  submitted_at: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  reviewed_by_name?: string | null;
+  return_reason?: string | null;
+  idempotency_key?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultantTimesheetTimer {
+  id: string;
+  tenant_id: string;
+  consultant_user_id: string;
+  activity_date: string;
+  activity_type?: TimesheetActivityType | null;
+  sub_activity?: string | null;
+  student_id?: string | null;
+  course_id?: string | null;
+  ticket_id?: string | null;
+  mock_interview_id?: string | null;
+  onboarding_case_id?: string | null;
+  description?: string | null;
+  started_at: string;
+  paused_at?: string | null;
+  accumulated_paused_seconds?: number;
+  ended_at?: string | null;
+  is_active: boolean;
+  is_paused?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultantTimesheetAuditLog {
+  id: string;
+  tenant_id: string;
+  timesheet_entry_id?: string | null;
+  submission_id?: string | null;
+  action: string;
+  old_values?: Record<string, any> | null;
+  new_values?: Record<string, any> | null;
+  actor_user_id?: string | null;
+  actor_name?: string | null;
+  actor_role?: string | null;
+  reason?: string | null;
+  created_at: string;
 }
 
 

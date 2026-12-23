@@ -29,6 +29,7 @@ import {
   Wallet,
   LogOut,
   Ticket,
+  Clock,
 } from 'lucide-react';
 import { UserRole } from '@/types';
 import { hasPermission as rbacHasPermission } from '@/lib/auth/rbac';
@@ -66,6 +67,7 @@ export function Sidebar({
     if (currentPath.startsWith('/admissions') || currentPath.startsWith('/students')) return 'admissions';
     if (currentPath.startsWith('/finance')) return 'finance';
     if (currentPath.startsWith('/academics') || currentPath.startsWith('/batches') || currentPath.startsWith('/courses')) return 'academics';
+    if (currentPath.startsWith('/consultant')) return 'consultant';
     if (currentPath.startsWith('/placement')) return 'placement';
     if (currentPath.startsWith('/portal')) return 'portal';
     return null;
@@ -402,6 +404,102 @@ export function Sidebar({
                   <span>Enrolled Students</span>
                 </Link>
               </>
+            )}
+          </div>
+        )}
+
+        {/* CONSULTANT Timesheet Module (Below Enrolled Students) */}
+        {(isConsultant || isAdmin) && (
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleSection('consultant')}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            >
+              <div className="flex items-center space-x-3">
+                <Clock className="h-4 w-4 text-blue-400" />
+                <span>CONSULTANT</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 transition-transform ${openSection === 'consultant' ? 'rotate-180' : ''}`} />
+            </button>
+            {openSection === 'consultant' && (
+              <div className="pl-9 pr-2 py-1 space-y-1">
+                <Link
+                  href="/consultant/timesheet"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    pathname === '/consultant/timesheet'
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  My Timesheet
+                </Link>
+                <Link
+                  href="/consultant/timesheet?view=daily"
+                  prefetch={false}
+                  className="block px-2.5 py-1.5 rounded-md text-xs transition-colors text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  Daily Timesheet
+                </Link>
+                <Link
+                  href="/consultant/timesheet/add"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/consultant/timesheet/add')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  Add Activity
+                </Link>
+                <Link
+                  href="/consultant/timesheet/history"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/consultant/timesheet/history')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  My Activity History
+                </Link>
+                <Link
+                  href="/consultant/timesheet/weekly"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/consultant/timesheet/weekly')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  Weekly Summary
+                </Link>
+                <Link
+                  href="/consultant/timesheet/monthly"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/consultant/timesheet/monthly')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  Monthly Summary
+                </Link>
+                {isAdmin && (
+                  <Link
+                    href="/consultant/team-timesheets"
+                    prefetch={false}
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/consultant/team-timesheets')
+                        ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    Timesheet Approval
+                  </Link>
+                )}
+              </div>
             )}
           </div>
         )}

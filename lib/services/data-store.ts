@@ -53,6 +53,10 @@ import {
   StudentDashboardProfile,
   StudentAccessRejoinCase,
   StudentRejoinFollowup,
+  ConsultantTimesheetEntry,
+  ConsultantTimesheetSubmission,
+  ConsultantTimesheetTimer,
+  ConsultantTimesheetAuditLog,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { persistentStorage } from './persistent-storage-adapter';
@@ -271,6 +275,18 @@ class InstituteDataStore {
         }
         if (Array.isArray((snapshot as any).studentDashboardProfiles)) {
           this.studentDashboardProfiles = (snapshot as any).studentDashboardProfiles;
+        }
+        if (Array.isArray((snapshot as any).consultantTimesheetEntries)) {
+          this.consultantTimesheetEntries = (snapshot as any).consultantTimesheetEntries;
+        }
+        if (Array.isArray((snapshot as any).consultantTimesheetSubmissions)) {
+          this.consultantTimesheetSubmissions = (snapshot as any).consultantTimesheetSubmissions;
+        }
+        if (Array.isArray((snapshot as any).consultantTimesheetTimers)) {
+          this.consultantTimesheetTimers = (snapshot as any).consultantTimesheetTimers;
+        }
+        if (Array.isArray((snapshot as any).consultantTimesheetAuditLogs)) {
+          this.consultantTimesheetAuditLogs = (snapshot as any).consultantTimesheetAuditLogs;
         }
         this.reconcileAdmissionsAndStudents();
         this.reconcileDualLedgers();
@@ -3439,6 +3455,10 @@ class InstituteDataStore {
   public studentDashboardProfiles: StudentDashboardProfile[] = [];
   public studentAccessRejoinCases: StudentAccessRejoinCase[] = [];
   public studentRejoinFollowups: StudentRejoinFollowup[] = [];
+  public consultantTimesheetEntries: ConsultantTimesheetEntry[] = [];
+  public consultantTimesheetSubmissions: ConsultantTimesheetSubmission[] = [];
+  public consultantTimesheetTimers: ConsultantTimesheetTimer[] = [];
+  public consultantTimesheetAuditLogs: ConsultantTimesheetAuditLog[] = [];
 
   public onboardingCases: OnboardingCase[] = [
     {

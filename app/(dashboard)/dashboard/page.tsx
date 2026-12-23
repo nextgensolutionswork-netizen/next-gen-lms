@@ -65,6 +65,13 @@ const OnboardingDashboard = dynamic(
   () => import('@/components/dashboard/onboarding-dashboard').then((m) => m.OnboardingDashboard),
   { ssr: false }
 );
+const ManagementConsultantPerformance = dynamic(
+  () =>
+    import('@/components/timesheets/management-consultant-performance').then(
+      (m) => m.ManagementConsultantPerformance
+    ),
+  { ssr: false }
+);
 
 export default function DashboardPage() {
   const { role, user } = useAuth();
@@ -1038,6 +1045,9 @@ export default function DashboardPage() {
           setFilterPeriod('month');
         }}
       />
+
+      {/* Consultant Performance & Timesheet Analytics (Management Only) */}
+      {(role === 'super_admin' || role === 'admin') && <ManagementConsultantPerformance />}
     </div>
   );
 }
