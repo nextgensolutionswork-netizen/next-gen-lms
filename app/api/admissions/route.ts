@@ -30,8 +30,8 @@ import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
-import type { Admission, UserProfile } from '@/types';
+import { COURSE_PORTAL_COLUMNS, PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import type { Admission, Course, UserProfile } from '@/types';
 
 async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
   if (!staffId || !isLiveSupabaseEnabled()) return;
@@ -598,7 +598,7 @@ export async function POST(request: NextRequest) {
       const [leadRes, courseRes] = await Promise.all([
         input.lead_id ? authorizedLead(input.lead_id, actor) : Promise.resolve(undefined),
         isLiveSupabaseEnabled()
-          ? createAdminClient().from('courses').select('id').eq('id', input.course_id).maybeSingle()
+          ? createAdminClient().from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', input.course_id).maybeSingle()
           : Promise.resolve({ data: { id: input.course_id }, error: null }),
       ]);
       authorizedLeadRecord = leadRes;
@@ -607,6 +607,16 @@ export async function POST(request: NextRequest) {
       }
       if (!courseRes.data) {
         throw new Error('Selected course is unavailable in the authoritative database. Admission cannot be saved without a valid course master record.');
+      }
+      if (isLiveSupabaseEnabled()) {
+        const authCourse = courseRes.data as unknown as Course;
+        if (!store.courses) store.courses = [];
+        const existingIdx = store.courses.findIndex((c) => c.id === authCourse.id);
+        if (existingIdx >= 0) {
+          store.courses[existingIdx] = { ...store.courses[existingIdx], ...authCourse };
+        } else {
+          store.courses.push(authCourse);
+        }
       }
 
       const phoneCheck = resolvePhoneWithCountry(input.country_code, input.phone, 'Phone number', true);

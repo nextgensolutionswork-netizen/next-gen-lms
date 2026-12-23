@@ -6,8 +6,10 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createContactRecord, resolveContactId } from './contact-service';
 import { actualPaymentDate, normalizePaymentFields, validatePaymentEntry } from './payment-entry-rules';
 import { store, generateNextStudentCode } from './data-store';
+import { COURSE_PORTAL_COLUMNS } from '@/lib/db/projections';
 import {
   Admission,
+  Course,
   Student,
   StudentFeeAccount,
   Installment,
@@ -552,7 +554,24 @@ export async function createAdmissionWorkflow(
 
   // Validate Course
   store.reconcileAuthoritativeCourses();
-  const course = store.courses.find((c) => c.id === input.course_id || matchesCourseId(c.id, input.course_id));
+  let course = store.courses.find((c) => c.id === input.course_id || matchesCourseId(c.id, input.course_id));
+  if (!course && isLiveSupabaseEnabled()) {
+    try {
+      const { data: liveCourse } = await createAdminClient()
+        .from('courses')
+        .select(COURSE_PORTAL_COLUMNS)
+        .eq('id', input.course_id)
+        .maybeSingle();
+      if (liveCourse?.id) {
+        course = liveCourse as unknown as Course;
+        const idx = store.courses.findIndex((c) => c.id === course!.id);
+        if (idx >= 0) store.courses[idx] = { ...store.courses[idx], ...course };
+        else store.courses.push(course);
+      }
+    } catch (courseErr) {
+      console.warn('[admission-service] Failed to hydrate course from Supabase:', courseErr);
+    }
+  }
   if (!course) {
     throw new Error(`Invalid Course: Selected course "${input.course_id}" does not exist.`);
   }
