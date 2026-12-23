@@ -1118,6 +1118,10 @@ export default function FeeApprovalsPage() {
       setActionError('Please select an authorized receiving bank account for non-cash payment.');
       return;
     }
+    if (!recProofUrl.trim()) {
+      setActionError('Payment proof / cash voucher attachment is mandatory for all payments (including Cash).');
+      return;
+    }
     setActionError(null);
     try {
       await paymentWorkflowClient.recordPayment(
@@ -3593,7 +3597,7 @@ export default function FeeApprovalsPage() {
                 <span className="text-slate-500">Reference / UTR:</span>
                 <span className="font-mono font-semibold text-slate-800">{selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || 'N/A'}</span>
               </div>}
-              {selectedPayment.payment_mode !== 'Cash' && selectedPayment.payment_proof_url && (
+              {selectedPayment.payment_proof_url && (
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Deposit Proof:</span>
                   <a
@@ -3603,7 +3607,7 @@ export default function FeeApprovalsPage() {
                     className="text-blue-600 hover:underline flex items-center space-x-1 font-medium"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    <span>View Deposit Slip</span>
+                    <span>{selectedPayment.payment_mode === 'Cash' ? 'View Cash Voucher' : 'View Deposit Slip'}</span>
                   </a>
                 </div>
               )}

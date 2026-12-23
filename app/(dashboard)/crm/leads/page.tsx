@@ -382,19 +382,9 @@ export default function LeadsPage() {
     return (courses || store.courses || []).filter((c) => !c.status || c.status === 'Published');
   }, [courses]);
 
-  const [courseId, setCourseId] = React.useState(courses[0]?.id || store.courses?.[0]?.id || '');
-  const [convertCourseId, setConvertCourseId] = React.useState(courses[0]?.id || store.courses?.[0]?.id || '');
-  const [convertCourseFee, setConvertCourseFee] = React.useState<number>(courses[0]?.price || store.courses?.[0]?.price || 0);
-
-  React.useEffect(() => {
-    if (courses.length > 0) {
-      if (!courseId && courses[0]?.id) setCourseId(courses[0].id);
-      if (!convertCourseId && courses[0]?.id) {
-        setConvertCourseId(courses[0].id);
-        setConvertCourseFee(courses[0].price ?? 0);
-      }
-    }
-  }, [courses, courseId, convertCourseId]);
+  const [courseId, setCourseId] = React.useState('');
+  const [convertCourseId, setConvertCourseId] = React.useState('');
+  const [convertCourseFee, setConvertCourseFee] = React.useState<number>(0);
 
   const [email, setEmail] = React.useState('');
   const [emailError, setEmailError] = React.useState('');
@@ -861,6 +851,11 @@ export default function LeadsPage() {
     }
     setInstituteError('');
 
+    if (!courseId) {
+      setAddLeadError('Please select an interested SAP course.');
+      return;
+    }
+
     if (!experience || !experience.trim()) {
       setExperienceError('Experience is required.');
       return;
@@ -905,6 +900,7 @@ export default function LeadsPage() {
       setIsAddModalOpen(false);
       setInstituteId('');
       setInstituteError('');
+      setCourseId('');
       setFullName('');
       setPhone('');
       setPhoneError('');
@@ -2218,10 +2214,12 @@ export default function LeadsPage() {
               <select
                 value={courseId}
                 onChange={(e) => setCourseId(e.target.value)}
+                required
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
               >
+                <option value="">Select Course</option>
                 {publishedCourses.length === 0 ? (
-                  <option value="">No courses available</option>
+                  <option value="" disabled>No courses available</option>
                 ) : (
                   publishedCourses.map((c) => (
                     <option key={c.id} value={c.id}>

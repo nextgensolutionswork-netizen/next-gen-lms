@@ -365,7 +365,7 @@ export async function GET(request: NextRequest) {
             ? db.from('students').select('id,admission_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           admIds.length > 0
-            ? db.from('fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
+            ? db.from('student_fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           studentIds.length > 0
             ? db.from('payments').select('id,student_id,fee_account_id,amount,payment_date,status,created_at,tenant_id').in('student_id', studentIds)

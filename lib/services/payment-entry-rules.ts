@@ -127,7 +127,7 @@ export function computePaymentDueStatus(options: {
 type PaymentFields = { payment_mode?: string; transaction_reference?: string | null; bank_upi_reference?: string; payment_proof_url?: string };
 export function normalizePaymentFields<T extends PaymentFields>(input: T): T {
   if (input.payment_mode === 'Cash') {
-    return { ...input, transaction_reference: null, bank_upi_reference: undefined, payment_proof_url: undefined };
+    return { ...input, transaction_reference: null, bank_upi_reference: undefined };
   }
   return {
     ...input,

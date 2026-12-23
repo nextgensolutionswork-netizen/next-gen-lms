@@ -213,7 +213,7 @@ function NewAdmissionModalInner({
       : 'Employed'
   );
 
-  const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
+  const defaultCourseId = initialLead?.interested_course_id || '';
   const defaultCourseObj = store.courses.find((c) => c.id === defaultCourseId);
   const defaultIsPt = isPersonalTrainingCourse(defaultCourseObj);
   const defaultPtBatch = defaultIsPt
@@ -249,9 +249,6 @@ function NewAdmissionModalInner({
         const data = await getCourses();
         if (isMounted && data && data.length > 0) {
           setCourses(data);
-          if (!courseId && data[0]?.id) {
-            setCourseId(data[0].id);
-          }
         }
       } catch (err) {
         console.warn('[Admissions] Failed to load authoritative courses:', err);
@@ -925,13 +922,18 @@ function NewAdmissionModalInner({
       return;
     }
 
+    if (!courseId) {
+      alert('Please select a SAP course.');
+      setIsSubmitting(false);
+      return;
+    }
+
     if (
       collectInitialPayment &&
       numericInitialPayment > 0 &&
-      initialPaymentMode !== 'Cash' &&
       !initialPaymentProofUrl.trim()
     ) {
-      setPaymentProofError('Payment proof screenshot is mandatory for non-cash payments.');
+      setPaymentProofError('Payment proof / cash voucher attachment is mandatory for all payments (including Cash).');
       setIsSubmitting(false);
       return;
     }
@@ -983,7 +985,7 @@ function NewAdmissionModalInner({
         initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
         payment_mode: initialPaymentMode,
         transaction_reference: initialPaymentMode === 'Cash' ? null : initialPaymentRef,
-        payment_proof_url: initialPaymentMode === 'Cash' ? undefined : initialPaymentProofUrl,
+        payment_proof_url: initialPaymentProofUrl || undefined,
         payment_date: initialPaymentDate || actualPaymentDate(),
         initial_payment_notes: initialPaymentNotes,
         our_bank_profile_id:
@@ -1438,7 +1440,9 @@ function NewAdmissionModalInner({
                     setBatchError('');
                   }}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                  required
                 >
+                  <option value="" disabled>Select Course...</option>
                   {publishedCourses.map((c) => (
                     <option key={c.id} value={c.id}>
                       {formatCourseOptionLabel(c)}
@@ -1942,27 +1946,31 @@ function NewAdmissionModalInner({
                         )}
                       </div>
                     </div>
-
-                    <FileUpload
-                      key={initialPaymentMode}
-                      bucket="payment-proofs"
-                      label="Payment Proof / Screenshot *"
-                      value={initialPaymentProofUrl}
-                      onChange={(url) => {
-                        if (paymentProofVersion === paymentProofGeneration.current) {
-                          setInitialPaymentProofUrl(url);
-                          if (url && paymentProofError) setPaymentProofError('');
-                        }
-                      }}
-                      onUploadingChange={(uploading) => {
-                        if (paymentProofVersion === paymentProofGeneration.current)
-                          setIsPaymentProofUploading(uploading);
-                      }}
-                    />
-                    {paymentProofError && (
-                      <p className="text-[11px] font-medium text-rose-600 mt-1">{paymentProofError}</p>
-                    )}
                   </>
+                )}
+
+                <FileUpload
+                  key={initialPaymentMode}
+                  bucket="payment-proofs"
+                  label={
+                    initialPaymentMode === 'Cash'
+                      ? 'Payment Proof / Cash Voucher *'
+                      : 'Payment Proof / Screenshot *'
+                  }
+                  value={initialPaymentProofUrl}
+                  onChange={(url) => {
+                    if (paymentProofVersion === paymentProofGeneration.current) {
+                      setInitialPaymentProofUrl(url);
+                      if (url && paymentProofError) setPaymentProofError('');
+                    }
+                  }}
+                  onUploadingChange={(uploading) => {
+                    if (paymentProofVersion === paymentProofGeneration.current)
+                      setIsPaymentProofUploading(uploading);
+                  }}
+                />
+                {paymentProofError && (
+                  <p className="text-[11px] font-medium text-rose-600 mt-1">{paymentProofError}</p>
                 )}
 
                 <Input

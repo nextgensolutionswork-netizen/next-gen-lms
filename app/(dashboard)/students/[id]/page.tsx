@@ -644,8 +644,8 @@ export default function StudentDetailsPage() {
       setPayError('Please wait for the payment proof file to finish uploading.');
       return;
     }
-    if (!payProofUrl && payMode !== 'Cash') {
-      setPayError('Payment proof (deposit slip or transaction screenshot) is required for non-cash payments.');
+    if (!payProofUrl.trim()) {
+      setPayError('Payment proof (deposit slip, transaction screenshot, or cash voucher) is mandatory for all payments (including Cash).');
       return;
     }
     if (payMode !== 'Cash' && !isValidPaymentReference(payTxnRef)) {
@@ -712,7 +712,7 @@ export default function StudentDetailsPage() {
 
       const enrollmentId = student.admission_id || student.admission_number || student.id;
       const userRole = (role as any) || (user.role as any) || 'counsellor';
-      const proofToUse = payProofUrl.trim() || (payMode === 'Cash' ? `/api/fees/proof?path=cash-counter-receipt-${student.id}.pdf` : '');
+      const proofToUse = payProofUrl.trim();
 
       const paymentRec = await paymentWorkflowClient.recordPayment(
         {
