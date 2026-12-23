@@ -195,14 +195,25 @@ describe('Super Admin Unlimited Discount Permission', () => {
     ).rejects.toThrow(/cannot exceed the course fee/i);
   });
 
-  it('prevents non-Super-Admin from self-approving over-limit discounts', () => {
+  it('blocks non-Admin Sales over-limit discounts and allows Admin without approval', () => {
     const evalCns = evaluateDiscountPolicy({
       course: RECORDING_COURSE,
       courseFee: 20000,
       discount: 10000,
       actorRole: 'counsellor',
     });
+    expect(evalCns.exceedsCourseLimit).toBe(true);
     expect(evalCns.isSuperAdminOverride).toBe(false);
-    expect(evalCns.requiresSuperAdminApproval).toBe(true);
+    expect(evalCns.requiresSuperAdminApproval).toBe(false);
+
+    const evalAdmin = evaluateDiscountPolicy({
+      course: RECORDING_COURSE,
+      courseFee: 20000,
+      discount: 20000,
+      actorRole: 'admin',
+    });
+    expect(evalAdmin.isSuperAdminOverride).toBe(true);
+    expect(evalAdmin.requiresSuperAdminApproval).toBe(false);
+    expect(evalAdmin.netPayable).toBe(0);
   });
 });

@@ -626,10 +626,16 @@ export async function createAdmissionWorkflow(
     actorRole: performingUser.role,
   });
   if (discountEval.isSuperAdminOverride && !(input.discount_reason || '').trim()) {
-    throw new Error('Override reason is mandatory when Super Admin applies a discount exceeding normal course limits.');
+    throw new Error('Override reason is mandatory when Admin or Super Admin applies a discount exceeding normal course limits.');
+  }
+  const isPrivilegedDiscountActor = performingUser.role === 'super_admin' || performingUser.role === 'admin';
+  if (!isPrivilegedDiscountActor && discountEval.exceedsCourseLimit) {
+    throw new Error(
+      `Discount exceeds the Sales limit for this course (max discount: ₹${discountEval.maxSalesDiscount.toLocaleString('en-IN')}, min fee: ₹${discountEval.minNetFee.toLocaleString('en-IN')}). Please contact Admin or Super Admin for higher discounts.`
+    );
   }
   const withinCourseSalesLimit = !discountEval.exceedsCourseLimit;
-  const requiresSuperAdminDiscountApproval = discountEval.requiresSuperAdminApproval;
+  const requiresSuperAdminDiscountApproval = false;
 
   if (input.collect_initial_payment && (!input.initial_payment_amount || input.initial_payment_amount <= 0)) throw new Error('Amount to Collect must be greater than zero.');
   // B08: Shared Strict Payment Validation for Initial Payments

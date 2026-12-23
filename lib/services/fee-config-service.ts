@@ -283,14 +283,14 @@ export function evaluateDiscountPolicy(params: {
   const exceedsCourseLimit =
     cleanDiscount > 0 &&
     (cleanDiscount > policy.maxSalesDiscount || (fee >= policy.minNetFee && netPayable < policy.minNetFee));
-  const isSuperAdmin = actorRole === 'super_admin';
+  const isPrivilegedAdmin = actorRole === 'super_admin' || actorRole === 'admin';
 
   return {
     ...policy,
     netPayable,
     exceedsCourseLimit,
-    isSuperAdminOverride: isSuperAdmin && exceedsCourseLimit,
-    requiresSuperAdminApproval: !isSuperAdmin && exceedsCourseLimit,
+    isSuperAdminOverride: isPrivilegedAdmin && exceedsCourseLimit,
+    requiresSuperAdminApproval: false,
   };
 }
 

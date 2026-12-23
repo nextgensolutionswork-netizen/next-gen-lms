@@ -600,7 +600,11 @@ function NewAdmissionModalInner({
   const courseFee = feeInfo.standard_fee;
   const discountAmount = typeof discount === 'number' ? discount : 0;
   const netPayable = Math.max(0, courseFee - discountAmount);
-  const isSuperAdminUser = role === 'super_admin' || user?.role === 'super_admin';
+  const isSuperAdminUser =
+    role === 'super_admin' ||
+    role === 'admin' ||
+    user?.role === 'super_admin' ||
+    user?.role === 'admin';
   const discountPolicy = React.useMemo(
     () => getDiscountPolicyForCourse({ course: selectedCourse, courseFee }),
     [selectedCourse, courseFee]
@@ -619,8 +623,7 @@ function NewAdmissionModalInner({
   const maxAllowedDiscount = discountPolicy.maxSalesDiscount;
   const isRecCourse = discountPolicy.isRecordingCourse;
   const isSuperAdminOverride = discountEval.isSuperAdminOverride;
-  const requiresSuperAdminFeeApproval = discountEval.requiresSuperAdminApproval;
-  const isBelowMinFeeAfterDiscount = false;
+  const isBelowMinFeeAfterDiscount = !isSuperAdminUser && discountEval.exceedsCourseLimit;
   const isFullPayment =
     (collectInitialPayment && numericInitialPayment >= netPayable) || netPayable === 0;
   const isFeeDueDateRequired = !isFullPayment;
@@ -888,7 +891,7 @@ function NewAdmissionModalInner({
 
     if (isBelowMinFeeAfterDiscount) {
       setDiscountError(
-        `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
+        `Discount exceeds Sales limit (max discount: ${formatINR(maxAllowedDiscount)}, min fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}). Contact Admin or Super Admin for higher discounts.`
       );
       setIsSubmitting(false);
       return;
@@ -1718,7 +1721,7 @@ function NewAdmissionModalInner({
                 error={
                   discountError ||
                   (isBelowMinFeeAfterDiscount
-                    ? `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
+                    ? `Discount exceeds Sales limit (max discount: ${formatINR(maxAllowedDiscount)}, min fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}). Contact Admin or Super Admin for higher discounts.`
                     : '')
                 }
                 onChange={(e) => {
@@ -1731,35 +1734,19 @@ function NewAdmissionModalInner({
                     const num = Number(val);
                     const clamped = num < 0 ? 0 : num > courseFee ? courseFee : num;
                     setDiscount(clamped);
-                    if (
-                      !isSuperAdminUser &&
-                      !discountPolicy.isRecordingCourse &&
-                      courseFee >= MIN_FEE_AFTER_DISCOUNT &&
-                      courseFee - clamped < MIN_FEE_AFTER_DISCOUNT
-                    ) {
-                      setDiscountError(
-                        `Total fee after discount cannot be less than ${formatINR(MIN_FEE_AFTER_DISCOUNT)} (max discount: ${formatINR(maxAllowedDiscount)}).`
-                      );
-                    } else {
-                      setDiscountError('');
-                    }
+                    setDiscountError('');
                     if (clamped <= 0) setDiscountReasonError('');
                   }
                 }}
               />
               <p className="md:col-span-3 text-[11px] text-slate-500">
                 {isSuperAdminUser
-                  ? `Super Admin limit: up to 100% (${formatINR(courseFee)}).`
-                  : `Max direct Sales discount: ${formatINR(maxAllowedDiscount)} (Min Sales fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}).`}
+                  ? `Admin / Super Admin limit: up to 100% (${formatINR(courseFee)}). No approval required.`
+                  : `Max Sales discount: ${formatINR(maxAllowedDiscount)} (Min fee: ${formatINR(MIN_FEE_AFTER_DISCOUNT)}).`}
               </p>
               {isSuperAdminOverride && (
                 <p className="md:col-span-3 text-[11px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-md px-2.5 py-1.5">
-                  Super Admin Override: Discount ({formatINR(discountAmount)}) exceeds standard course limit ({formatINR(maxAllowedDiscount)}). Override reason is required; no separate approval needed.{netPayable === 0 ? ' Final fee ₹0 (100% Scholarship — no receipt generated).' : ''}
-                </p>
-              )}
-              {requiresSuperAdminFeeApproval && (
-                <p className="md:col-span-3 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
-                  Discount exceeds the Sales limit ({formatINR(maxAllowedDiscount)}, min net fee {formatINR(MIN_FEE_AFTER_DISCOUNT)}). Submitting will route this fee to the Super Admin approval workflow.
+                  Admin / Super Admin Override: Discount ({formatINR(discountAmount)}) exceeds standard Sales limit ({formatINR(maxAllowedDiscount)}). Reason is required; no approval needed.{netPayable === 0 ? ' Final fee ₹0 (100% Scholarship — no receipt generated).' : ''}
                 </p>
               )}
               {!isEditMode && (

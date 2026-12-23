@@ -129,35 +129,32 @@ describe('Sales Discount for Recording Courses', () => {
     });
   });
 
-  it('routes recording discount exceeding Sales limit to Super Admin / Management fee approval workflow', async () => {
-    await createAdmissionWorkflow(
-      {
-        student_name: 'Recording Student B',
-        phone: '+91 98765 43211',
-        email: 'rec-b@example.test',
-        dob: '2000-02-20',
-        gender: 'Female',
-        address: 'Hyderabad',
-        city: 'Hyderabad',
-        education: 'B.Com',
-        experience_years: 0,
-        current_employment_status: 'Student',
-        course_id: RECORDING_COURSE.id,
-        training_mode: 'Online',
-        admission_date: '2026-12-22',
-        course_fee: 20000,
-        discount: 7000,
-        discount_reason: 'Special scholarship request',
-        payment_plan: 'Full Payment',
-        collect_initial_payment: false,
-        counsellor_id: COUNSELLOR.id,
-      },
-      COUNSELLOR.id
-    );
-
-    expect(store.studentFees[0].final_payable).toBe(13000);
-    expect(store.studentFees[0].approval_status).toBe('Pending Accountant Approval');
-    expect(store.studentFees[0].discount_approval_level).toBe('Management');
-    expect(store.studentFees[0].is_payable).toBe(false);
+  it('blocks recording discount exceeding Sales limit for Counsellor', async () => {
+    await expect(
+      createAdmissionWorkflow(
+        {
+          student_name: 'Recording Student B',
+          phone: '+91 98765 43211',
+          email: 'rec-b@example.test',
+          dob: '2000-02-20',
+          gender: 'Female',
+          address: 'Hyderabad',
+          city: 'Hyderabad',
+          education: 'B.Com',
+          experience_years: 0,
+          current_employment_status: 'Student',
+          course_id: RECORDING_COURSE.id,
+          training_mode: 'Online',
+          admission_date: '2026-12-22',
+          course_fee: 20000,
+          discount: 7000,
+          discount_reason: 'Special scholarship request',
+          payment_plan: 'Full Payment',
+          collect_initial_payment: false,
+          counsellor_id: COUNSELLOR.id,
+        },
+        COUNSELLOR.id
+      )
+    ).rejects.toThrow(/Discount exceeds the Sales limit/i);
   });
 });

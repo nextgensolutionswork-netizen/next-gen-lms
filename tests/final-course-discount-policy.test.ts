@@ -276,19 +276,22 @@ describe('Final 12-Course Discount Policy (Sales & Super Admin)', () => {
       expect(fullEval.requiresSuperAdminApproval).toBe(false);
       expect(fullEval.netPayable).toBe(item.minSalesFee);
 
-      // Above Sales limit -> routes to Super Admin approval
+      // Above Sales limit -> hard-blocked for Sales (no Super Admin approval workflow)
       const aboveEval = evaluateDiscountPolicy({ course: item.course, courseFee: item.standardFee, discount: item.maxSalesDiscount + 1000, actorRole: 'counsellor' });
-      expect(aboveEval.requiresSuperAdminApproval).toBe(true);
+      expect(aboveEval.exceedsCourseLimit).toBe(true);
+      expect(aboveEval.requiresSuperAdminApproval).toBe(false);
 
-      // Super Admin 100% discount -> allowed without approval, ₹0 final fee
-      const saEval = evaluateDiscountPolicy({ course: item.course, courseFee: item.standardFee, discount: item.standardFee, actorRole: 'super_admin' });
-      expect(saEval.requiresSuperAdminApproval).toBe(false);
-      expect(saEval.isSuperAdminOverride).toBe(true);
-      expect(saEval.netPayable).toBe(0);
+      // Admin & Super Admin 100% discount -> allowed without approval, ₹0 final fee
+      for (const adminRole of ['admin', 'super_admin'] as const) {
+        const admEval = evaluateDiscountPolicy({ course: item.course, courseFee: item.standardFee, discount: item.standardFee, actorRole: adminRole });
+        expect(admEval.requiresSuperAdminApproval).toBe(false);
+        expect(admEval.isSuperAdminOverride).toBe(true);
+        expect(admEval.netPayable).toBe(0);
+      }
     }
   });
 
-  it('approves Sales admission at full ₹6,000 recording discount and routes ₹7,000 to Super Admin approval', async () => {
+  it('approves Sales admission at full ₹6,000 recording discount and blocks ₹7,000 for Sales', async () => {
     const rec = TWELVE_COURSES[4].course; // SAP FICO Recordings (20000, max 6000)
     await createAdmissionWorkflow(
       {
@@ -317,31 +320,31 @@ describe('Final 12-Course Discount Policy (Sales & Super Admin)', () => {
     expect(store.studentFees[0].final_payable).toBe(14000);
     expect(store.studentFees[0].approval_status).toBe('Approved');
 
-    await createAdmissionWorkflow(
-      {
-        student_name: 'Rec Above Sales',
-        phone: '+91 98765 11112',
-        email: 'rec-above@example.test',
-        dob: '2000-01-01',
-        gender: 'Male',
-        address: 'Hyderabad',
-        city: 'Hyderabad',
-        education: 'B.Tech',
-        experience_years: 0,
-        current_employment_status: 'Student',
-        course_id: rec.id,
-        training_mode: 'Online',
-        admission_date: '2026-12-22',
-        course_fee: 20000,
-        discount: 7000,
-        discount_reason: 'Exceeds limit',
-        payment_plan: 'Full Payment',
-        collect_initial_payment: false,
-        counsellor_id: COUNSELLOR.id,
-      },
-      COUNSELLOR.id
-    );
-    expect(store.studentFees[0].approval_status).toBe('Pending Accountant Approval');
-    expect(store.studentFees[0].discount_approval_level).toBe('Management');
+    await expect(
+      createAdmissionWorkflow(
+        {
+          student_name: 'Rec Above Sales',
+          phone: '+91 98765 11112',
+          email: 'rec-above@example.test',
+          dob: '2000-01-01',
+          gender: 'Male',
+          address: 'Hyderabad',
+          city: 'Hyderabad',
+          education: 'B.Tech',
+          experience_years: 0,
+          current_employment_status: 'Student',
+          course_id: rec.id,
+          training_mode: 'Online',
+          admission_date: '2026-12-22',
+          course_fee: 20000,
+          discount: 7000,
+          discount_reason: 'Exceeds limit',
+          payment_plan: 'Full Payment',
+          collect_initial_payment: false,
+          counsellor_id: COUNSELLOR.id,
+        },
+        COUNSELLOR.id
+      )
+    ).rejects.toThrow(/Discount exceeds the Sales limit/i);
   });
 });
