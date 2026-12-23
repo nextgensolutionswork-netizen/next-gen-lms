@@ -27,7 +27,10 @@ import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/fo
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { ensureOnboardingCaseForAdmission } from './onboarding-service';
 import { feeWorkflowService } from './fee-workflow-service';
-import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
+import {
+  grantComplimentaryServerEntitlements,
+  persistComplimentaryServerEntitlementsToSupabase,
+} from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type { StudentPaymentRecord } from '@/types';
 import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
@@ -1260,6 +1263,19 @@ export async function createAdmissionWorkflow(
   // Grant complimentary SAP ECC (3m, ₹0) and SAP S/4HANA (1m, ₹0) server entitlements idempotently
   if (newAdmission.status === 'Confirmed') {
     grantComplimentaryServerEntitlements(newAdmission, newStudent, performingUser.id);
+    if (isLiveSupabaseEnabled() && transactional) {
+      const admSnapshot = { ...newAdmission };
+      const stuSnapshot = { ...newStudent };
+      const actorIdSnapshot = performingUser.id;
+      onTransactionCommit(async () => {
+        await persistComplimentaryServerEntitlementsToSupabase(
+          createAdminClient(),
+          admSnapshot,
+          stuSnapshot,
+          actorIdSnapshot
+        );
+      });
+    }
   }
 
   // Persist state to disk (ensures no data loss on restarts/cold starts)
@@ -1379,6 +1395,15 @@ export async function createAdmissionWorkflow(
           updated_at: new Date().toISOString(),
         })
         .eq('id', input.lead_id);
+    }
+
+    if (newAdmission.status === 'Confirmed') {
+      await persistComplimentaryServerEntitlementsToSupabase(
+        supabase,
+        newAdmission,
+        newStudent,
+        performingUser.id
+      );
     }
     } catch (err) {
       console.warn('Supabase direct admission insert warning, preserved in local persistent storage:', err);

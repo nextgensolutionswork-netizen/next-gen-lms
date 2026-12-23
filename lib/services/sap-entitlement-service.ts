@@ -313,6 +313,175 @@ export function grantComplimentaryServerEntitlements(
   return created;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Persists complimentary SAP ECC (3m) and SAP S/4HANA (1m) allocations directly to
+ * public.sap_server_allocations in Supabase (idempotent per entitlement_key / student+system).
+ * Uses only live normalized columns (never writes dropped student_name).
+ */
+export async function persistComplimentaryServerEntitlementsToSupabase(
+  db: any,
+  admission: Admission,
+  student: Student,
+  allocatedByUserId?: string
+): Promise<void> {
+  if (!db || !admission || admission.status !== 'Confirmed' || !student?.id) {
+    return;
+  }
+
+  try {
+    // Resolve authoritative live UUIDs for student & admission (in case store holds non-UUID ids)
+    let liveAdmissionId: string | null = UUID_RE.test(admission.id) ? admission.id : null;
+    if (!liveAdmissionId && admission.admission_number) {
+      const { data: dbAdm } = await db
+        .from('admissions')
+        .select('id')
+        .eq('admission_number', admission.admission_number)
+        .maybeSingle();
+      if (dbAdm?.id) liveAdmissionId = String(dbAdm.id);
+    }
+
+    let liveStudentId: string | null = UUID_RE.test(student.id) ? student.id : null;
+    if (!liveStudentId && liveAdmissionId) {
+      const { data: dbStu } = await db
+        .from('students')
+        .select('id')
+        .eq('admission_id', liveAdmissionId)
+        .maybeSingle();
+      if (dbStu?.id) liveStudentId = String(dbStu.id);
+    }
+    if (!liveStudentId && admission.admission_number) {
+      const { data: dbStu } = await db
+        .from('students')
+        .select('id')
+        .eq('admission_number', admission.admission_number)
+        .maybeSingle();
+      if (dbStu?.id) liveStudentId = String(dbStu.id);
+    }
+
+    if (!liveStudentId || !liveAdmissionId) {
+      console.warn('[sap-entitlement-service] Skipping Supabase SAP allocation insert: missing live UUIDs', {
+        admissionNumber: admission.admission_number,
+        liveAdmissionId,
+        liveStudentId,
+      });
+      return;
+    }
+
+    const [{ data: systems, error: sysErr }, { data: existingAllocs, error: existErr }] = await Promise.all([
+      db
+        .from('sap_server_systems')
+        .select('id, system_name, sid, instance_number, server_host, default_client'),
+      db
+        .from('sap_server_allocations')
+        .select('id, student_id, enrollment_id, server_type, sid, system_id, entitlement_key')
+        .or(`student_id.eq.${liveStudentId},enrollment_id.eq.${liveAdmissionId}`),
+    ]);
+
+    if (sysErr) {
+      console.warn('[sap-entitlement-service] Could not load sap_server_systems:', sysErr.message || sysErr);
+      return;
+    }
+    if (existErr) {
+      console.warn('[sap-entitlement-service] Could not check existing sap_server_allocations:', existErr.message || existErr);
+      return;
+    }
+
+    const sysList = Array.isArray(systems) ? systems : [];
+    const existingList = Array.isArray(existingAllocs) ? existingAllocs : [];
+    if (sysList.length === 0) {
+      console.warn('[sap-entitlement-service] No rows found in sap_server_systems; skipping complimentary insert.');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const resolvedTenantId = tenantId(admission) || tenantId(student) || 'default';
+    const rawCourseId = student.course_id || admission.course_id || null;
+    const courseId = rawCourseId && UUID_RE.test(String(rawCourseId)) ? String(rawCourseId) : null;
+    const courseName =
+      student.course_name ||
+      admission.course_name ||
+      store.courses.find((c) => c.id === rawCourseId)?.course_name ||
+      'SAP Professional Program';
+    const allocatedBy =
+      allocatedByUserId && UUID_RE.test(String(allocatedByUserId)) ? String(allocatedByUserId) : null;
+
+    const rowsToInsert: any[] = [];
+    for (const plan of COMPLIMENTARY_PLANS) {
+      const targetSid = plan.server_type === 'SAP_ECC' ? 'DEV' : 'S4H';
+      const sys =
+        sysList.find((s: any) => String(s.sid || '').toUpperCase() === targetSid) ||
+        sysList.find((s: any) =>
+          plan.server_type === 'SAP_ECC'
+            ? String(s.system_name || '').toUpperCase().includes('ECC')
+            : String(s.system_name || '').toUpperCase().includes('S/4HANA') ||
+              String(s.system_name || '').toUpperCase().includes('S4H')
+        );
+      if (!sys?.id) continue;
+
+      const entitlementKey = `${liveAdmissionId}::${plan.server_type}`;
+      const alreadyExists = existingList.some(
+        (a: any) =>
+          a.entitlement_key === entitlementKey ||
+          (a.enrollment_id === liveAdmissionId && a.server_type === plan.server_type) ||
+          (a.student_id === liveStudentId &&
+            (a.server_type === plan.server_type ||
+              String(a.sid || '').toUpperCase() === String(sys.sid || '').toUpperCase() ||
+              a.system_id === sys.id))
+      );
+      if (alreadyExists) continue;
+
+      rowsToInsert.push({
+        tenant_id: resolvedTenantId,
+        institute_id: admission.institute_id || student.institute_id || null,
+        institute_name: admission.institute_name || student.institute_name || null,
+        student_id: liveStudentId,
+        enrollment_id: liveAdmissionId,
+        admission_number: admission.admission_number,
+        course_id: courseId,
+        course_name: courseName,
+        system_id: sys.id,
+        system_name: sys.system_name,
+        server_host: sys.server_host,
+        sid: sys.sid,
+        instance_number: sys.instance_number,
+        client_number: sys.default_client || '800',
+        sap_user_id: 'PENDING',
+        sap_password: '',
+        server_type: plan.server_type,
+        is_complimentary: true,
+        entitlement_amount: 0,
+        entitlement_months: plan.months,
+        entitlement_key: entitlementKey,
+        complimentary_consumed: false,
+        provisioning_status: 'pending',
+        valid_from: null,
+        valid_to: null,
+        status: 'Pending Allocation',
+        allocated_by: allocatedBy,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
+
+    if (rowsToInsert.length === 0) return;
+
+    const { error: insertErr } = await db
+      .from('sap_server_allocations')
+      .upsert(rowsToInsert, { onConflict: 'entitlement_key', ignoreDuplicates: true });
+    if (insertErr) {
+      // Fallback: plain insert if partial unique index isn't accepted by onConflict
+      const { error: fallbackErr } = await db.from('sap_server_allocations').insert(rowsToInsert);
+      if (fallbackErr && fallbackErr.code !== '23505') {
+        console.warn('[sap-entitlement-service] Failed to persist complimentary SAP allocations:', fallbackErr.message || fallbackErr);
+      }
+    }
+  } catch (err: any) {
+    console.warn('[sap-entitlement-service] Unexpected error persisting complimentary SAP allocations:', err?.message || err);
+  }
+}
+
 /**
  * Activates a Pending Allocation complimentary entitlement from the actual activation date.
  * Requires confirmed SAP system provisioning so credentials are never marked active in the LMS DB alone.
