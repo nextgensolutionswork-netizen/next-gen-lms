@@ -284,7 +284,7 @@ export default function FeeApprovalsPage() {
   // Record Payment Modal state (Sales / Staff)
   const [recordPaymentModalOpen, setRecordPaymentModalOpen] = React.useState(false);
   const [recFeeId, setRecFeeId] = React.useState<string>('');
-  const [recAmount, setRecAmount] = React.useState<number>(15000);
+  const [recAmount, setRecAmount] = React.useState<number>(0);
   const [recCharges, setRecCharges] = React.useState<number | ''>('');
   const [recMode, setRecMode] = React.useState<PaymentMethod>('UPI');
   const [recDate, setRecDate] = React.useState<string>(new Date().toISOString().slice(0, 10));
@@ -1082,7 +1082,7 @@ export default function FeeApprovalsPage() {
   const handleOpenRecordPaymentModal = () => {
     const approvedList = (store.studentFees || []).filter((f) => f.approval_status === 'Approved' && f.outstanding_amount > 0);
     setRecFeeId(approvedList[0]?.id || (store.studentFees[0]?.id || ''));
-    setRecAmount(approvedList[0]?.outstanding_amount || 15000);
+    setRecAmount(0);
     setRecMode('UPI');
     setRecDate(actualPaymentDate());
     setRecTxnRef('');
@@ -1106,6 +1106,10 @@ export default function FeeApprovalsPage() {
       setActionError('Please select a student fee account.');
       return;
     }
+    if (!Number.isFinite(recAmount) || recAmount <= 0) {
+      setActionError('Please enter a valid payment amount greater than zero.');
+      return;
+    }
     if (recDate && recDate > actualPaymentDate()) {
       setActionError(PAYMENT_DATE_FUTURE_ERROR);
       return;
@@ -1118,8 +1122,8 @@ export default function FeeApprovalsPage() {
       setActionError('Please select an authorized receiving bank account for non-cash payment.');
       return;
     }
-    if (!recProofUrl.trim()) {
-      setActionError('Payment proof / cash voucher attachment is mandatory for all payments (including Cash).');
+    if (recMode !== 'Cash' && !recProofUrl.trim()) {
+      setActionError('Payment proof attachment is mandatory for non-cash payments.');
       return;
     }
     setActionError(null);
@@ -4140,10 +4144,7 @@ export default function FeeApprovalsPage() {
               value={recFeeId}
               onChange={(e) => {
                 setRecFeeId(e.target.value);
-                const found = (store.studentFees || []).find((f) => f.id === e.target.value);
-                if (found && found.outstanding_amount > 0) {
-                  setRecAmount(found.outstanding_amount);
-                }
+                setRecAmount(0);
               }}
               className="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white"
             >
@@ -4342,7 +4343,7 @@ export default function FeeApprovalsPage() {
               />
             </div>
 
-            <FileUpload bucket="payment-proofs" label="Payment proof *" value={recProofUrl} onChange={setRecProofUrl} onUploadingChange={setPaymentProofUploading} />
+            <FileUpload bucket="payment-proofs" label={recMode === 'Cash' ? 'Payment proof / cash voucher (Optional)' : 'Payment proof *'} value={recProofUrl} onChange={setRecProofUrl} onUploadingChange={setPaymentProofUploading} />
             <div>
               <label className="block text-slate-700 font-medium mb-1">
                 Deposit Proof URL / Slip Link

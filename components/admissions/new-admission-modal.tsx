@@ -934,9 +934,10 @@ function NewAdmissionModalInner({
     if (
       collectInitialPayment &&
       numericInitialPayment > 0 &&
+      initialPaymentMode !== 'Cash' &&
       !initialPaymentProofUrl.trim()
     ) {
-      setPaymentProofError('Payment proof / cash voucher attachment is mandatory for all payments (including Cash).');
+      setPaymentProofError('Payment proof attachment is mandatory for non-cash payments.');
       setIsSubmitting(false);
       return;
     }
@@ -1941,7 +1942,7 @@ function NewAdmissionModalInner({
                   bucket="payment-proofs"
                   label={
                     initialPaymentMode === 'Cash'
-                      ? 'Payment Proof / Cash Voucher *'
+                      ? 'Payment Proof / Cash Voucher (Optional)'
                       : 'Payment Proof / Screenshot *'
                   }
                   value={initialPaymentProofUrl}

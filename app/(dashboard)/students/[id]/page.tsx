@@ -282,8 +282,7 @@ export default function StudentDetailsPage() {
       } else {
         const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
         setPayFeeId(targetFeeId);
-        const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
-        setPayAmount(due > 0 ? due : 5000);
+        setPayAmount(0);
       }
       setPayDate(new Date().toISOString().slice(0, 10));
       setPayNextDueDate('');
@@ -571,8 +570,7 @@ export default function StudentDetailsPage() {
     setPaySuccessMsg(null);
     const targetFeeId = feeId || studentFees[0]?.id || (feeAccount ? `fee-${feeAccount.id}` : '');
     setPayFeeId(targetFeeId);
-    const due = defaultAmt ?? authoritativeFinancials.outstandingDue;
-    setPayAmount(due > 0 ? due : 5000);
+    setPayAmount(0);
     setPayDate(new Date().toISOString().slice(0, 10));
     setPayNextDueDate('');
     setPayTxnRef('');
@@ -644,8 +642,8 @@ export default function StudentDetailsPage() {
       setPayError('Please wait for the payment proof file to finish uploading.');
       return;
     }
-    if (!payProofUrl.trim()) {
-      setPayError('Payment proof (deposit slip, transaction screenshot, or cash voucher) is mandatory for all payments (including Cash).');
+    if (payMode !== 'Cash' && !payProofUrl.trim()) {
+      setPayError('Payment proof (deposit slip or transaction screenshot) is required for non-cash payments.');
       return;
     }
     if (payMode !== 'Cash' && !isValidPaymentReference(payTxnRef)) {
@@ -1435,7 +1433,8 @@ export default function StudentDetailsPage() {
                   } else {
                     setPayServerType('');
                     const matchedFee = studentFees.find((f: any) => f.id === val);
-                    setPayAmount(matchedFee ? matchedFee.outstanding_amount : 0);
+                    void matchedFee;
+                    setPayAmount(0);
                   }
                 }}
                 className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
@@ -1703,7 +1702,7 @@ export default function StudentDetailsPage() {
 
           <FileUpload
             bucket="payment-proofs"
-            label="Payment Proof (Bank / UPI Slip or Counter Voucher) *"
+            label={payMode === 'Cash' ? 'Payment Proof / Counter Voucher (Optional)' : 'Payment Proof (Bank / UPI Slip) *'}
             value={payProofUrl}
             onChange={setPayProofUrl}
             onUploadingChange={setPayProofUploading}
