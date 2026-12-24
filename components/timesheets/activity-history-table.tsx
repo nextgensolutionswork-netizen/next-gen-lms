@@ -54,9 +54,22 @@ export function ActivityHistoryTable({
 
   // Filters
   const [dateFilter, setDateFilter] = React.useState(initialDate);
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
+  const [courseFilter, setCourseFilter] = React.useState('All');
+  const [courses, setCourses] = React.useState<Array<{ id: string; course_name: string }>>([]);
   const [activityFilter, setActivityFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [search, setSearch] = React.useState('');
+
+  React.useEffect(() => {
+    fetch('/api/consultant/timesheets/lookups', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.courses)) setCourses(d.courses);
+      })
+      .catch(() => {});
+  }, []);
 
   // Modals
   const [viewEntry, setViewEntry] = React.useState<ConsultantTimesheetEntry | null>(null);
@@ -70,6 +83,9 @@ export function ActivityHistoryTable({
         page_size: String(pageSize),
       });
       if (dateFilter) sp.set('date', dateFilter);
+      if (fromDate) sp.set('from', fromDate);
+      if (toDate) sp.set('to', toDate);
+      if (courseFilter !== 'All') sp.set('course_id', courseFilter);
       if (activityFilter !== 'All') sp.set('activity_type', activityFilter);
       if (statusFilter !== 'All') sp.set('status', statusFilter);
       if (search.trim()) sp.set('search', search.trim());
@@ -89,7 +105,7 @@ export function ActivityHistoryTable({
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, dateFilter, activityFilter, statusFilter, search, toast]);
+  }, [page, pageSize, dateFilter, fromDate, toDate, courseFilter, activityFilter, statusFilter, search, toast]);
 
   React.useEffect(() => {
     const t = setTimeout(() => {
@@ -195,8 +211,46 @@ export function ActivityHistoryTable({
             setPage(1);
           }}
           className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
-          aria-label="Filter by date"
+          aria-label="Filter by exact date"
+          title="Exact date"
         />
+        <input
+          type="date"
+          value={fromDate}
+          onChange={(e) => {
+            setFromDate(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
+          aria-label="From date"
+          title="From date"
+        />
+        <input
+          type="date"
+          value={toDate}
+          onChange={(e) => {
+            setToDate(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
+          aria-label="To date"
+          title="To date"
+        />
+        <AppSelect
+          value={courseFilter}
+          onChange={(e) => {
+            setCourseFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by course"
+        >
+          <option value="All">All Courses</option>
+          {courses.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.course_name}
+            </option>
+          ))}
+        </AppSelect>
         <AppSelect
           value={activityFilter}
           onChange={(e) => {
@@ -326,6 +380,24 @@ export function ActivityHistoryTable({
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                               </button>
+                            )}
+                            {entry.student_id && (
+                              <Link
+                                href={`/students/${entry.student_id}`}
+                                title="Open Student"
+                                className="p-1.5 rounded hover:bg-slate-100 text-slate-600"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </Link>
+                            )}
+                            {entry.ticket_id && (
+                              <Link
+                                href={`/ticketing?ticket=${entry.ticket_id}`}
+                                title="Open Ticket"
+                                className="p-1.5 rounded hover:bg-amber-50 text-amber-600"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              </Link>
                             )}
                             {entry.status === 'DRAFT' && (
                               <>

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Play,
+  Pause,
   Square,
   Save,
   FileEdit,
@@ -168,17 +169,23 @@ export function ActivityForm({
       .catch(() => {});
   }, [initialEntry]);
 
-  // Tick elapsed timer display
+  // Tick elapsed timer display (excluding paused intervals)
   React.useEffect(() => {
     if (!activeTimer?.started_at) {
       setElapsedSeconds(0);
       return;
     }
     const update = () => {
-      const diff = Math.max(0, Math.floor((Date.now() - Date.parse(activeTimer.started_at)) / 1000));
-      setElapsedSeconds(diff);
+      const startMs = Date.parse(activeTimer.started_at);
+      const endMs =
+        activeTimer.is_paused && activeTimer.paused_at
+          ? Date.parse(activeTimer.paused_at)
+          : Date.now();
+      const pausedMs = (activeTimer.accumulated_paused_seconds || 0) * 1000;
+      setElapsedSeconds(Math.max(0, Math.floor((endMs - startMs - pausedMs) / 1000)));
     };
     update();
+    if (activeTimer.is_paused) return;
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
   }, [activeTimer]);
@@ -260,6 +267,28 @@ export function ActivityForm({
       setActiveTimer(json.timer);
       setEntryMethod('TIMER');
       toast.success('Timer started');
+    } catch (err: any) {
+      setErrorMsg(err.message);
+      toast.error(err.message);
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+
+  const handlePauseOrResumeTimer = async (action: 'PAUSE' | 'RESUME') => {
+    setTimerBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/consultant/timesheets/timer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || `Failed to ${action.toLowerCase()} timer`);
+      setActiveTimer(json.timer);
+      toast.success(action === 'PAUSE' ? 'Timer paused' : 'Timer resumed');
     } catch (err: any) {
       setErrorMsg(err.message);
       toast.error(err.message);
@@ -398,16 +427,41 @@ export function ActivityForm({
                 START TIMER
               </Button>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleStopTimer}
-                disabled={timerBusy}
-                className="bg-rose-600 hover:bg-rose-700 text-white"
-              >
-                <Square className="h-3.5 w-3.5 mr-1" />
-                STOP TIMER
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handlePauseOrResumeTimer(activeTimer.is_paused ? 'RESUME' : 'PAUSE')}
+                  disabled={timerBusy}
+                  className={
+                    activeTimer.is_paused
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-amber-500 hover:bg-amber-600 text-white'
+                  }
+                >
+                  {activeTimer.is_paused ? (
+                    <>
+                      <Play className="h-3.5 w-3.5 mr-1" />
+                      RESUME
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-3.5 w-3.5 mr-1" />
+                      PAUSE
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleStopTimer}
+                  disabled={timerBusy}
+                  className="bg-rose-600 hover:bg-rose-700 text-white"
+                >
+                  <Square className="h-3.5 w-3.5 mr-1" />
+                  STOP TIMER
+                </Button>
+              </>
             )}
           </div>
         )}

@@ -19,7 +19,13 @@ import {
   Award,
   FileText,
   Database,
+  Play,
+  Pause,
+  Square,
+  ExternalLink,
+  User,
 } from 'lucide-react';
+import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
@@ -31,13 +37,15 @@ import {
 } from '@/components/ui/app-design-system';
 import { TimesheetStatusBadge } from '@/components/timesheets/timesheet-status-badge';
 import { ActivityForm } from '@/components/timesheets/activity-form';
+import { useAuth } from '@/components/providers/auth-provider';
 import { useToast } from '@/components/ui/toast';
-import { getKolkataTodayYmd } from '@/lib/utils/kolkata-date';
+import { getKolkataTodayYmd, isValidYmd } from '@/lib/utils/kolkata-date';
 import {
   TIMESHEET_ACTIVITY_CATEGORIES,
   formatDurationHhMm,
   formatIstTimeDisplay,
   getActivityTypeLabel,
+  parseTimeToMinutes,
 } from '@/lib/utils/timesheet-utils';
 import type {
   ConsultantTimesheetEntry,
@@ -98,9 +106,18 @@ interface SummaryPayload {
 }
 
 export default function MyTimesheetPage() {
+  const { user } = useAuth();
   const toast = useToast();
   const [reportingDate, setReportingDate] = React.useState(() => getKolkataTodayYmd());
   const [summary, setSummary] = React.useState<SummaryPayload | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const qp = new URLSearchParams(window.location.search).get('date');
+    if (qp && isValidYmd(qp)) {
+      setReportingDate(qp);
+    }
+  }, []);
   const [loading, setLoading] = React.useState(true);
   const [storageBlockedError, setStorageBlockedError] = React.useState<string | null>(null);
 
@@ -206,6 +223,14 @@ export default function MyTimesheetPage() {
           end_time_ist: json.end_time_ist,
           crosses_midnight: Boolean(json.crosses_midnight),
           entry_method: 'TIMER',
+          activity_type: json.timer?.activity_type || 'ONBOARDING',
+          sub_activity: json.timer?.sub_activity || null,
+          student_id: json.timer?.student_id || null,
+          course_id: json.timer?.course_id || null,
+          ticket_id: json.timer?.ticket_id || null,
+          mock_interview_id: json.timer?.mock_interview_id || null,
+          onboarding_case_id: json.timer?.onboarding_case_id || null,
+          description: json.timer?.description || '',
         });
         setAddModalOpen(true);
         toast.success(`Timer stopped (${formatDurationHhMm(json.duration_minutes)} hrs). Complete details to save.`);
@@ -307,7 +332,13 @@ export default function MyTimesheetPage() {
         description="Track your daily activities, time utilization and productivity."
         icon={Clock}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {user?.full_name && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                <User className="h-3.5 w-3.5 text-[#0A6ED1]" />
+                <span>{user.full_name}</span>
+              </div>
+            )}
             <input
               type="date"
               value={reportingDate}
@@ -690,6 +721,24 @@ export default function MyTimesheetPage() {
                                 <Edit3 className="h-3.5 w-3.5" />
                               </button>
                             )}
+                            {entry.student_id && (
+                              <Link
+                                href={`/students/${entry.student_id}`}
+                                title="Open Student"
+                                className="p-1.5 rounded hover:bg-slate-100 text-slate-600"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </Link>
+                            )}
+                            {entry.ticket_id && (
+                              <Link
+                                href={`/ticketing?ticket=${entry.ticket_id}`}
+                                title="Open Ticket"
+                                className="p-1.5 rounded hover:bg-amber-50 text-amber-600"
+                              >
+                                <Ticket className="h-3.5 w-3.5" />
+                              </Link>
+                            )}
                             {entry.status === 'DRAFT' && (
                               <button
                                 type="button"
@@ -827,33 +876,68 @@ export default function MyTimesheetPage() {
           className="max-w-2xl"
         >
           <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-            {chronologicalEntries.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50/50"
-              >
-                <div
-                  className="w-1.5 self-stretch rounded-full shrink-0"
-                  style={{ backgroundColor: CATEGORY_COLORS[item.activity_type] }}
-                />
-                <div className="flex-1 min-w-0 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">
-                      {formatIstTimeDisplay(item.start_time_ist)} –{' '}
-                      {formatIstTimeDisplay(item.end_time_ist)} •{' '}
-                      {getActivityTypeLabel(item.activity_type)}
-                    </span>
-                    <TimesheetStatusBadge status={item.status} />
+            {chronologicalEntries.map((item, idx) => {
+              const prev = idx > 0 ? chronologicalEntries[idx - 1] : null;
+              const prevEnd = prev ? parseTimeToMinutes(prev.end_time_ist) : null;
+              const curStart = parseTimeToMinutes(item.start_time_ist);
+              const gapMinutes =
+                prevEnd !== null && curStart !== null && curStart > prevEnd
+                  ? curStart - prevEnd
+                  : 0;
+              return (
+                <React.Fragment key={item.id}>
+                  {gapMinutes > 0 && prev && (
+                    <div className="flex items-center gap-3 px-3 py-2 rounded-lg border border-dashed border-slate-200 bg-slate-50 text-[11px] text-slate-500">
+                      <Hourglass className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      <span>
+                        {formatIstTimeDisplay(prev.end_time_ist)} –{' '}
+                        {formatIstTimeDisplay(item.start_time_ist)} • Working Gap / Break (
+                        {formatDurationHhMm(gapMinutes)} hrs — not counted as working time)
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 bg-white">
+                    <div
+                      className="w-1.5 self-stretch rounded-full shrink-0"
+                      style={{ backgroundColor: CATEGORY_COLORS[item.activity_type] }}
+                    />
+                    <div className="flex-1 min-w-0 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">
+                          {formatIstTimeDisplay(item.start_time_ist)} –{' '}
+                          {formatIstTimeDisplay(item.end_time_ist)} •{' '}
+                          {getActivityTypeLabel(item.activity_type)}
+                        </span>
+                        <TimesheetStatusBadge status={item.status} />
+                      </div>
+                      <p className="text-slate-600 mt-0.5">
+                        {item.student_name || 'Internal'} — {item.description || 'No description'}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                        Duration: {formatDurationHhMm(item.duration_minutes)} hrs
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-slate-600 mt-0.5">
-                    {item.student_name || 'Internal'} — {item.description || 'No description'}
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-500 mt-1">
-                    Duration: {formatDurationHhMm(item.duration_minutes)} hrs
+                </React.Fragment>
+              );
+            })}
+            {activeTimer && (
+              <div className="flex items-start gap-3 p-3 rounded-lg border border-indigo-200 bg-indigo-50/70 text-xs">
+                <Clock className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <span className="font-bold text-indigo-900">
+                    {formatIstTimeDisplay(activeTimer.started_at)} – Now •{' '}
+                    {activeTimer.activity_type
+                      ? getActivityTypeLabel(activeTimer.activity_type)
+                      : 'Active Timer'}
+                  </span>
+                  <p className="text-indigo-700 mt-0.5">
+                    Elapsed: {formatTimerClock(elapsedSeconds)} (
+                    {activeTimer.is_paused ? 'Paused' : 'Running'})
                   </p>
                 </div>
               </div>
-            ))}
+            )}
           </div>
         </Modal>
       )}

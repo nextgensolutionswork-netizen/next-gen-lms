@@ -1611,13 +1611,25 @@ export async function getTimesheetReports(
   const targetConsultantId = isManager ? params.consultantUserId || actor.id : actor.id;
   const todayYmd = params.date && isValidYmd(params.date) ? params.date : getKolkataTodayYmd();
 
-  const weekBounds = resolveTimesheetDateRange('this_week', undefined, undefined);
-  const monthBounds = resolveTimesheetDateRange('this_month', undefined, undefined);
+  // Anchor Monday..Sunday week on todayYmd
+  const [ay, am, ad] = todayYmd.split('-').map(Number);
+  const anchorUtc = new Date(Date.UTC(ay, am - 1, ad));
+  const dayOfWeek = anchorUtc.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monUtc = new Date(Date.UTC(ay, am - 1, ad + diffToMon));
+  const sunUtc = new Date(Date.UTC(ay, am - 1, ad + diffToMon + 6));
+  const weekFrom = monUtc.toISOString().slice(0, 10);
+  const weekTo = sunUtc.toISOString().slice(0, 10);
 
-  const customFrom = params.from && isValidYmd(params.from) ? params.from : monthBounds.from!;
-  const customTo = params.to && isValidYmd(params.to) ? params.to : monthBounds.to!;
-  const earliest = customFrom < weekBounds.from! ? customFrom : weekBounds.from!;
-  const latest = customTo > weekBounds.to! ? customTo : weekBounds.to!;
+  // Anchor calendar month on todayYmd unless explicit from/to provided
+  const monthStart = `${String(ay).padStart(4, '0')}-${String(am).padStart(2, '0')}-01`;
+  const lastDayOfMonth = new Date(Date.UTC(ay, am, 0)).getUTCDate();
+  const monthEnd = `${String(ay).padStart(4, '0')}-${String(am).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+
+  const customFrom = params.from && isValidYmd(params.from) ? params.from : monthStart;
+  const customTo = params.to && isValidYmd(params.to) ? params.to : monthEnd;
+  const earliest = customFrom < weekFrom ? customFrom : weekFrom;
+  const latest = customTo > weekTo ? customTo : weekTo;
 
   const { entries } = await listTimesheetEntries(actor, {
     consultantUserId: targetConsultantId,
@@ -1629,7 +1641,7 @@ export async function getTimesheetReports(
 
   const dailyEntries = entries.filter((e) => e.activity_date === todayYmd);
   const weekEntries = entries.filter(
-    (e) => e.activity_date >= weekBounds.from! && e.activity_date <= weekBounds.to!
+    (e) => e.activity_date >= weekFrom && e.activity_date <= weekTo
   );
   const monthEntries = entries.filter(
     (e) => e.activity_date >= customFrom && e.activity_date <= customTo
@@ -1642,23 +1654,38 @@ export async function getTimesheetReports(
     arr.push(e);
     dailyMap.set(e.activity_date, arr);
   }
-  const weeklyDays: Array<{ date: string; finalizedMinutes: number; approvedMinutes: number; entries: number }> = [];
-  const [wy, wm, wd] = weekBounds.from!.split('-').map(Number);
+  const weeklyDays: Array<{
+    date: string;
+    finalizedMinutes: number;
+    savedMinutes: number;
+    submittedMinutes: number;
+    approvedMinutes: number;
+    entries: number;
+    studentsSupported: number;
+  }> = [];
+  const [wy, wm, wd] = weekFrom.split('-').map(Number);
   for (let i = 0; i < 7; i++) {
     const dYmd = new Date(Date.UTC(wy, wm - 1, wd + i)).toISOString().slice(0, 10);
     const dayAgg = aggregateEntriesByStatus(dailyMap.get(dYmd) || []);
     weeklyDays.push({
       date: dYmd,
       finalizedMinutes: dayAgg.finalizedMinutes,
+      savedMinutes: dayAgg.savedMinutes,
+      submittedMinutes: dayAgg.submittedMinutes,
       approvedMinutes: dayAgg.approvedMinutes,
       entries: dayAgg.finalizedCount,
+      studentsSupported: dayAgg.studentsSupported,
     });
   }
 
-  // Monthly week-by-week + student & ticket support hours
+  // Monthly day-by-day, week-wise comparison, student & ticket support hours
+  const monthDailyMap = new Map<string, ConsultantTimesheetEntry[]>();
   const studentMinutesMap = new Map<string, { student_id: string; student_name: string; minutes: number; entries: number }>();
   let ticketRelatedMinutes = 0;
   for (const e of monthEntries) {
+    const arr = monthDailyMap.get(e.activity_date) || [];
+    arr.push(e);
+    monthDailyMap.set(e.activity_date, arr);
     if (!isNonDraftStatus(e.status)) continue;
     if (e.ticket_id || e.is_ticket_linked) {
       ticketRelatedMinutes += e.duration_minutes || 0;
@@ -1676,19 +1703,97 @@ export async function getTimesheetReports(
     }
   }
 
+  const monthlyDailyBreakdown: Array<{
+    date: string;
+    dayOfMonth: number;
+    weekday: number;
+    entries: number;
+    studentsSupported: number;
+    finalizedMinutes: number;
+    approvedMinutes: number;
+    submittedMinutes: number;
+    approvalStatus: string;
+  }> = [];
+  const weekBuckets = new Map<number, { weekLabel: string; minutes: number; approvedMinutes: number; entries: number }>();
+  let workingDaysInMonth = 0;
+
+  for (let d = 1; d <= lastDayOfMonth; d++) {
+    const dDate = new Date(Date.UTC(ay, am - 1, d));
+    const dYmd = dDate.toISOString().slice(0, 10);
+    const weekday = dDate.getUTCDay(); // 0=Sun..6=Sat
+    if (weekday >= 1 && weekday <= 5) workingDaysInMonth += 1;
+
+    const dayEntries = monthDailyMap.get(dYmd) || [];
+    const dayAgg = aggregateEntriesByStatus(dayEntries);
+    const approvalStatus =
+      dayAgg.finalizedCount === 0
+        ? 'NONE'
+        : dayAgg.approvedCount === dayAgg.finalizedCount
+        ? 'APPROVED'
+        : dayAgg.returnedCount > 0
+        ? 'RETURNED'
+        : dayAgg.submittedCount > 0
+        ? 'SUBMITTED'
+        : 'SAVED';
+
+    monthlyDailyBreakdown.push({
+      date: dYmd,
+      dayOfMonth: d,
+      weekday,
+      entries: dayAgg.finalizedCount,
+      studentsSupported: dayAgg.studentsSupported,
+      finalizedMinutes: dayAgg.finalizedMinutes,
+      approvedMinutes: dayAgg.approvedMinutes,
+      submittedMinutes: dayAgg.submittedMinutes,
+      approvalStatus,
+    });
+
+    const weekNum = Math.ceil(d / 7);
+    const wb = weekBuckets.get(weekNum) || {
+      weekLabel: `Week ${weekNum}`,
+      minutes: 0,
+      approvedMinutes: 0,
+      entries: 0,
+    };
+    wb.minutes += dayAgg.finalizedMinutes;
+    wb.approvedMinutes += dayAgg.approvedMinutes;
+    wb.entries += dayAgg.finalizedCount;
+    weekBuckets.set(weekNum, wb);
+  }
+
   const dailyAgg = aggregateEntriesByStatus(dailyEntries);
   const weekAgg = aggregateEntriesByStatus(weekEntries);
   const monthAgg = aggregateEntriesByStatus(monthEntries);
+
+  const dailyTargetMinutes = resolveConsultantTargetMinutes(actor.consultant_shift);
+  const weeklyTargetMinutes = dailyTargetMinutes !== null ? dailyTargetMinutes * 5 : null;
+  const weeklyRemainingMinutes =
+    weeklyTargetMinutes !== null ? Math.max(weeklyTargetMinutes - weekAgg.finalizedMinutes, 0) : null;
+  const weeklyUtilizationPct =
+    weeklyTargetMinutes !== null && weeklyTargetMinutes > 0
+      ? Number(((weekAgg.finalizedMinutes / weeklyTargetMinutes) * 100).toFixed(2))
+      : null;
+
+  const monthlyTargetMinutes =
+    dailyTargetMinutes !== null ? dailyTargetMinutes * workingDaysInMonth : null;
+  const monthlyUtilizationPct =
+    monthlyTargetMinutes !== null && monthlyTargetMinutes > 0
+      ? Number(((monthAgg.finalizedMinutes / monthlyTargetMinutes) * 100).toFixed(2))
+      : null;
 
   return {
     daily: {
       date: todayYmd,
       consultantName: actor.full_name,
+      targetMinutes: dailyTargetMinutes,
       ...dailyAgg,
     },
     weekly: {
-      from: weekBounds.from!,
-      to: weekBounds.to!,
+      from: weekFrom,
+      to: weekTo,
+      targetMinutes: weeklyTargetMinutes,
+      remainingMinutes: weeklyRemainingMinutes,
+      utilizationPct: weeklyUtilizationPct,
       daysWithEntries: weeklyDays.filter((d) => d.entries > 0).length,
       dailyBreakdown: weeklyDays,
       ...weekAgg,
@@ -1696,7 +1801,14 @@ export async function getTimesheetReports(
     monthly: {
       from: customFrom,
       to: customTo,
+      year: ay,
+      month: am,
+      workingDaysInMonth,
+      targetMinutes: monthlyTargetMinutes,
+      utilizationPct: monthlyUtilizationPct,
       ticketRelatedMinutes,
+      dailyBreakdown: monthlyDailyBreakdown,
+      weekWiseComparison: Array.from(weekBuckets.values()),
       studentSupport: Array.from(studentMinutesMap.values()).sort((a, b) => b.minutes - a.minutes),
       ...monthAgg,
     },
@@ -1974,6 +2086,19 @@ export async function getManagementTimesheetAnalytics(
       studentWise,
       ticketWise: Array.from(ticketMap.values()).sort((a, b) => b.time_spent_minutes - a.time_spent_minutes),
       missingTimesheets,
+      approvalReport: submissions.map((s) => ({
+        id: s.id,
+        consultant_user_id: s.consultant_user_id,
+        consultant_name: s.consultant_name || s.consultant_user_id,
+        reporting_date: s.reporting_date,
+        total_entries: s.total_entries,
+        total_minutes: s.total_minutes,
+        submitted_at: s.submitted_at,
+        status: s.status,
+        reviewed_by_name: s.reviewed_by_name || null,
+        reviewed_at: s.reviewed_at || null,
+        return_reason: s.return_reason || null,
+      })),
     },
     charts: {
       dailyTrend: Array.from(dailyTrendMap.values()).sort((a, b) => a.date.localeCompare(b.date)),

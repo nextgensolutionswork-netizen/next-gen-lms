@@ -38,14 +38,18 @@ export function ManagementConsultantPerformance() {
   const [customFrom, setCustomFrom] = React.useState('');
   const [customTo, setCustomTo] = React.useState('');
   const [consultantFilter, setConsultantFilter] = React.useState('All');
+  const [courseFilter, setCourseFilter] = React.useState('All');
+  const [studentFilter, setStudentFilter] = React.useState('All');
   const [activityFilter, setActivityFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
   const [consultantsList, setConsultantsList] = React.useState<Array<{ id: string; full_name: string }>>([]);
+  const [coursesList, setCoursesList] = React.useState<Array<{ id: string; course_name: string }>>([]);
+  const [studentsList, setStudentsList] = React.useState<Array<{ id: string; full_name: string }>>([]);
 
   const [data, setData] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
   const [activeReportTab, setActiveReportTab] = React.useState<
-    'consultant' | 'activity' | 'student' | 'ticket' | 'missing'
+    'consultant' | 'activity' | 'student' | 'ticket' | 'approval' | 'missing'
   >('consultant');
   const [drilldownTitle, setDrilldownTitle] = React.useState<string | null>(null);
   const [drilldownEntries, setDrilldownEntries] = React.useState<ConsultantTimesheetEntry[]>([]);
@@ -54,8 +58,10 @@ export function ManagementConsultantPerformance() {
     fetch('/api/consultant/timesheets/lookups', { credentials: 'same-origin', cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => {
-        if (d?.success && Array.isArray(d.consultants)) {
-          setConsultantsList(d.consultants);
+        if (d?.success) {
+          if (Array.isArray(d.consultants)) setConsultantsList(d.consultants);
+          if (Array.isArray(d.courses)) setCoursesList(d.courses);
+          if (Array.isArray(d.students)) setStudentsList(d.students);
         }
       })
       .catch(() => {});
@@ -71,6 +77,8 @@ export function ManagementConsultantPerformance() {
         sp.set('to', customTo);
       }
       if (consultantFilter !== 'All') sp.set('consultant_id', consultantFilter);
+      if (courseFilter !== 'All') sp.set('course_id', courseFilter);
+      if (studentFilter !== 'All') sp.set('student_id', studentFilter);
       if (activityFilter !== 'All') sp.set('activity_type', activityFilter);
       if (statusFilter !== 'All') sp.set('status', statusFilter);
 
@@ -85,7 +93,7 @@ export function ManagementConsultantPerformance() {
     } finally {
       setLoading(false);
     }
-  }, [preset, customFrom, customTo, consultantFilter, activityFilter, statusFilter]);
+  }, [preset, customFrom, customTo, consultantFilter, courseFilter, studentFilter, activityFilter, statusFilter]);
 
   React.useEffect(() => {
     loadAnalytics();
@@ -211,6 +219,30 @@ export function ManagementConsultantPerformance() {
           {consultantsList.map((c) => (
             <option key={c.id} value={c.id}>
               {c.full_name}
+            </option>
+          ))}
+        </AppSelect>
+        <AppSelect
+          value={courseFilter}
+          onChange={(e) => setCourseFilter(e.target.value)}
+          aria-label="Course filter"
+        >
+          <option value="All">All Courses</option>
+          {coursesList.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.course_name}
+            </option>
+          ))}
+        </AppSelect>
+        <AppSelect
+          value={studentFilter}
+          onChange={(e) => setStudentFilter(e.target.value)}
+          aria-label="Student filter"
+        >
+          <option value="All">All Students</option>
+          {studentsList.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.full_name}
             </option>
           ))}
         </AppSelect>
@@ -419,6 +451,7 @@ export function ManagementConsultantPerformance() {
             { id: 'activity', label: 'Activity-wise Hours' },
             { id: 'student', label: 'Student-wise Support' },
             { id: 'ticket', label: 'Ticket-wise Hours' },
+            { id: 'approval', label: 'Approval Report' },
             { id: 'missing', label: 'Missing Timesheets' },
           ].map((t) => (
             <button
@@ -543,6 +576,41 @@ export function ManagementConsultantPerformance() {
                     <td className="px-4 py-2.5">{r.ticket_status}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          ) : activeReportTab === 'approval' ? (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className={APP_UI_TOKENS.tableHeaderRow}>
+                  <th className="px-4 py-2.5">Consultant</th>
+                  <th className="px-4 py-2.5">Date</th>
+                  <th className="px-4 py-2.5">Total Hours</th>
+                  <th className="px-4 py-2.5">Submitted At</th>
+                  <th className="px-4 py-2.5">Approval Status</th>
+                  <th className="px-4 py-2.5">Approver</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+                {(data?.reports?.approvalReport || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-4 text-center text-slate-400">
+                      No timesheet submissions recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  (data?.reports?.approvalReport || []).map((a: any) => (
+                    <tr key={a.id} className={APP_UI_TOKENS.tableRow}>
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{a.consultant_name}</td>
+                      <td className="px-4 py-2.5">{a.reporting_date}</td>
+                      <td className="px-4 py-2.5 font-semibold">{formatDurationHoursMinutes(a.total_minutes)}</td>
+                      <td className="px-4 py-2.5">{formatIstTimeDisplay(a.submitted_at)}</td>
+                      <td className="px-4 py-2.5">
+                        <TimesheetStatusBadge status={a.status} />
+                      </td>
+                      <td className="px-4 py-2.5">{a.reviewed_by_name || '—'}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           ) : (

@@ -580,4 +580,91 @@ describe('Consultant Timesheet Management System', () => {
     const csv = buildCsvString(['Date', 'Duration'], [['2026-12-23', '01 Hours 00 Minutes']]);
     expect(csv).toContain('2026-12-23,01 Hours 00 Minutes');
   });
+
+  it('29-35. Handles midnight crossing, timer pause/resume excluding paused time, missing target, and weekly/monthly reconciliation', async () => {
+    // Midnight crossing calculation: 23:30 -> 00:30 = 60 minutes
+    const midRes = computeTimesheetInterval({
+      activityDate: '2026-12-23',
+      startTime: '23:30',
+      endTime: '00:30',
+      allowMidnightCrossing: true,
+      requirePositiveDuration: true,
+    });
+    expect(midRes.ok).toBe(true);
+    if (midRes.ok) {
+      expect(midRes.interval.durationMinutes).toBe(60);
+      expect(midRes.interval.crossesMidnight).toBe(true);
+    }
+
+    // Timer start -> pause -> resume -> stop excludes paused interval
+    const startRes = await timerRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets/timer', consultantA, {
+        method: 'POST',
+        body: { action: 'START', activity_type: 'ERROR_SOLVING', description: 'Live debug' },
+      })
+    );
+    expect(startRes.status).toBe(201);
+
+    const pauseRes = await timerRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets/timer', consultantA, {
+        method: 'POST',
+        body: { action: 'PAUSE' },
+      })
+    );
+    expect(pauseRes.status).toBe(200);
+    const pauseJson = await pauseRes.json();
+    expect(pauseJson.timer.is_paused).toBe(true);
+
+    const resumeRes = await timerRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets/timer', consultantA, {
+        method: 'POST',
+        body: { action: 'RESUME' },
+      })
+    );
+    expect(resumeRes.status).toBe(200);
+    const resumeJson = await resumeRes.json();
+    expect(resumeJson.timer.is_paused).toBe(false);
+
+    const stopRes = await timerRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets/timer', consultantA, {
+        method: 'POST',
+        body: { action: 'STOP' },
+      })
+    );
+    expect(stopRes.status).toBe(200);
+    const stopJson = await stopRes.json();
+    expect(stopJson.duration_minutes).toBeGreaterThanOrEqual(1);
+
+    // Missing target handling when consultant_shift is unset
+    const sumRes = await listOrSummaryRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets?summary=true&date=2026-12-23', consultantA)
+    );
+    const sumJson = await sumRes.json();
+    expect(sumJson.cards.targetMinutes).toBeNull();
+    expect(sumJson.cards.utilizationPct).toBeNull();
+
+    // Weekly & Monthly report reconciliation
+    await createRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets', consultantA, {
+        method: 'POST',
+        body: {
+          intent: 'SAVED',
+          activity_date: '2026-12-23',
+          activity_type: 'OTHERS',
+          start_time: '09:00',
+          end_time: '11:00',
+          description: 'Reconciliation check',
+        },
+      })
+    );
+    const repRes = await reportsRoute(
+      createAuthRequest('http://localhost/api/consultant/timesheets/reports?date=2026-12-23', consultantA)
+    );
+    const repJson = await repRes.json();
+    expect(repJson.daily.finalizedMinutes).toBe(120);
+    expect(repJson.weekly.finalizedMinutes).toBe(120);
+    expect(repJson.monthly.finalizedMinutes).toBe(120);
+    expect(repJson.weekly.dailyBreakdown).toHaveLength(7);
+    expect(repJson.monthly.dailyBreakdown.length).toBe(31);
+  });
 });
