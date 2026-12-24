@@ -127,6 +127,7 @@ export async function recordAuditLog(
     created_at: new Date().toISOString(),
   };
 
+  if (!Array.isArray(store.auditLogs)) store.auditLogs = [];
   store.auditLogs.unshift(log);
   store.persist();
 

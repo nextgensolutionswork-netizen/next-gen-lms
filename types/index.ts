@@ -108,7 +108,16 @@ export type Permission =
   | 'timesheet:read_team'
   | 'timesheet:approve'
   | 'timesheet:export'
-  | 'timesheet:audit';
+  | 'timesheet:audit'
+  | 'holidays:read'
+  | 'holidays:write'
+  | 'leaves:apply'
+  | 'leaves:read_own'
+  | 'leaves:cancel_own'
+  | 'leaves:read_team'
+  | 'leaves:approve'
+  | 'leaves:reject'
+  | 'leaves:reports';
 
 export type LeadStage =
   | 'New'
@@ -139,6 +148,52 @@ export interface InstituteBrand {
   email?: string;
   phone?: string;
   address?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type HolidayCategory = 'COMPANY' | 'FESTIVAL' | 'WEEKLY_OFF';
+
+export interface HolidayRecord {
+  id: string;
+  tenant_id: string;
+  institute_id?: string | null;
+  institute_name?: string | null;
+  name: string;
+  holiday_date: string; // YYYY-MM-DD
+  category?: HolidayCategory;
+  description?: string | null;
+  created_by: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LeaveType = 'CASUAL' | 'SICK' | 'EARNED' | 'UNPAID' | 'OTHER';
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type HalfDaySession = 'FIRST_HALF' | 'SECOND_HALF';
+
+export interface StaffLeaveRequest {
+  id: string;
+  tenant_id: string;
+  institute_id?: string | null;
+  employee_id: string;
+  employee_name: string;
+  employee_role: UserRole;
+  leave_type: LeaveType;
+  from_date: string; // YYYY-MM-DD
+  to_date: string; // YYYY-MM-DD
+  is_half_day: boolean;
+  half_day_session?: HalfDaySession | null;
+  total_days: number;
+  reason: string;
+  status: LeaveStatus;
+  reviewed_by?: string | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  review_remarks?: string | null;
+  cancelled_at?: string | null;
+  cancellation_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

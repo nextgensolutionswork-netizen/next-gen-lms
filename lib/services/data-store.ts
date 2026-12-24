@@ -57,6 +57,8 @@ import {
   ConsultantTimesheetSubmission,
   ConsultantTimesheetTimer,
   ConsultantTimesheetAuditLog,
+  HolidayRecord,
+  StaffLeaveRequest,
 } from '@/types';
 import { tenantId } from '@/lib/auth/tenant';
 import { persistentStorage } from './persistent-storage-adapter';
@@ -287,6 +289,16 @@ class InstituteDataStore {
         }
         if (Array.isArray((snapshot as any).consultantTimesheetAuditLogs)) {
           this.consultantTimesheetAuditLogs = (snapshot as any).consultantTimesheetAuditLogs;
+        }
+        if (Array.isArray((snapshot as any).holidays)) {
+          this.holidays = (snapshot as any).holidays;
+        } else if (!Array.isArray(this.holidays)) {
+          this.holidays = [];
+        }
+        if (Array.isArray((snapshot as any).staffLeaveRequests)) {
+          this.staffLeaveRequests = (snapshot as any).staffLeaveRequests;
+        } else if (!Array.isArray(this.staffLeaveRequests)) {
+          this.staffLeaveRequests = [];
         }
         this.reconcileAdmissionsAndStudents();
         this.reconcileDualLedgers();
@@ -3459,6 +3471,8 @@ class InstituteDataStore {
   public consultantTimesheetSubmissions: ConsultantTimesheetSubmission[] = [];
   public consultantTimesheetTimers: ConsultantTimesheetTimer[] = [];
   public consultantTimesheetAuditLogs: ConsultantTimesheetAuditLog[] = [];
+  public holidays: HolidayRecord[] = [];
+  public staffLeaveRequests: StaffLeaveRequest[] = [];
 
   public onboardingCases: OnboardingCase[] = [
     {
@@ -3714,6 +3728,10 @@ export function generateNextStudentCode(
 }
 
 export const store = globalForStore.instituteStore ?? new InstituteDataStore();
+if (!Array.isArray(store.holidays)) store.holidays = [];
+if (!Array.isArray(store.staffLeaveRequests)) store.staffLeaveRequests = [];
+if (!Array.isArray(store.notifications)) store.notifications = [];
+if (!Array.isArray(store.auditLogs)) store.auditLogs = [];
 if (process.env.NODE_ENV !== 'production') {
   // Keep live data across hot reloads while picking up fixes to store methods.
   Object.setPrototypeOf(store, InstituteDataStore.prototype);

@@ -69,6 +69,7 @@ export function Sidebar({
     if (currentPath.startsWith('/academics') || currentPath.startsWith('/batches') || currentPath.startsWith('/courses')) return 'academics';
     if (currentPath.startsWith('/consultant')) return 'consultant';
     if (currentPath.startsWith('/placement')) return 'placement';
+    if (currentPath.startsWith('/staff/leaves') || currentPath.startsWith('/admin/leaves') || currentPath.startsWith('/holidays')) return 'leaves';
     if (currentPath.startsWith('/portal')) return 'portal';
     return null;
   }, []);
@@ -784,6 +785,75 @@ export function Sidebar({
               <span className="text-[10px] bg-cyan-950 text-cyan-300 px-1.5 py-0.5 rounded border border-cyan-800 font-semibold">Helpdesk</span>
             </div>
           </Link>
+        )}
+
+        {/* Leave Management (All Staff Roles; Hidden from Students) */}
+        {!isStudent && (hasPerm ? hasPermission('leaves:read_own') : true) && (
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleSection('leaves')}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            >
+              <div className="flex items-center space-x-3">
+                <CalendarDays className="h-4 w-4 text-emerald-400" />
+                <span>Leave Management</span>
+              </div>
+              <ChevronDown className={`h-3 w-3 transition-transform ${openSection === 'leaves' ? 'rotate-180' : ''}`} />
+            </button>
+            {(openSection === 'leaves' || isActive('/staff/leaves') || isActive('/admin/leaves') || isActive('/holidays')) && (
+              <div className="pl-9 pr-2 py-1 space-y-1">
+                <Link
+                  href="/staff/leaves"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/staff/leaves')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  My Leaves
+                </Link>
+                {(isAdmin || (hasPerm && hasPermission('leaves:read_team'))) && (
+                  <Link
+                    href="/admin/leaves"
+                    prefetch={false}
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      pathname === '/admin/leaves'
+                        ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    Leave Approvals
+                  </Link>
+                )}
+                <Link
+                  href="/holidays"
+                  prefetch={false}
+                  className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                    isActive('/holidays')
+                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  Holiday Calendar
+                </Link>
+                {(isAdmin || (hasPerm && hasPermission('leaves:reports'))) && (
+                  <Link
+                    href="/admin/leaves/reports"
+                    prefetch={false}
+                    className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive('/admin/leaves/reports')
+                        ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    Leave Reports
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Admin Tools */}

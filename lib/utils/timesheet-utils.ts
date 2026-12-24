@@ -441,7 +441,11 @@ export function resolveTimesheetDateRange(
  */
 export function buildCsvString(headers: string[], rows: Array<Array<string | number | null | undefined>>): string {
   const escapeCell = (val: string | number | null | undefined): string => {
-    const str = val === null || val === undefined ? '' : String(val);
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'number') return String(val);
+    const raw = String(val);
+    const isNumericNeg = /^-\d+(\.\d+)?$/.test(raw);
+    const str = !isNumericNeg && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
