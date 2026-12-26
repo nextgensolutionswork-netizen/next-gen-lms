@@ -23,7 +23,7 @@ function fail(error: unknown) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    if (!['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
+    if (!['counsellor', 'onboarding_team', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
     const form = await request.formData();
     const file = form.get('file') as File | null;
     if (!file || typeof file.arrayBuffer !== 'function') throw new Error('Select a payment proof file.');
@@ -46,11 +46,11 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    if (!['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
+    if (!['counsellor', 'onboarding_team', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
     const objectPath = request.nextUrl.searchParams.get('path') || '';
     if (!/^[a-f0-9]{64}\/[a-f0-9]{64}\/[a-f0-9-]{36}\.(png|jpe?g|webp|pdf)$/.test(objectPath)) throw new Error('Invalid payment proof path.');
     const [tenant, owner] = objectPath.split('/');
-    if (tenant !== hash(tenantId(actor)) || (actor.role === 'counsellor' && owner !== hash(actor.id))) throw new Error('Forbidden: Payment proof belongs to another account.');
+    if (tenant !== hash(tenantId(actor)) || ((actor.role === 'counsellor' || actor.role === 'onboarding_team') && owner !== hash(actor.id))) throw new Error('Forbidden: Payment proof belongs to another account.');
     if (isLiveSupabaseEnabled()) {
       const { data, error } = await createAdminClient().storage.from('payment-proofs').createSignedUrl(objectPath, 60);
       if (error || !data) throw new Error('Payment proof not found.');

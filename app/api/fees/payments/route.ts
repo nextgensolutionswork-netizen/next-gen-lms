@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const actor = await authenticatePaymentRequest(request);
-    if (!['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
+    if (!['counsellor', 'onboarding_team', 'accountant', 'admin', 'super_admin'].includes(actor.role)) throw new Error('Forbidden: Payment staff access required.');
     const raw = await request.json();
     if (raw?.input) raw.input = normalizePaymentFields(raw.input);
     const body = command.parse(raw);
