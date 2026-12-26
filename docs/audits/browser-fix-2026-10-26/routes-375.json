@@ -1,6 +1,0 @@
-{
-  "base": "http://localhost:3001",
-  "mode": "isolated local synthetic adapter; NOT verified Supabase staging",
-  "logins": [],
-  "results": []
-}
