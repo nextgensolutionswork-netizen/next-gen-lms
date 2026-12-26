@@ -1,5 +1,7 @@
 import {
   actualPaymentDate,
+  findPotentialDuplicatePayments,
+  isValidPaymentReference,
   normalizePaymentFields,
   validateNextDueDate,
   validatePaymentEntry,
@@ -1038,7 +1040,11 @@ export class FeeWorkflowService {
       amountPaid,
       input.transaction_reference || input.bank_upi_reference,
       undefined,
-      isAddonCategory
+      isAddonCategory,
+      {
+        paymentDate: input.payment_date,
+        receivingBankAccount: input.our_bank_profile_id || input.our_bank_account_id || input.our_bank_name,
+      }
     );
     validatePaymentEntry(input);
 
@@ -1253,7 +1259,17 @@ export class FeeWorkflowService {
       updates.amount_paid ?? payment.amount_paid,
       updates.payment_mode === 'Cash' ? undefined : updates.transaction_reference ?? payment.transaction_reference ?? updates.bank_upi_reference ?? payment.bank_upi_reference,
       payment.id,
-      isAddonCategory
+      isAddonCategory,
+      {
+        paymentDate: updates.payment_date ?? payment.payment_date,
+        receivingBankAccount:
+          updates.our_bank_profile_id ??
+          payment.our_bank_profile_id ??
+          updates.our_bank_account_id ??
+          payment.our_bank_account_id ??
+          updates.our_bank_name ??
+          payment.our_bank_name,
+      }
     );
 
     const updaterUser = store.users.find((u) => u.id === updaterUserId);
@@ -1416,7 +1432,11 @@ export class FeeWorkflowService {
       payment.amount_paid,
       payment.payment_mode === 'Cash' ? undefined : payment.transaction_reference || payment.bank_upi_reference,
       payment.id,
-      isNonCourseAddonPayment(payment)
+      isNonCourseAddonPayment(payment),
+      {
+        paymentDate: payment.payment_date,
+        receivingBankAccount: payment.our_bank_profile_id || payment.our_bank_account_id || payment.our_bank_name,
+      }
     );
     if (store.receipts.some((r) => r.payment_id === payment.id) || store.studentFinancialLedgers.some((l) => l.reference_id === payment.id && l.entry_type === 'Payment Verified')) throw new Error('Payment already has financial entries.');
     const enteredVerification = validateManualPaymentVerification(payment, verification);
@@ -1555,7 +1575,8 @@ export class FeeWorkflowService {
     amount: number,
     reference?: string,
     excludeId?: string,
-    isAddonCategory = false
+    isAddonCategory = false,
+    paymentContext?: { paymentDate?: string; receivingBankAccount?: string }
   ): void {
     const student = store.students.find((s) => s.id === fee.student_id);
     if (!student || tenantId(student) !== tenantId(fee)) throw new Error('Student does not belong to this tenant.');
@@ -1563,7 +1584,33 @@ export class FeeWorkflowService {
     if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) throw new Error('Payment amount must be positive with at most two decimal places.');
     if (!isAddonCategory && amount > Number((fee.final_payable - fee.paid_amount).toFixed(2))) throw new Error('Payment exceeds the outstanding fee balance.');
     const normalizedRef = reference?.trim().toLowerCase();
-    if (normalizedRef && store.studentPayments.some((p) => p.id !== excludeId && tenantId(p) === tenantId(fee) && p.verification_status !== 'Rejected' && (p.transaction_reference || p.bank_upi_reference)?.trim().toLowerCase() === normalizedRef)) throw new Error('Duplicate transaction reference.');
+    if (normalizedRef) {
+      if (isValidPaymentReference(reference)) {
+        const tenantPayments = store.studentPayments.filter(
+          (p) => p.id !== excludeId && tenantId(p) === tenantId(fee) && p.verification_status !== 'Rejected'
+        );
+        const dupes = findPotentialDuplicatePayments(tenantPayments, {
+          reference,
+          amount,
+          paymentDate: paymentContext?.paymentDate || actualPaymentDate(),
+          receivingBankAccount: paymentContext?.receivingBankAccount,
+          excludePaymentId: excludeId,
+        });
+        if (dupes.length > 0) {
+          throw new Error('Duplicate transaction reference detected for the same amount and payment date.');
+        }
+      } else if (
+        store.studentPayments.some(
+          (p) =>
+            p.id !== excludeId &&
+            tenantId(p) === tenantId(fee) &&
+            p.verification_status !== 'Rejected' &&
+            (p.transaction_reference || p.bank_upi_reference)?.trim().toLowerCase() === normalizedRef
+        )
+      ) {
+        throw new Error('Duplicate transaction reference.');
+      }
+    }
 
   }
 

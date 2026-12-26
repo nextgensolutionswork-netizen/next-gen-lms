@@ -53,6 +53,7 @@ export interface InstituteDataSnapshot {
   financeSettings?: any;
   onboardingCases?: any[];
   onboardingAuditLogs?: any[];
+  holidays?: any[];
 }
 
 function getPathModule(): any {
@@ -174,6 +175,7 @@ export class PersistentStorageAdapter {
       studentRefunds: (state as any).studentRefunds || [],
       studentFinancialLedgers: (state as any).studentFinancialLedgers || [],
       financeSettings: (state as any).financeSettings || null,
+      holidays: (state as any).holidays || [],
     };
   }
 

@@ -279,7 +279,11 @@ export async function createHoliday(
   };
 
   holidaysList.push(record);
-  store.persist();
+  if (!store.persistSync()) {
+    const rollbackIdx = holidaysList.findIndex((h) => h.id === record.id);
+    if (rollbackIdx >= 0) holidaysList.splice(rollbackIdx, 1);
+    throw new HolidayError('Failed to persist holiday record to storage.', 500);
+  }
 
   dispatchHolidayNotification({
     actorTenant,
@@ -388,7 +392,10 @@ export async function updateHoliday(
   };
 
   store.holidays[idx] = updated;
-  store.persist();
+  if (!store.persistSync()) {
+    store.holidays[idx] = previous;
+    throw new HolidayError('Failed to persist updated holiday record to storage.', 500);
+  }
 
   dispatchHolidayNotification({
     actorTenant,
@@ -432,7 +439,10 @@ export async function deleteHoliday(
   }
 
   const [removed] = store.holidays.splice(idx, 1);
-  store.persist();
+  if (!store.persistSync()) {
+    store.holidays.splice(idx, 0, removed);
+    throw new HolidayError('Failed to persist holiday deletion to storage.', 500);
+  }
 
   dispatchHolidayNotification({
     actorTenant,

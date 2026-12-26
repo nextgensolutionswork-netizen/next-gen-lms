@@ -102,6 +102,21 @@ async function commitDeltaToSupabase(
 
   const todayDate = new Date().toISOString().slice(0, 10);
 
+  const admInstituteById = new Map<string, string | null>();
+  const stuInstituteById = new Map<string, string | null>();
+  const leadInstituteById = new Map<string, string | null>();
+  for (const lead of (snapshot.leads || []) as any[]) {
+    if (lead?.id && lead?.institute_id) leadInstituteById.set(lead.id, lead.institute_id);
+  }
+  for (const adm of (snapshot.admissions || []) as any[]) {
+    const resolvedInst = adm?.institute_id ?? (adm?.lead_id ? leadInstituteById.get(adm.lead_id) : null) ?? null;
+    if (adm?.id && resolvedInst) admInstituteById.set(adm.id, resolvedInst);
+  }
+  for (const stu of (snapshot.students || []) as any[]) {
+    const resolvedInst = stu?.institute_id ?? (stu?.admission_id ? admInstituteById.get(stu.admission_id) : null) ?? null;
+    if (stu?.id && resolvedInst) stuInstituteById.set(stu.id, resolvedInst);
+  }
+
   if (changedAdmissions.length > 0) {
     const rows = changedAdmissions.map((adm: any) => ({
       id: adm.id,
@@ -127,6 +142,7 @@ async function commitDeltaToSupabase(
       counsellor_id: adm.counsellor_id || null,
       status: adm.status || 'Confirmed',
       tenant_id: tenant,
+      institute_id: adm.institute_id ?? admInstituteById.get(adm.id) ?? null,
       student_unique_id: adm.student_unique_id ?? null,
       our_bank_name: adm.our_bank_name ?? null,
       our_bank_account_name: adm.our_bank_account_name ?? null,
@@ -154,6 +170,7 @@ async function commitDeltaToSupabase(
       outstanding_amount: Number(stu.outstanding_amount ?? 0),
       status: stu.status || 'Active',
       tenant_id: tenant,
+      institute_id: stu.institute_id ?? stuInstituteById.get(stu.id) ?? (stu.admission_id ? admInstituteById.get(stu.admission_id) : null) ?? null,
       student_unique_id: stu.student_unique_id ?? null,
       updated_at: new Date().toISOString(),
     }));
@@ -202,6 +219,11 @@ async function commitDeltaToSupabase(
       outstanding_balance: Number(fa.outstanding_amount ?? 0),
       status: validStatuses.has(fa.status) ? fa.status : 'Pending',
       tenant_id: tenant,
+      institute_id:
+        fa.institute_id ??
+        (fa.admission_id ? admInstituteById.get(fa.admission_id) : null) ??
+        (fa.student_id ? stuInstituteById.get(fa.student_id) : null) ??
+        null,
       updated_at: new Date().toISOString(),
     }));
     const { error } = await db.from('student_fee_accounts').upsert(rows, { onConflict: 'id' });
@@ -258,6 +280,7 @@ async function commitDeltaToSupabase(
         verified_at: pay.verified_at || null,
         rejection_reason: pay.rejection_reason ?? null,
         tenant_id: tenant,
+        institute_id: pay.institute_id ?? stuInstituteById.get(pay.student_id) ?? null,
       };
     });
     const { error } = await db.from('payments').upsert(rows, { onConflict: 'id' });
@@ -285,23 +308,39 @@ async function commitDeltaToSupabase(
         throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
       }
       const rawPayId = String(rcpt.payment_id || '');
+      const resolvedPayUuid = UUID_REGEX.test(rawPayId)
+        ? rawPayId
+        : toDeterministicUuid('pay', tenant, rawPayId.replace(/^pay-/, ''));
+      const receiptAmount = Number(rcpt.payment_amount ?? rcpt.amount ?? 0);
+      if (!Number.isFinite(receiptAmount) || receiptAmount <= 0) {
+        throw new Error('Receipt amount must be greater than zero.');
+      }
+      const matchingPayment = changedPayments.find(
+        (cp: any) =>
+          toDeterministicUuid('pay', tenant, String(cp.id)) === resolvedPayUuid ||
+          (cp.receipt_number && cp.receipt_number === rcpt.receipt_number)
+      );
+      if (matchingPayment && Math.abs(Number(matchingPayment.amount_paid ?? 0) - receiptAmount) >= 0.01) {
+        throw new Error(
+          `Receipt amount mismatch for ${rcpt.receipt_number}: receipt ₹${receiptAmount} does not match verified payment ₹${Number(matchingPayment.amount_paid ?? 0)}.`
+        );
+      }
       newReceipts.push({
         id: toDeterministicUuid('rcpt', tenant, String(rcpt.id)),
         receipt_number: rcpt.receipt_number,
-        payment_id: UUID_REGEX.test(rawPayId)
-          ? rawPayId
-          : toDeterministicUuid('pay', tenant, rawPayId.replace(/^pay-/, '')),
+        payment_id: resolvedPayUuid,
         student_id: rcpt.student_id,
         student_name: rcpt.student_name || 'Student',
         student_code: rcpt.student_code || '',
         course_name: rcpt.course_name || 'Course',
-        amount: Number(rcpt.payment_amount ?? rcpt.amount ?? 0),
+        amount: receiptAmount,
         amount_in_words: rcpt.amount_in_words || '',
         payment_mode: rcpt.payment_mode || 'UPI',
         transaction_reference: rcpt.transaction_reference ?? null,
         receipt_date: rcpt.payment_date || todayDate,
         issued_by: issuer,
         tenant_id: tenant,
+        institute_id: rcpt.institute_id ?? stuInstituteById.get(rcpt.student_id) ?? null,
       });
     }
     if (newReceipts.length > 0) {

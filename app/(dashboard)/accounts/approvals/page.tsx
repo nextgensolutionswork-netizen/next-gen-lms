@@ -721,7 +721,7 @@ export default function FeeApprovalsPage() {
     setVerificationBusy(true);
     setVerificationErrors({});
 
-    // Client-side pre-validation using Sales-entered payment details
+    // Client-side pre-validation using accountant-entered Reconciliation values
     const expectedRef = String(
       selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || ''
     ).trim();
@@ -730,9 +730,30 @@ export default function FeeApprovalsPage() {
       selectedPayment.payment_date || selectedPayment.created_at || ''
     ).slice(0, 10);
 
+    const enteredRef = manualVerification.reference.trim();
+    const enteredAmountRaw = manualVerification.amount.trim();
+    const enteredDate = manualVerification.payment_date.trim();
+
     const localErrors: Record<string, string> = {};
-    if (selectedPayment.payment_mode !== 'Cash' && !expectedRef) {
-      localErrors.reference = 'UTR / Transaction Reference is missing on this payment entry. Reject if invalid.';
+    if (selectedPayment.payment_mode !== 'Cash' || expectedRef) {
+      if (!enteredRef) {
+        localErrors.reference = 'Enter the last 5 digits of the UTR number.';
+      } else if (!expectedRef) {
+        localErrors.reference = 'UTR / Transaction Reference is missing on this payment entry. Reject if invalid.';
+      } else if (!doesVerificationReferenceMatch(enteredRef, expectedRef)) {
+        localErrors.reference = 'UTR number does not match the recorded payment reference.';
+      }
+    }
+    const parsedEnteredAmount = Number(enteredAmountRaw);
+    if (!enteredAmountRaw || !Number.isFinite(parsedEnteredAmount) || parsedEnteredAmount <= 0) {
+      localErrors.amount = 'Enter the exact payment amount.';
+    } else if (Math.round(parsedEnteredAmount * 100) !== Math.round(expectedAmount * 100)) {
+      localErrors.amount = 'Amount does not match the Amount to Credit.';
+    }
+    if (!enteredDate) {
+      localErrors.payment_date = 'Select the payment date.';
+    } else if (enteredDate !== expectedDate) {
+      localErrors.payment_date = 'Payment date does not match the recorded payment date.';
     }
     if (Object.keys(localErrors).length > 0) {
       setVerificationErrors(localErrors);
@@ -747,9 +768,10 @@ export default function FeeApprovalsPage() {
         user.id,
         paymentVerificationNotes,
         {
-          reference: selectedPayment.payment_mode === 'Cash' ? undefined : expectedRef,
-          amount: String(expectedAmount),
-          payment_date: expectedDate,
+          reference:
+            selectedPayment.payment_mode === 'Cash' && !enteredRef ? undefined : enteredRef,
+          amount: enteredAmountRaw,
+          payment_date: enteredDate,
           receiving_bank_profile_id:
             selectedVerifiedBankAccountId || selectedPayment.our_bank_profile_id || undefined,
           bank_account_discrepancy_reason: isBankDiscrepancy ? bankDiscrepancyReason.trim() : undefined,
@@ -799,6 +821,8 @@ export default function FeeApprovalsPage() {
       setPaymentVerifyModalOpen(false);
       setSelectedPayment(null);
       setPaymentVerificationNotes('');
+      setManualVerification({ reference: '', amount: '', payment_date: '' });
+      setVerificationErrors({});
       setSelectedVerifiedBankAccountId('');
       setVerifiedBankName('');
       setVerifiedBankAccountName('');
@@ -3538,6 +3562,161 @@ export default function FeeApprovalsPage() {
               </div>
             )}
 
+            {/* Reconciliation Section */}
+            <div className="p-3 rounded-lg border border-slate-200 bg-white space-y-2.5">
+              <p className="font-semibold text-slate-800">Reconciliation</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    UTR Number *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    value={manualVerification.reference}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 5);
+                      setManualVerification((prev) => ({ ...prev, reference: val }));
+                      setVerificationErrors((prev) => {
+                        if (!prev.reference) return prev;
+                        const next = { ...prev };
+                        delete next.reference;
+                        return next;
+                      });
+                    }}
+                    placeholder="Last 5 digits"
+                    className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-mono ${
+                      (() => {
+                        const stored = String(
+                          selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || ''
+                        ).trim();
+                        const entered = manualVerification.reference.trim();
+                        const isMismatch =
+                          Boolean(entered) &&
+                          (selectedPayment.payment_mode !== 'Cash' || Boolean(stored)) &&
+                          (!stored || !doesVerificationReferenceMatch(entered, stored));
+                        return isMismatch || verificationErrors.reference
+                          ? 'border-rose-400 bg-rose-50/40'
+                          : 'border-slate-300';
+                      })()
+                    }`}
+                  />
+                  {(() => {
+                    const stored = String(
+                      selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || ''
+                    ).trim();
+                    const entered = manualVerification.reference.trim();
+                    const liveErr =
+                      entered &&
+                      (selectedPayment.payment_mode !== 'Cash' || Boolean(stored)) &&
+                      (!stored || !doesVerificationReferenceMatch(entered, stored))
+                        ? 'UTR does not match recorded reference.'
+                        : '';
+                    const msg = verificationErrors.reference || liveErr;
+                    return msg ? (
+                      <p className="text-[10px] text-rose-600 mt-1">{msg}</p>
+                    ) : null;
+                  })()}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Payment Date *
+                  </label>
+                  <input
+                    type="date"
+                    value={manualVerification.payment_date}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualVerification((prev) => ({ ...prev, payment_date: val }));
+                      setVerificationErrors((prev) => {
+                        if (!prev.payment_date) return prev;
+                        const next = { ...prev };
+                        delete next.payment_date;
+                        return next;
+                      });
+                    }}
+                    className={`w-full text-xs px-2.5 py-1.5 border rounded-lg ${
+                      (() => {
+                        const storedDate = String(
+                          selectedPayment.payment_date || selectedPayment.created_at || ''
+                        ).slice(0, 10);
+                        const entered = manualVerification.payment_date.trim();
+                        const isMismatch = Boolean(entered) && entered !== storedDate;
+                        return isMismatch || verificationErrors.payment_date
+                          ? 'border-rose-400 bg-rose-50/40'
+                          : 'border-slate-300';
+                      })()
+                    }`}
+                  />
+                  {(() => {
+                    const storedDate = String(
+                      selectedPayment.payment_date || selectedPayment.created_at || ''
+                    ).slice(0, 10);
+                    const entered = manualVerification.payment_date.trim();
+                    const liveErr =
+                      entered && entered !== storedDate
+                        ? 'Date does not match recorded payment date.'
+                        : '';
+                    const msg = verificationErrors.payment_date || liveErr;
+                    return msg ? (
+                      <p className="text-[10px] text-rose-600 mt-1">{msg}</p>
+                    ) : null;
+                  })()}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={manualVerification.amount}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualVerification((prev) => ({ ...prev, amount: val }));
+                      setVerificationErrors((prev) => {
+                        if (!prev.amount) return prev;
+                        const next = { ...prev };
+                        delete next.amount;
+                        return next;
+                      });
+                    }}
+                    placeholder="Exact amount"
+                    className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-mono ${
+                      (() => {
+                        const expectedAmt = Math.round(Number(selectedPayment.amount_paid ?? 0) * 100);
+                        const entered = manualVerification.amount.trim();
+                        const parsed = Number(entered);
+                        const isMismatch =
+                          Boolean(entered) &&
+                          (!Number.isFinite(parsed) || Math.round(parsed * 100) !== expectedAmt);
+                        return isMismatch || verificationErrors.amount
+                          ? 'border-rose-400 bg-rose-50/40'
+                          : 'border-slate-300';
+                      })()
+                    }`}
+                  />
+                  {(() => {
+                    const expectedAmt = Math.round(Number(selectedPayment.amount_paid ?? 0) * 100);
+                    const entered = manualVerification.amount.trim();
+                    const parsed = Number(entered);
+                    const liveErr =
+                      entered && (!Number.isFinite(parsed) || Math.round(parsed * 100) !== expectedAmt)
+                        ? 'Amount does not match Amount to Credit.'
+                        : '';
+                    const msg = verificationErrors.amount || liveErr;
+                    return msg ? (
+                      <p className="text-[10px] text-rose-600 mt-1">{msg}</p>
+                    ) : null;
+                  })()}
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="block text-slate-700 font-medium mb-1">
                 Accountant Verification Notes / Bank Statement Ref (Optional)
@@ -3576,6 +3755,8 @@ export default function FeeApprovalsPage() {
                   onClick={() => {
                     setPaymentVerifyModalOpen(false);
                     setSelectedPayment(null);
+                    setManualVerification({ reference: '', amount: '', payment_date: '' });
+                    setVerificationErrors({});
                     setSelectedVerifiedBankAccountId('');
                     setVerifiedBankName('');
                     setVerifiedBankAccountName('');
@@ -3591,7 +3772,32 @@ export default function FeeApprovalsPage() {
                   size="sm"
                   disabled={
                     verificationBusy ||
-                    isOwnRecordedPayment(selectedPayment)
+                    isOwnRecordedPayment(selectedPayment) ||
+                    !(() => {
+                      const storedRef = String(
+                        selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || ''
+                      ).trim();
+                      const storedDate = String(
+                        selectedPayment.payment_date || selectedPayment.created_at || ''
+                      ).slice(0, 10);
+                      const expectedCents = Math.round(Number(selectedPayment.amount_paid ?? 0) * 100);
+                      const enteredRef = manualVerification.reference.trim();
+                      const enteredDate = manualVerification.payment_date.trim();
+                      const enteredAmt = manualVerification.amount.trim();
+                      const parsedAmt = Number(enteredAmt);
+                      const refOk =
+                        selectedPayment.payment_mode === 'Cash' && !storedRef
+                          ? true
+                          : Boolean(enteredRef && storedRef && doesVerificationReferenceMatch(enteredRef, storedRef));
+                      const dateOk = Boolean(enteredDate && storedDate && enteredDate === storedDate);
+                      const amtOk = Boolean(
+                        enteredAmt &&
+                          Number.isFinite(parsedAmt) &&
+                          parsedAmt > 0 &&
+                          Math.round(parsedAmt * 100) === expectedCents
+                      );
+                      return refOk && dateOk && amtOk;
+                    })()
                   }
                   onClick={handleVerifyPayment}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white"

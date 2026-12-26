@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { getUpcomingPaymentDues, getAllPaymentDues } from '@/lib/services/upcoming-dues-service';
 
 export const runtime = 'nodejs';
@@ -36,20 +37,25 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const result =
-      scopeParam === 'all'
-        ? getAllPaymentDues(actor, {
-            scope: 'all',
-            search: searchParams.get('search') || undefined,
-            statusFilter: (searchParams.get('status') as any) || 'all',
-            courseId: searchParams.get('course_id') || undefined,
-            startDate: searchParams.get('start_date') || undefined,
-            endDate: searchParams.get('end_date') || undefined,
-            page: parseInt(searchParams.get('page') || '1', 10),
-            pageSize: parseInt(searchParams.get('page_size') || '10', 10),
-            baseDate,
-          })
-        : getUpcomingPaymentDues(actor, { baseDate });
+    const result = await paymentTransaction(
+      actor,
+      () =>
+        scopeParam === 'all'
+          ? getAllPaymentDues(actor, {
+              scope: 'all',
+              search: searchParams.get('search') || undefined,
+              statusFilter: (searchParams.get('status') as any) || 'all',
+              courseId: searchParams.get('course_id') || undefined,
+              startDate: searchParams.get('start_date') || undefined,
+              endDate: searchParams.get('end_date') || undefined,
+              page: parseInt(searchParams.get('page') || '1', 10),
+              pageSize: parseInt(searchParams.get('page_size') || '10', 10),
+              baseDate,
+            })
+          : getUpcomingPaymentDues(actor, { baseDate }),
+      true,
+      true
+    );
 
     return NextResponse.json(result, {
       headers: {

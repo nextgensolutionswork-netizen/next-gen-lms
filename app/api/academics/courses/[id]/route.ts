@@ -178,7 +178,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         .update(updatedPayload)
         .eq('id', canonicalId)
         .select('*')
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         console.error('Course update failed:', updateError);
@@ -190,8 +190,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
       if (!updatedRecord) {
         return NextResponse.json(
-          { success: false, error: 'Database failed to return updated course record.' },
-          { status: 500 }
+          { success: false, error: `Course not found in database: ${canonicalId}` },
+          { status: 404 }
         );
       }
     }

@@ -1264,6 +1264,14 @@ class InstituteDataStore {
   ];
 
   public reconcileAuthoritativeCourses(): void {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (
+      process.env.NODE_ENV !== 'test' &&
+      supabaseUrl &&
+      !supabaseUrl.includes('mock-sap-lms')
+    ) {
+      return;
+    }
     for (const auth of InstituteDataStore.AUTHORITATIVE_TRAINING_COURSES) {
       const codeMatch = auth.course_code.trim().toUpperCase();
       const nameMatch = auth.course_name.trim().toLowerCase();

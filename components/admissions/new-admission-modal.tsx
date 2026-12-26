@@ -211,16 +211,23 @@ function NewAdmissionModalInner({
       : 'Employed'
   );
 
-  const defaultCourseId = initialLead?.interested_course_id || store.courses[0]?.id || '';
-  const defaultCourseObj = store.courses.find((c) => c.id === defaultCourseId);
+  const isLiveMode = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('mock-sap-lms')
+  );
+  const initialCourses = isLiveMode ? [] : store.courses;
+  const defaultCourseId = initialLead?.interested_course_id || initialCourses[0]?.id || '';
+  const defaultCourseObj = initialCourses.find((c) => c.id === defaultCourseId);
   const defaultIsPt = isPersonalTrainingCourse(defaultCourseObj);
   const defaultPtBatch = defaultIsPt
     ? resolvePersonalTrainingBatchForCourse(store.batches || [], defaultCourseId, initialLead?.institute_id || user?.institute_id)
     : undefined;
 
-  const [courses, setCourses] = React.useState<Course[]>(store.courses);
+  const [courses, setCourses] = React.useState<Course[]>(initialCourses);
+  const [coursesLoaded, setCoursesLoaded] = React.useState<boolean>(!isLiveMode);
+  const [courseError, setCourseError] = React.useState<string>('');
   const publishedCourses = React.useMemo(() => {
-    return (courses || store.courses || []).filter((c) => !c.status || c.status === 'Published');
+    return (courses || []).filter((c) => !c.status || c.status === 'Published');
   }, [courses]);
 
   const [courseId, setCourseId] = React.useState(defaultCourseId);
@@ -245,21 +252,35 @@ function NewAdmissionModalInner({
     async function syncAuthoritativeCourses() {
       try {
         const data = await getCourses();
-        if (isMounted && data && data.length > 0) {
-          setCourses(data);
-          if (!courseId && data[0]?.id) {
-            setCourseId(data[0].id);
-          }
+        if (!isMounted) return;
+        const safeList = Array.isArray(data) ? data : [];
+        const activeList = safeList.filter((c) => !c.status || c.status === 'Published');
+        setCourses(safeList);
+        setCoursesLoaded(true);
+        if (activeList.length === 0) {
+          setCourseId('');
+          setCourseError('No active courses available. Please configure the Course Master before registering a student.');
+        } else {
+          setCourseError('');
+          setCourseId((prev) => {
+            if (prev && activeList.some((c) => c.id === prev)) return prev;
+            return activeList[0].id;
+          });
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (!isMounted) return;
         console.warn('[Admissions] Failed to load authoritative courses:', err);
+        setCourses([]);
+        setCoursesLoaded(true);
+        setCourseId('');
+        setCourseError(err?.message || 'Unable to load authoritative Course Master records.');
       }
     }
     syncAuthoritativeCourses();
     return () => {
       isMounted = false;
     };
-  }, [courseId]);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -341,7 +362,7 @@ function NewAdmissionModalInner({
   const [trainingCategoryOverride, setTrainingCategoryOverride] =
     React.useState<TrainingCategory | null>(null);
   const activeSelectedCourse = React.useMemo(
-    () => (courses || store.courses || []).find((c) => c.id === courseId),
+    () => (courses || []).find((c) => c.id === courseId),
     [courses, courseId]
   );
   const trainingCategory: TrainingCategory =
@@ -568,7 +589,7 @@ function NewAdmissionModalInner({
     initialLead?.institute_id || user?.institute_id
   );
   const selectedCourse = React.useMemo(() => {
-    return (courses || store.courses || []).find((c) => c.id === courseId);
+    return (courses || []).find((c) => c.id === courseId);
   }, [courses, courseId]);
   const isPtCourse = isPersonalTrainingCourse(selectedCourse);
   const normalCourseBatches = React.useMemo(
@@ -1027,7 +1048,17 @@ function NewAdmissionModalInner({
       await onSuccess?.(result);
     } catch (err: any) {
       toast.error('Error creating admission', err.message || 'Unknown error');
-      alert('Error creating admission: ' + (err.message || 'Unknown error'));
+      setCourseError(err.message || 'Unable to create admission.');
+      if (typeof err?.message === 'string' && /course/i.test(err.message)) {
+        setCourseId('');
+        getCourses()
+          .then((fresh) => {
+            const list = Array.isArray(fresh) ? fresh : [];
+            setCourses(list);
+          })
+          .catch(() => {});
+      }
+      toast.error('Admission failed', err.message || 'Unknown error');
     } finally {
       setIsSubmitting(false);
     }
@@ -1060,6 +1091,8 @@ function NewAdmissionModalInner({
                 editLoading ||
                 Boolean(editLoadError) ||
                 isSubmitting ||
+                (!isEditMode && !courseId) ||
+                (!isEditMode && publishedCourses.length === 0) ||
                 (!isEditMode && isPaymentProofUploading) ||
                 (!isEditMode && isBelowMinFeeAfterDiscount) ||
                 (!isEditMode && Boolean(payDateError)) ||
@@ -1419,12 +1452,24 @@ function NewAdmissionModalInner({
                   }}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
                 >
-                  {publishedCourses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {formatCourseOptionLabel(c)}
+                  {publishedCourses.length === 0 ? (
+                    <option value="">
+                      {coursesLoaded ? 'No active courses available' : 'Loading courses...'}
                     </option>
-                  ))}
+                  ) : (
+                    <>
+                      <option value="">Select a course...</option>
+                      {publishedCourses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatCourseOptionLabel(c)}
+                        </option>
+                      ))}
+                    </>
+                  )}
                 </select>
+                {courseError && (
+                  <p className="text-[11px] text-rose-600 mt-1 font-medium">{courseError}</p>
+                )}
               </div>
 
               <div className="md:col-span-2">

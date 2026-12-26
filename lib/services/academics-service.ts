@@ -76,7 +76,9 @@ export function matchesCourseId(
 
 // --- Courses, Modules & Lessons ---
 export async function getCourses(): Promise<Course[]> {
-  store.reconcileAuthoritativeCourses();
+  if (!isLiveSupabaseEnabled()) {
+    store.reconcileAuthoritativeCourses();
+  }
 
   // Browser context: fetch from authenticated server API route
   if (typeof window !== 'undefined') {
@@ -109,17 +111,6 @@ export async function getCourses(): Promise<Course[]> {
 
       if (data) {
         const remoteCourses = data as Course[];
-        // Ensure all authoritative configured courses are present in the remote list
-        for (const auth of (store.constructor as any).AUTHORITATIVE_TRAINING_COURSES || []) {
-          const exists = remoteCourses.some(
-            (c) =>
-              c.course_code?.trim().toUpperCase() === auth.course_code.toUpperCase() ||
-              c.id === auth.id
-          );
-          if (!exists) {
-            remoteCourses.push(auth);
-          }
-        }
         store.courses = remoteCourses;
         return remoteCourses;
       }

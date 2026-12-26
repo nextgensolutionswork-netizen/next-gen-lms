@@ -485,9 +485,32 @@ export async function GET(request: NextRequest) {
         const admissionsById = new Map<string, Admission>(
           ((admResult.data || []) as Admission[]).map((a) => [a.id, a])
         );
+        const missingCounsellorIds = Array.from(
+          new Set(
+            ((admResult.data || []) as Admission[])
+              .filter((a) => a.counsellor_id && !a.counsellor_name?.trim())
+              .map((a) => String(a.counsellor_id))
+          )
+        );
+        const counsellorNameById = new Map<string, string>();
+        if (missingCounsellorIds.length > 0) {
+          const { data: counsellorProfiles } = await db
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', missingCounsellorIds);
+          for (const cp of counsellorProfiles || []) {
+            if (cp?.id && cp?.full_name) {
+              counsellorNameById.set(String(cp.id), String(cp.full_name));
+            }
+          }
+        }
 
         students = students.map((s) => {
-          const linkedAdmission = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
+          const rawAdm = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
+          const linkedAdmission =
+            rawAdm && rawAdm.counsellor_id && !rawAdm.counsellor_name?.trim()
+              ? { ...rawAdm, counsellor_name: counsellorNameById.get(String(rawAdm.counsellor_id)) || rawAdm.counsellor_name }
+              : rawAdm;
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
           const dash = dashByStudentId.get(s.id);

@@ -38,7 +38,14 @@ export async function GET(request: NextRequest) {
       studentId = student?.id || auth.user.id;
     }
 
-    const supabase = await createServerSupabaseClient();
+    let supabase: Awaited<ReturnType<typeof createServerSupabaseClient>> | undefined;
+    if (isLiveSupabaseEnabled()) {
+      try {
+        supabase = await createServerSupabaseClient();
+      } catch {
+        // Ignore missing Next.js cookies() scope outside active HTTP request (e.g. unit tests)
+      }
+    }
     const enrollments = await getPlacementEnrollments(
       {
         status,

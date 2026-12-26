@@ -74,6 +74,7 @@ describe('BUG-HOL-001 Regression Suite (HOL-001 .. HOL-024)', () => {
     store.staffLeaveRequests = [];
     store.notifications = [];
     store.auditLogs = [];
+    store.persistSync();
   });
 
   it('HOL-001 to HOL-009 & HOL-016 & HOL-024: Creates holidays with existing, empty, or undefined legacy collections across categories, institutes, and year boundaries', async () => {

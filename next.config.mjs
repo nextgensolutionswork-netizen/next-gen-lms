@@ -14,7 +14,19 @@ const nextConfig = {
     remotePatterns: [
       {
         protocol: 'https',
-        hostname: '**',
+        hostname: '*.supabase.co',
+      },
+      {
+        protocol: 'https',
+        hostname: 'next-generpsolutions.com',
+      },
+      {
+        protocol: 'https',
+        hostname: 'crm.next-generpsolutions.com',
+      },
+      {
+        protocol: 'https',
+        hostname: 'next-gen-lms-omega.vercel.app',
       },
     ],
   },

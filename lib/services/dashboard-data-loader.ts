@@ -298,10 +298,7 @@ export async function loadDashboardRelationalData(
     studentPayments: scopedSnapshot.studentPayments || [],
     studentFees: scopedSnapshot.studentFees || [],
     receipts: scopedSnapshot.receipts || [],
-    courses:
-      Array.isArray(coursesRes.data) && coursesRes.data.length > 0
-        ? (coursesRes.data as any[])
-        : store.courses || [],
+    courses: Array.isArray(coursesRes.data) ? (coursesRes.data as any[]) : [],
     batches: batchesRes.error ? [] : ((batchesRes.data || []) as any[]),
     batchStudents: batchStudentsRes.error ? [] : ((batchStudentsRes.data || []) as any[]),
     expenses: (expensesRes.data || []) as any[],

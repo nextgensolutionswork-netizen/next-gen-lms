@@ -13,6 +13,7 @@ BEGIN;
 -- 1. EXTENSIONS
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+SET LOCAL search_path TO public, extensions;
 
 -- 2. TABLE DEFINITIONS
 

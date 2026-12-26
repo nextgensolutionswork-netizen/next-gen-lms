@@ -6,7 +6,20 @@ import { matchesBatchId, matchesTrainerId } from '@/lib/services/academics-servi
 export { matchesTrainerId };
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
-  counsellor_lead: ['crm:read', 'crm:write', 'crm:convert', 'admissions:read', 'admissions:write', 'courses:read', 'batches:read', 'students:read'],
+  counsellor_lead: [
+    'crm:read',
+    'crm:write',
+    'crm:convert',
+    'admissions:read',
+    'admissions:write',
+    'courses:read',
+    'batches:read',
+    'students:read',
+    'holidays:read',
+    'leaves:apply',
+    'leaves:read_own',
+    'leaves:cancel_own',
+  ],
   super_admin: [
     'all:manage',
     'users:read',
