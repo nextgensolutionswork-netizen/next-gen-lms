@@ -116,6 +116,7 @@ export function Sidebar({
     let active = true;
 
     const loadTicketCount = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const res = await fetch('/api/ticketing?count_only=true', {
           credentials: 'same-origin',
@@ -127,8 +128,8 @@ export function Sidebar({
           typeof data?.summary?.open === 'number'
             ? data.summary.open
             : typeof data?.unreadCount === 'number'
-            ? data.unreadCount
-            : 0;
+              ? data.unreadCount
+              : 0;
         if (active) {
           setOpenTicketCount(count);
         }
@@ -141,15 +142,21 @@ export function Sidebar({
     const handleRefresh = () => {
       loadTicketCount();
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') loadTicketCount();
+    };
+
     window.addEventListener('ticketing:updated', handleRefresh);
-    const interval = setInterval(loadTicketCount, 30000);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = setInterval(loadTicketCount, 300000);
 
     return () => {
       active = false;
       window.removeEventListener('ticketing:updated', handleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
       clearInterval(interval);
     };
-  }, [isConsultant, pathname]);
+  }, [isConsultant]);
   const hasDashboardAccess =
     isAdmin ||
     isAccountant ||
