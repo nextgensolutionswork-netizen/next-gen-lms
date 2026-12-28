@@ -8,6 +8,7 @@ import {
   updatePlacementEnrollmentStatus,
   assignPlacementOfficer,
 } from '@/lib/services/placement-service';
+import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
@@ -17,7 +18,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateApiRequest(request, {
-      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student'],
+      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student', 'consultant'],
     });
 
     if (auth.errorResponse) {
@@ -55,9 +56,15 @@ export async function GET(request: NextRequest) {
       supabase
     );
 
-    const filtered = studentId
+    let filtered = studentId
       ? enrollments.filter((e) => e.student_id === studentId)
       : enrollments;
+
+    // Consultants can strictly view placement enrollments for their assigned students (read-only)
+    if (auth.user.role === 'consultant') {
+      const assignedIds = await resolveConsultantStudentIds(auth.user);
+      filtered = filtered.filter((e) => assignedIds.has(e.student_id));
+    }
 
     return NextResponse.json(
       {

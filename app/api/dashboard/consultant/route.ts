@@ -93,7 +93,23 @@ export async function GET(req: NextRequest) {
     const actorTenant = tenantId(actor) || 'default';
     const { searchParams } = req.nextUrl;
 
-    const courseFilter = searchParams.get('course_id') || 'All';
+    const courseIdsParams = searchParams.getAll('course_ids');
+    const singleCourseId = searchParams.get('course_id');
+    const selectedCourseIds = Array.from(
+      new Set(
+        courseIdsParams
+          .flatMap((v) => v.split(','))
+          .map((v) => v.trim())
+          .filter((v) => v && v.toLowerCase() !== 'all')
+      )
+    );
+    // Backward compatibility: fall back to single course_id when course_ids is absent
+    const effectiveCourseIds =
+      selectedCourseIds.length > 0
+        ? selectedCourseIds
+        : singleCourseId && singleCourseId.trim() && singleCourseId.trim().toLowerCase() !== 'all'
+        ? [singleCourseId.trim()]
+        : [];
     const trainingModeFilter = searchParams.get('training_mode') || 'All';
     const topicStatusFilter = searchParams.get('topic_status') || 'Active';
 
@@ -234,7 +250,8 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Build filter option lists restricted to the 3 FICO courses
+    // Build filter option lists dynamically from authorized courses
+    // Preserve the 3 standard FICO courses first, and also include any other course assigned to authorized students
     const ALLOWED_COURSE_NAMES = [
       'FICO Direct Placement',
       'FICO Training To Placement',
@@ -259,13 +276,43 @@ export async function GET(req: NextRequest) {
       }
       courseOptionMap.set(targetName, targetName);
     }
+    for (const s of students) {
+      if (s.course_id && s.course_name && !courseOptionMap.has(s.course_id)) {
+        const normalizedExisting = Array.from(courseOptionMap.values()).some(
+          (name) => name.trim().toLowerCase() === s.course_name!.trim().toLowerCase()
+        );
+        if (!normalizedExisting) {
+          courseOptionMap.set(s.course_id, s.course_name.trim());
+        }
+      }
+    }
 
-    // Apply top-bar filters to students
-    const filteredStudents = students.filter((s) => {
-      if (courseFilter !== 'All') {
-        const matchesId = (s.course_id || '') === courseFilter;
-        const matchesName =
-          (s.course_name || '').trim().toLowerCase() === courseFilter.trim().toLowerCase();
+    // Deduplicate students by stable ID to prevent double-counting
+    const uniqueStudentsMap = new Map<string, Student>();
+    for (const s of students) {
+      if (s?.id && !uniqueStudentsMap.has(s.id)) {
+        uniqueStudentsMap.set(s.id, s);
+      }
+    }
+    const uniqueStudents = Array.from(uniqueStudentsMap.values());
+
+    // Build selected course matcher sets (stable course IDs + name fallback for legacy callers)
+    const selectedCourseIdSet = new Set(effectiveCourseIds);
+    const selectedCourseNameSet = new Set(
+      effectiveCourseIds.map((token) => {
+        const optionName = courseOptionMap.get(token);
+        return (optionName || token).trim().toLowerCase();
+      })
+    );
+
+    // Apply top-bar filters to unique students
+    const hasCourseFilter = effectiveCourseIds.length > 0;
+    const filteredStudents = uniqueStudents.filter((s) => {
+      if (hasCourseFilter) {
+        const matchesId = Boolean(s.course_id && selectedCourseIdSet.has(s.course_id));
+        const matchesName = Boolean(
+          s.course_name && selectedCourseNameSet.has(s.course_name.trim().toLowerCase())
+        );
         if (!matchesId && !matchesName) {
           return false;
         }
@@ -311,10 +358,13 @@ export async function GET(req: NextRequest) {
 
     // 2. Mock Interview Summary (Today vs This Week + Pass Rate)
     const filteredInterviews = interviews.filter(
-      (i) => !i.student_id || filteredStudentIdSet.has(i.student_id)
+      (i) => (i.student_id ? filteredStudentIdSet.has(i.student_id) : !hasCourseFilter)
     );
     const filteredSlots = slots.filter(
-      (sl) => !sl.booked_student_id || filteredStudentIdSet.has(sl.booked_student_id)
+      (sl) =>
+        sl.booked_student_id
+          ? filteredStudentIdSet.has(sl.booked_student_id)
+          : !hasCourseFilter
     );
 
     const isToday = (ymd: string) => ymd === todayYmd;
@@ -483,6 +533,7 @@ export async function GET(req: NextRequest) {
       filters: {
         institutes: allInstitutes.map((i) => ({ id: i.id, name: i.name })),
         courses: Array.from(courseOptionMap.entries()).map(([id, name]) => ({ id, name })),
+        selectedCourseIds: effectiveCourseIds,
       },
       totalStudents,
       statusCounts,

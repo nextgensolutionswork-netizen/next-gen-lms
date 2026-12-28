@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { BarChart3, Download, ArrowLeft } from 'lucide-react';
+import { BarChart3, Download, ArrowLeft, X, ExternalLink, CalendarDays } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,10 +15,17 @@ import { TimesheetStatusBadge } from '@/components/timesheets/timesheet-status-b
 import { useToast } from '@/components/ui/toast';
 import { getKolkataTodayYmd } from '@/lib/utils/kolkata-date';
 import { buildCsvString, formatDurationHhMm } from '@/lib/utils/timesheet-utils';
+import {
+  buildCalendarWeekBuckets,
+  formatYmdDisplay,
+  getCalendarWeekNumberForYmd,
+  type DailyBreakdownItem,
+} from '@/lib/utils/calendar-week';
 
 export default function MonthlyTimesheetSummaryPage() {
   const toast = useToast();
   const [monthYm, setMonthYm] = React.useState(() => getKolkataTodayYmd().slice(0, 7));
+  const [selectedDate, setSelectedDate] = React.useState<string | null>(null);
   const [monthly, setMonthly] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -64,12 +71,47 @@ export default function MonthlyTimesheetSummaryPage() {
     URL.revokeObjectURL(url);
   };
 
-  const maxWeekMinutes = Math.max(
-    1,
-    ...((monthly?.weekWiseComparison || []).map((w: any) => w.minutes) as number[])
+  const dailyBreakdown: DailyBreakdownItem[] = React.useMemo(
+    () => (Array.isArray(monthly?.dailyBreakdown) ? monthly.dailyBreakdown : []),
+    [monthly]
   );
 
-  const firstWeekday = monthly?.dailyBreakdown?.[0]?.weekday ?? 0; // 0=Sun..6=Sat
+  // Sunday-to-Saturday week buckets synchronized with the Calendar Heatmap grid
+  const calendarWeeks = React.useMemo(
+    () => buildCalendarWeekBuckets(dailyBreakdown),
+    [dailyBreakdown]
+  );
+
+  const selectedDayRecord = React.useMemo(() => {
+    if (!selectedDate) return null;
+    const found = dailyBreakdown.find((d) => d.date === selectedDate);
+    if (found) {
+      return {
+        date: found.date,
+        entries: found.entries || 0,
+        finalizedMinutes: found.finalizedMinutes || 0,
+        studentsSupported: found.studentsSupported || 0,
+      };
+    }
+    return {
+      date: selectedDate,
+      entries: 0,
+      finalizedMinutes: 0,
+      studentsSupported: 0,
+    };
+  }, [dailyBreakdown, selectedDate]);
+
+  const selectedWeekNumber = React.useMemo(
+    () => (selectedDate ? getCalendarWeekNumberForYmd(selectedDate) : null),
+    [selectedDate]
+  );
+
+  const maxWeekMinutes = Math.max(
+    1,
+    ...calendarWeeks.map((w) => w.minutes)
+  );
+
+  const firstWeekday = dailyBreakdown[0]?.weekday ?? 0; // 0=Sun..6=Sat
 
   return (
     <AppPageContainer>
@@ -83,7 +125,10 @@ export default function MonthlyTimesheetSummaryPage() {
               type="month"
               value={monthYm}
               onChange={(e) => {
-                if (e.target.value) setMonthYm(e.target.value);
+                if (e.target.value) {
+                  setMonthYm(e.target.value);
+                  setSelectedDate(null);
+                }
               }}
               className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
               aria-label="Select month and year"
@@ -149,10 +194,20 @@ export default function MonthlyTimesheetSummaryPage() {
           {/* Calendar Heatmap & Week-wise Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="border-slate-200 bg-white">
-              <CardHeader className="border-b border-slate-100">
+              <CardHeader className="border-b border-slate-100 flex flex-row items-center justify-between gap-2">
                 <CardTitle className="text-base font-bold">
                   Calendar Heatmap ({monthYm})
                 </CardTitle>
+                {selectedDate && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(null)}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Clear Selection</span>
+                  </button>
+                )}
               </CardHeader>
               <CardContent className="p-5">
                 <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-slate-400 mb-2">
@@ -168,8 +223,10 @@ export default function MonthlyTimesheetSummaryPage() {
                   {Array.from({ length: firstWeekday }).map((_, idx) => (
                     <div key={`pad-${idx}`} className="h-12 rounded-lg bg-slate-50/50" />
                   ))}
-                  {(monthly.dailyBreakdown || []).map((d: any) => {
+                  {dailyBreakdown.map((d) => {
                     const mins = d.finalizedMinutes || 0;
+                    const isSelected = selectedDate === d.date;
+                    const weekNum = getCalendarWeekNumberForYmd(d.date);
                     const tone =
                       mins === 0
                         ? 'bg-slate-50 text-slate-500 border-slate-200'
@@ -179,17 +236,24 @@ export default function MonthlyTimesheetSummaryPage() {
                         ? 'bg-blue-200 text-blue-950 border-blue-300'
                         : 'bg-[#0A6ED1] text-white border-[#0A6ED1]';
                     return (
-                      <Link
+                      <button
                         key={d.date}
-                        href={`/consultant/timesheet?date=${d.date}`}
-                        className={`h-12 rounded-lg border p-1.5 flex flex-col justify-between text-left transition-transform hover:scale-[1.02] ${tone}`}
-                        title={`${d.date}: ${formatDurationHhMm(mins)} hrs`}
+                        type="button"
+                        onClick={() => setSelectedDate(d.date)}
+                        aria-pressed={isSelected}
+                        aria-label={`${formatYmdDisplay(d.date)}, Week ${weekNum}: ${d.entries || 0} activities, ${formatDurationHhMm(mins)} hrs`}
+                        className={`h-12 rounded-lg border p-1.5 flex flex-col justify-between text-left transition-all hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] focus-visible:ring-offset-1 ${tone} ${
+                          isSelected
+                            ? 'ring-2 ring-indigo-600 ring-offset-1 border-indigo-600 shadow-sm'
+                            : ''
+                        }`}
+                        title={`${d.date} (Week ${weekNum}): ${d.entries || 0} activities • ${formatDurationHhMm(mins)} hrs`}
                       >
                         <span className="text-[11px] font-bold">{d.dayOfMonth}</span>
                         <span className="text-[10px] font-medium truncate">
                           {mins > 0 ? formatDurationHhMm(mins) : '—'}
                         </span>
-                      </Link>
+                      </button>
                     );
                   })}
                 </div>
@@ -197,31 +261,101 @@ export default function MonthlyTimesheetSummaryPage() {
             </Card>
 
             <Card className="border-slate-200 bg-white">
-              <CardHeader className="border-b border-slate-100">
+              <CardHeader className="border-b border-slate-100 flex flex-row items-center justify-between gap-2">
                 <CardTitle className="text-base font-bold">Week-wise Comparison</CardTitle>
+                {selectedDate && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(null)}
+                    className="text-xs font-semibold text-[#0A6ED1] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] rounded px-1"
+                  >
+                    Clear Selection
+                  </button>
+                )}
               </CardHeader>
-              <CardContent className="p-5 space-y-3">
-                {(monthly.weekWiseComparison || []).map((w: any) => (
-                  <div key={w.weekLabel} className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="font-semibold text-slate-700">{w.weekLabel}</span>
-                      <span className="text-slate-600">
-                        {w.entries} activities •{' '}
-                        <strong className="text-slate-900">
-                          {formatDurationHhMm(w.minutes)} hrs
+              <CardContent className="p-5 space-y-4">
+                {selectedDayRecord && selectedWeekNumber && (
+                  <div
+                    data-testid="selected-day-details"
+                    className="p-3 rounded-lg border border-indigo-200 bg-indigo-50/70 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-indigo-950 flex items-center gap-1.5">
+                        <CalendarDays className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>{formatYmdDisplay(selectedDayRecord.date)}</span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 border border-indigo-200">
+                          Week {selectedWeekNumber}
+                        </span>
+                      </p>
+                      <p className="text-indigo-900">
+                        {selectedDayRecord.entries}{' '}
+                        {selectedDayRecord.entries === 1 ? 'activity' : 'activities'} •{' '}
+                        <strong className="font-bold">
+                          {formatDurationHhMm(selectedDayRecord.finalizedMinutes)} hrs
                         </strong>
-                      </span>
+                      </p>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-indigo-600"
-                        style={{
-                          width: `${Math.round((w.minutes / maxWeekMinutes) * 100)}%`,
-                        }}
-                      />
-                    </div>
+                    <Link
+                      href={`/consultant/timesheet?date=${selectedDayRecord.date}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A6ED1] hover:underline"
+                    >
+                      <span>View Day Log</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
                   </div>
-                ))}
+                )}
+
+                <div className="space-y-2.5">
+                  {calendarWeeks.map((w) => {
+                    const isHighlighted = selectedWeekNumber === w.weekNumber;
+                    return (
+                      <div
+                        key={w.weekLabel}
+                        data-week-number={w.weekNumber}
+                        aria-current={isHighlighted ? 'true' : undefined}
+                        className={`space-y-1.5 p-2 rounded-lg border transition-colors ${
+                          isHighlighted
+                            ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500/30'
+                            : 'border-transparent'
+                        }`}
+                      >
+                        <div className="flex flex-wrap justify-between gap-1 text-xs">
+                          <span
+                            className={`font-semibold flex items-center gap-1.5 ${
+                              isHighlighted ? 'text-indigo-900' : 'text-slate-700'
+                            }`}
+                          >
+                            <span>{w.weekLabel}</span>
+                            <span className="text-[10px] font-normal text-slate-400">
+                              ({formatYmdDisplay(w.startDate)} – {formatYmdDisplay(w.endDate)})
+                            </span>
+                            {isHighlighted && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">
+                                Selected
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-slate-600">
+                            {w.entries} {w.entries === 1 ? 'activity' : 'activities'} •{' '}
+                            <strong className="text-slate-900">
+                              {formatDurationHhMm(w.minutes)} hrs
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              isHighlighted ? 'bg-[#0A6ED1]' : 'bg-indigo-600'
+                            }`}
+                            style={{
+                              width: `${Math.round((w.minutes / maxWeekMinutes) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </CardContent>
             </Card>
           </div>

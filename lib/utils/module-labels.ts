@@ -15,3 +15,8 @@ export function isExcludedSupportTicketModule(title?: string | null): boolean {
   const trimmed = (title || '').trim().toLowerCase();
   return trimmed === 'final mock';
 }
+
+export function isFinalMockModule(title?: string | null): boolean {
+  const trimmed = (title || '').trim().toLowerCase();
+  return trimmed === 'final mock' || trimmed === 'full mock';
+}

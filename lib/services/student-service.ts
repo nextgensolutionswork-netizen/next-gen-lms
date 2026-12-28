@@ -12,6 +12,7 @@ export interface StudentListFilters {
   consultant_id?: string;
   status?: string;
   institute_id?: string;
+  training_type?: string;
   search?: string;
 }
 
@@ -59,6 +60,7 @@ export async function getStudentsPaginated(
     if (filters?.consultant_id && filters.consultant_id !== 'All') params.set('consultant_id', filters.consultant_id);
     if (filters?.status && filters.status !== 'All') params.set('status', filters.status);
     if (filters?.institute_id && filters.institute_id !== 'All') params.set('institute_id', filters.institute_id);
+    if (filters?.training_type && filters.training_type !== 'All') params.set('training_type', filters.training_type);
     if (filters?.search?.trim()) params.set('search', filters.search.trim());
 
     const res = await fetch(`/api/students?${params.toString()}`, {

@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateApiRequest(request, {
-      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student', 'trainer'],
+      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student', 'trainer', 'consultant'],
     });
 
     if (auth.errorResponse) {

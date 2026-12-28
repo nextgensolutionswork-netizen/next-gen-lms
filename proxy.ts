@@ -465,7 +465,8 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // 17. Placements boundary: /placement restricted to super_admin, admin, placement_coordinator
+  // 17. Placements boundary: /placement restricted strictly to super_admin, admin, placement_coordinator
+  //     (Consultants use the dedicated read-only /consultant/placement route.)
   if (isAuthenticated && pathname.startsWith('/placement')) {
     if (!['super_admin', 'admin', 'placement_coordinator'].includes(userRole || '')) {
       const fallback =
@@ -473,10 +474,28 @@ export async function proxy(request: NextRequest) {
           student: '/portal',
           accountant: '/accounts/approvals',
           counsellor: '/crm/leads',
-        counsellor_lead: '/crm/leads',
+          counsellor_lead: '/crm/leads',
           trainer: '/academics/courses',
           onboarding_team: '/onboarding',
-          consultant: '/academics/mock-interviews',
+          consultant: '/consultant/placement',
+          support: '/support',
+        }[userRole || ''] || '/dashboard';
+      return createRedirect(fallback);
+    }
+  }
+
+  // 17b. Consultant Placement view: restricted to consultant, admin, super_admin
+  if (isAuthenticated && pathname.startsWith('/consultant/placement')) {
+    if (!['consultant', 'admin', 'super_admin'].includes(userRole || '')) {
+      const fallback =
+        {
+          student: '/portal',
+          accountant: '/accounts/approvals',
+          counsellor: '/crm/leads',
+          counsellor_lead: '/crm/leads',
+          trainer: '/academics/courses',
+          placement_coordinator: '/placement',
+          onboarding_team: '/onboarding',
           support: '/support',
         }[userRole || ''] || '/dashboard';
       return createRedirect(fallback);

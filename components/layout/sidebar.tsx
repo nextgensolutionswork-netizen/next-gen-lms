@@ -62,7 +62,14 @@ export function Sidebar({
     [rawHasPermission, currentRole]
   );
   const pathname = usePathname();
+  const isConsultant = currentRole === 'consultant';
   const getSectionForPath = React.useCallback((currentPath: string): string | null => {
+    if (
+      isConsultant &&
+      (currentPath.startsWith('/students') || currentPath.startsWith('/consultant/placement'))
+    ) {
+      return 'enrolled_students';
+    }
     if (currentPath.startsWith('/crm')) return 'crm';
     if (currentPath.startsWith('/admissions') || currentPath.startsWith('/students')) return 'admissions';
     if (currentPath.startsWith('/finance')) return 'finance';
@@ -72,7 +79,7 @@ export function Sidebar({
     if (currentPath.startsWith('/staff/leaves') || currentPath.startsWith('/admin/leaves') || currentPath.startsWith('/holidays')) return 'leaves';
     if (currentPath.startsWith('/portal')) return 'portal';
     return null;
-  }, []);
+  }, [isConsultant]);
 
   const [openSection, setOpenSection] = React.useState<string | null>(
     () => getSectionForPath(pathname) ?? 'academics'
@@ -110,7 +117,6 @@ export function Sidebar({
   const isSupport = isSuperAdmin || isAdmin || currentRole === 'support' || currentRole === 'trainer';
   const isOnboarding = hasPerm ? hasPermission('onboarding:read') : (isSuperAdmin || isAdmin || currentRole === 'onboarding_team');
   const isOnboardingOnly = currentRole === 'onboarding_team';
-  const isConsultant = currentRole === 'consultant';
   const isStudent = currentRole === 'student';
   const [openTicketCount, setOpenTicketCount] = React.useState<number>(0);
 
@@ -393,17 +399,67 @@ export function Sidebar({
                     )}
                   </div>
                 </Link>
-                <Link
-                  href="/students"
-                  className={`flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors ${
-                    isActive('/students')
-                      ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <Users className="h-4 w-4 text-amber-400" />
-                  <span>Enrolled Students</span>
-                </Link>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('enrolled_students')}
+                    aria-expanded={openSection === 'enrolled_students'}
+                    aria-controls="enrolled-students-submenu"
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] ${
+                      pathname.startsWith('/students') || pathname.startsWith('/consultant/placement')
+                        ? 'text-white bg-slate-800/70'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-3">
+                      <Users className="h-4 w-4 text-amber-400" />
+                      <span>Enrolled Students</span>
+                    </div>
+                    <ChevronDown
+                      className={`h-3 w-3 transition-transform duration-200 ${
+                        openSection === 'enrolled_students' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openSection === 'enrolled_students' && (
+                    <div id="enrolled-students-submenu" className="pl-9 pr-2 py-1 space-y-1">
+                      <Link
+                        href="/students"
+                        prefetch={false}
+                        className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] ${
+                          pathname === '/students' ||
+                          (pathname.startsWith('/students/') && !pathname.startsWith('/students/personal-training'))
+                            ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        All Students
+                      </Link>
+                      <Link
+                        href="/students/personal-training"
+                        prefetch={false}
+                        className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] ${
+                          isActive('/students/personal-training')
+                            ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        Personal Training
+                      </Link>
+                      <Link
+                        href="/consultant/placement"
+                        prefetch={false}
+                        className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6ED1] ${
+                          isActive('/consultant/placement')
+                            ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
+                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        Placement
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -437,24 +493,6 @@ export function Sidebar({
                       }`}
                     >
                       My Timesheet
-                    </Link>
-                    <Link
-                      href="/consultant/timesheet?view=daily"
-                      prefetch={false}
-                      className="block px-2.5 py-1.5 rounded-md text-xs transition-colors text-slate-400 hover:text-white hover:bg-slate-800"
-                    >
-                      Daily Timesheet
-                    </Link>
-                    <Link
-                      href="/consultant/timesheet/add"
-                      prefetch={false}
-                      className={`block px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                        isActive('/consultant/timesheet/add')
-                          ? 'bg-[#0A6ED1] text-white font-semibold shadow-sm'
-                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                      }`}
-                    >
-                      Add Activity
                     </Link>
                     <Link
                       href="/consultant/timesheet/history"

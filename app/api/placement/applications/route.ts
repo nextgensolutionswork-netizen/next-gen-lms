@@ -6,6 +6,7 @@ import {
   updateJobApplicationStatus,
   withdrawJobApplication,
 } from '@/lib/services/placement-service';
+import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { store } from '@/lib/services/data-store';
 import { JobApplicationStatus } from '@/types';
 
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateApiRequest(request, {
-      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student'],
+      allowedRoles: ['super_admin', 'admin', 'placement_coordinator', 'student', 'consultant'],
     });
 
     if (auth.errorResponse) {
@@ -52,15 +53,24 @@ export async function GET(request: NextRequest) {
       deduplicate: true,
     });
 
+    // Consultants can strictly view applications for their assigned students (read-only)
+    let applications = result.applications;
+    let total = result.total;
+    if (auth.user.role === 'consultant') {
+      const assignedIds = await resolveConsultantStudentIds(auth.user);
+      applications = applications.filter((a) => assignedIds.has(a.student_id));
+      total = applications.length;
+    }
+
     return NextResponse.json(
       {
         success: true,
-        total: result.total,
+        total,
         totalForDrive: result.totalForDrive,
         page: result.page,
         pageSize: result.pageSize,
         totalPages: result.totalPages,
-        applications: result.applications,
+        applications,
       },
       {
         headers: {

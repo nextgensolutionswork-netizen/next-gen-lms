@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { AlertCircle, ArrowLeft, LogOut } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -221,8 +222,15 @@ export default function StudentPortalPage() {
                 <ArrowLeft className="h-4 w-4" />
               </Link>
             )}
-            <div className="h-9 w-9 rounded-lg bg-[#0A6ED1] flex items-center justify-center font-bold text-white text-base shadow">
-              SAP
+            <div className="bg-white/95 rounded-lg shadow-sm flex items-center justify-center shrink-0 px-1.5 py-0.5">
+              <Image
+                src="/images/nextgen-logo.webp"
+                alt="Next-Gen ERP Solutions"
+                width={84}
+                height={40}
+                priority
+                className="h-9 w-[76px] object-contain"
+              />
             </div>
             <div>
               <h1 className="font-bold text-sm tracking-wide text-white leading-tight">

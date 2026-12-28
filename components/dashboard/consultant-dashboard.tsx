@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { CourseMultiSelectDropdown } from '@/components/ui/course-multi-select-dropdown';
 
 interface ConsultantDashboardPayload {
   success: boolean;
@@ -135,7 +136,25 @@ function DonutChart({
 }
 
 export function ConsultantDashboard() {
-  const [courseId, setCourseId] = React.useState('All');
+  const [selectedCourseIds, setSelectedCourseIds] = React.useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    const params = new URLSearchParams(window.location.search);
+    const rawIds = params.getAll('course_ids');
+    const parsed = Array.from(
+      new Set(
+        rawIds
+          .flatMap((v) => v.split(','))
+          .map((v) => v.trim())
+          .filter((v) => v && v.toLowerCase() !== 'all')
+      )
+    );
+    if (parsed.length > 0) return parsed;
+    const legacySingle = params.get('course_id');
+    if (legacySingle && legacySingle.trim() && legacySingle.trim().toLowerCase() !== 'all') {
+      return [legacySingle.trim()];
+    }
+    return [];
+  });
   const [trainingMode, setTrainingMode] = React.useState('All');
   const [dateRange, setDateRange] = React.useState('week');
   const [topicStatus, setTopicStatus] = React.useState('Active');
@@ -144,40 +163,77 @@ export function ConsultantDashboard() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const requestSeqRef = React.useRef(0);
+  const abortControllerRef = React.useRef<AbortController | null>(null);
+
+  // Persist committed course selection in URL query params so refresh preserves selection
+  const handleApplyCourses = React.useCallback((nextIds: string[]) => {
+    const normalized = Array.from(
+      new Set(nextIds.map((id) => id.trim()).filter((id) => id && id.toLowerCase() !== 'all'))
+    );
+    setSelectedCourseIds(normalized);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('course_id');
+      if (normalized.length > 0) {
+        url.searchParams.set('course_ids', normalized.join(','));
+      } else {
+        url.searchParams.delete('course_ids');
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, []);
 
   const loadData = React.useCallback(
     async (isManual = false) => {
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const reqId = ++requestSeqRef.current;
+
       if (isManual) setRefreshing(true);
       else setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams({
-          course_id: courseId,
           training_mode: trainingMode,
           date_range: dateRange,
           topic_status: topicStatus,
         });
+        if (selectedCourseIds.length > 0) {
+          params.set('course_ids', selectedCourseIds.join(','));
+        } else {
+          params.set('course_id', 'All');
+        }
         const res = await fetch(`/api/dashboard/consultant?${params.toString()}`, {
           cache: 'no-store',
           credentials: 'same-origin',
+          signal: controller.signal,
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.success) {
           throw new Error(json?.error || 'Failed to load consultant dashboard.');
         }
+        if (reqId !== requestSeqRef.current) return;
         setData(json as ConsultantDashboardPayload);
       } catch (err: any) {
+        if (err?.name === 'AbortError' || reqId !== requestSeqRef.current) return;
         setError(err?.message || 'Unable to load consultant dashboard metrics.');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (reqId === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [courseId, trainingMode, dateRange, topicStatus]
+    [selectedCourseIds, trainingMode, dateRange, topicStatus]
   );
 
   React.useEffect(() => {
     void loadData(false);
+    return () => {
+      abortControllerRef.current?.abort();
+    };
   }, [loadData]);
 
   const todayFormatted = React.useMemo(() => {
@@ -246,24 +302,12 @@ export function ConsultantDashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white p-3 rounded-xl border border-slate-200 shadow-xs text-xs">
-          <div>
-            <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
-              Course
-            </label>
-            <select
-              value={courseId}
-              onChange={(e) => setCourseId(e.target.value)}
-              disabled={loading}
-              className="w-full h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 disabled:opacity-60"
-            >
-              <option value="All">All Courses</option>
-              {(data?.filters.courses || []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <CourseMultiSelectDropdown
+            courses={data?.filters.courses || []}
+            selectedIds={selectedCourseIds}
+            onApply={handleApplyCourses}
+            disabled={loading}
+          />
 
           <div>
             <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">
@@ -305,6 +349,21 @@ export function ConsultantDashboard() {
           <span>{error}</span>
           <Button variant="outline" size="sm" onClick={() => void loadData(true)} className="h-7 text-xs">
             Retry
+          </Button>
+        </div>
+      )}
+
+      {!loading && !error && selectedCourseIds.length > 0 && data && data.totalStudents === 0 && (
+        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>No matching students found for the selected course filter.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleApplyCourses([])}
+            className="h-7 text-xs"
+          >
+            Show All Courses
           </Button>
         </div>
       )}

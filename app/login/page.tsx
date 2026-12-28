@@ -1,7 +1,8 @@
 'use client';
 
+import Image from 'next/image';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, AlertCircle } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -313,16 +314,33 @@ export default function LoginPage() {
     <main className="grid min-h-screen bg-white lg:grid-cols-2">
       <section className="relative flex flex-col justify-between overflow-hidden bg-slate-950 p-8 text-white lg:p-14">
         <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-blue-600 p-2.5"><GraduationCap aria-hidden="true" size={24} /></div>
-          <div><p className="text-base font-bold">Next-Gen ERP</p><p className="text-xs text-slate-400">Solutions & Learning</p></div>
+          <div className="bg-white/95 rounded-lg shadow-sm flex items-center justify-center shrink-0 px-1.5 py-0.5">
+            <Image
+              src="/images/nextgen-logo.webp"
+              alt="Next-Gen ERP Solutions"
+              width={100}
+              height={48}
+              priority
+              className="h-12 w-[100px] object-contain"
+            />
+          </div>
+          <div><p className="text-base font-bold">Next-Gen ERP</p><p className="text-xs text-slate-400">Solutions &amp; Learning</p></div>
         </div>
         <div className="py-8 lg:py-16">
           <p className="mb-4 text-xs font-semibold uppercase tracking-[0.25em] text-blue-400">Multi-Role Institute ERP & LMS</p>
           <h1 className="max-w-lg text-3xl font-semibold leading-tight lg:text-5xl">Build skills.<br />Create your future.</h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-300">Complete enterprise training management for students, trainers, accountants, sales staff, support mentors, and administrators.</p>
-          <div className="mt-8 flex items-center gap-3 text-xs text-slate-300"><BookOpen aria-hidden="true" className="text-blue-400" size={18} />9 Dedicated Role Workspaces &amp; Portals</div>
         </div>
-        <p className="text-[11px] text-slate-500">Next-Gen ERP Solutions · SAP Training Institute</p>
+        <p className="text-[11px] text-slate-500">
+          Next-Gen ERP Solutions · SAP Training Institute ·{' '}
+          <a
+            href="https://www.next-generpsolutions.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-400 hover:text-blue-300 hover:underline"
+          >
+            www.next-generpsolutions.com
+          </a>
+        </p>
       </section>
 
       <section className="flex items-center justify-center px-6 py-10 sm:px-10 overflow-y-auto">
@@ -548,7 +566,7 @@ export default function LoginPage() {
             )}
             <Button type="submit" disabled={busy} className="h-11 w-full gap-2 rounded-xl text-xs">{busy ? 'Signing in…' : 'Sign in'}{!busy && <ArrowRight aria-hidden="true" size={16} />}</Button>
           </form>
-          <p className="mt-5 text-center text-xs leading-5 text-slate-500">Need assistance or access issue?<br />Contact institute administrator at <span className="font-mono text-slate-700">admin@next-generpsolutions.com</span></p>
+          <p className="mt-5 text-center text-xs leading-5 text-slate-500">Need assistance or access issue?<br />Contact institute administrator at <span className="font-mono text-slate-700">nextgensolutions.work@gmail.com</span></p>
           </>
           )}
         </div>

@@ -85,6 +85,7 @@ export async function GET(request: NextRequest) {
     const consultantId = searchParams.get('consultant_id') || undefined;
     const status = searchParams.get('status') || undefined;
     const instituteId = searchParams.get('institute_id') || undefined;
+    const trainingType = searchParams.get('training_type')?.trim().toLowerCase() || undefined;
     const search = searchParams.get('search')?.trim() || undefined;
     const isExport = searchParams.get('export') === 'true';
     const includeSummary = searchParams.get('include_summary') === 'true';
@@ -225,6 +226,58 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      // Personal training filter maps to existing courses / admissions (no new tables or columns)
+      let personalTrainingCourseIds: string[] | null = null;
+      if (trainingType === 'personal') {
+        const matchedIds = new Set<string>();
+        for (const c of store.courses || []) {
+          if ((c.course_name || '').trim().toLowerCase().includes('personal training')) {
+            matchedIds.add(c.id);
+          }
+        }
+        const { data: ptCourses } = await db
+          .from('courses')
+          .select('id, course_name')
+          .ilike('course_name', '%personal training%');
+        for (const c of ptCourses || []) {
+          if (c?.id) matchedIds.add(String(c.id));
+        }
+        personalTrainingCourseIds = Array.from(matchedIds);
+        if (personalTrainingCourseIds.length === 0) {
+          return NextResponse.json(
+            {
+              success: true,
+              count: 0,
+              students: [],
+              ...(!isExport
+                ? {
+                    pagination: {
+                      page: 1,
+                      pageSize,
+                      totalItems: 0,
+                      totalPages: 1,
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                    },
+                  }
+                : {}),
+              ...(includeSummary
+                ? {
+                    summary: {
+                      totalStudents: 0,
+                      activeLearners: 0,
+                      inactiveLearners: 0,
+                      completedLearners: 0,
+                      feeDueAccounts: 0,
+                    },
+                  }
+                : {}),
+            },
+            { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
+          );
+        }
+      }
+
       const applyRoleAndScope = (query: any) => {
         let q = query.eq('tenant_id', scope.tenant);
         if (actor.role === 'student') {
@@ -328,6 +381,7 @@ export async function GET(request: NextRequest) {
       const applyQueryFilters = (query: any) => {
         let q = applyRoleAndScope(query);
         if (courseId && courseId !== 'All') q = q.eq('course_id', courseId);
+        if (personalTrainingCourseIds) q = q.in('course_id', personalTrainingCourseIds);
         if (batchId && batchId !== 'All') q = q.eq('batch_id', batchId);
         if (consultantFilterStudentIds) q = q.in('id', consultantFilterStudentIds);
         if (status && status !== 'All' && actor.role !== 'consultant') q = q.eq('status', status);
@@ -369,15 +423,21 @@ export async function GET(request: NextRequest) {
         return q;
       };
 
+      const applySummaryScope = (query: any) => {
+        let q = applyRoleAndScope(query);
+        if (personalTrainingCourseIds) q = q.in('course_id', personalTrainingCourseIds);
+        return q;
+      };
+
       const summaryPromise = includeSummary
         ? Promise.all([
-            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })),
-            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Active'),
-            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Inactive'),
-            applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Completed'),
+            applySummaryScope(db.from('students').select('id', { count: 'exact', head: true })),
+            applySummaryScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Active'),
+            applySummaryScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Inactive'),
+            applySummaryScope(db.from('students').select('id', { count: 'exact', head: true })).eq('status', 'Completed'),
             actor.role === 'consultant'
               ? Promise.resolve({ count: 0 })
-              : applyRoleAndScope(db.from('students').select('id', { count: 'exact', head: true })).gt('outstanding_amount', 0),
+              : applySummaryScope(db.from('students').select('id', { count: 'exact', head: true })).gt('outstanding_amount', 0),
           ])
         : Promise.resolve(null);
 
@@ -581,6 +641,13 @@ export async function GET(request: NextRequest) {
       }
 
       if (courseId && courseId !== 'All') scoped = scoped.filter((s) => s.course_id === courseId);
+      if (trainingType === 'personal') {
+        scoped = scoped.filter(
+          (s) =>
+            (s.course_name || '').trim().toLowerCase().includes('personal training') ||
+            (s.training_category || '').trim().toLowerCase().includes('personal')
+        );
+      }
       if (batchId && batchId !== 'All') scoped = scoped.filter((s) => s.batch_id === batchId);
       if (consultantId && consultantId !== 'All') scoped = scoped.filter((s) => s.consultant_id === consultantId);
       if (status && status !== 'All') {

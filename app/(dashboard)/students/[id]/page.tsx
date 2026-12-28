@@ -85,6 +85,7 @@ import { StudentDashboardHub } from '@/components/portal/student-dashboard-hub';
 import type { CourseModule, ModuleMockInterview, StudentAccessRejoinCase } from '@/types';
 import { StudentMockInterviewsCard } from '@/components/students/student-mock-interviews-card';
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
+import { MoveToPlacementCard } from '@/components/students/move-to-placement-card';
 import { issueCertificate } from '@/lib/services/certificate-service';
 import { PaymentMethod } from '@/types';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
@@ -2647,10 +2648,21 @@ export default function StudentDetailsPage() {
       {/* Tab 10: Placement */}
       {activeTab === 'placement' && (
         <div className="space-y-6">
+          <MoveToPlacementCard
+            studentId={student.id}
+            studentName={student.full_name}
+            canTransfer={
+              role === 'consultant' ||
+              role === 'admin' ||
+              role === 'super_admin' ||
+              role === 'placement_coordinator'
+            }
+            onTransferred={() => void reloadData()}
+          />
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <CardTitle className="text-base">Placement Profile & Interview Readiness</CardTitle>
-              <Link href="/placement">
+              <Link href={role === 'consultant' ? '/consultant/placement' : '/placement'}>
                 <Button variant="outline" size="sm" className="text-xs">
                   Placement Workspace &rarr;
                 </Button>

@@ -588,8 +588,11 @@ export function getSafeRedirectUrl(
   if ((pathname.startsWith('/crm') || pathname.startsWith('/admissions')) && !['super_admin', 'admin', 'counsellor', 'counsellor_lead'].includes(safeRole)) {
     return defaultRoute;
   }
-  // Placements
+  // Placements (/placement is strictly for admin / placement_coordinator; consultants use /consultant/placement)
   if (pathname.startsWith('/placement') && !['super_admin', 'admin', 'placement_coordinator'].includes(safeRole)) {
+    return safeRole === 'consultant' ? '/consultant/placement' : defaultRoute;
+  }
+  if (pathname.startsWith('/consultant/placement') && !['consultant', 'admin', 'super_admin'].includes(safeRole)) {
     return defaultRoute;
   }
 
