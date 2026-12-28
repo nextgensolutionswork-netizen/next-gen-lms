@@ -6,6 +6,8 @@ import { generateReceiptPdfBuffer } from './pdf-service';
 import { sendResendEmail, type EmailAttachment } from './notification-service';
 import {
   OFFICIAL_INSTITUTE_NAME,
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
   resolveInstituteAddress,
   resolveReceiptTerms,
 } from '@/lib/constants/branding';
@@ -158,6 +160,8 @@ export function buildPaymentConfirmationEmailContent(ctx: PaymentEmailContext): 
   text: string;
 } {
   const institute = resolveStudentInstituteBrand(ctx.instituteName);
+  const instituteHeading = formatInstituteBrandHeading(institute);
+  const poweredByLine = getInstitutePoweredByLine(institute);
   const amountStr = formatINRCurrency(ctx.amountReceived);
   const totalFeeStr = formatINRCurrency(ctx.totalCourseFee);
   const totalPaidStr = formatINRCurrency(ctx.totalAmountPaid);
@@ -207,7 +211,8 @@ export function buildPaymentConfirmationEmailContent(ctx: PaymentEmailContext): 
     '',
     'Best Regards,',
     'Accounts & Finance Team',
-    institute,
+    instituteHeading,
+    ...(poweredByLine ? [poweredByLine] : []),
   ];
 
   const tableRowsHtml = detailRows
@@ -223,7 +228,8 @@ export function buildPaymentConfirmationEmailContent(ctx: PaymentEmailContext): 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 620px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background-color: #0A6ED1; padding: 24px; text-align: center; color: #ffffff;">
-        <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 0.4px;">${escapeHtml(institute)}</h1>
+        <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 0.4px;">${escapeHtml(instituteHeading)}</h1>
+        ${poweredByLine ? `<p style="margin: 3px 0 0; font-size: 11px; color: #e0f2fe; font-weight: 600;">${escapeHtml(poweredByLine)}</p>` : ''}
         <p style="margin: 6px 0 0; font-size: 13px; opacity: 0.92;">Official Payment Confirmation &amp; Receipt</p>
       </div>
       <div style="padding: 24px; color: #1e293b; line-height: 1.6; font-size: 14px;">

@@ -8,6 +8,8 @@ import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_INSTITUTE_PHONE,
   OFFICIAL_INSTITUTE_WEBSITE,
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
   resolveInstituteAddress,
   resolveInstitutePhone,
 } from '@/lib/constants/branding';
@@ -399,14 +401,23 @@ export async function generateInvoicePdfBuffer(invoice: InvoiceData): Promise<Bu
         }
 
         // 3. Right-Aligned Company Name and Address
+        const invoiceInstId = (invoice as any).institute_id as string | undefined;
+        const invoiceHeading = formatInstituteBrandHeading(instituteName, invoiceInstId, OFFICIAL_INSTITUTE_NAME);
+        const invoicePoweredBy = getInstitutePoweredByLine(instituteName, invoiceInstId);
+
         doc.fillColor('#003366').font('Helvetica-Bold').fontSize(11)
-          .text(instituteName, 240, 26, { width: 313, align: 'right' });
+          .text(invoiceHeading, 240, 24, { width: 313, align: 'right' });
+
+        if (invoicePoweredBy) {
+          doc.fillColor('#475569').font('Helvetica-Bold').fontSize(7)
+            .text(invoicePoweredBy, 240, 37, { width: 313, align: 'right' });
+        }
 
         doc.fillColor('#334155').font('Helvetica').fontSize(7.5)
           .text(
             `${instituteAddress}\nIndia`,
             240,
-            42,
+            invoicePoweredBy ? 49 : 42,
             { width: 313, align: 'right', lineGap: 1.5 }
           );
 

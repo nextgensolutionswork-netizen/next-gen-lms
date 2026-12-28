@@ -7,7 +7,12 @@ import { store } from './data-store';
 import { publishRealtimeEvent } from './realtime-service';
 import { isLiveSupabaseEnabled, getDb } from '@/lib/supabase/db';
 import { generateReceiptPdfBuffer } from './pdf-service';
-import { resolveInstituteAddress, resolveReceiptTerms } from '@/lib/constants/branding';
+import {
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
+  resolveInstituteAddress,
+  resolveReceiptTerms,
+} from '@/lib/constants/branding';
 
 /**
  * Resend Email Delivery Engine
@@ -185,11 +190,18 @@ export function buildReceiptEmailHtml(data: {
   remainingBalance: number;
   courseName: string;
   pdfUrl: string;
+  instituteName?: string;
+  instituteId?: string;
 }): string {
+  const poweredBy = getInstitutePoweredByLine(data.instituteName, data.instituteId);
+  const heading = poweredBy
+    ? formatInstituteBrandHeading(data.instituteName, data.instituteId)
+    : 'NEXT-GEN ERP SOLUTIONS';
   return `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background-color: #0A6ED1; padding: 24px; text-align: center; color: #ffffff;">
-        <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">NEXT-GEN ERP SOLUTIONS</h1>
+        <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">${escapeEmailHtml(heading)}</h1>
+        ${poweredBy ? `<p style="margin: 3px 0 0; font-size: 11px; color: #e0f2fe; font-weight: 600;">${escapeEmailHtml(poweredBy)}</p>` : ''}
         <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Official Payment Receipt Confirmation</p>
       </div>
       <div style="padding: 24px; color: #1e293b; line-height: 1.6;">
@@ -290,66 +302,134 @@ export function buildCertificateEmailHtml(data: {
   `;
 }
 
+export const PRODUCTION_STUDENT_LOGIN_URL = 'https://next-gen-lms-omega.vercel.app/login';
+export const DEFAULT_STUDENT_TEMP_PASSWORD = 'Nextgen@123';
+
+function escapeEmailHtml(value?: string | null): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function buildStudentWelcomeEmailHtml(data: {
   studentName: string;
+  studentEmail?: string;
   courseName: string;
   admissionNumber: string;
+  portalUrl?: string;
+  defaultPassword?: string;
+  isNewAccount?: boolean;
+  /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   batchName?: string;
+  /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   orientationDate?: string;
+  /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   orientationMode?: string;
-  portalUrl: string;
+  /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   coordinatorName?: string;
+  /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   coordinatorPhone?: string;
   helpdeskEmail?: string;
 }): string {
+  const safeName = escapeEmailHtml(data.studentName);
+  const safeCourse = escapeEmailHtml(data.courseName);
+  const safeAdmission = escapeEmailHtml(data.admissionNumber);
+  const safeEmail = escapeEmailHtml(data.studentEmail || '');
+  const safeHelpdesk = escapeEmailHtml(data.helpdeskEmail || 'support@next-generpsolutions.com');
+  const loginUrl = escapeEmailHtml(data.portalUrl || PRODUCTION_STUDENT_LOGIN_URL);
+  const showDefaultPassword = Boolean(data.isNewAccount && data.defaultPassword);
+  const safeDefaultPassword = showDefaultPassword ? escapeEmailHtml(data.defaultPassword) : '';
+
+  const credentialsRows = showDefaultPassword
+    ? `
+                  <tr>
+                    <td style="padding: 6px 0; color: #64748b; font-size: 13px; width: 42%; vertical-align: top;">User ID / Email:</td>
+                    <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700; word-break: break-all;">${safeEmail || 'Registered email address'}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 6px 0; color: #64748b; font-size: 13px; vertical-align: top;">Default Password:</td>
+                    <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;">${safeDefaultPassword}</td>
+                  </tr>
+                  <tr>
+                    <td colspan="2" style="padding: 10px 0 0; color: #92400e; font-size: 12px; line-height: 1.5;">
+                      For your account security, please change this default password immediately after your first login.
+                    </td>
+                  </tr>`
+    : `
+                  <tr>
+                    <td style="padding: 6px 0; color: #64748b; font-size: 13px; width: 42%; vertical-align: top;">User ID / Email:</td>
+                    <td style="padding: 6px 0; color: #0f172a; font-size: 13px; font-weight: 700; word-break: break-all;">${safeEmail || 'Registered email address'}</td>
+                  </tr>
+                  <tr>
+                    <td colspan="2" style="padding: 8px 0 0; color: #475569; font-size: 12px; line-height: 1.5;">
+                      Please sign in with your existing password. If you have forgotten it, use the <strong>Forgot Password</strong> option on the login page to reset it securely.
+                    </td>
+                  </tr>`;
+
   return `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-      <div style="background-color: #0A6ED1; padding: 26px; text-align: center; color: #ffffff;">
-        <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">NEXT-GEN ERP SOLUTIONS</h1>
-        <p style="margin: 6px 0 0; font-size: 14px; opacity: 0.95;">Welcome to Your Professional SAP Learning Journey!</p>
-      </div>
-      <div style="padding: 26px; color: #1e293b; line-height: 1.6;">
-        <p style="font-size: 16px; margin-top: 0;">Dear <strong>${data.studentName}</strong>,</p>
-        <p style="font-size: 14px; color: #475569;">
-          We are thrilled to welcome you to Next-Gen ERP Solutions Academy! Your enrollment for <strong>${data.courseName}</strong> has been officially confirmed (Admission Number: <strong style="font-family: monospace;">${data.admissionNumber}</strong>).
-        </p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f8fafc; padding: 20px 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+      <tr>
+        <td align="center">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 600px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+            <tr>
+              <td style="background-color: #0A6ED1; padding: 26px 24px; text-align: center; color: #ffffff;">
+                <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">NEXT-GEN ERP SOLUTIONS</h1>
+                <p style="margin: 6px 0 0; font-size: 14px; color: #e0f2fe;">Welcome to Your Professional SAP Learning Journey!</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 26px 24px; color: #1e293b; line-height: 1.6;">
+                <p style="font-size: 16px; margin: 0 0 12px;">Dear <strong>${safeName}</strong>,</p>
+                <p style="font-size: 14px; color: #475569; margin: 0 0 20px;">
+                  We are thrilled to welcome you to Next-Gen ERP Solutions Academy! Your enrollment for <strong>${safeCourse}</strong> has been officially confirmed (Admission Number: <strong style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;">${safeAdmission}</strong>).
+                </p>
 
-        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; margin: 22px 0; font-size: 13px;">
-          <h3 style="margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #0A6ED1; font-weight: 700;">
-            Orientation & Batch Information
-          </h3>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-            <span style="color: #64748b;">Assigned Batch:</span>
-            <strong style="color: #0f172a;">${data.batchName || 'Allocated prior to induction'}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-            <span style="color: #64748b;">Orientation Schedule:</span>
-            <strong style="color: #059669;">${data.orientationDate ? `${data.orientationDate} (${data.orientationMode || 'Online'})` : 'Scheduled soon by coordinator'}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between;">
-            <span style="color: #64748b;">Onboarding Coordinator:</span>
-            <strong style="color: #0f172a;">${data.coordinatorName || 'Student Success Desk'}${data.coordinatorPhone ? ` (${data.coordinatorPhone})` : ''}</strong>
-          </div>
-        </div>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; margin: 0 0 20px;">
+                  <tr>
+                    <td style="padding: 18px;">
+                      <h3 style="margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #0A6ED1; font-weight: 700;">
+                        STUDENT LOGIN CREDENTIALS
+                      </h3>
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                        ${credentialsRows}
+                      </table>
+                    </td>
+                  </tr>
+                </table>
 
-        <div style="background-color: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 6px; padding: 16px; margin: 20px 0; font-size: 13px; color: #14532d;">
-          <p style="margin: 0; font-weight: 700;">LMS Student Portal Access:</p>
-          <p style="margin: 6px 0 0;">
-            Your portal account gives you access to live classes, SAP GUI lab server credentials, course curricula, and mentor doubt resolution desks.
-          </p>
-        </div>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 6px; margin: 0 0 24px;">
+                  <tr>
+                    <td style="padding: 16px; font-size: 13px; color: #14532d; line-height: 1.5;">
+                      <p style="margin: 0; font-weight: 700;">LMS Student Portal Access:</p>
+                      <p style="margin: 6px 0 0;">
+                        Your portal account gives you access to live classes, SAP GUI lab server credentials, course curricula, and mentor doubt resolution desks.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
 
-        <div style="text-align: center; margin: 28px 0;">
-          <a href="${data.portalUrl}" style="background-color: #0A6ED1; color: #ffffff; padding: 13px 32px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 8px; display: inline-block;">
-            Log In to Student Portal
-          </a>
-        </div>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin: 0 0 24px;">
+                  <tr>
+                    <td align="center">
+                      <a href="${loginUrl}" style="background-color: #0A6ED1; color: #ffffff; padding: 13px 32px; font-size: 14px; font-weight: 700; text-decoration: none; border-radius: 8px; display: inline-block;">
+                        Log In to Student Portal
+                      </a>
+                    </td>
+                  </tr>
+                </table>
 
-        <p style="font-size: 12px; color: #94a3b8; text-align: center; margin-bottom: 0;">
-          Need support? Reach out to your coordinator or email us at ${data.helpdeskEmail || 'support@next-generpsolutions.com'}.
-        </p>
-      </div>
-    </div>
+                <p style="font-size: 12px; color: #94a3b8; text-align: center; margin: 0;">
+                  Need support? Reach out to your coordinator or email us at ${safeHelpdesk}.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   `;
 }
 

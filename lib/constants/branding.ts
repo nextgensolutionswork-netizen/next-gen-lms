@@ -5,6 +5,53 @@
 
 export const OFFICIAL_INSTITUTE_NAME = 'Next-Gen ERP Solutions';
 
+// Authoritative Multi-Institute Branding: MY ERP HUB
+export const MY_ERP_HUB_BRAND_NAME = 'MY ERP HUB';
+export const MY_ERP_HUB_POWERED_BY = 'Powered by NextGen ERP Solutions Private Limited';
+
+/**
+ * Returns true only when the given institute ID, code, or name refers to MY ERP HUB.
+ * Strictly returns false for Next-Gen, Techno Pad / Tecopad, and unknown values.
+ */
+export function isMyErpHubInstitute(value?: string | null): boolean {
+  const normalized = (value || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!normalized) return false;
+  return (
+    normalized === 'inst-myerp-hub' ||
+    normalized === 'myerp' ||
+    normalized === 'myerphub'
+  );
+}
+
+/**
+ * Returns the mandatory "Powered by" subtitle for MY ERP HUB only.
+ * Returns null for all other institutes (Next-Gen, Techno Pad / Tecopad).
+ */
+export function getInstitutePoweredByLine(
+  instituteName?: string | null,
+  instituteId?: string | null
+): string | null {
+  if (isMyErpHubInstitute(instituteId) || isMyErpHubInstitute(instituteName)) {
+    return MY_ERP_HUB_POWERED_BY;
+  }
+  return null;
+}
+
+/**
+ * Formats institute brand display name, normalizing MY ERP HUB variants to the canonical uppercase label.
+ */
+export function formatInstituteBrandHeading(
+  instituteName?: string | null,
+  instituteId?: string | null,
+  fallback = OFFICIAL_INSTITUTE_NAME
+): string {
+  if (isMyErpHubInstitute(instituteId) || isMyErpHubInstitute(instituteName)) {
+    return MY_ERP_HUB_BRAND_NAME;
+  }
+  const trimmed = (instituteName || '').trim();
+  return trimmed || fallback;
+}
+
 export const OFFICIAL_INSTITUTE_ADDRESS =
   'Pillar No 707, Flat No. 502, 5th Floor, Plot No 129, PJR ARCADE Sri Sai Nagar Colony, near JNTU, opp. Sri Chaitanya Junior Kalasala, Jawaharlal Nehru Technological University, Hyderabad, Telangana 500085';
 

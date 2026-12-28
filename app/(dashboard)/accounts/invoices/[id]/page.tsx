@@ -23,6 +23,8 @@ import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_INSTITUTE_PHONE,
   OFFICIAL_INSTITUTE_WEBSITE,
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
   resolveInstituteAddress,
   resolveInstitutePhone,
 } from '@/lib/constants/branding';
@@ -163,8 +165,13 @@ export default function InvoiceViewPage() {
             {/* Top-Right: Full Official Institute Address */}
             <div className="text-right max-w-sm text-[11px] text-slate-700 leading-relaxed font-medium">
               <p className="font-bold text-slate-900 text-xs">
-                {invoice.institute_name || OFFICIAL_INSTITUTE_NAME}
+                {formatInstituteBrandHeading(invoice.institute_name, (invoice as any).institute_id, OFFICIAL_INSTITUTE_NAME)}
               </p>
+              {getInstitutePoweredByLine(invoice.institute_name, (invoice as any).institute_id) && (
+                <p className="text-[10px] font-medium text-slate-500 leading-snug">
+                  {getInstitutePoweredByLine(invoice.institute_name, (invoice as any).institute_id)}
+                </p>
+              )}
               <p className="mt-0.5">
                 {invoice.institute_address || OFFICIAL_INSTITUTE_ADDRESS}
               </p>

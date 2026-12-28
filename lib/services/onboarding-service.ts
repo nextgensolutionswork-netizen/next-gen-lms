@@ -23,6 +23,8 @@ import {
   sendMultiChannelNotification,
   sendResendEmail,
   buildStudentWelcomeEmailHtml,
+  DEFAULT_STUDENT_TEMP_PASSWORD,
+  PRODUCTION_STUDENT_LOGIN_URL,
 } from './notification-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -1049,28 +1051,50 @@ export async function provisionStudentLmsAccount(
     store.users.push(studentUser);
   }
 
+  // Validate registered student email before provisioning or sending credentials
+  const normalizedStudentEmail = (caseRecord.student_email || '').trim().toLowerCase();
+  if (!normalizedStudentEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedStudentEmail)) {
+    return {
+      success: false,
+      message: 'Cannot activate LMS access: A valid student email address is required.',
+      caseRecord,
+    };
+  }
+
   // B04: Live Supabase Auth User Provisioning
+  let isNewlyCreatedAuthAccount = false;
+  let provisionedDefaultPassword: string | undefined = undefined;
+  const allowDefaultStudentPassword = process.env.ENABLE_DEFAULT_STUDENT_PASSWORD !== 'false';
+
   if (isLiveSupabaseEnabled()) {
     try {
       const { createAdminClient } = await import('@/lib/supabase/admin');
       const adminClient = createAdminClient();
       const { data: userList } = await adminClient.auth.admin.listUsers();
-      const existingAuth = userList?.users?.find((u) => u.email?.toLowerCase() === caseRecord.student_email.toLowerCase());
+      const existingAuth = userList?.users?.find(
+        (u) => u.email?.toLowerCase() === normalizedStudentEmail
+      );
       let authId = existingAuth?.id;
       if (!authId) {
         const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-          email: caseRecord.student_email,
+          email: normalizedStudentEmail,
+          ...(allowDefaultStudentPassword ? { password: DEFAULT_STUDENT_TEMP_PASSWORD } : {}),
           email_confirm: true,
           user_metadata: {
             full_name: caseRecord.student_name,
             role: 'student',
             tenant_id: tenantId(caseRecord),
+            ...(allowDefaultStudentPassword ? { must_change_password: true } : {}),
           },
         });
         if (createErr || !created?.user) {
           throw new Error(createErr?.message || 'Failed to create Supabase Auth student identity');
         }
         authId = created.user.id;
+        isNewlyCreatedAuthAccount = true;
+        if (allowDefaultStudentPassword) {
+          provisionedDefaultPassword = DEFAULT_STUDENT_TEMP_PASSWORD;
+        }
       }
       if (authId) {
         studentUser.id = authId;
@@ -1078,7 +1102,7 @@ export async function provisionStudentLmsAccount(
         if (student) student.user_id = authId;
         await adminClient.from('profiles').upsert({
           id: authId,
-          email: caseRecord.student_email,
+          email: normalizedStudentEmail,
           full_name: caseRecord.student_name,
           role: 'student',
           tenant_id: tenantId(caseRecord),
@@ -1151,46 +1175,54 @@ export async function provisionStudentLmsAccount(
     // B14: Outbox pattern - dispatch external notifications only after transaction commit
     onTransactionCommit(async () => {
       try {
-        const loginUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://lms.next-generpsolutions.com'}/login`;
-        const coordinator = caseRecord.assigned_staff_name || performedBy.full_name;
+        const baseAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+        const loginUrl = baseAppUrl ? `${baseAppUrl}/login` : PRODUCTION_STUDENT_LOGIN_URL;
 
         const welcomeEmailHtml = buildStudentWelcomeEmailHtml({
           studentName: caseRecord.student_name,
+          studentEmail: normalizedStudentEmail,
           courseName: caseRecord.course_name,
           admissionNumber: caseRecord.admission_number,
-          batchName: caseRecord.batch_name || 'SAP Core Batch',
-          orientationDate: caseRecord.orientation_date,
-          orientationMode: caseRecord.orientation_mode || 'Hybrid',
           portalUrl: loginUrl,
-          coordinatorName: coordinator,
+          isNewAccount: isNewlyCreatedAuthAccount,
+          defaultPassword: provisionedDefaultPassword,
           helpdeskEmail: 'onboarding@next-generpsolutions.com',
         });
 
-        // 1. Transactional Welcome Email via Resend
-        await sendResendEmail({
-          to: caseRecord.student_email,
-          subject: `Welcome to Next-Gen ERP LMS – Student Portal Credentials & Batch Schedule`,
+        const plainText =
+          isNewlyCreatedAuthAccount && provisionedDefaultPassword
+            ? `Dear ${caseRecord.student_name}, your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Default Password: ${provisionedDefaultPassword}. Please change your password after your first login. Login: ${loginUrl}`
+            : `Dear ${caseRecord.student_name}, your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Sign in with your existing password or use Forgot Password on the login page. Login: ${loginUrl}`;
+
+        // 1. Transactional Welcome Email via Resend (sent exactly once; never store password in metadata/logs)
+        const emailResult = await sendResendEmail({
+          to: normalizedStudentEmail,
+          subject: `Welcome to Next-Gen ERP LMS – Student Portal Credentials`,
           html: welcomeEmailHtml,
-          text: `Hello ${caseRecord.student_name}, your student portal account has been activated. Login link: ${loginUrl}. Batch: ${caseRecord.batch_name || 'SAP Core Batch'}.`,
+          text: plainText,
         });
 
-        // 2. Real-time Multi-Channel Notification Dispatch (In-App, Realtime Stream, WhatsApp)
+        if (emailResult.id && caseRecord.checklist.welcome_notification) {
+          caseRecord.checklist.welcome_notification.notes = `Welcome email dispatched to ${normalizedStudentEmail} (Resend ID: ${emailResult.id})`;
+          store.persist();
+        }
+
+        // 2. Real-time Multi-Channel Notification Dispatch (In-App & WhatsApp only — email already sent above)
         await sendMultiChannelNotification({
           userId: studentUser.id,
           recipientName: caseRecord.student_name,
-          recipientEmail: caseRecord.student_email,
+          recipientEmail: normalizedStudentEmail,
           recipientPhone: caseRecord.student_phone,
           title: 'LMS Student Portal Provisioned & Activated',
-          message: `Your student portal account is now active. Log in at /login. Assigned Batch: ${caseRecord.batch_name || 'SAP Core Batch'}. Orientation: ${caseRecord.orientation_date || 'Pending Schedule'}.`,
+          message: `Your student portal account is now active. Log in at ${loginUrl} using ${normalizedStudentEmail}.`,
           category: 'onboarding',
           type: 'success',
-          channels: ['in_app', 'email', 'whatsapp'],
+          channels: ['in_app', 'whatsapp'],
           actionUrl: '/login',
           metadata: {
-            htmlTemplate: welcomeEmailHtml,
             loginUrl,
-            batchName: caseRecord.batch_name || 'SAP Core Batch',
             admissionNumber: caseRecord.admission_number,
+            resendMessageId: emailResult.id || null,
           },
         });
       } catch (dispatchErr) {
@@ -1296,21 +1328,24 @@ export async function dispatchStudentWelcomeNotification(
     caseRecord.orientation_mode = options.orientationMode as any;
   }
 
-  const portalUrl = process.env.NEXT_PUBLIC_APP_URL
-    ? `${process.env.NEXT_PUBLIC_APP_URL}/portal`
-    : 'http://localhost:3000/portal';
+  const normalizedRecipientEmail = (caseRecord.student_email || '').trim().toLowerCase();
+  if (!normalizedRecipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedRecipientEmail)) {
+    throw new Error('Cannot dispatch welcome notification: A valid student email address is required.');
+  }
+
+  const baseAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+  const portalUrl = baseAppUrl ? `${baseAppUrl}/login` : PRODUCTION_STUDENT_LOGIN_URL;
 
   const coordinator = caseRecord.assigned_staff_name || performedBy.full_name;
 
+  // Existing/already-provisioned account dispatch: never display or assume a default password
   const emailHtml = buildStudentWelcomeEmailHtml({
     studentName: caseRecord.student_name,
+    studentEmail: normalizedRecipientEmail,
     courseName: caseRecord.course_name,
     admissionNumber: caseRecord.admission_number,
-    batchName: caseRecord.batch_name,
-    orientationDate: caseRecord.orientation_date,
-    orientationMode: caseRecord.orientation_mode,
     portalUrl,
-    coordinatorName: coordinator,
+    isNewAccount: false,
   });
 
   const waOrientationDetails = caseRecord.orientation_date

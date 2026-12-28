@@ -29,6 +29,8 @@ import {
   OFFICIAL_INSTITUTE_NAME,
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_INSTITUTE_PHONE,
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
   resolveInstituteAddress,
   resolveInstitutePhone,
   resolveReceiptTerms,
@@ -224,8 +226,13 @@ export default function ReceiptPrintPage() {
                 <span className="text-[10px] text-blue-200 font-normal">Official Institutional Receipt</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">
-                {receipt.institute_name || OFFICIAL_INSTITUTE_NAME}
+                {formatInstituteBrandHeading(receipt.institute_name, (receipt as any).institute_id, OFFICIAL_INSTITUTE_NAME)}
               </h1>
+              {getInstitutePoweredByLine(receipt.institute_name, (receipt as any).institute_id) && (
+                <p className="text-[11px] sm:text-xs font-medium text-slate-500 leading-snug">
+                  {getInstitutePoweredByLine(receipt.institute_name, (receipt as any).institute_id)}
+                </p>
+              )}
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed break-words">
                 {resolveInstituteAddress(receipt.institute_address)}
               </p>

@@ -12,6 +12,8 @@ import {
   OFFICIAL_INSTITUTE_ADDRESS,
   OFFICIAL_INSTITUTE_PHONE,
   OFFICIAL_RECEIPT_TERMS_TEXT,
+  formatInstituteBrandHeading,
+  getInstitutePoweredByLine,
   resolveInstituteAddress,
   resolveInstitutePhone,
   resolveReceiptTerms,
@@ -98,9 +100,16 @@ export async function generateReceiptPdfBuffer(receipt: Receipt): Promise<Buffer
       const textStartX = 168;
       const textWidth = 382;
 
-      doc.fillColor('#0A6ED1').font('Helvetica-Bold').fontSize(15).text(instituteName || OFFICIAL_INSTITUTE_NAME, textStartX, 45, { width: textWidth });
+      const instituteId = (receipt as any).institute_id as string | undefined;
+      const brandHeading = formatInstituteBrandHeading(instituteName, instituteId, OFFICIAL_INSTITUTE_NAME);
+      const poweredByLine = getInstitutePoweredByLine(instituteName, instituteId);
+
+      doc.fillColor('#0A6ED1').font('Helvetica-Bold').fontSize(15).text(brandHeading, textStartX, 45, { width: textWidth });
+      if (poweredByLine) {
+        doc.fillColor('#475569').font('Helvetica-Bold').fontSize(7.5).text(poweredByLine, textStartX, doc.y + 1, { width: textWidth });
+      }
       const finalAddress = resolveInstituteAddress(receipt.institute_address);
-      doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(finalAddress, textStartX, 63, { width: textWidth, lineGap: 1.5 });
+      doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(finalAddress, textStartX, poweredByLine ? doc.y + 3 : 63, { width: textWidth, lineGap: 1.5 });
 
       const phone = resolveInstitutePhone(receipt.institute_phone);
       // Fee receipts are non-tax payment acknowledgements and must not print GST/tax details
@@ -236,8 +245,19 @@ export async function generateCertificatePdfBuffer(cert: Certificate): Promise<B
       doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(12).text('SAP', pageWidth / 2 - 25, 48, { width: 50, align: 'center' });
 
       // 3. Institute Header
-      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(18).text('NEXT-GEN ERP SOLUTIONS', 0, 74, { width: pageWidth, align: 'center' });
-      doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(8.5).text('CENTER FOR ENTERPRISE SAP EXCELLENCE & PROFESSIONAL CERTIFICATION', 0, 96, { width: pageWidth, align: 'center' });
+      const certInstName = (cert as any).institute_name as string | undefined;
+      const certInstId = (cert as any).institute_id as string | undefined;
+      const certPoweredBy = getInstitutePoweredByLine(certInstName, certInstId);
+      const certHeading = certPoweredBy
+        ? formatInstituteBrandHeading(certInstName, certInstId)
+        : 'NEXT-GEN ERP SOLUTIONS';
+      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(18).text(certHeading, 0, 74, { width: pageWidth, align: 'center' });
+      if (certPoweredBy) {
+        doc.fillColor('#475569').font('Helvetica-Bold').fontSize(8).text(certPoweredBy, 0, 94, { width: pageWidth, align: 'center' });
+        doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(8).text('CENTER FOR ENTERPRISE SAP EXCELLENCE & PROFESSIONAL CERTIFICATION', 0, 105, { width: pageWidth, align: 'center' });
+      } else {
+        doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(8.5).text('CENTER FOR ENTERPRISE SAP EXCELLENCE & PROFESSIONAL CERTIFICATION', 0, 96, { width: pageWidth, align: 'center' });
+      }
 
       // Decorative divider
       doc.moveTo(pageWidth / 2 - 160, 110).lineTo(pageWidth / 2 + 160, 110).lineWidth(1.5).strokeColor('#D97706').stroke();
