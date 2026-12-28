@@ -23,9 +23,11 @@ import {
   sendMultiChannelNotification,
   sendResendEmail,
   buildStudentWelcomeEmailHtml,
+  buildStudentWelcomeEmailSubject,
   DEFAULT_STUDENT_TEMP_PASSWORD,
   PRODUCTION_STUDENT_LOGIN_URL,
 } from './notification-service';
+import { resolveInstituteEmailBrand } from '@/lib/constants/branding';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -1175,6 +1177,41 @@ export async function provisionStudentLmsAccount(
     // B14: Outbox pattern - dispatch external notifications only after transaction commit
     onTransactionCommit(async () => {
       try {
+        // Resolve institute strictly from the persisted admission record (never from logged-in staff)
+        const persistedAdmission = store.admissions.find((a) => a.id === caseRecord.admission_id);
+        let resolvedInstId = persistedAdmission?.institute_id || caseRecord.institute_id || null;
+        let resolvedInstName = persistedAdmission?.institute_name || caseRecord.institute_name || null;
+
+        if (!resolvedInstId && !resolvedInstName && isLiveSupabaseEnabled() && caseRecord.admission_id) {
+          try {
+            const { createAdminClient } = await import('@/lib/supabase/admin');
+            const adminClient = createAdminClient();
+            const { data: dbAdm } = await adminClient
+              .from('admissions')
+              .select('institute_id, institute_name')
+              .eq('id', caseRecord.admission_id)
+              .maybeSingle();
+            if (dbAdm) {
+              resolvedInstId = dbAdm.institute_id || null;
+              resolvedInstName = dbAdm.institute_name || null;
+            }
+          } catch {}
+        }
+
+        const instituteBrand = resolveInstituteEmailBrand(resolvedInstId, resolvedInstName);
+        if (!instituteBrand) {
+          console.error(
+            `[provisionStudentLmsAccount] Welcome email aborted: missing or invalid institute on admission ${caseRecord.admission_number || caseRecord.admission_id}`
+          );
+          if (caseRecord.checklist.welcome_notification) {
+            caseRecord.checklist.welcome_notification.completed = false;
+            caseRecord.checklist.welcome_notification.notes =
+              'Configuration error: missing or unrecognized institute on admission record. Welcome email was not sent.';
+            store.persist();
+          }
+          return;
+        }
+
         const baseAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
         const loginUrl = baseAppUrl ? `${baseAppUrl}/login` : PRODUCTION_STUDENT_LOGIN_URL;
 
@@ -1186,24 +1223,30 @@ export async function provisionStudentLmsAccount(
           portalUrl: loginUrl,
           isNewAccount: isNewlyCreatedAuthAccount,
           defaultPassword: provisionedDefaultPassword,
-          helpdeskEmail: 'onboarding@next-generpsolutions.com',
+          instituteBrand,
+          helpdeskEmail: instituteBrand.supportEmail,
         });
+
+        const welcomeSubject = buildStudentWelcomeEmailSubject(
+          caseRecord.course_name,
+          instituteBrand
+        );
 
         const plainText =
           isNewlyCreatedAuthAccount && provisionedDefaultPassword
-            ? `Dear ${caseRecord.student_name}, your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Default Password: ${provisionedDefaultPassword}. Please change your password after your first login. Login: ${loginUrl}`
-            : `Dear ${caseRecord.student_name}, your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Sign in with your existing password or use Forgot Password on the login page. Login: ${loginUrl}`;
+            ? `Dear ${caseRecord.student_name}, welcome to ${instituteBrand.displayName}! Your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Default Password: ${provisionedDefaultPassword}. Please change your password after your first login. Login: ${loginUrl}`
+            : `Dear ${caseRecord.student_name}, welcome to ${instituteBrand.displayName}! Your enrollment for ${caseRecord.course_name} (Admission: ${caseRecord.admission_number}) is confirmed. User ID / Email: ${normalizedStudentEmail}. Sign in with your existing password or use Forgot Password on the login page. Login: ${loginUrl}`;
 
         // 1. Transactional Welcome Email via Resend (sent exactly once; never store password in metadata/logs)
         const emailResult = await sendResendEmail({
           to: normalizedStudentEmail,
-          subject: `Welcome to Next-Gen ERP LMS – Student Portal Credentials`,
+          subject: welcomeSubject,
           html: welcomeEmailHtml,
           text: plainText,
         });
 
         if (emailResult.id && caseRecord.checklist.welcome_notification) {
-          caseRecord.checklist.welcome_notification.notes = `Welcome email dispatched to ${normalizedStudentEmail} (Resend ID: ${emailResult.id})`;
+          caseRecord.checklist.welcome_notification.notes = `Welcome email dispatched to ${normalizedStudentEmail} (${instituteBrand.displayName}, Resend ID: ${emailResult.id})`;
           store.persist();
         }
 
@@ -1222,6 +1265,7 @@ export async function provisionStudentLmsAccount(
           metadata: {
             loginUrl,
             admissionNumber: caseRecord.admission_number,
+            instituteId: instituteBrand.id,
             resendMessageId: emailResult.id || null,
           },
         });
@@ -1333,6 +1377,17 @@ export async function dispatchStudentWelcomeNotification(
     throw new Error('Cannot dispatch welcome notification: A valid student email address is required.');
   }
 
+  // Resolve institute strictly from persisted admission record (never from logged-in staff)
+  const persistedAdmission = store.admissions.find((a) => a.id === caseRecord.admission_id);
+  const resolvedInstId = persistedAdmission?.institute_id || caseRecord.institute_id || null;
+  const resolvedInstName = persistedAdmission?.institute_name || caseRecord.institute_name || null;
+  const instituteBrand = resolveInstituteEmailBrand(resolvedInstId, resolvedInstName);
+  if (!instituteBrand) {
+    throw new Error(
+      'Configuration error: missing or unrecognized institute on admission record. Welcome email was not sent.'
+    );
+  }
+
   const baseAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
   const portalUrl = baseAppUrl ? `${baseAppUrl}/login` : PRODUCTION_STUDENT_LOGIN_URL;
 
@@ -1345,6 +1400,7 @@ export async function dispatchStudentWelcomeNotification(
     courseName: caseRecord.course_name,
     admissionNumber: caseRecord.admission_number,
     portalUrl,
+    instituteBrand,
     isNewAccount: false,
   });
 
@@ -1352,54 +1408,54 @@ export async function dispatchStudentWelcomeNotification(
     ? `\n🗓 *Orientation*: ${caseRecord.orientation_date} (${caseRecord.orientation_mode || 'Online'})`
     : '';
 
-  const waText = `*Welcome to Next-Gen ERP Solutions Academy!* 🎉\n\nDear ${caseRecord.student_name},\nYour enrollment for *${caseRecord.course_name}* (Adm: ${caseRecord.admission_number}) is confirmed!${waOrientationDetails}\n🎓 *Batch*: ${caseRecord.batch_name || 'To Be Announced'}\n💻 *Student Portal*: ${portalUrl}\n\nYour onboarding coordinator is *${coordinator}*.\nPlease log in to your portal to review class schedules and access the learning center.\n\n_Next-Gen ERP LMS Team_`;
+  const waText = `*Welcome to ${instituteBrand.displayName}!* 🎉\n\nDear ${caseRecord.student_name},\nYour enrollment for *${caseRecord.course_name}* (Adm: ${caseRecord.admission_number}) is confirmed!${waOrientationDetails}\n🎓 *Batch*: ${caseRecord.batch_name || 'To Be Announced'}\n💻 *Student Portal*: ${portalUrl}\n\nYour onboarding coordinator is *${coordinator}*.\nPlease log in to your portal to review class schedules and access the learning center.\n\n_${instituteBrand.displayName} Team_`;
 
   // Dispatch multi-channel notification
   const dispatchResult = await dispatchMultiChannelNotification({
     userId: caseRecord.student_id,
     recipientName: caseRecord.student_name,
-    recipientEmail: caseRecord.student_email,
+    recipientEmail: normalizedRecipientEmail,
     recipientPhone: caseRecord.student_phone,
-    title: `Welcome to Next-Gen ERP: ${caseRecord.course_name} Orientation Kit`,
+    title: buildStudentWelcomeEmailSubject(caseRecord.course_name, instituteBrand),
     message:
       options?.customMessage ||
-      `Welcome to Next-Gen ERP Solutions! Your onboarding kit, portal access link, and orientation details for ${caseRecord.course_name} have been prepared.`,
+      `Welcome to Next-Gen ERP Solutions! Your student portal access link for ${caseRecord.course_name} has been prepared.`,
     category: 'onboarding',
     type: 'success',
     channels: ['in_app', 'email', 'whatsapp'],
     actionUrl: '/portal',
     metadata: {
-      htmlTemplate: emailHtml,
-      whatsAppText: waText,
-      admissionNumber: caseRecord.admission_number,
-      orientationDate: caseRecord.orientation_date,
-      caseNumber: caseRecord.case_number,
-    },
+    htmlTemplate: emailHtml,
+    whatsAppText: waText,
+    admissionNumber: caseRecord.admission_number,
+    orientationDate: caseRecord.orientation_date,
+    caseNumber: caseRecord.case_number,
+  },
   });
 
-  // Update checklist item
-  caseRecord.checklist.welcome_notification.completed = true;
-  caseRecord.checklist.welcome_notification.completed_at = new Date().toISOString();
-  caseRecord.checklist.welcome_notification.completed_by = performedBy.id;
-  caseRecord.checklist.welcome_notification.completed_by_name = performedBy.full_name;
-  caseRecord.checklist.welcome_notification.notes = `Welcome kit and orientation dispatched via Email (${caseRecord.student_email}) & WhatsApp (${caseRecord.student_phone})`;
+// Update checklist item
+caseRecord.checklist.welcome_notification.completed = true;
+caseRecord.checklist.welcome_notification.completed_at = new Date().toISOString();
+caseRecord.checklist.welcome_notification.completed_by = performedBy.id;
+caseRecord.checklist.welcome_notification.completed_by_name = performedBy.full_name;
+caseRecord.checklist.welcome_notification.notes = `Welcome kit and orientation dispatched via Email (${caseRecord.student_email}) & WhatsApp (${caseRecord.student_phone})`;
 
-  caseRecord.updated_at = new Date().toISOString();
-  store.persist();
+caseRecord.updated_at = new Date().toISOString();
+store.persist();
 
-  recordAuditEvent(
-    caseRecord.id,
-    'WELCOME_NOTIFICATION_DISPATCHED',
-    performedBy,
-    `Multi-channel welcome kit & orientation dispatched via Email & WhatsApp to ${caseRecord.student_name} (${caseRecord.student_email})`
-  );
+recordAuditEvent(
+  caseRecord.id,
+  'WELCOME_NOTIFICATION_DISPATCHED',
+  performedBy,
+  `Multi-channel welcome kit & orientation dispatched via Email & WhatsApp to ${caseRecord.student_name} (${caseRecord.student_email})`
+);
 
-  return {
-    success: true,
-    message: `✓ Multi-channel welcome kit & orientation details successfully sent to ${caseRecord.student_name} via Resend Email and WhatsApp.`,
-    caseRecord,
-    dispatchResult,
-  };
+return {
+  success: true,
+  message: `✓ Multi-channel welcome kit & orientation details successfully sent to ${caseRecord.student_name} via Resend Email and WhatsApp.`,
+  caseRecord,
+  dispatchResult,
+};
 }
 
 /**
@@ -1876,8 +1932,8 @@ export async function backfillLegacyAdmissions(
 
     const feeAccount = student
       ? store.feeAccounts.find(
-          (fa) => fa.admission_id === adm.id || fa.student_id === student.id
-        )
+        (fa) => fa.admission_id === adm.id || fa.student_id === student.id
+      )
       : null;
 
     const caseNumber = getNextOnboardingCaseNumber();

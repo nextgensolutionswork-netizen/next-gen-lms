@@ -1,13 +1,89 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import {
   buildStudentWelcomeEmailHtml,
+  buildStudentWelcomeEmailSubject,
   DEFAULT_STUDENT_TEMP_PASSWORD,
   PRODUCTION_STUDENT_LOGIN_URL,
 } from '@/lib/services/notification-service';
+import {
+  MY_ERP_HUB_POWERED_BY,
+  resolveInstituteEmailBrand,
+} from '@/lib/constants/branding';
 import { provisionStudentLmsAccount } from '@/lib/services/onboarding-service';
 import { store } from '@/lib/services/data-store';
 
 describe('Student Welcome Email Redesign & Default Login Credentials', () => {
+  it('formats welcome email subject dynamically without Orientation Kit', () => {
+    expect(buildStudentWelcomeEmailSubject('SAP FICO PERSONAL TRAINING')).toBe(
+      'Welcome to Next-Gen ERP: SAP FICO PERSONAL TRAINING'
+    );
+    expect(buildStudentWelcomeEmailSubject('FICO Training To Placement')).toBe(
+      'Welcome to Next-Gen ERP: FICO Training To Placement'
+    );
+    expect(buildStudentWelcomeEmailSubject('  FICO Direct Placement  ')).toBe(
+      'Welcome to Next-Gen ERP: FICO Direct Placement'
+    );
+    expect(buildStudentWelcomeEmailSubject('')).toBe('Welcome to Next-Gen ERP');
+    expect(buildStudentWelcomeEmailSubject('SAP FICO PERSONAL TRAINING')).not.toMatch(
+      /orientation kit/i
+    );
+  });
+
+  it('resolves distinct branding and subjects for MyERP Hub, Next-Gen, and Tecopad', () => {
+    const myErp = resolveInstituteEmailBrand('inst-myerp-hub');
+    const nextGen = resolveInstituteEmailBrand('inst-nextgen');
+    const tecopad = resolveInstituteEmailBrand('inst-tecopad');
+
+    expect(myErp?.headerName).toBe('MY ERP HUB');
+    expect(myErp?.poweredBy).toBe(MY_ERP_HUB_POWERED_BY);
+    expect(buildStudentWelcomeEmailSubject('SAP FICO PERSONAL TRAINING', myErp!)).toBe(
+      'Welcome to MyERP Hub: SAP FICO PERSONAL TRAINING'
+    );
+
+    expect(nextGen?.headerName).toBe('NEXT-GEN ERP SOLUTIONS');
+    expect(nextGen?.poweredBy).toBeNull();
+    expect(buildStudentWelcomeEmailSubject('SAP MM', nextGen!)).toBe(
+      'Welcome to Next-Gen ERP Solutions: SAP MM'
+    );
+
+    expect(tecopad?.headerName).toBe('TECOPAD');
+    expect(tecopad?.poweredBy).toBeNull();
+    expect(buildStudentWelcomeEmailSubject('SAP ABAP', tecopad!)).toBe(
+      'Welcome to Tecopad: SAP ABAP'
+    );
+
+    // Missing or invalid institute must return null (never default to another institute)
+    expect(resolveInstituteEmailBrand(null, null)).toBeNull();
+    expect(resolveInstituteEmailBrand('inst-unknown', 'Unknown Academy')).toBeNull();
+
+    const tecopadHtml = buildStudentWelcomeEmailHtml({
+      studentName: 'Kiran',
+      studentEmail: 'kiran@example.com',
+      courseName: 'SAP ABAP',
+      admissionNumber: 'ADM-TEC-01',
+      instituteBrand: tecopad,
+      isNewAccount: true,
+      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+    });
+    expect(tecopadHtml).toContain('>TECOPAD<');
+    expect(tecopadHtml).not.toContain('NEXT-GEN ERP SOLUTIONS');
+    expect(tecopadHtml).not.toContain(MY_ERP_HUB_POWERED_BY);
+    expect(tecopadHtml).toContain('Nextgen@123');
+
+    const myErpHtml = buildStudentWelcomeEmailHtml({
+      studentName: 'Rohan',
+      studentEmail: 'rohan@example.com',
+      courseName: 'SAP FICO PERSONAL TRAINING',
+      admissionNumber: 'ADM-MYE-01',
+      instituteBrand: myErp,
+      isNewAccount: true,
+      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+    });
+    expect(myErpHtml).toContain('>MY ERP HUB<');
+    expect(myErpHtml).toContain(MY_ERP_HUB_POWERED_BY);
+    expect(myErpHtml).not.toContain('TECOPAD');
+  });
+
   it('completely removes Orientation & Batch Information and shows default password for new accounts', () => {
     const html = buildStudentWelcomeEmailHtml({
       studentName: 'Aarav Sharma',

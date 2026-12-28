@@ -320,7 +320,11 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       )!;
 
       const linkedAdmission = store.admissions.find((a) => a.id === targetCase.admission_id);
-      if (linkedAdmission) linkedAdmission.status = 'Confirmed';
+      if (linkedAdmission) {
+        linkedAdmission.status = 'Confirmed';
+        linkedAdmission.institute_id = linkedAdmission.institute_id || 'inst-nextgen';
+        linkedAdmission.institute_name = linkedAdmission.institute_name || 'NextGen';
+      }
       const linkedPayment = store.studentPayments.find((p) => p.student_id === targetCase.student_id && p.verification_status === 'Verified');
       if (!linkedPayment) store.studentPayments.push({ id: 'approved-for-activation', fee_id: 'legacy', student_id: targetCase.student_id, enrollment_id: targetCase.admission_id, student_name: targetCase.student_name, admission_number: targetCase.admission_number, fee_category: 'Course Fee', amount_paid: 1000, payment_date: '2026-10-12', payment_mode: 'Cash', recorded_by: adminUser.id, recorded_by_name: 'Admin', recorded_by_role: 'admin', verification_status: 'Verified', created_at: new Date().toISOString() });
       const result = await provisionStudentLmsAccount(targetCase.id, onboardingStaff1);
@@ -547,6 +551,11 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       // 1. Pick an assigned onboarding case
       const targetCase = store.onboardingCases.find((c) => c.assigned_staff_id === onboardingStaff1.id);
       expect(targetCase).toBeDefined();
+      const linkedAdmission = store.admissions.find((a) => a.id === targetCase!.admission_id);
+      if (linkedAdmission) {
+        linkedAdmission.institute_id = linkedAdmission.institute_id || 'inst-nextgen';
+        linkedAdmission.institute_name = linkedAdmission.institute_name || 'NextGen';
+      }
 
       // 2. Dispatch welcome kit with orientation details
       const result = await dispatchStudentWelcomeNotification(targetCase!.id, onboardingStaff1, {

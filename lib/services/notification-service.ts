@@ -11,7 +11,9 @@ import {
   formatInstituteBrandHeading,
   getInstitutePoweredByLine,
   resolveInstituteAddress,
+  resolveInstituteEmailBrand,
   resolveReceiptTerms,
+  type InstituteEmailBrandConfig,
 } from '@/lib/constants/branding';
 
 /**
@@ -305,6 +307,20 @@ export function buildCertificateEmailHtml(data: {
 export const PRODUCTION_STUDENT_LOGIN_URL = 'https://next-gen-lms-omega.vercel.app/login';
 export const DEFAULT_STUDENT_TEMP_PASSWORD = 'Nextgen@123';
 
+export function buildStudentWelcomeEmailSubject(
+  courseName?: string | null,
+  instituteBrand?: Pick<InstituteEmailBrandConfig, 'displayName'> | string | null
+): string {
+  const cleanedCourse = (courseName || '').trim();
+  const brandName =
+    typeof instituteBrand === 'string'
+      ? instituteBrand.trim()
+      : instituteBrand?.displayName?.trim() || 'Next-Gen ERP';
+  return cleanedCourse
+    ? `Welcome to ${brandName}: ${cleanedCourse}`
+    : `Welcome to ${brandName}`;
+}
+
 function escapeEmailHtml(value?: string | null): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -322,6 +338,9 @@ export function buildStudentWelcomeEmailHtml(data: {
   portalUrl?: string;
   defaultPassword?: string;
   isNewAccount?: boolean;
+  instituteId?: string | null;
+  instituteName?: string | null;
+  instituteBrand?: InstituteEmailBrandConfig | null;
   /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
   batchName?: string;
   /** @deprecated Orientation section removed from welcome email; kept optional for caller compatibility */
@@ -334,11 +353,28 @@ export function buildStudentWelcomeEmailHtml(data: {
   coordinatorPhone?: string;
   helpdeskEmail?: string;
 }): string {
+  const resolvedBrand =
+    data.instituteBrand ??
+    resolveInstituteEmailBrand(data.instituteId, data.instituteName);
+
+  const headerName = escapeEmailHtml(resolvedBrand?.headerName || 'NEXT-GEN ERP SOLUTIONS');
+  const displayName = escapeEmailHtml(resolvedBrand?.displayName || 'Next-Gen ERP Solutions');
+  const poweredBy = resolvedBrand?.poweredBy ? escapeEmailHtml(resolvedBrand.poweredBy) : null;
+  const subtitle = escapeEmailHtml(
+    resolvedBrand?.subtitle || 'Welcome to Your Professional SAP Learning Journey!'
+  );
+  const headerBg = escapeEmailHtml(resolvedBrand?.headerBg || '#0A6ED1');
+  const headerTextColor = escapeEmailHtml(resolvedBrand?.headerTextColor || '#ffffff');
+  const accentColor = escapeEmailHtml(resolvedBrand?.accentColor || '#0A6ED1');
+  const safeLogoUrl = resolvedBrand?.logoUrl ? escapeEmailHtml(resolvedBrand.logoUrl) : null;
+
   const safeName = escapeEmailHtml(data.studentName);
   const safeCourse = escapeEmailHtml(data.courseName);
   const safeAdmission = escapeEmailHtml(data.admissionNumber);
   const safeEmail = escapeEmailHtml(data.studentEmail || '');
-  const safeHelpdesk = escapeEmailHtml(data.helpdeskEmail || 'support@next-generpsolutions.com');
+  const safeHelpdesk = escapeEmailHtml(
+    data.helpdeskEmail || resolvedBrand?.supportEmail || 'support@next-generpsolutions.com'
+  );
   const loginUrl = escapeEmailHtml(data.portalUrl || PRODUCTION_STUDENT_LOGIN_URL);
   const showDefaultPassword = Boolean(data.isNewAccount && data.defaultPassword);
   const safeDefaultPassword = showDefaultPassword ? escapeEmailHtml(data.defaultPassword) : '';
@@ -375,22 +411,24 @@ export function buildStudentWelcomeEmailHtml(data: {
         <td align="center">
           <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 600px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
             <tr>
-              <td style="background-color: #0A6ED1; padding: 26px 24px; text-align: center; color: #ffffff;">
-                <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">NEXT-GEN ERP SOLUTIONS</h1>
-                <p style="margin: 6px 0 0; font-size: 14px; color: #e0f2fe;">Welcome to Your Professional SAP Learning Journey!</p>
+              <td style="background-color: ${headerBg}; padding: 26px 24px; text-align: center; color: ${headerTextColor};">
+                ${safeLogoUrl ? `<img src="${safeLogoUrl}" alt="${headerName}" style="max-height: 44px; width: auto; margin: 0 auto 10px; display: block;" />` : ''}
+                <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.5px;">${headerName}</h1>
+                ${poweredBy ? `<p style="margin: 4px 0 0; font-size: 11px; font-weight: 600; color: #e0f2fe;">${poweredBy}</p>` : ''}
+                <p style="margin: 6px 0 0; font-size: 14px; color: #e0f2fe;">${subtitle}</p>
               </td>
             </tr>
             <tr>
               <td style="padding: 26px 24px; color: #1e293b; line-height: 1.6;">
                 <p style="font-size: 16px; margin: 0 0 12px;">Dear <strong>${safeName}</strong>,</p>
                 <p style="font-size: 14px; color: #475569; margin: 0 0 20px;">
-                  We are thrilled to welcome you to Next-Gen ERP Solutions Academy! Your enrollment for <strong>${safeCourse}</strong> has been officially confirmed (Admission Number: <strong style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;">${safeAdmission}</strong>).
+                  We are thrilled to welcome you to ${displayName}! Your enrollment for <strong>${safeCourse}</strong> has been officially confirmed (Admission Number: <strong style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;">${safeAdmission}</strong>).
                 </p>
 
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; margin: 0 0 20px;">
                   <tr>
                     <td style="padding: 18px;">
-                      <h3 style="margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #0A6ED1; font-weight: 700;">
+                      <h3 style="margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: ${accentColor}; font-weight: 700;">
                         STUDENT LOGIN CREDENTIALS
                       </h3>
                       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">

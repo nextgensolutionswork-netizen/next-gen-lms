@@ -52,6 +52,88 @@ export function formatInstituteBrandHeading(
   return trimmed || fallback;
 }
 
+export interface InstituteEmailBrandConfig {
+  id: 'inst-myerp-hub' | 'inst-nextgen' | 'inst-tecopad';
+  displayName: string;
+  headerName: string;
+  poweredBy: string | null;
+  subtitle: string;
+  headerBg: string;
+  headerTextColor: string;
+  accentColor: string;
+  supportEmail: string;
+  logoUrl?: string;
+}
+
+const DEFAULT_EMAIL_SUBTITLE = 'Welcome to Your Professional SAP Learning Journey!';
+
+export const INSTITUTE_EMAIL_BRANDS: Record<InstituteEmailBrandConfig['id'], InstituteEmailBrandConfig> = {
+  'inst-myerp-hub': {
+    id: 'inst-myerp-hub',
+    displayName: 'MyERP Hub',
+    headerName: 'MY ERP HUB',
+    poweredBy: MY_ERP_HUB_POWERED_BY,
+    subtitle: DEFAULT_EMAIL_SUBTITLE,
+    headerBg: '#0A6ED1',
+    headerTextColor: '#ffffff',
+    accentColor: '#0A6ED1',
+    supportEmail: 'onboarding@next-generpsolutions.com',
+  },
+  'inst-nextgen': {
+    id: 'inst-nextgen',
+    displayName: 'Next-Gen ERP Solutions',
+    headerName: 'NEXT-GEN ERP SOLUTIONS',
+    poweredBy: null,
+    subtitle: DEFAULT_EMAIL_SUBTITLE,
+    headerBg: '#0A6ED1',
+    headerTextColor: '#ffffff',
+    accentColor: '#0A6ED1',
+    supportEmail: 'onboarding@next-generpsolutions.com',
+  },
+  'inst-tecopad': {
+    id: 'inst-tecopad',
+    displayName: 'Tecopad',
+    headerName: 'TECOPAD',
+    poweredBy: null,
+    subtitle: DEFAULT_EMAIL_SUBTITLE,
+    headerBg: '#0A6ED1',
+    headerTextColor: '#ffffff',
+    accentColor: '#0A6ED1',
+    supportEmail: 'onboarding@next-generpsolutions.com',
+  },
+};
+
+/**
+ * Resolves the authoritative email branding config for a student's admission institute.
+ * Returns null if missing or invalid — callers must stop sending rather than defaulting
+ * to another institute's branding.
+ */
+export function resolveInstituteEmailBrand(
+  instituteId?: string | null,
+  instituteName?: string | null
+): InstituteEmailBrandConfig | null {
+  const candidates = [instituteId, instituteName];
+  for (const raw of candidates) {
+    const norm = (raw || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!norm) continue;
+    if (norm === 'instmyerphub' || norm === 'myerp' || norm === 'myerphub') {
+      return INSTITUTE_EMAIL_BRANDS['inst-myerp-hub'];
+    }
+    if (
+      norm === 'instnextgen' ||
+      norm === 'nextgen' ||
+      norm === 'nextgenerp' ||
+      norm === 'nextgenerpsolutions'
+    ) {
+      return INSTITUTE_EMAIL_BRANDS['inst-nextgen'];
+    }
+    if (norm === 'insttecopad' || norm === 'tecopad' || norm === 'technopad') {
+      return INSTITUTE_EMAIL_BRANDS['inst-tecopad'];
+    }
+  }
+  return null;
+}
+
 export const OFFICIAL_INSTITUTE_ADDRESS =
   'Pillar No 707, Flat No. 502, 5th Floor, Plot No 129, PJR ARCADE Sri Sai Nagar Colony, near JNTU, opp. Sri Chaitanya Junior Kalasala, Jawaharlal Nehru Technological University, Hyderabad, Telangana 500085';
 
