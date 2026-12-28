@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
       const ticketStudentIds = Array.from(
         new Set(allScopedTickets.map((t) => t.student_id).filter(Boolean))
       );
-      if (ticketStudentIds.length > 0) {
+      if (!countOnly && ticketStudentIds.length > 0) {
         const { data: stuRows } = await db
           .from('students')
           .select('id, full_name, contact_id')
