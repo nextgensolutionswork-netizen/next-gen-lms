@@ -122,7 +122,11 @@ function isLiveDbEnabled(): boolean {
 // In-Memory initial seed data with durable filesystem persistence & Supabase Postgres bridge
 class InstituteDataStore {
   constructor() {
-    this.hydrateFromDisk();
+    // MST-001: Never hydrate committed business JSON snapshots in production or live Supabase mode.
+    const liveOrProd = isProductionEnv() || isLiveDbEnabled();
+    if (!liveOrProd) {
+      this.hydrateFromDisk();
+    }
     this.reconcileAuthoritativeStaffProfiles();
     this.reconcileAuthoritativeCourses();
     this.reconcileAdmissionsAndStudents();
@@ -132,7 +136,7 @@ class InstituteDataStore {
 
     // TASK-01: When running in production or connected to live Supabase, business records
     // must be sourced exclusively from Supabase PostgREST queries, never from initial seed mock records.
-    if (isProductionEnv() || isLiveDbEnabled()) {
+    if (liveOrProd) {
       this.courses = this.courses.filter((c) => !REMOVED_LEGACY_SEED_COURSE_IDS.has(c.id));
       this.admissions = [];
       this.students = [];
@@ -849,7 +853,7 @@ class InstituteDataStore {
       this.settings.bank_account_name = 'Katari Charitha';
       this.settings.bank_name = 'HDFC Bank';
       this.settings.bank_account_no = '50100 76776 1140';
-      this.settings.bank_account_number = '50100 76776 1140';
+      this.settings.bank_account_number = 'SYNTHETIC-TEST-ACCOUNT';
     }
     if (this.settings.upi_id === 'nextgenerp@hdfcbank') {
       this.settings.upi_id = '';
@@ -879,7 +883,7 @@ class InstituteDataStore {
     bank_account_name: 'Katari Charitha',
     bank_name: 'HDFC Bank',
     bank_account_no: '50100 76776 1140',
-    bank_account_number: '50100 76776 1140',
+    bank_account_number: 'SYNTHETIC-TEST-ACCOUNT',
     bank_ifsc: '',
     bank_branch: 'Main Branch',
     upi_id: '',
@@ -2179,7 +2183,7 @@ class InstituteDataStore {
       address: 'Bengaluru, Karnataka',
       gst_number: '29AABCA1234F1Z1',
       bank_name: 'Citibank N.A.',
-      bank_account_number: '9827162541',
+      bank_account_number: 'SYNTHETIC-TEST-ACCOUNT',
       bank_ifsc: 'CITI0000002',
       total_paid: 24500,
       created_at: '2026-01-01T00:00:00Z',
@@ -2193,7 +2197,7 @@ class InstituteDataStore {
       address: 'Hitec City, Hyderabad',
       gst_number: '36AAAFS5566G1Z2',
       bank_name: 'State Bank of India',
-      bank_account_number: '33182749102',
+      bank_account_number: 'SYNTHETIC-TEST-ACCOUNT',
       bank_ifsc: 'SBIN0004123',
       total_paid: 150000,
       created_at: '2026-01-01T00:00:00Z',

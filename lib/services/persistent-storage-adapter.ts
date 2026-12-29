@@ -109,6 +109,24 @@ function getFs(): any {
   return null;
 }
 
+function isProductionOrLiveDb(): boolean {
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.NEXT_PUBLIC_APP_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'production'
+  ) {
+    return true;
+  }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  if (url.includes('tgohtdzwehhjfahtgovq')) return true;
+  if (process.env.VITEST && typeof window === 'undefined') return false;
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    '';
+  return Boolean(url && key && !url.includes('mock-sap-lms') && !key.includes('mockAnonKey'));
+}
+
 export class PersistentStorageAdapter {
   private isServer: boolean;
   private saveTimeout: NodeJS.Timeout | null = null;
@@ -196,6 +214,12 @@ export class PersistentStorageAdapter {
       return null;
     }
 
+    // MST-001: Never hydrate committed/disk JSON snapshots in production or live Supabase mode
+    // unless explicitly isolated via LMS_TEST_STORAGE_DIR for synthetic tests.
+    if (!process.env.LMS_TEST_STORAGE_DIR && isProductionOrLiveDb()) {
+      return null;
+    }
+
     try {
       const { STORAGE_FILE, STORAGE_DIR } = getStoragePaths();
       const fs = getFs();
@@ -210,10 +234,17 @@ export class PersistentStorageAdapter {
         }
       }
 
-      // 2. Fallback to process.cwd() data/institute_store.json if primary does not exist (e.g. Lambda cold start)
-      // Skip this fallback under isolated test storage so tests start from deterministic in-memory seed data.
+      // 2. Fallback to process.cwd() data/institute_store.json ONLY in non-production, non-live local dev
+      // without isolated test storage. Never fall back in production, Vercel, or live Supabase mode.
       const p = getPathModule();
-      if (!process.env.LMS_TEST_STORAGE_DIR && p && typeof process !== 'undefined' && typeof process.cwd === 'function') {
+      if (
+        !process.env.LMS_TEST_STORAGE_DIR &&
+        !process.env.VERCEL &&
+        !isProductionOrLiveDb() &&
+        p &&
+        typeof process !== 'undefined' &&
+        typeof process.cwd === 'function'
+      ) {
         const baselineFile = p.join(process.cwd(), 'data', 'institute_store.json');
         if (baselineFile !== STORAGE_FILE && fs.existsSync(baselineFile)) {
           const raw = fs.readFileSync(baselineFile, 'utf-8');

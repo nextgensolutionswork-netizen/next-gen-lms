@@ -6,9 +6,23 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const STAGING_URL = 'https://neiccpnxftfmmwnvtgdy.supabase.co';
-const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5laWNjcG54ZnRmbW13bnZ0Z2R5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIyMTY5MTgsImV4cCI6MjEwNzc5MjkxOH0.QMWa1r4JQ-SQWcrq2zZCeIJCc0EH7suUCf_KpT8I4FM';
-const SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5laWNjcG54ZnRmbW13bnZ0Z2R5Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MjIxNjkxOCwiZXhwIjoyMTA3NzkyOTE4fQ.Kbqf_ih7F-Scto8MevqzFNeScZ-djT96mKXBtnaOENQ';
+const STAGING_URL = process.env.STAGING_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+if (!STAGING_URL) {
+  throw new Error('Missing STAGING_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL environment variable.');
+}
+const ALLOWED_STAGING_REFS = new Set(['ltxlvevhjnnwfpyoegzr']);
+if (STAGING_URL.includes('tgohtdzwehhjfahtgovq')) {
+  throw new Error('SAFETY BLOCK: Refusing to run staging script against production project tgohtdzwehhjfahtgovq.');
+}
+const stagingHostMatch = STAGING_URL.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co/i);
+if (!stagingHostMatch || !ALLOWED_STAGING_REFS.has(stagingHostMatch[1])) {
+  throw new Error('SAFETY BLOCK: STAGING_SUPABASE_URL is not in ALLOWED_STAGING_REFS.');
+}
+const ANON_KEY = process.env.STAGING_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const SERVICE_KEY = process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+if (!ANON_KEY || !SERVICE_KEY) {
+  throw new Error('Missing staging anon/service role key environment variables.');
+}
 const TENANT_ID = 'staging-isolated-tenant';
 
 const adminClient = createClient(STAGING_URL, SERVICE_KEY);

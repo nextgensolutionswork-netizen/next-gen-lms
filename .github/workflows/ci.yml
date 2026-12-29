@@ -32,6 +32,21 @@ env:
   RAZORPAY_WEBHOOK_SECRET: 'ci_razorpay_webhook_secret_12345'
 
 jobs:
+  secret-hygiene:
+    name: MST-001 Secret & Tracked Data Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Scan Tracked Files for Secrets & Snapshots
+        run: node scripts/ci-secret-and-data-check.mjs
+
   typecheck:
     name: TypeScript Validation (tsc --noEmit)
     runs-on: ubuntu-latest

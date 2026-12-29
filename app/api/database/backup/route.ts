@@ -3,20 +3,31 @@ import { store } from '@/lib/services/data-store';
 import { persistentStorage } from '@/lib/services/persistent-storage-adapter';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    store.hydrateFromDisk();
-
-    // Enforce Super Admin authorization
+    // Enforce Super Admin authorization BEFORE touching any store/disk state
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin'],
     });
     if (auth.errorResponse) {
       return auth.errorResponse;
     }
+
+    if (isLiveSupabaseEnabled()) {
+      return NextResponse.json(
+        {
+          error:
+            'Local JSON snapshot export is disabled in live Supabase mode. Use authoritative Supabase backups.',
+        },
+        { status: 409 }
+      );
+    }
+
+    store.hydrateFromDisk();
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const snapshot = {
@@ -52,15 +63,25 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    store.hydrateFromDisk();
-
-    // Enforce Super Admin authorization
+    // Enforce Super Admin authorization BEFORE touching any store/disk state
     const auth = await authenticateApiRequest(req, {
       allowedRoles: ['super_admin'],
     });
     if (auth.errorResponse) {
       return auth.errorResponse;
     }
+
+    if (isLiveSupabaseEnabled()) {
+      return NextResponse.json(
+        {
+          error:
+            'Local disk backup snapshots are disabled in live Supabase mode. Use authoritative Supabase backups.',
+        },
+        { status: 409 }
+      );
+    }
+
+    store.hydrateFromDisk();
 
     const backup = persistentStorage.createBackup(store);
 

@@ -1,8 +1,11 @@
 *.vsix
+*.bak
 browser_evidence/
-data/backups/
+data/
 docs/audits/
+evidence/
 scratch/
+.env*
 .git
 .next*
 .audit-build-check

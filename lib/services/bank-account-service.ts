@@ -45,7 +45,7 @@ export class BankAccountService {
         store.settings.bank_account_no === '998877665544'
       ) {
         store.settings.bank_account_no = '50100 76776 1140';
-        store.settings.bank_account_number = '50100 76776 1140';
+        store.settings.bank_account_number = 'SYNTHETIC-TEST-ACCOUNT';
         store.settings.bank_name = 'HDFC Bank';
         store.settings.bank_account_name = 'Katari Charitha';
       }

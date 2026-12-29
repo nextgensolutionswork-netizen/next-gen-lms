@@ -69,7 +69,7 @@ jobs:
         run: npm test
 
   security-audit:
-    name: Dependency Security Scan
+    name: Dependency Security Scan & MST-001 Hygiene
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Source Code
@@ -79,7 +79,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+
+      - name: Scan Tracked Files for Secrets & Snapshots
+        run: node scripts/ci-secret-and-data-check.mjs
 
       - name: Security Vulnerability Scan
         run: npm audit --audit-level=high || true

@@ -35,11 +35,15 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local persistent storage backups
+# local persistent storage backups & sensitive snapshots (MST-001)
 data/backups/*
 !data/backups/.gitkeep
+data/*.json
+data/institute_store*.json
 data/*.tmp*
 data/payment-proofs/
+*.bak
+evidence/
 
 # Private role login credentials
 .local-role-logins.json

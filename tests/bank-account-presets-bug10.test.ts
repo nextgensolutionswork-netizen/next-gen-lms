@@ -70,7 +70,8 @@ describe('Bank Account Presets & IFSC Removal Verification', () => {
     expect(store.settings.upi_id).not.toBe('nextgenerp@hdfcbank');
     expect(store.settings.bank_account_name).not.toBe('NEXT GEN ERP SOLUTIONS PRIVATE LIMITED');
     expect(store.settings.bank_account_name).toBe('Katari Charitha');
-    expect(store.settings.bank_account_number).toBe('50100 76776 1140');
+    expect(store.settings.bank_account_number).not.toBe('50200088991122');
+    expect(store.settings.bank_account_number).toBe('SYNTHETIC-TEST-ACCOUNT');
   });
 
   // 3. Exactly 20 replacement accounts are imported

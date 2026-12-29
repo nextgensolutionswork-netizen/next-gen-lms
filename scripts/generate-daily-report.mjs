@@ -9,6 +9,14 @@ const projectRoot = path.resolve(__dirname, '..');
 const storePath = path.join(projectRoot, 'data', 'institute_store.json');
 
 export function generateDailyReport() {
+  if (
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NEXT_PUBLIC_SUPABASE_URL || '').includes('tgohtdzwehhjfahtgovq')
+  ) {
+    throw new Error(
+      'MST-001 safety block: generate-daily-report.mjs must not read local data/institute_store.json in production.'
+    );
+  }
   if (!fs.existsSync(storePath)) {
     throw new Error(`Data store not found at ${storePath}`);
   }

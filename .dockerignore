@@ -1,0 +1,15 @@
+.git
+.env*
+.next*
+.audit-build-check
+node_modules
+data/
+evidence/
+browser_evidence/
+docs/audits/
+staging-runtime/
+scratch/
+coverage/
+*.bak
+*.log
+*.vsix
