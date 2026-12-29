@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
-import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { store } from '@/lib/services/data-store';
 import type {
   DoubtCategory,
@@ -53,38 +52,85 @@ export interface TicketSummaryCounts {
   unread: number;
 }
 
+const CONSULTANT_STUDENT_IDS_CACHE_TTL_MS = 60_000;
+const CONSULTANT_STUDENT_IDS_CACHE_MAX_ENTRIES = 500;
+const consultantStudentIdsCache = new Map<string, { ids: string[]; expiresAt: number }>();
+
+function getCachedConsultantStudentIds(key: string): Set<string> | undefined {
+  const entry = consultantStudentIdsCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    consultantStudentIdsCache.delete(key);
+    return undefined;
+  }
+  return new Set(entry.ids);
+}
+
+function setCachedConsultantStudentIds(key: string, ids: Set<string>): void {
+  if (consultantStudentIdsCache.has(key)) {
+    consultantStudentIdsCache.delete(key);
+  } else if (consultantStudentIdsCache.size >= CONSULTANT_STUDENT_IDS_CACHE_MAX_ENTRIES) {
+    const oldestKey = consultantStudentIdsCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      consultantStudentIdsCache.delete(oldestKey);
+    }
+  }
+  consultantStudentIdsCache.set(key, {
+    ids: Array.from(ids),
+    expiresAt: Date.now() + CONSULTANT_STUDENT_IDS_CACHE_TTL_MS,
+  });
+}
+
+export function invalidateConsultantStudentIdsCache(consultantId?: string | null): void {
+  if (!consultantId) {
+    consultantStudentIdsCache.clear();
+    return;
+  }
+  consultantStudentIdsCache.delete(`${consultantId}:consultant`);
+}
+
 /**
  * Resolves all student IDs authorized for a consultant:
- * includes students from resolveConsultantStudentIds plus any student whose
- * student_dashboard_profiles.consultant_id matches actor.id.
+ * returns every student whose student_dashboard_profiles.consultant_id matches actor.id
+ * (a superset of resolveConsultantStudentIds, so only one Supabase query is needed).
  */
 export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Promise<Set<string>> {
-  const ids = await resolveConsultantStudentIds(actor);
-  if (actor.role !== 'consultant') return ids;
+  if (!actor || actor.role !== 'consultant') return new Set<string>();
 
+  const cacheKey = `${actor.id}:${actor.role}`;
   if (isLiveSupabaseEnabled()) {
+    const cached = getCachedConsultantStudentIds(cacheKey);
+    if (cached) return cached;
+
+    const ids = new Set<string>();
     try {
       const db = createAdminClient();
-      const { data } = await db
+      const { data, error } = await db
         .from('student_dashboard_profiles')
         .select('student_id')
         .eq('consultant_id', actor.id);
-      if (Array.isArray(data)) {
+      if (!error && Array.isArray(data)) {
         for (const row of data) {
           if (row?.student_id) ids.add(String(row.student_id));
         }
+        setCachedConsultantStudentIds(cacheKey, ids);
+        return new Set(ids);
+      }
+      if (error) {
+        console.warn('[ticketing-service] Failed to query student_dashboard_profiles:', error.message);
       }
     } catch (err) {
       console.warn('[ticketing-service] Failed to query student_dashboard_profiles:', err);
     }
-  } else {
-    for (const profile of store.studentDashboardProfiles || []) {
-      if (profile.consultant_id === actor.id && profile.student_id) {
-        ids.add(String(profile.student_id));
-      }
-    }
+    return ids;
   }
 
+  const ids = new Set<string>();
+  for (const profile of store.studentDashboardProfiles || []) {
+    if (profile.consultant_id === actor.id && profile.student_id) {
+      ids.add(String(profile.student_id));
+    }
+  }
   return ids;
 }
 

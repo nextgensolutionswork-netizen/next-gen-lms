@@ -23,6 +23,7 @@ import {
   UserProfile,
 } from '@/types';
 import { recordAuditLog } from './audit-service';
+import { invalidateConsultantStudentIdsCache } from './ticketing-service';
 import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/formatters';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { ensureOnboardingCaseForAdmission } from './onboarding-service';
@@ -1027,6 +1028,8 @@ export async function createAdmissionWorkflow(
             .upsert(profilePayload, { onConflict: 'student_id' });
           if (sdpErr) {
             console.warn('[admission-service] Failed to persist assigned consultant profile on commit:', sdpErr.message);
+          } else {
+            invalidateConsultantStudentIdsCache(profilePayload.consultant_id);
           }
         } catch (err) {
           console.warn('[admission-service] Assigned consultant profile persistence error:', err);

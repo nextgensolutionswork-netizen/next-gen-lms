@@ -499,23 +499,49 @@ export default function FeeApprovalsPage() {
     fees.length,
   ]);
 
+  const lastApprovalsPollAtRef = React.useRef<number>(0);
+
   React.useEffect(() => {
     if (!canAccessApprovals) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    let inFlight = false;
+    if (lastApprovalsPollAtRef.current === 0) {
+      lastApprovalsPollAtRef.current = Date.now();
+    }
+
+    const runPoll = async (throttleMs = 0) => {
       const modalOpen =
         paymentVerifyModalOpen ||
         paymentUpdateModalOpen ||
         paymentRejectModalOpen ||
         recordPaymentModalOpen;
-      if (document.visibilityState !== 'hidden' && !modalOpen) {
+      if (!active || inFlight || document.visibilityState !== 'visible' || modalOpen) return;
+      if (throttleMs > 0 && Date.now() - lastApprovalsPollAtRef.current < throttleMs) return;
+      inFlight = true;
+      lastApprovalsPollAtRef.current = Date.now();
+      try {
         await loadData(true);
+      } finally {
+        inFlight = false;
       }
-      if (active) timer = setTimeout(poll, 60000);
     };
-    timer = setTimeout(poll, 60000);
-    return () => { active = false; clearTimeout(timer); };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runPoll(60_000);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = setInterval(() => {
+      void runPoll();
+    }, 300_000);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(interval);
+    };
   }, [loadData, canAccessApprovals, paymentVerifyModalOpen, paymentUpdateModalOpen, paymentRejectModalOpen, recordPaymentModalOpen]);
 
   useDataSync({

@@ -7,31 +7,40 @@ import { store } from '@/lib/services/data-store';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, verifyAuthCookieSignature } from '@/lib/security/auth-cookie';
 import { UserProfile } from '@/types';
 
-const PROFILE_CACHE_TTL_MS = 10_000;
+const PROFILE_AUTH_COLUMNS =
+  'id, email, full_name, role, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids';
+const PROFILE_CACHE_TTL_MS = 60_000;
+const PROFILE_CACHE_MAX_ENTRIES = 500;
 const profileCache = new Map<string, { profile: UserProfile; expiresAt: number }>();
 
-function getCachedProfile(key: string): UserProfile | undefined {
-  const entry = profileCache.get(key);
+function getCachedProfile(userId: string): UserProfile | undefined {
+  const entry = profileCache.get(userId);
   if (!entry) return undefined;
   if (Date.now() > entry.expiresAt) {
-    profileCache.delete(key);
+    profileCache.delete(userId);
     return undefined;
   }
   return entry.profile;
 }
 
 function setCachedProfile(profile: UserProfile): void {
-  if (profileCache.size > 500) {
-    profileCache.clear();
+  if (!profile.id) return;
+  if (profileCache.has(profile.id)) {
+    profileCache.delete(profile.id);
+  } else if (profileCache.size >= PROFILE_CACHE_MAX_ENTRIES) {
+    const oldestKey = profileCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      profileCache.delete(oldestKey);
+    }
   }
-  const expiresAt = Date.now() + PROFILE_CACHE_TTL_MS;
-  if (profile.id) profileCache.set(`id:${profile.id}`, { profile, expiresAt });
-  if (profile.email) profileCache.set(`email:${profile.email.toLowerCase()}`, { profile, expiresAt });
+  profileCache.set(profile.id, {
+    profile,
+    expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
+  });
 }
 
-export function invalidateProfileCache(userId?: string | null, email?: string | null): void {
-  if (userId) profileCache.delete(`id:${userId}`);
-  if (email) profileCache.delete(`email:${email.toLowerCase()}`);
+export function invalidateProfileCache(userId?: string | null, _email?: string | null): void {
+  if (userId) profileCache.delete(userId);
 }
 
 /** Financial endpoints never accept a user ID, role, or tenant from request data. */
@@ -59,10 +68,7 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
       const targetEmail = targetPayload.email;
       const useLiveCache = allowReadCache && isLiveSupabaseEnabled();
       let matchedUser: UserProfile | undefined =
-        useLiveCache
-          ? (targetId ? getCachedProfile(`id:${targetId}`) : undefined) ||
-            (targetEmail ? getCachedProfile(`email:${targetEmail.toLowerCase()}`) : undefined)
-          : undefined;
+        useLiveCache && targetId ? getCachedProfile(targetId) : undefined;
       if (matchedUser?.role === 'student') {
         matchedUser = undefined;
       }
@@ -72,12 +78,20 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
           const adminClient = createAdminClient();
           const isUuid = Boolean(targetId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId));
           if (isUuid) {
-            const { data: profileById } = await adminClient.from('profiles').select('*').eq('id', targetId).maybeSingle();
-            if (profileById) matchedUser = profileById as UserProfile;
+            const { data: profileById, error: profileByIdErr } = await adminClient
+              .from('profiles')
+              .select(PROFILE_AUTH_COLUMNS)
+              .eq('id', targetId)
+              .maybeSingle();
+            if (!profileByIdErr && profileById) matchedUser = profileById as UserProfile;
           }
           if (!matchedUser && targetEmail) {
-            const { data: profileByEmail } = await adminClient.from('profiles').select('*').eq('email', targetEmail.toLowerCase()).maybeSingle();
-            if (profileByEmail) matchedUser = profileByEmail as UserProfile;
+            const { data: profileByEmail, error: profileByEmailErr } = await adminClient
+              .from('profiles')
+              .select(PROFILE_AUTH_COLUMNS)
+              .eq('email', targetEmail.toLowerCase())
+              .maybeSingle();
+            if (!profileByEmailErr && profileByEmail) matchedUser = profileByEmail as UserProfile;
           }
           if (matchedUser && matchedUser.is_active !== false && matchedUser.role !== 'student') {
             setCachedProfile(matchedUser);
@@ -107,9 +121,13 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
     });
     const { data, error } = await client.auth.getUser(bearerToken);
     if (!error && data?.user) {
-      let profileData: UserProfile | undefined = allowReadCache ? getCachedProfile(`id:${data.user.id}`) : undefined;
+      let profileData: UserProfile | undefined = allowReadCache ? getCachedProfile(data.user.id) : undefined;
       if (!profileData) {
-        const profile = await createAdminClient().from('profiles').select('*').eq('id', data.user.id).single();
+        const profile = await createAdminClient()
+          .from('profiles')
+          .select(PROFILE_AUTH_COLUMNS)
+          .eq('id', data.user.id)
+          .single();
         if (profile.error) {
           if (/invalid api key|invalid jwt/i.test(profile.error.message)) {
             throw new Error('Payment service configuration error: The server Supabase API key is invalid for the configured project. Contact your administrator.');
@@ -119,7 +137,9 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
         }
         if (!profile.data?.tenant_id) throw new Error('Forbidden: Tenant membership is not configured. Ask your administrator to apply the payment workflow migration and verify your profile membership.');
         profileData = profile.data as UserProfile;
-        setCachedProfile(profileData);
+        if (profileData.is_active !== false && profileData.role !== 'student') {
+          setCachedProfile(profileData);
+        }
       }
       user = profileData;
     }

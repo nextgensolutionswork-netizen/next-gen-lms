@@ -9,6 +9,7 @@ import {
   matchesCourseFilter,
 } from '@/lib/services/consultant-service';
 import { fetchContactById, updateCanonicalContact } from '@/lib/services/contact-service';
+import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import type { StudentDashboardProfile, UserProfile } from '@/types';
 
 const STUDENT_EDITABLE_FIELDS = [
@@ -620,6 +621,9 @@ export async function upsertStudentDashboardProfile(
     }
 
     await Promise.all(parallelSyncs);
+    if (stuMeta?.user_id) {
+      invalidateProfileCache(stuMeta.user_id);
+    }
 
     const leadPatch: Record<string, any> = {};
     if (studentContactPatch.full_name) leadPatch.full_name = studentContactPatch.full_name;

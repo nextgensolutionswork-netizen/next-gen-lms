@@ -8,7 +8,10 @@ import {
 } from '@/lib/auth/admission-access';
 import { tenantId } from '@/lib/auth/tenant';
 import { recordAuditLog } from '@/lib/services/audit-service';
-import { createInAppNotification } from '@/lib/services/ticketing-service';
+import {
+  createInAppNotification,
+  invalidateConsultantStudentIdsCache,
+} from '@/lib/services/ticketing-service';
 import { getStandardFeeForCourseAndTraining, type TrainingCategory } from '@/lib/services/fee-config-service';
 import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
@@ -662,6 +665,9 @@ export async function updateStudentAdmissionAndConvert(params: {
           updated_at: now,
         })
         .eq('admission_id', admission.id);
+
+      if (prevConsultantId) invalidateConsultantStudentIdsCache(prevConsultantId);
+      if (nextConsultantId) invalidateConsultantStudentIdsCache(nextConsultantId);
     }
   }
 

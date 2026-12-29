@@ -12,6 +12,7 @@ import {
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { updateCanonicalContact } from '@/lib/services/contact-service';
+import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import type { Admission, Lead, Student, UserProfile } from '@/types';
 
 export class StudentSyncError extends Error {
@@ -440,6 +441,9 @@ export async function syncLinkedStudentContact(
   const failed = results.find((r) => r.error);
   if (failed?.error) {
     throw new StudentSyncError(500, `Linked contact synchronization failed: ${failed.error.message}`, 'DB_SYNC_FAILED');
+  }
+  if (dbStudent?.user_id && Object.keys(profilePatch).length > 1) {
+    invalidateProfileCache(dbStudent.user_id as string);
   }
 
   if (dbStudent?.id) {

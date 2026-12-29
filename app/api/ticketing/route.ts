@@ -43,22 +43,27 @@ export async function GET(req: NextRequest) {
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
       const studentIdList = Array.from(authorizedStudentIds);
+      const selectColumns = countOnly
+        ? 'student_id, assigned_to_id, status, priority, consultant_read_at, updated_at, messages:doubt_messages(sender_role, created_at)'
+        : '*, messages:doubt_messages(*)';
 
       if (auth.user.role === 'consultant' && studentIdList.length === 0) {
         // Still check if any tickets are directly assigned to this consultant
-        const { data, error } = await db
+        const baseQuery = db
           .from('student_doubts')
-          .select('*, messages:doubt_messages(*)')
-          .eq('assigned_to_id', auth.user.id)
-          .order('updated_at', { ascending: false });
+          .select(selectColumns)
+          .eq('assigned_to_id', auth.user.id);
+        const { data, error } = countOnly
+          ? await baseQuery
+          : await baseQuery.order('updated_at', { ascending: false });
 
         if (error) throw new Error(error.message || 'Failed to load tickets.');
         allScopedTickets = (data || []).map(normalizeTicketRecord);
       } else {
-        const { data, error } = await db
-          .from('student_doubts')
-          .select('*, messages:doubt_messages(*)')
-          .order('updated_at', { ascending: false });
+        const baseQuery = db.from('student_doubts').select(selectColumns);
+        const { data, error } = countOnly
+          ? await baseQuery
+          : await baseQuery.order('updated_at', { ascending: false });
 
         if (error) throw new Error(error.message || 'Failed to load tickets.');
 
