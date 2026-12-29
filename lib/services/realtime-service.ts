@@ -119,3 +119,77 @@ export function publishRealtimeEvent(topic: string, eventName: string, payload: 
 export function subscribeRealtimeTopic(topic: string, listener: RealtimeListener): () => void {
   return realtimeHub.subscribe(topic, listener);
 }
+
+export interface RealtimeSubscriberContext {
+  id: string;
+  role: string;
+  tenant_id?: string | null;
+  institute_id?: string | null;
+}
+
+const TENANT_SCOPED_TOPIC_PREFIXES = [
+  'doubts',
+  'doubt:',
+  'tickets',
+  'ticket:',
+  'notifications',
+  'user:',
+  'student:',
+];
+
+/**
+ * Fail-closed per-event authorization filter for SSE streams.
+ * Prevents cross-tenant, cross-institute, and cross-user leakage even when
+ * ownership metadata is omitted from a published event payload.
+ */
+export function canDeliverRealtimeEvent(
+  subscriber: RealtimeSubscriberContext,
+  topic: string,
+  event: RealtimeMessageEvent
+): boolean {
+  if (subscriber.role === 'super_admin') return true;
+  const isAdmin = subscriber.role === 'admin';
+  const userTenant = subscriber.tenant_id || 'default';
+  const userInstitute = subscriber.institute_id || null;
+  const payload = (event.payload || {}) as Record<string, unknown>;
+
+  const requiresTenant = TENANT_SCOPED_TOPIC_PREFIXES.some((p) => topic === p || topic.startsWith(p));
+  const payloadTenant = typeof payload.tenant_id === 'string' && payload.tenant_id.trim() ? payload.tenant_id.trim() : null;
+
+  if (payloadTenant && payloadTenant !== userTenant) {
+    return false;
+  }
+  if (requiresTenant && !payloadTenant) {
+    return false;
+  }
+
+  const payloadInstitute =
+    typeof payload.institute_id === 'string' && payload.institute_id.trim() ? payload.institute_id.trim() : null;
+  if (userInstitute && payloadInstitute && payloadInstitute !== userInstitute) {
+    return false;
+  }
+
+  if (!isAdmin && (topic === 'notifications' || topic.startsWith('notifications:') || topic.startsWith('user:'))) {
+    const payloadUserId = typeof payload.user_id === 'string' && payload.user_id.trim() ? payload.user_id.trim() : null;
+    if (!payloadUserId || payloadUserId !== subscriber.id) {
+      return false;
+    }
+  }
+
+  if (subscriber.role === 'consultant' && (topic === 'doubts' || topic.startsWith('doubt:'))) {
+    const assignedToId =
+      typeof payload.assigned_to_id === 'string' && payload.assigned_to_id.trim() ? payload.assigned_to_id.trim() : null;
+    if (!assignedToId || assignedToId !== subscriber.id) {
+      return false;
+    }
+  }
+
+  if (subscriber.role === 'student' && topic.startsWith('student:')) {
+    const studentId = topic.slice('student:'.length);
+    if (!studentId || studentId !== subscriber.id) {
+      return false;
+    }
+  }
+
+  return true;
+}

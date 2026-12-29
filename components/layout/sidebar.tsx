@@ -45,6 +45,57 @@ interface SidebarProps {
   collapsed?: boolean;
 }
 
+const sharedTicketCountInFlight = new Map<string, Promise<number | null>>();
+const sharedTicketCountCache = new Map<string, { count: number; fetchedAt: number }>();
+const TICKET_COUNT_DEDUP_TTL_MS = 10_000;
+
+export function clearSidebarTicketCountCache(): void {
+  sharedTicketCountInFlight.clear();
+  sharedTicketCountCache.clear();
+}
+
+async function fetchSharedConsultantTicketCount(
+  userId: string,
+  force = false
+): Promise<number | null> {
+  const cacheKey = `${userId}:consultant`;
+  if (!force) {
+    const cached = sharedTicketCountCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < TICKET_COUNT_DEDUP_TTL_MS) {
+      return cached.count;
+    }
+  }
+
+  const inflight = sharedTicketCountInFlight.get(cacheKey);
+  if (inflight) {
+    return inflight;
+  }
+
+  const promise = fetch('/api/ticketing?count_only=true', {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json();
+      const count =
+        typeof data?.summary?.open === 'number'
+          ? data.summary.open
+          : typeof data?.unreadCount === 'number'
+          ? data.unreadCount
+          : 0;
+      sharedTicketCountCache.set(cacheKey, { count, fetchedAt: Date.now() });
+      return count;
+    })
+    .catch(() => null)
+    .finally(() => {
+      sharedTicketCountInFlight.delete(cacheKey);
+    });
+
+  sharedTicketCountInFlight.set(cacheKey, promise);
+  return promise;
+}
+
 export function Sidebar({
   currentRole,
   currentUserName,
@@ -53,7 +104,7 @@ export function Sidebar({
   onToggleCollapse,
   collapsed = false,
 }: SidebarProps) {
-  const { logout, hasPermission: rawHasPermission } = useAuth();
+  const { user, logout, hasPermission: rawHasPermission } = useAuth();
   const hasPermission = React.useCallback(
     (perm: Parameters<typeof rawHasPermission>[0]) =>
       typeof rawHasPermission === 'function'
@@ -121,44 +172,41 @@ export function Sidebar({
   const [openTicketCount, setOpenTicketCount] = React.useState<number>(0);
 
   React.useEffect(() => {
-    if (!isConsultant) return;
+    if (!isConsultant || !user?.id) return;
     let active = true;
+    const scopeUserId = user.id;
 
-    const loadTicketCount = async () => {
-      try {
-        const res = await fetch('/api/ticketing?count_only=true', {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const count =
-          typeof data?.summary?.open === 'number'
-            ? data.summary.open
-            : typeof data?.unreadCount === 'number'
-            ? data.unreadCount
-            : 0;
-        if (active) {
-          setOpenTicketCount(count);
-        }
-      } catch {
-        // Ignore transient network errors
+    const loadTicketCount = async (force = false) => {
+      const count = await fetchSharedConsultantTicketCount(scopeUserId, force);
+      if (active && count !== null) {
+        setOpenTicketCount(count);
       }
     };
 
-    loadTicketCount();
+    void loadTicketCount(false);
     const handleRefresh = () => {
-      loadTicketCount();
+      void loadTicketCount(true);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadTicketCount(false);
+      }
     };
     window.addEventListener('ticketing:updated', handleRefresh);
-    const interval = setInterval(loadTicketCount, 30000);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadTicketCount(false);
+      }
+    }, 60000);
 
     return () => {
       active = false;
       window.removeEventListener('ticketing:updated', handleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearInterval(interval);
     };
-  }, [isConsultant, pathname]);
+  }, [isConsultant, user?.id]);
   const hasDashboardAccess =
     isAdmin ||
     isAccountant ||

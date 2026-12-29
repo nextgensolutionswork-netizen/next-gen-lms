@@ -97,10 +97,14 @@ export async function GET(req: NextRequest) {
             .select('student_id, consultant_student_status, consultant_name, current_topic, planned_end_date, actual_end_date')
             .eq('tenant_id', actorTenant);
 
-      let ppQuery = db.from('placement_profiles').select('*');
+      let ppQuery = db
+        .from('placement_profiles')
+        .select('student_id, placement_status, resume_status, mock_interview_status, technical_interview_score, hr_interview_score, placed_company, placed_package_lpa, placed_date');
       if (assignedIds) ppQuery = ppQuery.in('student_id', assignedIds);
 
-      let enrQuery = db.from('placement_enrollments').select('*');
+      let enrQuery = db
+        .from('placement_enrollments')
+        .select('id, student_id, enrollment_status, is_placement_eligible, created_at');
       if (assignedIds) enrQuery = enrQuery.in('student_id', assignedIds);
 
       let mockQuery = db

@@ -236,6 +236,14 @@ export function ConsultantDashboard() {
     };
   }, [loadData]);
 
+  React.useEffect(() => {
+    const handleTicketUpdate = () => {
+      void loadData(true);
+    };
+    window.addEventListener('ticketing:updated', handleTicketUpdate);
+    return () => window.removeEventListener('ticketing:updated', handleTicketUpdate);
+  }, [loadData]);
+
   const todayFormatted = React.useMemo(() => {
     return new Date().toLocaleDateString('en-GB', {
       timeZone: 'Asia/Kolkata',

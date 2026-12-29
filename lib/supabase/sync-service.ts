@@ -1,6 +1,12 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
 import { persistentStorage } from '@/lib/services/persistent-storage-adapter';
+import {
+  ADMISSION_DETAIL_COLUMNS,
+  COURSE_PORTAL_COLUMNS,
+  STUDENT_DETAIL_COLUMNS,
+  SYSTEM_SETTINGS_COLUMNS,
+} from '@/lib/db/projections';
 
 export interface DatabaseHealthReport {
   status: 'connected' | 'simulated_local' | 'error';
@@ -427,7 +433,7 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 1. Pull Students
-    const { data: students, error: sErr } = await db.from('students').select('*');
+    const { data: students, error: sErr } = await db.from('students').select(STUDENT_DETAIL_COLUMNS);
     if (sErr) {
       errors.push(`students pull: ${sErr.message}`);
     } else if (students) {
@@ -449,7 +455,7 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 3. Pull Admissions
-    const { data: admissions, error: aErr } = await db.from('admissions').select('*');
+    const { data: admissions, error: aErr } = await db.from('admissions').select(ADMISSION_DETAIL_COLUMNS);
     if (aErr) {
       errors.push(`admissions pull: ${aErr.message}`);
     } else if (admissions) {
@@ -463,7 +469,7 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 4. Pull Courses
-    const { data: courses, error: cErr } = await db.from('courses').select('*');
+    const { data: courses, error: cErr } = await db.from('courses').select(COURSE_PORTAL_COLUMNS);
     if (cErr) {
       errors.push(`courses pull: ${cErr.message}`);
     } else if (courses) {
@@ -477,7 +483,7 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 5. Pull System Settings
-    const { data: dbSettings, error: setErr } = await db.from('system_settings').select('*').maybeSingle();
+    const { data: dbSettings, error: setErr } = await db.from('system_settings').select(SYSTEM_SETTINGS_COLUMNS).maybeSingle();
     if (setErr) {
       errors.push(`system_settings pull: ${setErr.message}`);
     } else if (dbSettings) {

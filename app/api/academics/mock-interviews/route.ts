@@ -6,6 +6,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { COURSE_MODULE_COLUMNS } from '@/lib/db/projections';
 import {
   listModuleMockInterviews,
   recordModuleMockInterview,
@@ -109,7 +110,7 @@ export async function GET(req: NextRequest) {
         const db = createAdminClient();
         const { data: dbModules, error: modErr } = await db
           .from('course_modules')
-          .select('*')
+          .select(COURSE_MODULE_COLUMNS)
           .order('order_index', { ascending: true });
         if (!modErr && Array.isArray(dbModules) && dbModules.length > 0) {
           modules = dbModules as any[];

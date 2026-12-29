@@ -4,6 +4,7 @@ import { resetLeadCache } from '@/lib/services/lead-cache';
 import { clearAllReferenceCaches } from '@/lib/services/reference-cache';
 import { clearInstituteFilterCache } from '@/components/ui/institute-filter-dropdown';
 import { clearNotificationBellCache } from '@/components/layout/notification-bell';
+import { clearSidebarTicketCountCache } from '@/components/layout/sidebar';
 import { syncManager } from '@/lib/services/sync-manager';
 import * as React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
@@ -56,6 +57,16 @@ function isUserRole(role: unknown): role is UserRole {
 }
 
 const inFlightProfileLoads = new Map<string, Promise<UserProfile | null>>();
+let inFlightAuthGetUser: Promise<any> | null = null;
+
+function getSharedAuthUser(db: ReturnType<typeof getDb>) {
+  if (!inFlightAuthGetUser) {
+    inFlightAuthGetUser = db.auth.getUser().finally(() => {
+      inFlightAuthGetUser = null;
+    });
+  }
+  return inFlightAuthGetUser;
+}
 
 async function loadApplicationProfile(
   db: ReturnType<typeof getDb>,
@@ -315,7 +326,7 @@ export function AuthProvider({
       }
       try {
         const db = getDb();
-        const { data, error } = await db.auth.getUser();
+        const { data, error } = await getSharedAuthUser(db);
 
         if (data?.user && !error) {
           const authUser = data.user;
@@ -591,6 +602,7 @@ export function AuthProvider({
       clearAllReferenceCaches();
     clearInstituteFilterCache();
     clearNotificationBellCache();
+    clearSidebarTicketCountCache();
     resetLeadCache(matched?.id ?? null); setUser(matched);
       setRole(matched.role);
       await setAuthCookie(matched);
@@ -649,6 +661,7 @@ export function AuthProvider({
     clearAllReferenceCaches();
     clearInstituteFilterCache();
     clearNotificationBellCache();
+    clearSidebarTicketCountCache();
     resetLeadCache(null); setUser(null);
     setRole('super_admin');
 
@@ -671,6 +684,7 @@ export function AuthProvider({
     clearAllReferenceCaches();
     clearInstituteFilterCache();
     clearNotificationBellCache();
+    clearSidebarTicketCountCache();
     resetLeadCache(matched.id); setUser(matched);
     setRole(newRole);
     setAuthCookie(matched);

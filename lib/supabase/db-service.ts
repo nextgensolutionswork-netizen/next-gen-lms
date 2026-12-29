@@ -1,5 +1,11 @@
 import { getDb, isLiveSupabaseEnabled } from './db';
 import {
+  ADMISSION_DETAIL_COLUMNS,
+  DOUBT_DETAIL_COLUMNS,
+  DOUBT_MESSAGE_COLUMNS,
+  STUDENT_LIST_COLUMNS,
+} from '@/lib/db/projections';
+import {
   Admission,
   Student,
   StudentFeeAccount,
@@ -21,7 +27,7 @@ import {
 
 export async function dbGetAdmissions(): Promise<Admission[]> {
   const db = getDb();
-  const { data, error } = await db.from('admissions').select('*').order('created_at', { ascending: false });
+  const { data, error } = await db.from('admissions').select(ADMISSION_DETAIL_COLUMNS).order('created_at', { ascending: false });
   if (error) throw error;
   return data || [];
 }
@@ -85,7 +91,7 @@ export async function dbCreateAdmission(admission: Admission, student: Student, 
 
 export async function dbGetStudents(): Promise<Student[]> {
   const db = getDb();
-  const { data, error } = await db.from('students').select('*').order('created_at', { ascending: false });
+  const { data, error } = await db.from('students').select(STUDENT_LIST_COLUMNS).order('created_at', { ascending: false });
   if (error) throw error;
   return data || [];
 }
@@ -167,7 +173,7 @@ export async function dbGetDoubts(filters?: {
   search?: string;
 }): Promise<StudentDoubt[]> {
   const db = getDb();
-  let query = db.from('student_doubts').select('*, messages:doubt_messages(*)').order('updated_at', { ascending: false });
+  let query = db.from('student_doubts').select(`${DOUBT_DETAIL_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`).order('updated_at', { ascending: false });
 
   if (filters?.student_id) {
     query = query.eq('student_id', filters.student_id);

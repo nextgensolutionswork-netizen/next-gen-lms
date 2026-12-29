@@ -1,4 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  ADMISSION_CONTACT_SYNC_COLUMNS,
+  LEAD_CONTACT_SYNC_COLUMNS,
+  STUDENT_CONTACT_SYNC_COLUMNS,
+} from '@/lib/db/projections';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { assertSameTenant, tenantId } from '@/lib/auth/tenant';
@@ -306,7 +311,7 @@ export async function syncLinkedStudentContact(
   if (params.studentId) {
     const { data, error } = await admin
       .from('students')
-      .select('*')
+      .select(STUDENT_CONTACT_SYNC_COLUMNS)
       .eq('id', params.studentId)
       .eq('tenant_id', tenant)
       .maybeSingle();
@@ -318,7 +323,7 @@ export async function syncLinkedStudentContact(
   if (targetAdmissionId) {
     const { data, error } = await admin
       .from('admissions')
-      .select('*')
+      .select(ADMISSION_CONTACT_SYNC_COLUMNS)
       .eq('id', targetAdmissionId)
       .eq('tenant_id', tenant)
       .maybeSingle();
@@ -329,7 +334,7 @@ export async function syncLinkedStudentContact(
   if (!dbStudent && dbAdmission?.id) {
     const { data } = await admin
       .from('students')
-      .select('*')
+      .select(STUDENT_CONTACT_SYNC_COLUMNS)
       .eq('admission_id', dbAdmission.id as string)
       .eq('tenant_id', tenant)
       .maybeSingle();
@@ -340,7 +345,7 @@ export async function syncLinkedStudentContact(
   if (targetLeadId) {
     const { data, error } = await admin
       .from('leads')
-      .select('*')
+      .select(LEAD_CONTACT_SYNC_COLUMNS)
       .eq('id', targetLeadId)
       .eq('tenant_id', tenant)
       .maybeSingle();

@@ -1,6 +1,7 @@
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { MOCK_INTERVIEW_SLOT_COLUMNS } from '@/lib/db/projections';
 import { tenantId } from '@/lib/auth/tenant';
 import { MAX_MOCK_INTERVIEWS_PER_STUDENT } from '@/lib/services/mock-interview-service';
 import { isMockSlotExpired } from '@/lib/utils/mock-slot-expiry';
@@ -29,7 +30,7 @@ export async function listMockInterviewSlots(
       const admin = createAdminClient();
       let query = admin
         .from('mock_interview_slots')
-        .select('*')
+        .select(MOCK_INTERVIEW_SLOT_COLUMNS)
         .eq('tenant_id', activeTenant)
         .order('slot_date', { ascending: true })
         .order('slot_time', { ascending: true });
@@ -118,7 +119,7 @@ export async function createMockInterviewSlot(
     const { data, error } = await admin
       .from('mock_interview_slots')
       .insert(newSlot)
-      .select('*')
+      .select(MOCK_INTERVIEW_SLOT_COLUMNS)
       .single();
     if (error) {
       throw new Error(`Failed to create mock interview slot: ${error.message}`);
@@ -214,7 +215,7 @@ export async function bookMockInterviewSlot(
 
     const { data: existing, error: fetchErr } = await admin
       .from('mock_interview_slots')
-      .select('*')
+      .select(MOCK_INTERVIEW_SLOT_COLUMNS)
       .eq('id', slotId)
       .eq('tenant_id', activeTenant)
       .maybeSingle();
@@ -266,7 +267,7 @@ export async function bookMockInterviewSlot(
     const { data: inserted, error: insertErr } = await admin
       .from('mock_interview_slots')
       .insert(bookedRow)
-      .select('*')
+      .select(MOCK_INTERVIEW_SLOT_COLUMNS)
       .single();
 
     if (insertErr || !inserted) {
@@ -383,7 +384,7 @@ export async function updateMockInterviewSlot(
       .update(payload)
       .eq('id', slotId)
       .eq('tenant_id', activeTenant)
-      .select('*')
+      .select(MOCK_INTERVIEW_SLOT_COLUMNS)
       .maybeSingle();
 
     if (error && (updates.status === 'Pending' || updates.status === 'Absent')) {
@@ -398,7 +399,7 @@ export async function updateMockInterviewSlot(
         .update(fallbackPayload)
         .eq('id', slotId)
         .eq('tenant_id', activeTenant)
-        .select('*')
+        .select(MOCK_INTERVIEW_SLOT_COLUMNS)
         .maybeSingle();
       if (!retry.error && retry.data) {
         return { ...(retry.data as MockInterviewSlot), status: updates.status };

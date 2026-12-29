@@ -1,4 +1,5 @@
 import { store } from './data-store';
+import { FEE_ACCOUNT_COLUMNS } from '@/lib/db/projections';
 import {
   StudentFeeAccount,
   Payment,
@@ -37,7 +38,7 @@ export async function getStudentFeeAccounts(): Promise<StudentFeeAccount[]> {
       const supabase = createClient();
       const { data, error } = await supabase
         .from('student_fee_accounts')
-        .select('*')
+        .select(FEE_ACCOUNT_COLUMNS)
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -73,7 +74,7 @@ export async function getFeeAccountForStudent(studentId: string): Promise<Studen
       const supabase = createClient();
       const { data, error } = await supabase
         .from('student_fee_accounts')
-        .select('*')
+        .select(FEE_ACCOUNT_COLUMNS)
         .eq('student_id', studentId)
         .maybeSingle();
 

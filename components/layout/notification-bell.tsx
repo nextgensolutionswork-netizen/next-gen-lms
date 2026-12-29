@@ -123,7 +123,7 @@ export function NotificationBell({ placement = 'header' }: NotificationBellProps
       } else {
         scheduleNext();
       }
-    }, 800);
+    }, 1000);
 
     return () => {
       active = false;

@@ -5,7 +5,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
-import { STUDENT_LIST_COLUMNS } from '@/lib/db/projections';
+import { STUDENT_DASHBOARD_SUMMARY_COLUMNS } from '@/lib/db/projections';
 import { getInstitutes } from '@/lib/services/institute-service';
 import type {
   MockInterviewSlot,
@@ -146,7 +146,7 @@ export async function GET(req: NextRequest) {
         const [{ data: slotRows }, { data: courseRows }] = await Promise.all([
           db
             .from('mock_interview_slots')
-            .select('*')
+            .select('status, slot_date, booked_student_id')
             .eq('tenant_id', actorTenant)
             .eq('consultant_id', actor.id),
           db
@@ -159,7 +159,7 @@ export async function GET(req: NextRequest) {
       } else {
         let stuQuery = db
           .from('students')
-          .select(STUDENT_LIST_COLUMNS)
+          .select(STUDENT_DASHBOARD_SUMMARY_COLUMNS)
           .eq('tenant_id', actorTenant);
         if (assignedIds) {
           stuQuery = stuQuery.in('id', assignedIds);
@@ -181,7 +181,7 @@ export async function GET(req: NextRequest) {
 
         let slotQuery = db
           .from('mock_interview_slots')
-          .select('*')
+          .select('status, slot_date, booked_student_id')
           .eq('tenant_id', actorTenant);
         if (isConsultant) {
           slotQuery = slotQuery.eq('consultant_id', actor.id);
@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
 
         let interviewQuery = db
           .from('module_mock_interviews')
-          .select('*')
+          .select('student_id, status, interview_date')
           .eq('tenant_id', actorTenant);
         if (assignedIds) {
           interviewQuery = interviewQuery.in('student_id', assignedIds);
@@ -197,7 +197,7 @@ export async function GET(req: NextRequest) {
 
         let ticketQuery = db
           .from('student_doubts')
-          .select('*');
+          .select('student_id, status, created_at, resolved_at, updated_at');
         if (assignedIds) {
           ticketQuery = ticketQuery.in('student_id', assignedIds);
         }
@@ -287,11 +287,22 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Deduplicate students by stable ID to prevent double-counting
+    // Deduplicate students by stable ID to prevent double-counting and enrich course_name when absent
+    const courseNameById = new Map<string, string>();
+    for (const c of coursesList) {
+      if (c?.id && c?.course_name) {
+        courseNameById.set(c.id, c.course_name);
+      }
+    }
     const uniqueStudentsMap = new Map<string, Student>();
     for (const s of students) {
       if (s?.id && !uniqueStudentsMap.has(s.id)) {
-        uniqueStudentsMap.set(s.id, s);
+        uniqueStudentsMap.set(
+          s.id,
+          s.course_name || !s.course_id
+            ? s
+            : { ...s, course_name: courseNameById.get(s.course_id) || undefined }
+        );
       }
     }
     const uniqueStudents = Array.from(uniqueStudentsMap.values());

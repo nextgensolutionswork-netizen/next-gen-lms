@@ -68,7 +68,8 @@ export default function UsersPage() {
   const [phone, setPhone] = React.useState('');
   const [phoneCountryCode, setPhoneCountryCode] = React.useState('+91');
   const [phoneError, setPhoneError] = React.useState('');
-  const [role, setRole] = React.useState<UserRole>('trainer');
+  const [role, setRole] = React.useState<UserRole | ''>('');
+  const [roleError, setRoleError] = React.useState<string>('');
   const [initialPassword, setInitialPassword] = React.useState('');
   const [createSuccessMsg, setCreateSuccessMsg] = React.useState<string | null>(null);
   const [courses, setCourses] = React.useState<Course[]>(store.courses || []);
@@ -179,6 +180,12 @@ export default function UsersPage() {
     e.preventDefault();
     if (!name || !email) return;
 
+    if (!role) {
+      setRoleError('Please select a User Role before adding a member.');
+      return;
+    }
+    setRoleError('');
+
     const emailCheck = validateEmailAddress(email, 'Email address', true);
     if (!emailCheck.isValid) {
       setEmailError(emailCheck.error || 'Please enter a valid email address.');
@@ -209,7 +216,7 @@ export default function UsersPage() {
       return;
     }
 
-    if (isCourseRestrictedRole(role) && assignedCourseIds.length === 0) {
+    if (role && isCourseRestrictedRole(role) && assignedCourseIds.length === 0) {
       setCourseScopeError('Please assign at least one course scope for this role.');
       return;
     }
@@ -224,7 +231,7 @@ export default function UsersPage() {
           email,
           phone: normalizedPhone || '',
           role,
-          assigned_course_ids: isCourseRestrictedRole(role) ? assignedCourseIds : [],
+          assigned_course_ids: role && isCourseRestrictedRole(role) ? assignedCourseIds : [],
           ...(trimmedPwd ? { password: trimmedPwd } : {}),
         }),
       });
@@ -247,6 +254,8 @@ export default function UsersPage() {
       setPhone('');
       setPhoneCountryCode('+91');
       setPhoneError('');
+      setRole('');
+      setRoleError('');
       setInitialPassword('');
       setAssignedCourseIds([]);
       setCourseScopeError(null);
@@ -560,12 +569,14 @@ export default function UsersPage() {
             size="sm"
             onClick={() => {
               setActionError(null);
+              setRole('');
+              setRoleError('');
               setIsAddModal(true);
             }}
             className="text-xs flex items-center space-x-1"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Staff Member</span>
+            <span>Add Member</span>
           </Button>
         )}
       </div>
@@ -1135,8 +1146,8 @@ export default function UsersPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setIsAddModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="create-user-form" variant="sap" size="sm">
-              Create User Account
+            <Button type="submit" form="create-user-form" variant="sap" size="sm" disabled={!role}>
+              Add Member
             </Button>
           </div>
         }
@@ -1185,9 +1196,16 @@ export default function UsersPage() {
             </label>
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
+              onChange={(e) => {
+                setRole(e.target.value as UserRole | '');
+                if (roleError) setRoleError('');
+              }}
+              required
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
             >
+              <option value="" disabled>
+                Select User Role
+              </option>
               {currentRole === 'super_admin' && <option value="super_admin">Super Admin / Director</option>}
               <option value="admin">{getRoleLabel('admin')}</option>
               <option value="onboarding_team">Student Onboarding Specialist</option>
@@ -1200,6 +1218,7 @@ export default function UsersPage() {
               <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>
             </select>
+            {roleError && <p className="text-xs text-rose-500 font-medium mt-1">{roleError}</p>}
           </div>
 
           <div>
@@ -1217,7 +1236,7 @@ export default function UsersPage() {
             </p>
           </div>
 
-          {isCourseRestrictedRole(role) && (
+          {role && isCourseRestrictedRole(role) && (
             <CourseMultiSelect
               label="Assign Course Scope(s) *"
               courses={courses}

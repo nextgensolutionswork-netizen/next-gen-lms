@@ -15,6 +15,7 @@ import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { STUDENT_DETAIL_COLUMNS } from '@/lib/db/projections';
 import { StudentSyncError, syncLinkedStudentContact } from '@/lib/services/student-sync-service';
 
 export const runtime = 'nodejs';
@@ -79,7 +80,7 @@ export async function GET(
         try {
           const adminClient = createAdminClient();
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId);
-          let query = adminClient.from('students').select('*');
+          let query = adminClient.from('students').select(STUDENT_DETAIL_COLUMNS);
           if (isUuid) {
             query = query.eq('id', targetId);
           } else if (isAmitGupta) {

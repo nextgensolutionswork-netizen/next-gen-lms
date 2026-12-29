@@ -14,10 +14,14 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+
 export function DashboardShell({ initialUser, children }: DashboardShellProps) {
   const { role, user, hydrateServerUser } = useAuth();
 
-  React.useEffect(() => {
+  // Hydrate server-verified user before parent AuthProvider's useEffect triggers db.auth.getUser()
+  useIsomorphicLayoutEffect(() => {
     hydrateServerUser(initialUser);
   }, [initialUser, hydrateServerUser]);
 

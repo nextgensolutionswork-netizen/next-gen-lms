@@ -2,6 +2,11 @@ import { randomUUID } from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
+import {
+  TIMESHEET_ENTRY_COLUMNS,
+  TIMESHEET_OVERLAP_COLUMNS,
+  TIMESHEET_SUBMISSION_COLUMNS,
+} from '@/lib/db/projections';
 import { tenantId } from '@/lib/auth/tenant';
 import { hasPermission } from '@/lib/auth/rbac';
 import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
@@ -229,7 +234,7 @@ async function loadEntriesForConsultantAndNeighbors(
     const db = createAdminClient();
     const { data, error } = await db
       .from('consultant_timesheet_entries')
-      .select('*')
+      .select(TIMESHEET_OVERLAP_COLUMNS)
       .eq('tenant_id', actorTenant)
       .eq('consultant_user_id', consultantUserId)
       .gte('activity_date', prevYmd)
@@ -434,7 +439,7 @@ export async function createTimesheetEntry(
     const { data, error } = await db
       .from('consultant_timesheet_entries')
       .insert(entry)
-      .select('*')
+      .select(TIMESHEET_ENTRY_COLUMNS)
       .single();
     if (error) throw new TimesheetError(error.message, 500);
     await recordTimesheetAudit({
@@ -472,7 +477,7 @@ export async function getTimesheetEntryById(
     const db = createAdminClient();
     const { data, error } = await db
       .from('consultant_timesheet_entries')
-      .select('*')
+      .select(TIMESHEET_ENTRY_COLUMNS)
       .eq('id', entryId)
       .eq('tenant_id', actorTenant)
       .maybeSingle();
@@ -674,7 +679,7 @@ export async function updateTimesheetEntry(
       .update(updated)
       .eq('id', entryId)
       .eq('tenant_id', actorTenant)
-      .select('*')
+      .select(TIMESHEET_ENTRY_COLUMNS)
       .single();
     if (error) throw new TimesheetError(error.message, 500);
     await recordTimesheetAudit({
@@ -768,13 +773,18 @@ export async function listTimesheetEntries(
   const page = Math.max(1, Math.floor(filters.page || 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(filters.pageSize || 25)));
 
+  const qSearch = sanitizeSearch(filters.search);
+  const canPushSearchToDb = Boolean(!qSearch || !/[,()%*\\]/.test(qSearch));
   let rows: ConsultantTimesheetEntry[] = [];
+  let serverTotalItems: number | null = null;
+  const offset = (page - 1) * pageSize;
 
   if (isLiveSupabaseEnabled()) {
     const db = createAdminClient();
+    const useServerRange = canPushSearchToDb;
     let q = db
       .from('consultant_timesheet_entries')
-      .select('*')
+      .select(TIMESHEET_ENTRY_COLUMNS, useServerRange ? { count: 'exact' } : undefined)
       .eq('tenant_id', actorTenant)
       .order('activity_date', { ascending: false })
       .order('created_at', { ascending: false });
@@ -788,10 +798,35 @@ export async function listTimesheetEntries(
     if (filters.courseId && filters.courseId !== 'All') q = q.eq('course_id', filters.courseId);
     if (filters.ticketId && filters.ticketId !== 'All') q = q.eq('ticket_id', filters.ticketId);
     if (filters.status && filters.status !== 'All') q = q.eq('status', filters.status);
+    if (qSearch && canPushSearchToDb) {
+      const pattern = `%${qSearch}%`;
+      const orClauses = [
+        `consultant_name.ilike.${pattern}`,
+        `student_name.ilike.${pattern}`,
+        `course_name.ilike.${pattern}`,
+        `ticket_number.ilike.${pattern}`,
+        `activity_type.ilike.${pattern}`,
+        `sub_activity.ilike.${pattern}`,
+        `description.ilike.${pattern}`,
+      ];
+      const matchedLabelTypes = (Object.keys(ACTIVITY_CATEGORY_MAP) as TimesheetActivityType[]).filter(
+        (code) => getActivityTypeLabel(code).toLowerCase().includes(qSearch)
+      );
+      if (matchedLabelTypes.length > 0) {
+        orClauses.push(`activity_type.in.(${matchedLabelTypes.join(',')})`);
+      }
+      q = q.or(orClauses.join(','));
+    }
+    if (useServerRange) {
+      q = q.range(offset, offset + pageSize - 1);
+    }
 
-    const { data, error } = await q;
+    const { data, count, error } = await q;
     if (error) throw new TimesheetError(error.message, 500);
     rows = (data || []) as ConsultantTimesheetEntry[];
+    if (useServerRange && typeof count === 'number') {
+      serverTotalItems = count;
+    }
   } else {
     rows = (store.consultantTimesheetEntries || [])
       .filter((e) => {
@@ -813,8 +848,7 @@ export async function listTimesheetEntries(
       });
   }
 
-  const qSearch = sanitizeSearch(filters.search);
-  if (qSearch) {
+  if (qSearch && serverTotalItems === null) {
     rows = rows.filter((e) =>
       [
         e.consultant_name,
@@ -832,12 +866,11 @@ export async function listTimesheetEntries(
     );
   }
 
-  const totalItems = rows.length;
+  const totalItems = serverTotalItems ?? rows.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const offset = (page - 1) * pageSize;
 
   return {
-    entries: rows.slice(offset, offset + pageSize),
+    entries: serverTotalItems !== null ? rows : rows.slice(offset, offset + pageSize),
     pagination: { page, pageSize, totalItems, totalPages },
   };
 }
@@ -1101,6 +1134,80 @@ export async function stopTimer(actor: UserProfile): Promise<{
 // DAILY TIMESHEET SUBMISSION & MANAGEMENT APPROVAL
 // ============================================================================
 
+const DAILY_SUBMISSION_PAGE_SIZE = 100;
+const MAX_DAILY_SUBMISSION_ENTRIES = 1000;
+
+async function fetchAllEntriesForDailySubmission(
+  actor: UserProfile,
+  reportingDate: string,
+  actorTenant: string
+): Promise<ConsultantTimesheetEntry[]> {
+  if (isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const collected: ConsultantTimesheetEntry[] = [];
+    let offset = 0;
+
+    while (true) {
+      let q = db
+        .from('consultant_timesheet_entries')
+        .select(TIMESHEET_ENTRY_COLUMNS)
+        .eq('tenant_id', actorTenant)
+        .eq('consultant_user_id', actor.id)
+        .eq('activity_date', reportingDate)
+        .order('activity_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + DAILY_SUBMISSION_PAGE_SIZE - 1);
+
+      if (actor.institute_id) {
+        q = q.or(`institute_id.is.null,institute_id.eq.${actor.institute_id}`);
+      }
+
+      const { data, error } = await q;
+      if (error) throw new TimesheetError(error.message, 500);
+      const batch = (data || []) as ConsultantTimesheetEntry[];
+      collected.push(...batch);
+
+      if (collected.length > MAX_DAILY_SUBMISSION_ENTRIES) {
+        throw new TimesheetError(
+          `Daily submission limit exceeded (${MAX_DAILY_SUBMISSION_ENTRIES} activities max per day). Please contact an administrator.`,
+          422
+        );
+      }
+
+      if (batch.length < DAILY_SUBMISSION_PAGE_SIZE) break;
+      offset += DAILY_SUBMISSION_PAGE_SIZE;
+    }
+
+    return collected;
+  }
+
+  const matched = (store.consultantTimesheetEntries || [])
+    .filter((e) => {
+      if (e.tenant_id !== actorTenant) return false;
+      if (e.consultant_user_id !== actor.id) return false;
+      if (e.activity_date !== reportingDate) return false;
+      if (actor.institute_id && e.institute_id && e.institute_id !== actor.institute_id) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (b.activity_date !== a.activity_date) return b.activity_date.localeCompare(a.activity_date);
+      if (b.created_at !== a.created_at) return b.created_at.localeCompare(a.created_at);
+      return a.id.localeCompare(b.id);
+    });
+
+  if (matched.length > MAX_DAILY_SUBMISSION_ENTRIES) {
+    throw new TimesheetError(
+      `Daily submission limit exceeded (${MAX_DAILY_SUBMISSION_ENTRIES} activities max per day). Please contact an administrator.`,
+      422
+    );
+  }
+
+  return matched;
+}
+
 export async function submitDailyTimesheet(
   actor: UserProfile,
   params: { reporting_date?: string; idempotency_key?: string } = {}
@@ -1125,7 +1232,7 @@ export async function submitDailyTimesheet(
       const db = createAdminClient();
       const { data: existingSub } = await db
         .from('consultant_timesheet_submissions')
-        .select('*')
+        .select(TIMESHEET_SUBMISSION_COLUMNS)
         .eq('tenant_id', actorTenant)
         .eq('consultant_user_id', actor.id)
         .eq('idempotency_key', params.idempotency_key)
@@ -1154,12 +1261,7 @@ export async function submitDailyTimesheet(
     }
   }
 
-  const { entries } = await listTimesheetEntries(actor, {
-    consultantUserId: actor.id,
-    date: reportingDate,
-    page: 1,
-    pageSize: 500,
-  });
+  const entries = await fetchAllEntriesForDailySubmission(actor, reportingDate, actorTenant);
 
   const draftCountWarning = entries.filter((e) => e.status === 'DRAFT').length;
   const eligible = entries.filter((e) => e.status === 'SAVED');
@@ -1213,7 +1315,7 @@ export async function submitDailyTimesheet(
         created_at: submission.created_at,
         updated_at: submission.updated_at,
       })
-      .select('*')
+      .select(TIMESHEET_SUBMISSION_COLUMNS)
       .single();
     if (subErr) throw new TimesheetError(subErr.message, 500);
 
@@ -1279,7 +1381,7 @@ export async function reviewTimesheetSubmission(
     const db = createAdminClient();
     const { data, error } = await db
       .from('consultant_timesheet_submissions')
-      .select('*')
+      .select(TIMESHEET_SUBMISSION_COLUMNS)
       .eq('id', params.submission_id)
       .eq('tenant_id', actorTenant)
       .maybeSingle();
@@ -1833,7 +1935,7 @@ export async function listTeamSubmissions(
     const db = createAdminClient();
     let q = db
       .from('consultant_timesheet_submissions')
-      .select('*')
+      .select(TIMESHEET_SUBMISSION_COLUMNS)
       .eq('tenant_id', actorTenant)
       .order('reporting_date', { ascending: false })
       .order('submitted_at', { ascending: false });

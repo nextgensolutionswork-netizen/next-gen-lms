@@ -394,6 +394,8 @@ function NewAdmissionModalInner({
   } | null>(null);
   const [isEditingCourse, setIsEditingCourse] = React.useState(false);
   const [conversionNote, setConversionNote] = React.useState('');
+  const [confirmCourseChange, setConfirmCourseChange] = React.useState(false);
+  const [effectiveDate, setEffectiveDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [conversionHistory, setConversionHistory] = React.useState<any[]>([]);
 
   React.useEffect(() => {
@@ -717,6 +719,17 @@ function NewAdmissionModalInner({
       return;
     }
 
+    const prevCourseId = editAdmission?.course_id || '';
+    const prevTrainingCategory = (editAdmission?.training_category as TrainingCategory) || 'Normal Training';
+    const isCourseOrTrainingChanged =
+      Boolean(prevCourseId && courseId && prevCourseId !== courseId) ||
+      trainingCategory !== prevTrainingCategory;
+
+    if (isCourseOrTrainingChanged && !confirmCourseChange) {
+      toast.error('Confirmation required', 'Please confirm the course change and revised fee calculation before saving.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const res = await fetch(`/api/admissions/${encodeURIComponent(initialAdmissionId)}`, {
@@ -752,9 +765,21 @@ function NewAdmissionModalInner({
           discount_reason: discountReason.trim() || null,
           fee_due_date: feeDueDate || null,
           conversion_note: conversionNote.trim() || null,
+          effective_date: effectiveDate || null,
+          confirm_course_change: isCourseOrTrainingChanged ? confirmCourseChange : true,
+          expected_updated_at: editAdmission?.updated_at || null,
+          idempotency_key: isCourseOrTrainingChanged
+            ? `${initialAdmissionId}-${courseId}-${trainingCategory}-${courseFee}-${discountAmount}`
+            : null,
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        throw new Error(
+          json?.error ||
+            'This admission was updated by another user. Refresh the admission and review the latest details before saving again.'
+        );
+      }
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Failed to update student admission.');
       }
@@ -1400,6 +1425,8 @@ function NewAdmissionModalInner({
                       });
                       if (matchedCourse) {
                         setCourseId(matchedCourse.id);
+                        setDiscount(0);
+                        setConfirmCourseChange(false);
                       }
                     }}
                     className="w-full text-xs bg-white border border-blue-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-semibold"
@@ -1412,13 +1439,93 @@ function NewAdmissionModalInner({
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-900 mb-1">
                     Conversion Note (Optional)
                   </label>
-                  <Input
+                    <Input
                     value={conversionNote}
                     onChange={(e) => setConversionNote(e.target.value)}
                     placeholder="Reason for course/training conversion..."
                     className="h-8 text-xs bg-white"
                   />
                 </div>
+                {(() => {
+                  const prevCourseId = editAdmission?.course_id || '';
+                  const prevCat = (editAdmission?.training_category as TrainingCategory) || 'Normal Training';
+                  const changed =
+                    Boolean(prevCourseId && courseId && prevCourseId !== courseId) ||
+                    trainingCategory !== prevCat;
+                  if (!changed) return null;
+                  const prevNet = Number(
+                    editAdmission?.net_payable ??
+                      Math.max(0, Number(editAdmission?.course_fee || 0) - Number(editAdmission?.discount || 0))
+                  );
+                  const newNet = Math.max(0, Number(courseFee || 0) - Number(discountAmount || 0));
+                  const paid = Number(editVerifiedPaid || 0);
+                  const signed = Number((newNet - paid).toFixed(2));
+                  return (
+                    <div className="md:col-span-2 mt-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs space-y-2">
+                      <p className="font-bold text-amber-900">Course Change Confirmation Summary</p>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] text-slate-700">
+                        <div>
+                          <span className="block text-slate-500">Previous Course / Type</span>
+                          <span className="font-semibold">{editAdmission?.course_name || '—'} ({prevCat})</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">New Course / Type</span>
+                          <span className="font-semibold">{activeSelectedCourse?.course_name || '—'} ({trainingCategory})</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">Previous Net Fee</span>
+                          <span className="font-semibold">{formatINR(prevNet)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">New Standard Fee</span>
+                          <span className="font-semibold">{formatINR(Number(courseFee || 0))}</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">New Applicable Discount</span>
+                          <span className="font-semibold">{formatINR(Number(discountAmount || 0))}</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">Revised Net Fee</span>
+                          <span className="font-semibold text-blue-900">{formatINR(newNet)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">Total Verified Payments</span>
+                          <span className="font-semibold text-emerald-700">{formatINR(paid)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">
+                            {signed < 0 ? 'Overpayment / Credit' : 'Additional Amount Due'}
+                          </span>
+                          <span className={`font-bold ${signed < 0 ? 'text-purple-700' : signed > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                            {formatINR(Math.abs(signed))}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-amber-800">
+                        Previous course discount is not carried over automatically. Historical payments and issued receipts remain unchanged.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <label className="text-[11px] font-medium text-slate-700 flex items-center gap-1.5">
+                          Effective Date:
+                          <input
+                            type="date"
+                            value={effectiveDate}
+                            onChange={(e) => setEffectiveDate(e.target.value)}
+                            className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px]"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={confirmCourseChange}
+                            onChange={(e) => setConfirmCourseChange(e.target.checked)}
+                          />
+                          I confirm this course upgrade/downgrade and revised fee calculation.
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-6 gap-2.5">
@@ -1432,6 +1539,10 @@ function NewAdmissionModalInner({
                     const newCourseId = e.target.value;
                     setCourseId(newCourseId);
                     const selected = publishedCourses.find((c) => c.id === newCourseId);
+                    if (isEditMode && newCourseId !== editAdmission?.course_id) {
+                      setDiscount(0);
+                      setConfirmCourseChange(false);
+                    }
                     if (selected) {
                       if (isPersonalTrainingCourse(selected)) {
                         setTrainingCategory('Personal Training');

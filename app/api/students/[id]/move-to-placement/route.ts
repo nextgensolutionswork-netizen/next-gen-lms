@@ -45,7 +45,7 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
     const db = createAdminClient();
     const { data: stuData, error: stuErr } = await db
       .from('students')
-      .select('*')
+      .select('id, full_name, student_code, admission_number, email, phone, course_id, course_name, batch_id, institute_id, institute_name, placement_status, tenant_id')
       .eq('id', studentId)
       .eq('tenant_id', actorTenant)
       .maybeSingle();
@@ -58,17 +58,21 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
       db.from('course_modules').select('id, course_id, title').eq('course_id', student.course_id),
       db
         .from('module_mock_interviews')
-        .select('*')
+        .select('id, module_id, status, score, total_score, remarks, interview_date, attempt_number, evaluated_by, evaluated_by_name, created_at')
         .eq('tenant_id', actorTenant)
         .eq('student_id', studentId),
       db
         .from('placement_enrollments')
-        .select('*')
+        .select('id, student_id, enrollment_status, is_placement_eligible, created_at')
         .eq('student_id', studentId)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
-      db.from('placement_profiles').select('*').eq('student_id', studentId).maybeSingle(),
+      db
+        .from('placement_profiles')
+        .select('id, student_id, placement_status')
+        .eq('student_id', studentId)
+        .maybeSingle(),
       db
         .from('student_dashboard_profiles')
         .select('consultant_student_status')
@@ -313,7 +317,7 @@ export async function POST(
             created_at: now,
             updated_at: now,
           })
-          .select('*')
+          .select('id, student_id, enrollment_status, is_placement_eligible, created_at')
           .single();
 
         if (insErr) {

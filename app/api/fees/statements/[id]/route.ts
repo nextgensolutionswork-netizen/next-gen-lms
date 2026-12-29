@@ -7,7 +7,11 @@ import { buildStudentFeeStatement } from '@/lib/services/student-fee-statement';
 import { generateStudentFeeStatementPdf } from '@/lib/services/student-fee-statement-pdf';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { STUDENT_DETAIL_COLUMNS } from '@/lib/db/projections';
+import {
+  FEE_ACCOUNT_COLUMNS,
+  INSTALLMENT_COLUMNS,
+  STUDENT_DETAIL_COLUMNS,
+} from '@/lib/db/projections';
 import type { Student } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -56,10 +60,10 @@ async function loadStatementFromSupabase(
   }
 
   const [accountsRes, paymentsRes, receiptsRes, installmentsRes] = await Promise.all([
-    admin.from('student_fee_accounts').select('*').eq('student_id', studentId),
+    admin.from('student_fee_accounts').select(FEE_ACCOUNT_COLUMNS).eq('student_id', studentId),
     admin.from('payments').select('*').eq('student_id', studentId),
     admin.from('receipts').select('*').eq('student_id', studentId),
-    admin.from('installments').select('*').eq('student_id', studentId),
+    admin.from('installments').select(INSTALLMENT_COLUMNS).eq('student_id', studentId),
   ]);
 
   const accounts = (accountsRes.data || []) as any[];
@@ -72,7 +76,7 @@ async function loadStatementFromSupabase(
   if (accountIds.length > 0) {
     const { data: extraInst } = await admin
       .from('installments')
-      .select('*')
+      .select(INSTALLMENT_COLUMNS)
       .in('fee_account_id', accountIds);
     accountInstallments = (extraInst || []) as any[];
   }

@@ -13,6 +13,12 @@ import {
 import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { emitSyncEvent } from './sync-events';
+import {
+  JOB_APPLICATION_COLUMNS,
+  JOB_OPENING_COLUMNS,
+  PLACEMENT_ENROLLMENT_COLUMNS,
+  PLACEMENT_PROFILE_COLUMNS,
+} from '@/lib/db/projections';
 
 async function getPlacementDbClient(overrideClient?: any) {
   if (overrideClient) return overrideClient;
@@ -22,7 +28,7 @@ async function getPlacementDbClient(overrideClient?: any) {
 export async function getPlacementProfiles(): Promise<PlacementProfile[]> {
   if (isLiveSupabaseEnabled()) {
     const supabase = await getPlacementDbClient();
-    const { data, error } = await supabase.from('placement_profiles').select('*');
+    const { data, error } = await supabase.from('placement_profiles').select(PLACEMENT_PROFILE_COLUMNS);
     if (error) {
       throw new Error(`Failed to retrieve placement profiles: ${error.message}`);
     }
@@ -39,7 +45,7 @@ export async function getPlacementProfileForStudent(studentId: string): Promise<
       const supabase = await getPlacementDbClient();
       const { data, error } = await supabase
         .from('placement_profiles')
-        .select('*')
+        .select(PLACEMENT_PROFILE_COLUMNS)
         .eq('student_id', studentId)
         .maybeSingle();
 
@@ -393,7 +399,7 @@ export function getAuthoritativeJobApplications(
 export async function getJobOpenings(supabaseClient?: any): Promise<JobOpening[]> {
   if (isLiveSupabaseEnabled()) {
     const supabase = await getPlacementDbClient(supabaseClient);
-    const { data, error } = await supabase.from('job_openings').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('job_openings').select(JOB_OPENING_COLUMNS).order('created_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job openings: ${error.message}`);
     }
@@ -542,7 +548,7 @@ export async function deleteJobOpening(jobId: string): Promise<boolean> {
 export async function getJobApplications(): Promise<JobApplication[]> {
   if (isLiveSupabaseEnabled()) {
     const supabase = await getPlacementDbClient();
-    const { data, error } = await supabase.from('job_applications').select('*').order('applied_at', { ascending: false });
+    const { data, error } = await supabase.from('job_applications').select(JOB_APPLICATION_COLUMNS).order('applied_at', { ascending: false });
     if (error) {
       throw new Error(`Failed to retrieve job applications: ${error.message}`);
     }
@@ -802,7 +808,7 @@ export async function getPlacementEnrollments(
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = await getPlacementDbClient(supabaseClient);
-      const { data, error } = await supabase.from('placement_enrollments').select('*').order('created_at', { ascending: false });
+      const { data, error } = await supabase.from('placement_enrollments').select(PLACEMENT_ENROLLMENT_COLUMNS).order('created_at', { ascending: false });
       if (error) {
         console.error('[placement-service] Supabase placement enrollments query error:', error.message || error);
         throw new Error(`Failed to retrieve authoritative placement enrollments: ${error.message || error}`);
@@ -1559,7 +1565,7 @@ export async function overridePlacementEligibility(
   if (!enrollment && isLiveSupabaseEnabled()) {
     try {
       const supabase = await getPlacementDbClient();
-      const { data } = await supabase.from('placement_enrollments').select('*').eq('id', enrollmentId).maybeSingle();
+      const { data } = await supabase.from('placement_enrollments').select(PLACEMENT_ENROLLMENT_COLUMNS).eq('id', enrollmentId).maybeSingle();
       if (data) {
         enrollment = data as PlacementEnrollment;
         store.placementEnrollments.push(enrollment);

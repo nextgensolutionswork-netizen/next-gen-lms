@@ -1,6 +1,7 @@
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { MODULE_MOCK_INTERVIEW_COLUMNS } from '@/lib/db/projections';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type {
@@ -96,7 +97,7 @@ export async function listModuleMockInterviews(
       const db = createAdminClient();
       let query = db
         .from('module_mock_interviews')
-        .select('*')
+        .select(MODULE_MOCK_INTERVIEW_COLUMNS)
         .eq('tenant_id', tenant)
         .order('interview_date', { ascending: false })
         .order('attempt_number', { ascending: false });
@@ -206,7 +207,7 @@ export async function recordModuleMockInterview(
     const { data, error } = await db
       .from('module_mock_interviews')
       .insert(newRecord)
-      .select('*')
+      .select(MODULE_MOCK_INTERVIEW_COLUMNS)
       .single();
 
     if (error) {
@@ -302,7 +303,7 @@ export async function updateModuleMockInterview(
       .from('module_mock_interviews')
       .update(updatePayload)
       .eq('id', id)
-      .select('*')
+      .select(MODULE_MOCK_INTERVIEW_COLUMNS)
       .single();
 
     if (error || !data) {

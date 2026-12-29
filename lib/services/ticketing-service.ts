@@ -59,11 +59,16 @@ export interface TicketSummaryCounts {
  * student_dashboard_profiles.consultant_id matches actor.id.
  */
 export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Promise<Set<string>> {
-  const ids = await resolveConsultantStudentIds(actor);
-  if (actor.role !== 'consultant') return ids;
+  if (actor.role !== 'consultant') {
+    return resolveConsultantStudentIds(actor);
+  }
 
+  const ids = new Set<string>();
   if (isLiveSupabaseEnabled()) {
     try {
+      // Single query replaces redundant resolveConsultantStudentIds() + duplicate
+      // student_dashboard_profiles lookup: ticketing grants access to ALL students
+      // assigned to this consultant regardless of onboarding_cases completion status.
       const db = createAdminClient();
       const { data } = await db
         .from('student_dashboard_profiles')
@@ -74,14 +79,16 @@ export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Pro
           if (row?.student_id) ids.add(String(row.student_id));
         }
       }
+      return ids;
     } catch (err) {
       console.warn('[ticketing-service] Failed to query student_dashboard_profiles:', err);
+      return resolveConsultantStudentIds(actor);
     }
-  } else {
-    for (const profile of store.studentDashboardProfiles || []) {
-      if (profile.consultant_id === actor.id && profile.student_id) {
-        ids.add(String(profile.student_id));
-      }
+  }
+
+  for (const profile of store.studentDashboardProfiles || []) {
+    if (profile.consultant_id === actor.id && profile.student_id) {
+      ids.add(String(profile.student_id));
     }
   }
 

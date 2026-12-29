@@ -1,5 +1,11 @@
 import { store } from './data-store';
 import {
+  BATCH_COLUMNS,
+  CLASS_SESSION_COLUMNS,
+  COURSE_PORTAL_COLUMNS,
+  STUDENT_LIST_COLUMNS,
+} from '@/lib/db/projections';
+import {
   Course,
   CourseModule,
   Lesson,
@@ -102,7 +108,7 @@ export async function getCourses(): Promise<Course[]> {
       const supabase = createAdminClient();
       const { data, error } = await supabase
         .from('courses')
-        .select('*')
+        .select(COURSE_PORTAL_COLUMNS)
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -149,7 +155,7 @@ export async function getCourseById(id: string): Promise<Course | undefined> {
       const supabase = createAdminClient();
       const { data, error } = await supabase
         .from('courses')
-        .select('*')
+        .select(COURSE_PORTAL_COLUMNS)
         .eq('id', canonicalId)
         .maybeSingle();
 
@@ -220,7 +226,7 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
       // Check whether a record with this course_code already exists before attempting insert (Requirement 6)
       const { data: existingDbCourse, error: checkError } = await supabase
         .from('courses')
-        .select('*')
+        .select(COURSE_PORTAL_COLUMNS)
         .eq('course_code', data.course_code.trim())
         .maybeSingle();
 
@@ -952,7 +958,7 @@ async function fetchAllRemoteStudents(
   while (hasMore) {
     let query = supabase
       .from('students')
-      .select('*')
+      .select(STUDENT_LIST_COLUMNS)
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
 
@@ -994,7 +1000,7 @@ async function fetchAllRemoteBatches(supabase: any): Promise<Batch[]> {
   while (hasMore) {
     const { data, error } = await supabase
       .from('batches')
-      .select('*')
+      .select(BATCH_COLUMNS)
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
 
@@ -1404,7 +1410,7 @@ export async function getClassSessions(batchId?: string): Promise<ClassSession[]
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
-      let query = supabase.from('class_sessions').select('*').order('session_date', { ascending: true });
+      let query = supabase.from('class_sessions').select(CLASS_SESSION_COLUMNS).order('session_date', { ascending: true });
       if (batchId) {
         const canonicalUuid = resolveCanonicalBatchUuid(batchId);
         if (canonicalUuid) {

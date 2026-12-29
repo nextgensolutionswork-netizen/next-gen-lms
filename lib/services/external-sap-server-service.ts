@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { EXTERNAL_SAP_SERVER_COLUMNS } from '@/lib/db/projections';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { tenantId } from '@/lib/auth/tenant';
@@ -107,7 +108,7 @@ export async function listExternalSapServers(
       const to = from + POSTGREST_PAGE_SIZE - 1;
       const { data, error } = await db
         .from('external_sap_servers')
-        .select('*')
+        .select(EXTERNAL_SAP_SERVER_COLUMNS)
         .eq('tenant_id', targetTenant)
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
@@ -116,7 +117,7 @@ export async function listExternalSapServers(
       if (error) {
         throw new Error(error.message || 'Failed to load external SAP servers.');
       }
-      const batch = (data || []) as ExternalSapServerRecord[];
+      const batch = (data || []) as Array<Omit<ExternalSapServerRecord, 'sap_password'>>;
       allRows.push(...batch.map((r) => ({ ...r, sap_password: '' })));
       if (batch.length < POSTGREST_PAGE_SIZE) break;
       from += POSTGREST_PAGE_SIZE;

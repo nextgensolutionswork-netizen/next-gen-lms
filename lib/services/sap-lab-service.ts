@@ -3,6 +3,7 @@ import { SapServerAllocation, SapServerSystem } from '@/types';
 import { recordAuditLog } from './audit-service';
 import { emitSyncEvent } from './sync-events';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { SAP_SYSTEM_COLUMNS } from '@/lib/db/projections';
 import { tenantId } from '@/lib/auth/tenant';
 import { generateSecureSapPassword, generateUniqueSapUserId } from './sap-entitlement-service';
 import {
@@ -42,7 +43,7 @@ export async function getSapSystems(): Promise<SapServerSystem[]> {
   if (isLiveSupabaseEnabled()) {
     try {
       const supabase = createClient();
-      const { data, error } = await supabase.from('sap_server_systems').select('*');
+      const { data, error } = await supabase.from('sap_server_systems').select(SAP_SYSTEM_COLUMNS);
       if (error) {
         console.error('[sap-lab-service] Supabase sap_server_systems query error:', error.message || error);
         throw new Error(`Failed to retrieve authoritative sap server systems: ${error.message || error}`);

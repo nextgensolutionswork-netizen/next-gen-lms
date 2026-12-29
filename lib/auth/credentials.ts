@@ -1,6 +1,7 @@
 import { UserProfile } from '@/types';
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled, getDb } from '@/lib/supabase/db';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 
 export function validateLoginPreflight(user: Pick<UserProfile, 'role' | 'is_active'> | null): void {
   if (!user) {
@@ -93,7 +94,7 @@ export async function verifyUserCredentials(
       if (!error && data?.user) {
         const { data: profile } = await db
           .from('profiles')
-          .select('*')
+          .select(PROFILE_AUTH_COLUMNS)
           .eq('id', data.user.id)
           .maybeSingle();
 

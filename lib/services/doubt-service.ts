@@ -2,6 +2,7 @@ import { store } from './data-store';
 import { StudentDoubt, DoubtMessage, DoubtStatus, DoubtPriority, DoubtCategory, UserRole } from '@/types';
 import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
+import { DOUBT_DETAIL_COLUMNS, DOUBT_MESSAGE_COLUMNS } from '@/lib/db/projections';
 import { publishRealtimeEvent } from './realtime-service';
 import { emitSyncEvent } from './sync-events';
 import { resolveCanonicalBatchUuid, isUuid, matchesBatchId } from './academics-service';
@@ -23,7 +24,7 @@ export async function getDoubts(filters?: {
       const supabase = createClient();
       let query = supabase
         .from('student_doubts')
-        .select('*, messages:doubt_messages(*)')
+        .select(`${DOUBT_DETAIL_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`)
         .order('updated_at', { ascending: false });
 
       if (filters?.student_id) {
@@ -121,7 +122,7 @@ export async function getDoubtById(id: string): Promise<StudentDoubt | undefined
       const supabase = createClient();
       const { data, error } = await supabase
         .from('student_doubts')
-        .select('*, messages:doubt_messages(*)')
+        .select(`${DOUBT_DETAIL_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`)
         .or(`id.eq.${id},ticket_number.eq.${id}`)
         .maybeSingle();
 

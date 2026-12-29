@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { subscribeRealtimeTopic } from '@/lib/services/realtime-service';
+import { canDeliverRealtimeEvent, subscribeRealtimeTopic } from '@/lib/services/realtime-service';
 import { RealtimeMessageEvent } from '@/types';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 
@@ -21,8 +21,12 @@ export async function GET(request: NextRequest) {
     .map((t) => t.trim())
     .filter(Boolean);
 
-  // 2. Topic Scoping Enforcement
+  // 2. Topic Scoping & Isolation Enforcement
   const isAdmin = ['super_admin', 'admin'].includes(user.role);
+  const isStudent = user.role === 'student';
+  const userTenant = user.tenant_id || 'default';
+  const userInstitute = user.institute_id || null;
+
   if (!isAdmin) {
     if (requestedTopics.includes('*')) {
       return NextResponse.json(
@@ -34,8 +38,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const sensitivePrefixes = ['audit:', 'system:', 'finance:', 'expenses:'];
-    const hasSensitive = requestedTopics.some((t) => sensitivePrefixes.some((p) => t.startsWith(p)));
+    const sensitivePrefixes = ['audit:', 'system:', 'finance:', 'expenses:', 'bulk_import'];
+    const hasSensitive = requestedTopics.some((t) => sensitivePrefixes.some((p) => t === p || t.startsWith(p)));
     if (hasSensitive && user.role !== 'accountant') {
       return NextResponse.json(
         {
@@ -44,6 +48,51 @@ export async function GET(request: NextRequest) {
         },
         { status: 403 }
       );
+    }
+
+    for (const topic of requestedTopics) {
+      if (isStudent && ['doubts', 'tickets', 'notifications'].includes(topic)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Forbidden: Topic "${topic}" is restricted to authorized staff.`,
+          },
+          { status: 403 }
+        );
+      }
+      if (
+        (topic.startsWith('user:') || topic.startsWith('notifications:')) &&
+        topic.slice(topic.indexOf(':') + 1) !== user.id
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Forbidden: You cannot subscribe to another user’s notification topic.',
+          },
+          { status: 403 }
+        );
+      }
+      if (isStudent && topic.startsWith('student:')) {
+        const targetStudentId = topic.slice('student:'.length);
+        if (targetStudentId !== user.id) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Forbidden: You cannot subscribe to another student’s topic.',
+            },
+            { status: 403 }
+          );
+        }
+      }
+      if (isStudent && (topic.startsWith('doubt:') || topic.startsWith('ticket:'))) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Forbidden: Direct doubt/ticket stream subscriptions require staff access.',
+          },
+          { status: 403 }
+        );
+      }
     }
   }
 
@@ -64,9 +113,10 @@ export async function GET(request: NextRequest) {
       });
       controller.enqueue(encoder.encode(`event: connected\ndata: ${handshakePayload}\n\n`));
 
-      // 2. Subscribe to each requested topic
+      // 2. Subscribe to each requested topic with fail-closed tenant/institute/ownership filtering
       topics.forEach((topic) => {
         const unsub = subscribeRealtimeTopic(topic, (event: RealtimeMessageEvent) => {
+          if (!canDeliverRealtimeEvent(user, topic, event)) return;
           try {
             const chunk = `id: ${event.id}\nevent: ${event.event}\ndata: ${JSON.stringify(event)}\n\n`;
             controller.enqueue(encoder.encode(chunk));

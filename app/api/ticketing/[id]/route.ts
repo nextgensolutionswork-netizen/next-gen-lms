@@ -4,6 +4,7 @@ import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
+import { DOUBT_DETAIL_COLUMNS, DOUBT_MESSAGE_COLUMNS } from '@/lib/db/projections';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import {
   ALL_VALID_TICKET_STATUSES,
@@ -29,7 +30,7 @@ async function fetchTicketById(id: string): Promise<StudentDoubt | null> {
     const db = createAdminClient();
     const { data, error } = await db
       .from('student_doubts')
-      .select('*, messages:doubt_messages(*)')
+      .select(`${DOUBT_DETAIL_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`)
       .eq('id', id)
       .maybeSingle();
     if (error) throw new Error(error.message || 'Failed to load ticket.');

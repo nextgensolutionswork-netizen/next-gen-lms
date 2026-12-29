@@ -211,7 +211,7 @@ export default function StudentsListPage() {
           'Full Name': s.full_name,
           'Email': s.email,
           'Phone': s.phone || 'N/A',
-          'Course': s.course_name || 'N/A',
+          'Course': s.course_name?.trim() || 'Course not assigned',
           'DOJ': s.joining_date ? formatDate(s.joining_date) : '—',
           'Sales Person': s.counsellor_name || 'N/A',
           'Status': (s as any).consultant_student_status || s.status || 'Active',
@@ -223,7 +223,7 @@ export default function StudentsListPage() {
           'Email': s.email,
           'Phone': s.phone || 'N/A',
           'Alternate Phone': s.alternate_phone || 'N/A',
-          'Course': s.course_name || 'N/A',
+          'Course': s.course_name?.trim() || 'Course not assigned',
           'Consultant': formatStudentExportConsultant(s.course_name, s.consultant_name),
           'Joining Date': formatDate(s.joining_date),
           'Status': (s as any).consultant_student_status || s.status,
@@ -643,7 +643,11 @@ export default function StudentsListPage() {
                         </div>
                       </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <p className="font-semibold text-slate-800 text-xs">{stu.course_name}</p>
+                        {stu.course_name?.trim() ? (
+                          <p className="font-semibold text-slate-800 text-xs">{stu.course_name.trim()}</p>
+                        ) : (
+                          <p className="text-xs italic text-slate-400">Course not assigned</p>
+                        )}
                       </td>
                       {isConsultant ? (
                         <>

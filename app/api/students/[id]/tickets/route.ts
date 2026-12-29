@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { DOUBT_DETAIL_COLUMNS, DOUBT_MESSAGE_COLUMNS } from '@/lib/db/projections';
 import { store } from '@/lib/services/data-store';
 import {
   createInAppNotification,
@@ -137,7 +138,7 @@ export async function GET(
       const db = createAdminClient();
       const { data, error } = await db
         .from('student_doubts')
-        .select('*, messages:doubt_messages(*)')
+        .select(`${DOUBT_DETAIL_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`)
         .eq('student_id', id)
         .order('updated_at', { ascending: false });
 

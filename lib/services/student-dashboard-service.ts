@@ -1,6 +1,7 @@
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PROFILE_AUTH_COLUMNS, STUDENT_DASHBOARD_PROFILE_COLUMNS } from '@/lib/db/projections';
 import { tenantId } from '@/lib/auth/tenant';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import {
@@ -111,7 +112,7 @@ export async function getStudentDashboardProfile(
       const db = createAdminClient();
       const { data, error } = await db
         .from('student_dashboard_profiles')
-        .select('*')
+        .select(STUDENT_DASHBOARD_PROFILE_COLUMNS)
         .eq('student_id', studentId)
         .maybeSingle();
 
@@ -199,7 +200,7 @@ export async function upsertStudentDashboardProfile(
         const db = createAdminClient();
         const [{ data: consultantRow, error: consultantErr }, { data: studentRow }] =
           await Promise.all([
-            db.from('profiles').select('*').eq('id', requestedConsultantId).maybeSingle(),
+            db.from('profiles').select(PROFILE_AUTH_COLUMNS).eq('id', requestedConsultantId).maybeSingle(),
             db
               .from('students')
               .select('id, tenant_id, institute_id, course_id')
@@ -300,7 +301,7 @@ export async function upsertStudentDashboardProfile(
     const { data, error } = await db
       .from('student_dashboard_profiles')
       .upsert(merged, { onConflict: 'student_id' })
-      .select('*')
+      .select(STUDENT_DASHBOARD_PROFILE_COLUMNS)
       .single();
 
     if (error) {

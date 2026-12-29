@@ -5,6 +5,7 @@ import { store } from '@/lib/services/data-store';
 import { matchesCourseId, resolveCanonicalCourseUuid } from '@/lib/services/academics-service';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { COURSE_MODULE_COLUMNS } from '@/lib/db/projections';
 import type { CourseModule } from '@/types';
 
 export const runtime = 'nodejs';
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
       const supabase = createAdminClient();
       let query = supabase
         .from('course_modules')
-        .select('*')
+        .select(COURSE_MODULE_COLUMNS)
         .order('order_index', { ascending: true });
 
       if (canonicalCourseId) {

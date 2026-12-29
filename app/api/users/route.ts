@@ -49,6 +49,20 @@ export async function GET(req: NextRequest) {
   }
 }
 
+const VALID_USER_ROLES: ReadonlySet<UserRole> = new Set<UserRole>([
+  'super_admin',
+  'admin',
+  'accountant',
+  'counsellor',
+  'counsellor_lead',
+  'trainer',
+  'placement_coordinator',
+  'support',
+  'onboarding_team',
+  'consultant',
+  'student',
+]);
+
 export async function POST(req: NextRequest) {
   try {
     const auth = await authenticateApiRequest(req, {
@@ -59,7 +73,20 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const { email, full_name, role, phone, assigned_course_ids, password } = body;
-    const effectiveRole = (role as UserRole) || 'trainer';
+    const rawRole = typeof role === 'string' ? role.trim() : '';
+    if (!rawRole) {
+      return NextResponse.json(
+        { success: false, error: 'User Role is required. Please select a valid role.' },
+        { status: 400 }
+      );
+    }
+    if (!VALID_USER_ROLES.has(rawRole as UserRole)) {
+      return NextResponse.json(
+        { success: false, error: `Invalid User Role "${rawRole}".` },
+        { status: 400 }
+      );
+    }
+    const effectiveRole = rawRole as UserRole;
     const normalizedCourseIds = isCourseRestrictedRole(effectiveRole)
       ? normalizeCourseScopeIds(assigned_course_ids)
       : [];
@@ -72,7 +99,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Privilege Escalation Defense: Only Super Administrators can create Super Admin accounts
-    if (role === 'super_admin' && auth.user.role !== 'super_admin') {
+    if (effectiveRole === 'super_admin' && auth.user.role !== 'super_admin') {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Only Super Administrators can create Super Admin accounts.' },
         { status: 403 }
@@ -140,7 +167,7 @@ export async function POST(req: NextRequest) {
         const adminClient = createAdminClient();
         const userMetadata = {
           full_name: full_name.trim(),
-          role: role || 'trainer',
+          role: effectiveRole,
           phone: normalizedPhone || '',
           assigned_course_ids: normalizedCourseIds,
         };
@@ -197,7 +224,7 @@ export async function POST(req: NextRequest) {
             id: authUserId,
             email: normalizedEmail,
             full_name: full_name.trim(),
-            role: role || 'trainer',
+            role: effectiveRole,
             phone: normalizedPhone || null,
             tenant_id: auth.user.tenant_id || 'default',
             assigned_course_ids: normalizedCourseIds,
@@ -225,7 +252,7 @@ export async function POST(req: NextRequest) {
       id: authUserId,
       email: email.trim().toLowerCase(),
       full_name: full_name.trim(),
-      role: (role as UserRole) || 'trainer',
+      role: effectiveRole,
       phone: normalizedPhone || undefined,
       is_active: true,
       assigned_course_ids: normalizedCourseIds,

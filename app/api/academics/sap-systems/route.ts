@@ -249,7 +249,7 @@ export async function POST(request: NextRequest) {
       if (db) {
         const { data: existing, error: fetchErr } = await db
           .from('sap_server_systems')
-          .select('*')
+          .select(SAP_SYSTEM_COLUMNS)
           .eq('id', systemId)
           .maybeSingle();
         if (fetchErr || !existing) {
@@ -269,7 +269,7 @@ export async function POST(request: NextRequest) {
           .from('sap_server_systems')
           .update(updatePayload)
           .eq('id', systemId)
-          .select('*')
+          .select(SAP_SYSTEM_COLUMNS)
           .maybeSingle();
 
         if (error) {
@@ -337,7 +337,7 @@ export async function POST(request: NextRequest) {
       if (db) {
         const { data: existing, error: fetchErr } = await db
           .from('sap_server_systems')
-          .select('*')
+          .select(SAP_SYSTEM_COLUMNS)
           .eq('id', systemId)
           .maybeSingle();
         if (fetchErr || !existing) {
@@ -364,7 +364,7 @@ export async function POST(request: NextRequest) {
           .from('sap_server_systems')
           .update({ is_active })
           .eq('id', systemId)
-          .select('*')
+          .select(SAP_SYSTEM_COLUMNS)
           .maybeSingle();
 
         if (error || !updated) {
@@ -440,7 +440,7 @@ export async function POST(request: NextRequest) {
     if (db) {
       const { data: existing, error: fetchErr } = await db
         .from('sap_server_systems')
-        .select('*')
+        .select(SAP_SYSTEM_COLUMNS)
         .eq('id', systemId)
         .maybeSingle();
       if (fetchErr || !existing) {

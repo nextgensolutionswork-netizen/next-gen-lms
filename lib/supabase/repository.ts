@@ -1,6 +1,15 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
 import {
+  ADMISSION_DETAIL_COLUMNS,
+  BATCH_COLUMNS,
+  COURSE_PORTAL_COLUMNS,
+  FEE_ACCOUNT_COLUMNS,
+  ONBOARDING_CASE_DETAIL_COLUMNS,
+  STUDENT_DETAIL_COLUMNS,
+  STUDENT_LIST_COLUMNS,
+} from '@/lib/db/projections';
+import {
   Admission,
   Student,
   Course,
@@ -31,7 +40,7 @@ export class AdmissionsRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('admissions').select('*').order('created_at', { ascending: false });
+        const { data, error } = await db.from('admissions').select(ADMISSION_DETAIL_COLUMNS).order('created_at', { ascending: false });
         if (error) {
           throw new Error(`AdmissionsRepository Postgres error: ${error.message}`);
         }
@@ -53,7 +62,7 @@ export class AdmissionsRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('admissions').select('*').eq('id', id).single();
+        const { data, error } = await db.from('admissions').select(ADMISSION_DETAIL_COLUMNS).eq('id', id).single();
         if (error) {
           if (error.code === 'PGRST116') return undefined;
           throw new Error(`AdmissionsRepository.getById error: ${error.message}`);
@@ -123,7 +132,7 @@ export class StudentsRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('students').select('*').order('created_at', { ascending: false });
+        const { data, error } = await db.from('students').select(STUDENT_LIST_COLUMNS).order('created_at', { ascending: false });
         if (error) {
           throw new Error(`StudentsRepository Postgres error: ${error.message}`);
         }
@@ -145,7 +154,7 @@ export class StudentsRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('students').select('*').eq('id', id).single();
+        const { data, error } = await db.from('students').select(STUDENT_DETAIL_COLUMNS).eq('id', id).single();
         if (error) {
           if (error.code === 'PGRST116') return undefined;
           throw new Error(`StudentsRepository.getById error: ${error.message}`);
@@ -192,7 +201,7 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select('*').order('created_at', { ascending: false });
+        const { data, error } = await db.from('courses').select(COURSE_PORTAL_COLUMNS).order('created_at', { ascending: false });
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -209,7 +218,7 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select('*').eq('id', id).maybeSingle();
+        const { data, error } = await db.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', id).maybeSingle();
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -227,7 +236,7 @@ export class BatchesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('batches').select('*').order('start_date', { ascending: false });
+        const { data, error } = await db.from('batches').select(BATCH_COLUMNS).order('start_date', { ascending: false });
         if (error) {
           throw new Error(`BatchesRepository Postgres error: ${error.message}`);
         }
@@ -318,7 +327,7 @@ export class FinanceRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('student_fee_accounts').select('*');
+        const { data, error } = await db.from('student_fee_accounts').select(FEE_ACCOUNT_COLUMNS);
         if (error) {
           throw new Error(`FinanceRepository.getFeeAccounts error: ${error.message}`);
         }
@@ -411,7 +420,7 @@ export class OnboardingRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('onboarding_cases').select('*').order('created_at', { ascending: false });
+        const { data, error } = await db.from('onboarding_cases').select(ONBOARDING_CASE_DETAIL_COLUMNS).order('created_at', { ascending: false });
         if (error) {
           throw new Error(`OnboardingRepository.getAll error: ${error.message}`);
         }
@@ -433,7 +442,7 @@ export class OnboardingRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('onboarding_cases').select('*').eq('id', id).maybeSingle();
+        const { data, error } = await db.from('onboarding_cases').select(ONBOARDING_CASE_DETAIL_COLUMNS).eq('id', id).maybeSingle();
         if (error) {
           throw new Error(`OnboardingRepository.getById error: ${error.message}`);
         }

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
+import { STAFF_LEAVE_COLUMNS, STAFF_LEAVE_OVERLAP_COLUMNS } from '@/lib/db/projections';
 import { tenantId } from '@/lib/auth/tenant';
 import { hasPermission, isUserActive } from '@/lib/auth/rbac';
 import { getKolkataTodayYmd, isValidYmd } from '@/lib/utils/kolkata-date';
@@ -303,7 +304,7 @@ export async function applyForLeave(
     const db = createAdminClient();
     const { data, error } = await db
       .from('staff_leave_requests')
-      .select('*')
+      .select(STAFF_LEAVE_OVERLAP_COLUMNS)
       .eq('tenant_id', actorTenant)
       .eq('employee_id', actor.id)
       .in('status', ['PENDING', 'APPROVED']);
@@ -429,7 +430,7 @@ export async function listOwnLeaves(
     const db = createAdminClient();
     let q = db
       .from('staff_leave_requests')
-      .select('*', { count: 'exact' })
+      .select(STAFF_LEAVE_COLUMNS, { count: 'exact' })
       .eq('tenant_id', actorTenant)
       .eq('employee_id', actor.id)
       .order('created_at', { ascending: false })
@@ -480,7 +481,7 @@ export async function getLeaveById(actor: UserProfile, id: string): Promise<Staf
     const db = createAdminClient();
     const { data, error } = await db
       .from('staff_leave_requests')
-      .select('*')
+      .select(STAFF_LEAVE_COLUMNS)
       .eq('id', id)
       .eq('tenant_id', actorTenant)
       .maybeSingle();
@@ -531,7 +532,7 @@ export async function listTeamLeaves(
     const db = createAdminClient();
     let q = db
       .from('staff_leave_requests')
-      .select('*', { count: 'exact' })
+      .select(STAFF_LEAVE_COLUMNS, { count: 'exact' })
       .eq('tenant_id', actorTenant)
       .order('created_at', { ascending: false })
       .range(start, start + pageSize - 1);
@@ -611,7 +612,7 @@ export async function approveLeave(
       const db = createAdminClient();
       const { data, error } = await db
         .from('staff_leave_requests')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .eq('id', id)
         .eq('tenant_id', actorTenant)
         .maybeSingle();
@@ -655,7 +656,7 @@ export async function approveLeave(
         .eq('id', id)
         .eq('tenant_id', actorTenant)
         .eq('status', 'PENDING')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .maybeSingle();
       if (error) throw new LeaveError(error.message, 500);
       if (!data) {
@@ -730,7 +731,7 @@ export async function rejectLeave(
       const db = createAdminClient();
       const { data, error } = await db
         .from('staff_leave_requests')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .eq('id', id)
         .eq('tenant_id', actorTenant)
         .maybeSingle();
@@ -774,7 +775,7 @@ export async function rejectLeave(
         .eq('id', id)
         .eq('tenant_id', actorTenant)
         .eq('status', 'PENDING')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .maybeSingle();
       if (error) throw new LeaveError(error.message, 500);
       if (!data) {
@@ -844,7 +845,7 @@ export async function cancelOwnLeave(
       const db = createAdminClient();
       const { data, error } = await db
         .from('staff_leave_requests')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .eq('id', id)
         .eq('tenant_id', actorTenant)
         .maybeSingle();
@@ -885,7 +886,7 @@ export async function cancelOwnLeave(
         .eq('tenant_id', actorTenant)
         .eq('employee_id', actor.id)
         .eq('status', 'PENDING')
-        .select('*')
+        .select(STAFF_LEAVE_COLUMNS)
         .maybeSingle();
       if (error) throw new LeaveError(error.message, 500);
       if (!data) {

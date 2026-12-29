@@ -7,8 +7,11 @@ import {
   resolveCounsellorTeamMembers,
 } from '@/lib/auth/admission-access';
 import { tenantId } from '@/lib/auth/tenant';
+import { canActorAccessInstitute } from '@/lib/auth/rbac';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { createInAppNotification } from '@/lib/services/ticketing-service';
+import { emitSyncEvent } from '@/lib/services/sync-events';
+import { idempotencyService } from '@/lib/services/idempotency-service';
 import { getStandardFeeForCourseAndTraining, type TrainingCategory } from '@/lib/services/fee-config-service';
 import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
@@ -60,6 +63,58 @@ export interface AdmissionUpdatePayload {
   discount_reason?: string | null;
   fee_due_date?: string | null;
   conversion_note?: string | null;
+  effective_date?: string | null;
+  confirm_course_change?: boolean;
+  idempotency_key?: string | null;
+  expected_updated_at?: string | null;
+}
+
+export const CONFLICT_STALE_ADMISSION_MESSAGE =
+  'This admission was updated by another user. Refresh the admission and review the latest details before saving again.';
+
+function isSameTimestampMs(expectedRaw: string, currentRaw?: string | null): boolean {
+  const expectedMs = Date.parse(expectedRaw);
+  const currentMs = currentRaw ? Date.parse(currentRaw) : NaN;
+  if (!Number.isFinite(expectedMs)) {
+    throw new AdmissionUpdateError(400, 'Invalid expected_updated_at timestamp.', 'INVALID_EXPECTED_VERSION');
+  }
+  if (!Number.isFinite(currentMs)) return false;
+  return Math.trunc(expectedMs) === Math.trunc(currentMs);
+}
+
+const DEFAULT_SALES_DISCOUNT_MAX_PERCENT = 10;
+const INVALID_PAYMENT_STATUSES = new Set([
+  'rejected',
+  'reversed',
+  'refunded',
+  'cancelled',
+  'failed',
+  'pending',
+  'pending verification',
+]);
+
+function isRecognizedVerifiedPayment(p: any): boolean {
+  const status = String(p?.status || '').trim().toLowerCase();
+  const verStatus = String(p?.verification_status || '').trim().toLowerCase();
+  if (INVALID_PAYMENT_STATUSES.has(status) || INVALID_PAYMENT_STATUSES.has(verStatus)) {
+    return false;
+  }
+  return verStatus === 'verified' || status === 'approved' || status === 'success';
+}
+
+const usedIdemKeysInMemory = new Set<string>();
+
+export function resolveApplicableDiscountForCourse(course?: { discount?: number; offer_discount?: number } | null): number {
+  const configured = Number((course as any)?.offer_discount ?? (course as any)?.default_discount ?? 0);
+  return Number.isFinite(configured) && configured > 0 ? Number(configured.toFixed(2)) : 0;
+}
+
+export function clearCourseChangeIdempotencyCache(): void {
+  for (const composite of usedIdemKeysInMemory) {
+    const [tenant, actorId, ...rest] = composite.split(':');
+    idempotencyService.fail(rest.join(':'), actorId, tenant, 'course_transition');
+  }
+  usedIdemKeysInMemory.clear();
 }
 
 function computeVerifiedPaidAmount(admissionId: string, student?: Student | null): number {
@@ -67,7 +122,7 @@ function computeVerifiedPaidAmount(admissionId: string, student?: Student | null
   const studentPayments = (store.studentPayments || []).filter(
     (p) =>
       ((studentId && p.student_id === studentId) || (p as any).admission_id === admissionId) &&
-      (p.verification_status === 'Verified' || p.status === 'Approved')
+      isRecognizedVerifiedPayment(p)
   );
   if (studentPayments.length > 0) {
     return Number(
@@ -77,7 +132,7 @@ function computeVerifiedPaidAmount(admissionId: string, student?: Student | null
   const legacyPayments = (store.payments || []).filter(
     (p) =>
       ((studentId && p.student_id === studentId) || (p as any).admission_id === admissionId) &&
-      (p.status === 'Success' || (p as any).status === 'Approved')
+      isRecognizedVerifiedPayment(p)
   );
   if (legacyPayments.length > 0) {
     return Number(legacyPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0).toFixed(2));
@@ -195,12 +250,21 @@ async function resolveAdmissionAndStudent(
         .select('paid_amount, verification_status, status')
         .eq('student_id', student.id);
       if (Array.isArray(dbPays) && dbPays.length > 0) {
-        const verified = dbPays.filter(
-          (p: any) => p.verification_status === 'Verified' || p.status === 'Approved'
-        );
+        const verified = dbPays.filter((p: any) => isRecognizedVerifiedPayment(p));
         verifiedPaidAmount = Number(
           verified.reduce((sum: number, p: any) => sum + Number(p.paid_amount || 0), 0).toFixed(2)
         );
+      } else {
+        const { data: legacyDbPays } = await db
+          .from('payments')
+          .select('amount, verification_status, status')
+          .eq('student_id', student.id);
+        if (Array.isArray(legacyDbPays) && legacyDbPays.length > 0) {
+          const verified = legacyDbPays.filter((p: any) => isRecognizedVerifiedPayment(p));
+          verifiedPaidAmount = Number(
+            verified.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0).toFixed(2)
+          );
+        }
       }
     } catch {}
   }
@@ -281,8 +345,51 @@ export async function updateStudentAdmissionAndConvert(params: {
   const { admission, student, consultantId: prevConsultantId, consultantName: prevConsultantName, verifiedPaidAmount } =
     await resolveAdmissionAndStudent(params.admissionId, actor);
 
-  const now = new Date().toISOString();
+  const prevUpdatedMs = admission.updated_at ? Date.parse(admission.updated_at) : 0;
+  const now = new Date(
+    Math.max(Date.now(), (Number.isFinite(prevUpdatedMs) ? prevUpdatedMs : 0) + 1)
+  ).toISOString();
   const activeTenant = tenantId(actor);
+  const rawIdemKey =
+    typeof payload.idempotency_key === 'string' && payload.idempotency_key.trim()
+      ? payload.idempotency_key.trim()
+      : null;
+
+  if (rawIdemKey) {
+    const idemHashPayload = {
+      admission_id: admission.id,
+      course_id: payload.course_id || admission.course_id,
+      training_category: payload.training_category || admission.training_category,
+      discount: payload.discount ?? null,
+      consultant_id: payload.consultant_id ?? null,
+    };
+    const lock = await idempotencyService.acquireAsync(
+      rawIdemKey,
+      actor.id,
+      activeTenant,
+      idemHashPayload,
+      'course_transition'
+    );
+    usedIdemKeysInMemory.add(`${activeTenant}:${actor.id}:${rawIdemKey}`);
+    if (lock.isExisting && lock.result) {
+      return lock.result;
+    }
+  }
+
+  try {
+  // Optimistic concurrency guard: reject stale version BEFORE mutating any state.
+  // Placed after idempotency lookup so identical retries of a completed key still return their prior result.
+  const expectedUpdatedAt =
+    typeof payload.expected_updated_at === 'string' && payload.expected_updated_at.trim()
+      ? payload.expected_updated_at.trim()
+      : null;
+  if (expectedUpdatedAt && !isSameTimestampMs(expectedUpdatedAt, admission.updated_at)) {
+    throw new AdmissionUpdateError(
+      409,
+      CONFLICT_STALE_ADMISSION_MESSAGE,
+      'ADMISSION_VERSION_CONFLICT'
+    );
+  }
 
   // Validate phone if changed
   let normalizedPhone = admission.phone;
@@ -319,11 +426,26 @@ export async function updateStudentAdmissionAndConvert(params: {
   let targetCourse = (store.courses || []).find((c) => c.id === nextCourseId);
   if (!targetCourse && isLiveSupabaseEnabled() && nextCourseId) {
     const db = createAdminClient();
-    const { data: crs } = await db.from('courses').select('*').eq('id', nextCourseId).maybeSingle();
+    const { data: crs } = await db.from('courses').select('id, course_name, price, status, category').eq('id', nextCourseId).maybeSingle();
     if (crs) targetCourse = crs as any;
   }
 
   const nextCourseName = targetCourse?.course_name || admission.course_name;
+  const isCourseChange = Boolean(nextCourseId && admission.course_id && nextCourseId !== admission.course_id);
+  const isCourseOrTrainingChange = isConversion || isCourseChange;
+
+  if (isCourseOrTrainingChange && student && payload.confirm_course_change === false) {
+    throw new AdmissionUpdateError(
+      400,
+      'Explicit confirmation is required before changing an enrolled student’s course or training type.',
+      'CONFIRMATION_REQUIRED'
+    );
+  }
+
+  const effectiveDate =
+    typeof payload.effective_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.effective_date.trim())
+      ? payload.effective_date.trim()
+      : now.slice(0, 10);
 
   // Fee & Discount calculation
   const previousTrainingFee = Number(admission.course_fee || 0);
@@ -337,20 +459,36 @@ export async function updateStudentAdmissionAndConvert(params: {
         trainingMode: payload.training_mode || admission.training_mode || 'Online',
         selectedCourse: targetCourse,
         baselineFee: targetCourse.price ?? (targetCourse as any).fee,
-        enrollmentDate: now.slice(0, 10),
+        enrollmentDate: effectiveDate,
       }).standard_fee
     : previousTrainingFee;
-  const newTrainingFee =
-    payload.course_fee !== undefined && Number.isFinite(Number(payload.course_fee))
+
+  const isAdminRole = actor.role === 'super_admin' || actor.role === 'admin';
+  const clientFeeOverride =
+    isAdminRole &&
+    payload.course_fee !== undefined &&
+    Number.isFinite(Number(payload.course_fee)) &&
+    Number(payload.course_fee) > 0
       ? Number(payload.course_fee)
-      : isConversion
+      : undefined;
+
+  // Non-admin (Sales) callers can NEVER override course_fee on course/training change.
+  const newTrainingFee =
+    clientFeeOverride !== undefined
+      ? clientFeeOverride
+      : isCourseOrTrainingChange
         ? standardFee
         : previousTrainingFee;
+
+  // Never blindly transfer the previous course's discount on a course/training change.
+  const applicableNewDiscount = isCourseOrTrainingChange
+    ? resolveApplicableDiscountForCourse(targetCourse as any)
+    : previousDiscount;
 
   const newDiscount =
     payload.discount !== undefined && Number.isFinite(Number(payload.discount))
       ? Number(payload.discount)
-      : previousDiscount;
+      : applicableNewDiscount;
 
   if (newDiscount < 0 || newDiscount > newTrainingFee) {
     throw new AdmissionUpdateError(
@@ -360,36 +498,48 @@ export async function updateStudentAdmissionAndConvert(params: {
     );
   }
 
-  // Finance authorization check when discount changes beyond existing approved discount
-  if (
-    newDiscount !== previousDiscount &&
-    actor.role !== 'super_admin' &&
-    actor.role !== 'admin' &&
-    actor.role !== 'counsellor_lead' &&
-    actor.role !== 'counsellor'
-  ) {
-    throw new AdmissionUpdateError(
-      403,
-      'Forbidden: Insufficient permissions to modify admission discount.',
-      'FORBIDDEN_DISCOUNT'
-    );
+  const isManualDiscountOverride = isCourseOrTrainingChange
+    ? newDiscount !== applicableNewDiscount
+    : newDiscount !== previousDiscount;
+  const discountPercent = newTrainingFee > 0 ? Number(((newDiscount / newTrainingFee) * 100).toFixed(2)) : 0;
+  const isSalesRole = actor.role === 'counsellor' || actor.role === 'counsellor_lead';
+  const salesMaxDiscountPercent =
+    store.financeSettings?.medium_discount_max_percent ?? DEFAULT_SALES_DISCOUNT_MAX_PERCENT;
+
+  if (isManualDiscountOverride && isSalesRole) {
+    if (newDiscount > 0 && !(payload.discount_reason || '').trim()) {
+      throw new AdmissionUpdateError(
+        400,
+        'A discount reason is required when applying a manual discount override.',
+        'DISCOUNT_REASON_REQUIRED'
+      );
+    }
+    if (discountPercent > salesMaxDiscountPercent) {
+      throw new AdmissionUpdateError(
+        403,
+        `Discount of ${discountPercent}% exceeds Sales authorization limit (${salesMaxDiscountPercent}%). Admin or Super Admin approval is required.`,
+        'DISCOUNT_OVERRIDE_REQUIRES_ADMIN'
+      );
+    }
   }
 
   const newNetFee = Number((newTrainingFee - newDiscount).toFixed(2));
-  const overpaymentAmount =
-    newNetFee < verifiedPaidAmount ? Number((verifiedPaidAmount - newNetFee).toFixed(2)) : 0;
+  const signedBalance = Number((newNetFee - verifiedPaidAmount).toFixed(2));
+  const overpaymentAmount = signedBalance < 0 ? Number(Math.abs(signedBalance).toFixed(2)) : 0;
+  const balanceStatus: 'due' | 'overpayment' | 'settled' =
+    signedBalance < 0 ? 'overpayment' : signedBalance > 0 ? 'due' : 'settled';
 
   if (overpaymentAmount > 0 && actor.role !== 'super_admin' && actor.role !== 'admin') {
     throw new AdmissionUpdateError(
       403,
-      `New Net Fee (₹${newNetFee}) is below verified payments already received (₹${verifiedPaidAmount}). Admin or Super Admin finance authorization is required.`,
+      `New Net Fee (₹${newNetFee}) is below verified payments already received (₹${verifiedPaidAmount}). Overpayment credit of ₹${overpaymentAmount} requires Admin or Super Admin authorization.`,
       'OVERPAYMENT_REQUIRES_FINANCE_AUTH'
     );
   }
 
-  const revisedOutstanding = Math.max(0, Number((newNetFee - verifiedPaidAmount).toFixed(2)));
+  const revisedOutstanding = Math.max(0, signedBalance);
 
-  // Consultant validation
+  // Consultant validation (active, same tenant, eligible institute)
   let nextConsultantId: string | null =
     payload.consultant_id !== undefined ? payload.consultant_id || null : prevConsultantId;
   let nextConsultantName: string | null =
@@ -403,9 +553,46 @@ export async function updateStudentAdmissionAndConvert(params: {
     );
   }
 
-  if (nextConsultantId && !nextConsultantName) {
-    const matchedC = (store.users || []).find((u) => u.id === nextConsultantId);
-    if (matchedC) nextConsultantName = matchedC.full_name;
+  if (nextConsultantId) {
+    let matchedConsultant: UserProfile | undefined = (store.users || []).find(
+      (u) => u.id === nextConsultantId
+    );
+    if (!matchedConsultant && isLiveSupabaseEnabled()) {
+      const db = createAdminClient();
+      const { data: cRow } = await db
+        .from('profiles')
+        .select('id, full_name, role, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access')
+        .eq('id', nextConsultantId)
+        .maybeSingle();
+      if (cRow) matchedConsultant = cRow as unknown as UserProfile;
+    }
+    if (matchedConsultant) {
+      if (matchedConsultant.is_active === false) {
+        throw new AdmissionUpdateError(400, 'Selected consultant is inactive.', 'CONSULTANT_INACTIVE');
+      }
+      if (
+        actor.role !== 'super_admin' &&
+        matchedConsultant.tenant_id &&
+        matchedConsultant.tenant_id !== activeTenant
+      ) {
+        throw new AdmissionUpdateError(
+          403,
+          'Forbidden: Selected consultant belongs to another tenant.',
+          'CONSULTANT_TENANT_MISMATCH'
+        );
+      }
+      if (
+        admission.institute_id &&
+        !canActorAccessInstitute(matchedConsultant, admission.institute_id)
+      ) {
+        throw new AdmissionUpdateError(
+          403,
+          'Forbidden: Selected consultant is not authorized for this student’s institute.',
+          'CONSULTANT_INSTITUTE_MISMATCH'
+        );
+      }
+      nextConsultantName = matchedConsultant.full_name || nextConsultantName;
+    }
   }
 
   const oldSnapshot = {
@@ -544,6 +731,95 @@ export async function updateStudentAdmissionAndConvert(params: {
 
   if (isLiveSupabaseEnabled()) {
     const db = createAdminClient();
+    if (isCourseOrTrainingChange) {
+      // Fail-closed atomic PostgreSQL RPC — NEVER silently fall back to sequential writes.
+      const rpcHash = JSON.stringify({
+        admission_id: admission.id,
+        course_id: nextCourseId,
+        training_category: newTrainingType,
+        discount: isManualDiscountOverride ? newDiscount : null,
+        consultant_id: nextConsultantId,
+      });
+      const { data: rpcData, error: rpcErr } = await db.rpc('transition_admission_course_atomic', {
+        p_actor_id: actor.id,
+        p_admission_id: admission.id,
+        p_new_course_id: nextCourseId,
+        p_new_training_category: newTrainingType,
+        p_new_training_mode: payload.training_mode || admission.training_mode || null,
+        p_idempotency_key: rawIdemKey,
+        p_manual_discount: isManualDiscountOverride ? newDiscount : null,
+        p_discount_reason: payload.discount_reason || null,
+        p_consultant_id: nextConsultantId,
+        p_conversion_note: payload.conversion_note || null,
+        p_effective_date: effectiveDate,
+        p_payload_hash: rpcHash,
+        p_new_batch_id: payload.batch_id || null,
+        p_actor_override_reason: payload.discount_reason || null,
+        p_sales_max_discount_percent: salesMaxDiscountPercent,
+        p_expected_updated_at: expectedUpdatedAt,
+      });
+      if (rpcErr) {
+        const code = String((rpcErr as any).code || '');
+        const msg = String(rpcErr.message || '');
+        const isVersionConflict =
+          code === 'P0409' && /updated by another user|version conflict/i.test(msg);
+        const statusCode =
+          code === '42501'
+            ? 403
+            : code === '22023'
+              ? 400
+              : code === 'P0002'
+                ? 404
+                : code === 'P0409'
+                  ? 409
+                  : 500;
+        throw new AdmissionUpdateError(
+          statusCode,
+          isVersionConflict ? CONFLICT_STALE_ADMISSION_MESSAGE : msg || 'Atomic course transition RPC failed.',
+          isVersionConflict ? 'ADMISSION_VERSION_CONFLICT' : code || 'COURSE_TRANSITION_RPC_FAILED'
+        );
+      }
+      if (rpcData && typeof rpcData === 'object') {
+        const r = rpcData as Record<string, any>;
+        updatedAdmission.course_fee = Number(r.new_standard_fee ?? updatedAdmission.course_fee);
+        updatedAdmission.discount = Number(r.new_discount ?? updatedAdmission.discount);
+        updatedAdmission.net_payable = Number(r.new_net_fee ?? updatedAdmission.net_payable);
+        if (typeof r.updated_at === 'string' && r.updated_at) {
+          updatedAdmission.updated_at = r.updated_at;
+        }
+      }
+      emitSyncEvent('admissions', 'updated', { entity_id: admission.id, tenant_id: activeTenant, actor_id: actor.id });
+      if (student) {
+        emitSyncEvent('students', 'updated', { entity_id: student.id, tenant_id: activeTenant, actor_id: actor.id });
+      }
+      emitSyncEvent('finance', 'updated', { entity_id: admission.id, tenant_id: activeTenant, actor_id: actor.id });
+      if (admission.lead_id) {
+        emitSyncEvent('leads', 'updated', { entity_id: admission.lead_id, tenant_id: activeTenant, actor_id: actor.id });
+      }
+      return {
+        admission: updatedAdmission,
+        feeSummary: {
+          previousTrainingFee,
+          previousDiscount,
+          previousNetFee,
+          applicableNewDiscount,
+          newTrainingFee: Number((rpcData as any)?.new_standard_fee ?? newTrainingFee),
+          newDiscount: Number((rpcData as any)?.new_discount ?? newDiscount),
+          newNetFee: Number((rpcData as any)?.new_net_fee ?? newNetFee),
+          verifiedPaidAmount: Number((rpcData as any)?.verified_paid_amount ?? verifiedPaidAmount),
+          signedBalance: Number((rpcData as any)?.signed_balance ?? signedBalance),
+          balanceStatus: ((rpcData as any)?.balance_status || balanceStatus) as 'due' | 'overpayment' | 'settled',
+          revisedOutstanding: Number((rpcData as any)?.revised_outstanding ?? revisedOutstanding),
+          overpaymentAmount: Number((rpcData as any)?.overpayment_amount ?? overpaymentAmount),
+          effectiveDate,
+        },
+        converted: Boolean((rpcData as any)?.converted ?? isConversion),
+        courseChanged: Boolean((rpcData as any)?.course_changed ?? isCourseChange),
+        previousTrainingType,
+        newTrainingType,
+      };
+    }
+
     const { error: admErr } = await db
       .from('admissions')
       .update({
@@ -560,17 +836,15 @@ export async function updateStudentAdmissionAndConvert(params: {
         city: updatedAdmission.city || null,
         state: updatedAdmission.state || null,
         course_id: updatedAdmission.course_id,
-        course_name: updatedAdmission.course_name,
         training_category: updatedAdmission.training_category || null,
         training_mode: updatedAdmission.training_mode || null,
         batch_id: updatedAdmission.batch_id || null,
-        batch_name: updatedAdmission.batch_name || null,
         counsellor_id: updatedAdmission.counsellor_id || null,
         counsellor_name: updatedAdmission.counsellor_name || null,
         course_fee: newTrainingFee,
         discount: newDiscount,
+        discount_reason: payload.discount_reason !== undefined ? payload.discount_reason || null : admission.discount_reason || null,
         net_payable: newNetFee,
-        fee_due_date: updatedAdmission.fee_due_date || null,
         updated_at: now,
       })
       .eq('id', admission.id);
@@ -579,8 +853,25 @@ export async function updateStudentAdmissionAndConvert(params: {
       throw new AdmissionUpdateError(500, admErr.message || 'Failed to update admission in database.');
     }
 
-    if (student) {
+    const rollbackAdmission = async () => {
       await db
+        .from('admissions')
+        .update({
+          course_id: admission.course_id,
+          training_category: admission.training_category || null,
+          training_mode: admission.training_mode || null,
+          batch_id: admission.batch_id || null,
+          course_fee: previousTrainingFee,
+          discount: previousDiscount,
+          discount_reason: admission.discount_reason || null,
+          net_payable: previousNetFee,
+          updated_at: admission.updated_at,
+        })
+        .eq('id', admission.id);
+    };
+
+    if (student) {
+      const { error: stuErr } = await db
         .from('students')
         .update({
           full_name: updatedAdmission.student_name,
@@ -588,19 +879,34 @@ export async function updateStudentAdmissionAndConvert(params: {
           alternate_phone: updatedAdmission.alternate_phone || null,
           email: updatedAdmission.email,
           address: updatedAdmission.address || null,
-          city: updatedAdmission.city || null,
           state: updatedAdmission.state || null,
           course_id: updatedAdmission.course_id,
-          course_name: updatedAdmission.course_name,
           batch_id: updatedAdmission.batch_id || null,
           total_fee: newNetFee,
-          discount: newDiscount,
           outstanding_amount: revisedOutstanding,
           updated_at: now,
         })
         .eq('id', student.id);
 
-      await db
+      if (stuErr) {
+        await rollbackAdmission().catch(() => {});
+        throw new AdmissionUpdateError(500, stuErr.message || 'Failed to synchronize enrolled student record.');
+      }
+
+      const rollbackStudent = async () => {
+        await db
+          .from('students')
+          .update({
+            course_id: student.course_id,
+            batch_id: student.batch_id || null,
+            total_fee: student.total_fee,
+            outstanding_amount: student.outstanding_amount,
+            updated_at: student.updated_at,
+          })
+          .eq('id', student.id);
+      };
+
+      const { error: dashErr } = await db
         .from('student_dashboard_profiles')
         .upsert(
           {
@@ -616,16 +922,45 @@ export async function updateStudentAdmissionAndConvert(params: {
           { onConflict: 'student_id' }
         );
 
-      await db
-        .from('fee_accounts')
+      if (dashErr) {
+        await rollbackStudent().catch(() => {});
+        await rollbackAdmission().catch(() => {});
+        throw new AdmissionUpdateError(500, dashErr.message || 'Failed to update student consultant profile.');
+      }
+
+      const { error: faErr } = await db
+        .from('student_fee_accounts')
         .update({
-          course_fee: newTrainingFee,
+          original_fee: newTrainingFee,
           discount: newDiscount,
           net_payable: newNetFee,
-          outstanding_amount: revisedOutstanding,
+          outstanding_balance: revisedOutstanding,
           updated_at: now,
         })
         .eq('admission_id', admission.id);
+
+      if (faErr) {
+        await db
+          .from('student_dashboard_profiles')
+          .update({
+            consultant_id: prevConsultantId,
+            consultant_name: prevConsultantName,
+          })
+          .eq('student_id', student.id);
+        await rollbackStudent().catch(() => {});
+        await rollbackAdmission().catch(() => {});
+        throw new AdmissionUpdateError(500, faErr.message || 'Failed to update student fee account.');
+      }
+    }
+
+    if (admission.lead_id) {
+      await db
+        .from('leads')
+        .update({
+          training_preference: updatedAdmission.training_mode || null,
+          updated_at: now,
+        })
+        .eq('id', admission.lead_id);
     }
   }
 
@@ -707,21 +1042,47 @@ export async function updateStudentAdmissionAndConvert(params: {
     );
   }
 
-  return {
+  emitSyncEvent('admissions', 'updated', { entity_id: admission.id, tenant_id: activeTenant, actor_id: actor.id });
+  if (student) {
+    emitSyncEvent('students', 'updated', { entity_id: student.id, tenant_id: activeTenant, actor_id: actor.id });
+  }
+  emitSyncEvent('finance', 'updated', { entity_id: admission.id, tenant_id: activeTenant, actor_id: actor.id });
+  if (admission.lead_id) {
+    emitSyncEvent('leads', 'updated', { entity_id: admission.lead_id, tenant_id: activeTenant, actor_id: actor.id });
+  }
+
+  const responsePayload = {
     admission: updatedAdmission,
     feeSummary: {
       previousTrainingFee,
       previousDiscount,
       previousNetFee,
+      applicableNewDiscount,
       newTrainingFee,
       newDiscount,
       newNetFee,
       verifiedPaidAmount,
+      signedBalance,
+      balanceStatus,
       revisedOutstanding,
       overpaymentAmount,
+      effectiveDate,
     },
     converted: isConversion,
+    courseChanged: isCourseChange,
     previousTrainingType,
     newTrainingType,
   };
+
+  if (rawIdemKey) {
+    await idempotencyService.completeAsync(rawIdemKey, actor.id, activeTenant, responsePayload, 'course_transition');
+  }
+
+  return responsePayload;
+  } catch (err) {
+    if (rawIdemKey) {
+      await idempotencyService.failAsync(rawIdemKey, actor.id, activeTenant, 'course_transition');
+    }
+    throw err;
+  }
 }

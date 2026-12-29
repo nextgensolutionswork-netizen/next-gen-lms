@@ -545,6 +545,39 @@ export async function GET(request: NextRequest) {
         const admissionsById = new Map<string, Admission>(
           ((admResult.data || []) as Admission[]).map((a) => [a.id, a])
         );
+
+        // Batch-load authoritative course names ONLY for course IDs used by the current page/export
+        const pageCourseIds = Array.from(
+          new Set(
+            students
+              .flatMap((s) => {
+                const adm = s.admission_id ? admissionsById.get(s.admission_id) : undefined;
+                return [adm?.course_id, s.course_id];
+              })
+              .filter((cid): cid is string => typeof cid === 'string' && cid.trim().length > 0)
+              .map((cid) => cid.trim())
+          )
+        );
+        const dbCoursesById = new Map<string, { id: string; course_name: string }>();
+        if (pageCourseIds.length > 0) {
+          const CHUNK_SIZE = 500;
+          for (let i = 0; i < pageCourseIds.length; i += CHUNK_SIZE) {
+            const chunk = pageCourseIds.slice(i, i + CHUNK_SIZE);
+            const { data: courseRows } = await db
+              .from('courses')
+              .select('id, course_name')
+              .in('id', chunk);
+            for (const c of courseRows || []) {
+              if (c?.id && c?.course_name) {
+                dbCoursesById.set(String(c.id), {
+                  id: String(c.id),
+                  course_name: String(c.course_name),
+                });
+              }
+            }
+          }
+        }
+
         const missingCounsellorIds = Array.from(
           new Set(
             ((admResult.data || []) as Admission[])
@@ -571,7 +604,10 @@ export async function GET(request: NextRequest) {
             rawAdm && rawAdm.counsellor_id && !rawAdm.counsellor_name?.trim()
               ? { ...rawAdm, counsellor_name: counsellorNameById.get(String(rawAdm.counsellor_id)) || rawAdm.counsellor_name }
               : rawAdm;
-          const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
+          const effectiveCourseId = linkedAdmission?.course_id || s.course_id;
+          const dbCourse = effectiveCourseId ? dbCoursesById.get(effectiveCourseId) : undefined;
+          const fallbackCourse = effectiveCourseId ? coursesById.get(effectiveCourseId) : undefined;
+          const course = (dbCourse || fallbackCourse) as typeof fallbackCourse;
           const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
           const dash = dashByStudentId.get(s.id);
           const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;

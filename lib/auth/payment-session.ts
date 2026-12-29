@@ -5,6 +5,7 @@ import { resolveSupabaseKey } from '@/lib/supabase/client';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, verifyAuthCookieSignature } from '@/lib/security/auth-cookie';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { UserProfile } from '@/types';
 
 const PROFILE_CACHE_TTL_MS = 10_000;
@@ -72,11 +73,11 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
           const adminClient = createAdminClient();
           const isUuid = Boolean(targetId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId));
           if (isUuid) {
-            const { data: profileById } = await adminClient.from('profiles').select('*').eq('id', targetId).maybeSingle();
+            const { data: profileById } = await adminClient.from('profiles').select(PROFILE_AUTH_COLUMNS).eq('id', targetId).maybeSingle();
             if (profileById) matchedUser = profileById as UserProfile;
           }
           if (!matchedUser && targetEmail) {
-            const { data: profileByEmail } = await adminClient.from('profiles').select('*').eq('email', targetEmail.toLowerCase()).maybeSingle();
+            const { data: profileByEmail } = await adminClient.from('profiles').select(PROFILE_AUTH_COLUMNS).eq('email', targetEmail.toLowerCase()).maybeSingle();
             if (profileByEmail) matchedUser = profileByEmail as UserProfile;
           }
           if (matchedUser && matchedUser.is_active !== false && matchedUser.role !== 'student') {
@@ -109,7 +110,7 @@ export async function authenticatePaymentRequest(request: NextRequest): Promise<
     if (!error && data?.user) {
       let profileData: UserProfile | undefined = allowReadCache ? getCachedProfile(`id:${data.user.id}`) : undefined;
       if (!profileData) {
-        const profile = await createAdminClient().from('profiles').select('*').eq('id', data.user.id).single();
+        const profile = await createAdminClient().from('profiles').select(PROFILE_AUTH_COLUMNS).eq('id', data.user.id).single();
         if (profile.error) {
           if (/invalid api key|invalid jwt/i.test(profile.error.message)) {
             throw new Error('Payment service configuration error: The server Supabase API key is invalid for the configured project. Contact your administrator.');

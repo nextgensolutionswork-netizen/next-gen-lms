@@ -6,6 +6,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { IDEMPOTENCY_KEY_COLUMNS } from '@/lib/db/projections';
 
 export class IdempotencyConflictError extends Error {
   public statusCode = 409;
@@ -168,7 +169,7 @@ export const idempotencyService = {
         // 2. Insert collided: retrieve existing authoritative record
         const { data: existingRow, error: selectError } = await supabase
           .from('idempotency_keys')
-          .select('*')
+          .select(IDEMPOTENCY_KEY_COLUMNS)
           .eq('tenant_id', tenantId)
           .eq('actor_id', actorId)
           .eq('key', trimmedKey)

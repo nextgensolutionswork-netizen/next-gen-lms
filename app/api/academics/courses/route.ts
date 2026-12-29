@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { COURSE_PORTAL_COLUMNS } from '@/lib/db/projections';
 import { getAuthenticatedUserFromRequest } from '@/lib/auth/server-session';
 import { store } from '@/lib/services/data-store';
 import { getCourses, resolveCanonicalCourseUuid, matchesCourseId } from '@/lib/services/academics-service';
@@ -185,7 +186,7 @@ export async function POST(request: NextRequest) {
       // Check whether a record with this course_code already exists before attempting insert
       const { data: existingDbCourse, error: checkError } = await supabase
         .from('courses')
-        .select('*')
+        .select(COURSE_PORTAL_COLUMNS)
         .eq('course_code', trimmedCode)
         .maybeSingle();
 
@@ -231,7 +232,7 @@ export async function POST(request: NextRequest) {
       let { data: inserted, error: insertError } = await supabase
         .from('courses')
         .insert(insertPayload)
-        .select('*')
+        .select(COURSE_PORTAL_COLUMNS)
         .single();
 
       if (insertError && insertError.message?.toLowerCase().includes('syllabus_url')) {
