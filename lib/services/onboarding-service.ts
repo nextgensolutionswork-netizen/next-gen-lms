@@ -28,6 +28,7 @@ import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -411,7 +412,7 @@ export async function getOnboardingCases(
         c.admission_number?.toLowerCase().includes(q) ||
         c.case_number?.toLowerCase().includes(q) ||
         c.student_email?.toLowerCase().includes(q) ||
-        c.student_phone?.includes(q)
+        matchesPhoneSearch(c.student_phone, filters.search)
     );
   }
 

@@ -162,6 +162,35 @@ describe('Phase 1A: CRM Leads Server-Side Pagination, Filters, Sorting & Isolati
     });
   });
 
+  it('matches phone numbers regardless of spaces, hyphens, or country code formatting', async () => {
+    const cookie = await signedCookie({ id: 'usr-admin', role: 'admin', tenant_id: 'default' });
+    store.leads.push({
+      id: 'p1a-lead-phone-search',
+      lead_code: 'LD-PHONE-001',
+      full_name: 'Phone Format Test',
+      phone: '+91 74585 45434',
+      email: 'phone.format@example.test',
+      stage: 'New',
+      lead_source: 'Website',
+      training_preference: 'Online',
+      interested_course_id: 'crs-fico-01',
+      counsellor_id: 'usr-admin',
+      created_by: 'usr-admin',
+      tenant_id: 'default',
+      created_at: '2026-12-26T10:00:00Z',
+      updated_at: '2026-12-26T10:00:00Z',
+    } as Lead);
+
+    for (const q of ['74585 45434', '7458545434', '74585-45434', '+917458545434', '917458545434']) {
+      const res = await GET(
+        new NextRequest(`http://localhost:3000/api/crm/leads?search=${encodeURIComponent(q)}`, { headers: { cookie } })
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.leads.map((l: Lead) => l.id)).toContain('p1a-lead-phone-search');
+    }
+  });
+
   it('enforces tenant isolation, counsellor scope, unauthorized rejection, and authorized export', async () => {
     const unauthRes = await GET(new NextRequest('http://localhost:3000/api/crm/leads'));
     expect(unauthRes.status).toBe(401);

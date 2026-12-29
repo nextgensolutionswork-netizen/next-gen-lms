@@ -39,7 +39,7 @@ import { UserProfile, UserRole, Course } from '@/types';
 import { generatePasswordResetLink } from '@/lib/services/auth-service';
 import { dispatchMultiChannelNotification } from '@/lib/services/notification-service';
 import { formatDate } from '@/lib/utils/formatters';
-import { getCanonicalPhoneDigits, validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
+import { getCanonicalPhoneDigits, validatePhoneNumber, parseStoredPhone, matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { useAuth } from '@/components/providers/auth-provider';
 
@@ -149,7 +149,7 @@ export default function UsersPage() {
         !q ||
         u.full_name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        Boolean(u.phone && u.phone.includes(q));
+        matchesPhoneSearch(u.phone, search);
 
       const matchesRole = activeTab === 'students' || roleFilter === 'All' || u.role === roleFilter;
       const matchesStatus =

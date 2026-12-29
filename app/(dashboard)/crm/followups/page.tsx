@@ -43,6 +43,7 @@ import { store } from '@/lib/services/data-store';
 import { Lead, LeadStage } from '@/types';
 import { updateLeadStage, completeFollowup } from '@/lib/services/crm-service';
 import { formatDate } from '@/lib/utils/formatters';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import {
   fetchAuthoritativeCounsellors,
   type EligibleCounsellorOption,
@@ -210,7 +211,7 @@ export default function FollowupsPage() {
       if (search.trim()) {
         const q = search.toLowerCase();
         const matchesName = lead.full_name?.toLowerCase().includes(q);
-        const matchesPhone = lead.phone?.includes(q);
+        const matchesPhone = matchesPhoneSearch(lead.phone, search) || matchesPhoneSearch(lead.whatsapp_number, search);
         const matchesCourse = lead.interested_course_name?.toLowerCase().includes(q);
         const matchesCode = lead.lead_code?.toLowerCase().includes(q);
         const matchesCounsellor = lead.counsellor_name?.toLowerCase().includes(q);

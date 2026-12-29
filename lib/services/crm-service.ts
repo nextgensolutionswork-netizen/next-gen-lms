@@ -218,7 +218,15 @@ import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { CreateAdmissionInput } from './admission-service';
-import { validatePhoneNumber, findDuplicateLeadByPhone, normalizePhoneForStorage, getCanonicalPhoneDigits } from '@/lib/utils/phone-validation';
+import {
+  validatePhoneNumber,
+  findDuplicateLeadByPhone,
+  normalizePhoneForStorage,
+  getCanonicalPhoneDigits,
+  extractPhoneSearchDigits,
+  buildPhoneIlikePattern,
+  matchesPhoneSearch,
+} from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { parseLeadExperienceYears } from '@/lib/utils/batch-slots';
 
@@ -341,6 +349,15 @@ function sanitizePostgrestFilterValue(raw: string): string {
   return raw.replace(/[,()]/g, ' ').trim();
 }
 
+function matchesLeadSearch(lead: Lead, rawSearch: string): boolean {
+  const query = rawSearch.trim().toLowerCase();
+  if (!query) return true;
+  if ([lead.full_name, lead.email, lead.lead_code].some((v) => (v || '').toLowerCase().includes(query))) {
+    return true;
+  }
+  return matchesPhoneSearch(lead.phone, rawSearch) || matchesPhoneSearch(lead.whatsapp_number, rawSearch);
+}
+
 function resolveMatchingCourseIds(courseIdFilter: string): string[] {
   const matches = (store.courses || [])
     .filter((c) => c.id === courseIdFilter || matchesCourseId(c.id, courseIdFilter))
@@ -455,7 +472,7 @@ export async function getLeadsPaginated(
         (!filters.institute_id || filters.institute_id === 'All' || (filters.institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === filters.institute_id || l.institute_name === filters.institute_id))) &&
         (!filters.from || l.created_at.slice(0, 10) >= filters.from) &&
         (!filters.to || l.created_at.slice(0, 10) <= filters.to) &&
-        (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some((v) => (v || '').toLowerCase().includes(filters.search!.toLowerCase())))
+        (!filters.search || matchesLeadSearch(l, filters.search))
       )
       .sort(compareLeadsConvertedLast);
 
@@ -505,9 +522,24 @@ export async function getLeadsPaginated(
     if (filters.from) q = q.gte('created_at', filters.from);
     if (filters.to) q = q.lte('created_at', `${filters.to}T23:59:59.999Z`);
     if (filters.search && filters.search.trim()) {
-      const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+      const rawSearch = filters.search.trim();
+      const safeSearch = sanitizePostgrestFilterValue(rawSearch);
+      const phoneDigits = extractPhoneSearchDigits(rawSearch);
       if (safeSearch) {
-        q = q.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,lead_code.ilike.%${safeSearch}%`);
+        const clauses = [
+          `full_name.ilike.%${safeSearch}%`,
+          `email.ilike.%${safeSearch}%`,
+          `phone.ilike.%${safeSearch}%`,
+          `lead_code.ilike.%${safeSearch}%`,
+        ];
+        if (phoneDigits) {
+          clauses.push(`canonical_phone.ilike.%${phoneDigits}%`);
+        }
+        const phonePattern = buildPhoneIlikePattern(rawSearch);
+        if (phonePattern) {
+          clauses.push(`phone.ilike.%${phonePattern}%`);
+        }
+        q = q.or(clauses.join(','));
       }
     }
     return q;
@@ -732,7 +764,7 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
     && (!(filters as any).institute_id || (filters as any).institute_id === 'All' || ((filters as any).institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === (filters as any).institute_id || l.institute_name === (filters as any).institute_id)))
     && (!filters.from || l.created_at.slice(0, 10) >= filters.from)
     && (!filters.to || l.created_at.slice(0, 10) <= filters.to)
-    && (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some(v => (v || '').toLowerCase().includes(filters.search!.toLowerCase()))))
+    && (!filters.search || matchesLeadSearch(l, filters.search)))
     .map(l => ({ ...l })).sort(compareLeadsConvertedLast);
 }
 

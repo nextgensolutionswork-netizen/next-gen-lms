@@ -3,6 +3,7 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { store } from '@/lib/services/data-store';
 import { tenantId } from '@/lib/auth/tenant';
 import { addCalendarMonthsYmd } from '@/lib/utils/payment-categories';
+import { buildPhoneIlikePattern, matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import type { SapServerTypeCode } from '@/lib/utils/payment-categories';
 import type { StudentPaymentRecord, UserProfile } from '@/types';
 
@@ -193,9 +194,17 @@ export async function listExternalSapServersPaginated(
       q = q.eq('verification_status', verificationStatus);
     }
     if (search) {
-      q = q.or(
-        `student_name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%,sap_user_id.ilike.%${search}%`
-      );
+      const orClauses = [
+        `student_name.ilike.%${search}%`,
+        `phone.ilike.%${search}%`,
+        `email.ilike.%${search}%`,
+        `sap_user_id.ilike.%${search}%`,
+      ];
+      const phonePattern = buildPhoneIlikePattern(search);
+      if (phonePattern) {
+        orClauses.push(`phone.ilike.%${phonePattern}%`);
+      }
+      q = q.or(orClauses.join(','));
     }
 
     const from = (page - 1) * limit;
@@ -252,7 +261,7 @@ export async function listExternalSapServersPaginated(
     }
     if (search) {
       const hay = `${r.student_name} ${r.phone} ${r.email} ${r.sap_user_id} ${r.system_name}`.toLowerCase();
-      if (!hay.includes(search)) return false;
+      if (!hay.includes(search) && !matchesPhoneSearch(r.phone, search)) return false;
     }
     return true;
   });

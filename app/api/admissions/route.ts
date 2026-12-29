@@ -9,6 +9,8 @@ import { createAdmissionWorkflow, CreateAdmissionInput } from '@/lib/services/ad
 import {
   resolvePhoneWithCountry,
   validateAlternatePhoneNumber,
+  buildPhoneIlikePattern,
+  matchesPhoneSearch,
 } from '@/lib/utils/phone-validation';
 import {
   ADMISSION_READ_ROLES,
@@ -276,9 +278,18 @@ export async function GET(request: NextRequest) {
         if (search) {
           const safeSearch = sanitizePostgrestFilterValue(search);
           if (safeSearch) {
-            q = q.or(
-              `student_name.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%`
-            );
+            const orClauses = [
+              `student_name.ilike.%${safeSearch}%`,
+              `admission_number.ilike.%${safeSearch}%`,
+              `email.ilike.%${safeSearch}%`,
+              `phone.ilike.%${safeSearch}%`,
+              `student_unique_id.ilike.%${safeSearch}%`,
+            ];
+            const phonePattern = buildPhoneIlikePattern(search);
+            if (phonePattern) {
+              orClauses.push(`phone.ilike.%${phonePattern}%`);
+            }
+            q = q.or(orClauses.join(','));
           }
         }
         return q;
@@ -446,7 +457,8 @@ export async function GET(request: NextRequest) {
             a.student_name?.toLowerCase().includes(q) ||
             a.admission_number?.toLowerCase().includes(q) ||
             a.email?.toLowerCase().includes(q) ||
-            a.phone?.toLowerCase().includes(q) ||
+            matchesPhoneSearch(a.phone, search) ||
+            matchesPhoneSearch(a.alternate_phone, search) ||
             a.student_unique_id?.toLowerCase().includes(q)
         );
       }

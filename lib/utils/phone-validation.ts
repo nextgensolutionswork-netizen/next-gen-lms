@@ -514,3 +514,43 @@ export function resolvePhoneWithCountry(
   }
   return validatePhoneNumber(countryCodeOrDial || 'IN', trimmed, fieldLabel, required);
 }
+
+/**
+ * Extracts pure digits from a search query when it looks like a phone number
+ * (only digits, spaces, +, -, and parentheses, with at least minDigits digits).
+ * Returns null for non-phone queries like names, emails, or record codes.
+ */
+export function extractPhoneSearchDigits(raw?: string | null, minDigits = 3): string | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || !/^[\d\s+\-()]+$/.test(trimmed)) return null;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= minDigits ? digits : null;
+}
+
+/**
+ * Builds a PostgREST ilike wildcard pattern between digits (e.g. "7%4%5%8%5")
+ * so formatted phone columns (+91 74585 45434, 74585-45434) match unformatted queries.
+ */
+export function buildPhoneIlikePattern(raw?: string | null, minDigits = 3): string | null {
+  const digits = extractPhoneSearchDigits(raw, minDigits);
+  return digits ? digits.split('').join('%') : null;
+}
+
+/**
+ * Matches a stored phone string against a search query, ignoring spaces, hyphens,
+ * parentheses, and leading '+' when the query looks like a phone number.
+ */
+export function matchesPhoneSearch(
+  phone?: string | null,
+  rawQuery?: string | null,
+  minDigits = 3
+): boolean {
+  if (!phone || !rawQuery) return false;
+  const query = rawQuery.trim();
+  if (!query) return false;
+  if (String(phone).toLowerCase().includes(query.toLowerCase())) return true;
+  const queryDigits = extractPhoneSearchDigits(query, minDigits);
+  if (!queryDigits) return false;
+  const storedDigits = String(phone).replace(/\D/g, '');
+  return storedDigits.includes(queryDigits);
+}

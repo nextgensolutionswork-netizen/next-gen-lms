@@ -42,7 +42,7 @@ import {
   generateSecureSapPassword,
   generateUniqueSapUserId,
 } from '@/lib/services/sap-entitlement-service';
-import { DEFAULT_COUNTRY, getCanonicalPhoneDigits, validatePhoneNumber } from '@/lib/utils/phone-validation';
+import { DEFAULT_COUNTRY, getCanonicalPhoneDigits, validatePhoneNumber, matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { exportToCSV, formatDate } from '@/lib/utils/formatters';
 import type { SapServerSystem, UserRole } from '@/types';
@@ -919,7 +919,7 @@ export function ExternalSapServerTable({
       if (!q) return true;
       return (
         r.student_name.toLowerCase().includes(q) ||
-        r.phone.toLowerCase().includes(q) ||
+        matchesPhoneSearch(r.phone, search) ||
         r.email.toLowerCase().includes(q) ||
         r.sap_user_id.toLowerCase().includes(q) ||
         r.system_name.toLowerCase().includes(q) ||

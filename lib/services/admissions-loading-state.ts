@@ -1,4 +1,5 @@
 import type { Admission } from '@/types';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 
 export type AdmissionsViewState =
   | 'initial_loading'
@@ -66,8 +67,8 @@ export function filterAdmissions(
       a.student_name?.toLowerCase().includes(q) ||
         a.admission_number?.toLowerCase().includes(q) ||
         a.student_unique_id?.toLowerCase().includes(q) ||
-        a.phone?.includes(q) ||
-        a.alternate_phone?.includes(q) ||
+        matchesPhoneSearch(a.phone, options.search) ||
+        matchesPhoneSearch(a.alternate_phone, options.search) ||
         a.email?.toLowerCase().includes(q) ||
         a.course_name?.toLowerCase().includes(q) ||
         a.batch_name?.toLowerCase().includes(q)

@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { isPaymentApproved, isPaymentPending } from '@/lib/utils/dashboard-metrics';
 import { normalizePaymentCategory } from '@/lib/utils/payment-categories';
+import { buildPhoneIlikePattern } from '@/lib/utils/phone-validation';
 import { resolveCanonicalCounsellorId } from './counsellor-service';
 import { listPaymentEmailDeliveries } from './payment-email-service';
 import { visibleWorkflowSnapshot } from './payment-workflow-state';
@@ -329,13 +330,21 @@ export async function queryPaymentsPaginated(
     let searchStudentIds: string[] = [];
     const searchTerm = rawParams.search ? sanitizeSearchTerm(rawParams.search) : '';
     if (searchTerm) {
+      const stuOrClauses = [
+        `full_name.ilike.%${searchTerm}%`,
+        `student_code.ilike.%${searchTerm}%`,
+        `admission_number.ilike.%${searchTerm}%`,
+        `phone.ilike.%${searchTerm}%`,
+      ];
+      const phonePattern = buildPhoneIlikePattern(rawParams.search);
+      if (phonePattern) {
+        stuOrClauses.push(`phone.ilike.%${phonePattern}%`);
+      }
       let stuSearchQuery = db
         .from('students')
         .select('id')
         .eq('tenant_id', actorTenant)
-        .or(
-          `full_name.ilike.%${searchTerm}%,student_code.ilike.%${searchTerm}%,admission_number.ilike.%${searchTerm}%,phone.ilike.%${searchTerm}%`
-        )
+        .or(stuOrClauses.join(','))
         .limit(200);
       if (scopedStudentIds !== null) {
         stuSearchQuery = stuSearchQuery.in('id', scopedStudentIds);

@@ -11,6 +11,7 @@ import {
   unifyDualLedgerPayments,
 } from '@/lib/utils/dashboard-metrics';
 import { resolveKolkataDateRange, type PaymentDatePreset } from '@/lib/utils/kolkata-date';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import { getEligibleAdmissionsCounsellors, isStaleDemoCounsellor } from './counsellor-service';
 import { store } from './data-store';
 import { getInstitutes } from './institute-service';
@@ -327,7 +328,7 @@ export function filterAndPaginateApprovalPayments(
         (p.admission_number || '').toLowerCase().includes(globalQ) ||
         (p.student_unique_id || '').toLowerCase().includes(globalQ) ||
         (p.student_code || '').toLowerCase().includes(globalQ) ||
-        (p.student_phone || '').toLowerCase().includes(globalQ) ||
+        matchesPhoneSearch(p.student_phone, globalQ) ||
         (p.effective_account_holder || '').toLowerCase().includes(globalQ) ||
         (p.our_bank_name || '').toLowerCase().includes(globalQ) ||
         (p.our_bank_account_name || '').toLowerCase().includes(globalQ) ||

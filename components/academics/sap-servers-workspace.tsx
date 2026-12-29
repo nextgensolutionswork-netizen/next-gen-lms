@@ -28,7 +28,7 @@ import { Modal } from '@/components/ui/modal';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { Pagination, paginateItems } from '@/components/ui/pagination';
 import { usePagination } from '@/lib/hooks/use-pagination';
-import { getCanonicalPhoneDigits } from '@/lib/utils/phone-validation';
+import { getCanonicalPhoneDigits, matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import { useAuth } from '@/components/providers/auth-provider';
 import { store } from '@/lib/services/data-store';
 import {
@@ -809,7 +809,7 @@ export function SapServersWorkspace({
           alloc.system_name.toLowerCase().includes(q) ||
           alloc.sid.toLowerCase().includes(q) ||
           Boolean(student?.email && student.email.toLowerCase().includes(q)) ||
-          Boolean(student?.phone && student.phone.toLowerCase().includes(q))
+          matchesPhoneSearch(student?.phone, search)
         );
       }
       return true;

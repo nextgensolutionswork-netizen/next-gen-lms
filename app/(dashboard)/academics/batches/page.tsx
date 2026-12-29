@@ -41,6 +41,7 @@ import {
 } from '@/lib/services/academics-service';
 import { canAccessBatch } from '@/lib/auth/rbac';
 import { formatDate } from '@/lib/utils/formatters';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 import {
   formatBatchDisplay,
   formatCourseDisplay,
@@ -193,7 +194,7 @@ export default function BatchesPage() {
         st.student_code?.toLowerCase().includes(q) ||
         st.admission_number?.toLowerCase().includes(q) ||
         st.email?.toLowerCase().includes(q) ||
-        st.phone?.includes(q)
+        matchesPhoneSearch(st.phone, rosterSearchQuery)
       );
     });
   }, [rosterStudents, rosterSearchQuery]);

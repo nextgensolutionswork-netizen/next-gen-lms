@@ -5,6 +5,7 @@ import { createClient, isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createClient as createSessionClient } from '@/lib/supabase/client';
 import { mergeWorkflowSnapshot } from './payment-workflow-state';
 import { calculateAuthoritativeStudentFinancials } from '@/lib/utils/student-financials';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 
 export interface StudentListFilters {
   course_id?: string;
@@ -159,7 +160,8 @@ export async function getStudents(filters?: {
         item.student_unique_id?.toLowerCase().includes(s) ||
         item.admission_number?.toLowerCase().includes(s) ||
         item.email?.toLowerCase().includes(s) ||
-        (item.phone != null && String(item.phone).toLowerCase().includes(s))
+        matchesPhoneSearch(item.phone != null ? String(item.phone) : '', filters.search) ||
+        matchesPhoneSearch(item.alternate_phone != null ? String(item.alternate_phone) : '', filters.search)
     );
   }
 

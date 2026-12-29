@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Search } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
+import { matchesPhoneSearch } from '@/lib/utils/phone-validation';
 
 export interface DrilldownColumn<T = any> {
   key: string;
@@ -40,9 +41,11 @@ export function DashboardDrilldownModal({ config, onClose }: DashboardDrilldownM
     if (!q) return config.rows;
     return config.rows.filter((row) => {
       if (config.getSearchText) {
-        return config.getSearchText(row).toLowerCase().includes(q);
+        if (config.getSearchText(row).toLowerCase().includes(q)) return true;
+        return matchesPhoneSearch(row?.phone, query) || matchesPhoneSearch(row?.alternate_phone, query);
       }
-      return JSON.stringify(row).toLowerCase().includes(q);
+      if (JSON.stringify(row).toLowerCase().includes(q)) return true;
+      return matchesPhoneSearch(row?.phone, query) || matchesPhoneSearch(row?.alternate_phone, query);
     });
   }, [config, query]);
 
