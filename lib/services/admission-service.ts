@@ -719,7 +719,7 @@ export async function createAdmissionWorkflow(
             start_time: '06:00',
             end_time: '22:00',
             days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-            maximum_capacity: 100,
+            maximum_capacity: 10000,
             current_enrolled: 0,
             status: 'Active',
             created_at: nowIso,
@@ -740,7 +740,7 @@ export async function createAdmissionWorkflow(
       throw new Error(`Course-Batch Mismatch: Selected batch "${batch.batch_name}" belongs to course "${batch.course_id}", not "${input.course_id}".`);
     }
     const maxCapacity = batch.maximum_capacity ?? 25;
-    if ((batch.current_enrolled || 0) >= maxCapacity) {
+    if (!isPersonalTrainingBatch(batch) && (batch.current_enrolled || 0) >= maxCapacity) {
       throw new Error(`Batch capacity reached: Selected batch "${batch.batch_name}" is full (${batch.current_enrolled}/${maxCapacity} enrolled).`);
     }
     batch.current_enrolled = (batch.current_enrolled || 0) + 1;
