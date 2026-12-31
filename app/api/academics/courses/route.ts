@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { Course } from '@/types';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { invalidateCourseReadCache } from '@/lib/services/course-read-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -200,6 +201,7 @@ export async function POST(request: NextRequest) {
             store.courses.unshift(persistedCourse);
             store.persist();
           }
+          invalidateCourseReadCache();
           return NextResponse.json({ success: true, course: persistedCourse });
         }
         return NextResponse.json(

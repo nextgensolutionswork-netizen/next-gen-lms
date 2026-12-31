@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
 import { listExternalSapServers } from '@/lib/services/external-sap-server-service';
 import { normalizeOnboardingChecklist } from '@/lib/services/onboarding-service';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type { OnboardingCase, OnboardingChecklistKey, SapServerAllocation } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -80,10 +81,9 @@ export async function GET(req: NextRequest) {
           .from('sap_server_allocations')
           .select(SAP_ALLOCATION_LIST_COLUMNS)
           .eq('tenant_id', actorTenant),
-        db
-          .from('courses')
-          .select('id, course_name')
-          .order('course_name', { ascending: true }),
+        getCachedCourseRead('course-list:name-asc', () =>
+          db.from('courses').select('id, course_name').order('course_name', { ascending: true })
+        ),
       ]);
       cases = (caseRes.data || []) as unknown as OnboardingCase[];
       allocations = (allocRes.data || []) as unknown as SapServerAllocation[];

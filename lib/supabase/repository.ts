@@ -1,5 +1,6 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import {
   Admission,
   Student,
@@ -185,7 +186,9 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select('*').order('created_at', { ascending: false });
+        const { data, error } = await getCachedCourseRead<{ data: Course[] | null; error: { message: string } | null }>('course-list:created-desc', () =>
+          db.from('courses').select('*').order('created_at', { ascending: false })
+        );
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -202,7 +205,9 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select('*').eq('id', id).maybeSingle();
+        const { data, error } = await getCachedCourseRead<{ data: Course | null; error: { message: string } | null }>(`course-by-id:${id}`, () =>
+          db.from('courses').select('*').eq('id', id).maybeSingle()
+        );
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -483,4 +488,3 @@ export const attendanceRepo = new AttendanceRepository();
 export const financeRepo = new FinanceRepository();
 export const crmRepo = new CRMRepository();
 export const onboardingRepo = new OnboardingRepository();
-

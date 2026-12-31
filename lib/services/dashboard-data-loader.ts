@@ -10,6 +10,7 @@ import { paymentTransaction } from '@/lib/services/payment-workflow-transaction'
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import type { UserProfile } from '@/types';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 
 export interface DashboardRelationalLoadOptions {
   includeCourses?: boolean;
@@ -153,12 +154,14 @@ export async function loadDashboardRelationalData(
     : new Set<string>();
 
   const coursesQuery = includeCourses
-    ? fetchAllPagedRows((from, to) =>
-        db
-          .from('courses')
-          .select('id, course_name, course_code, price, status, category, duration_weeks')
-          .order('id', { ascending: true })
-          .range(from, to)
+    ? getCachedCourseRead('dashboard-course-catalog', () =>
+        fetchAllPagedRows((from, to) =>
+          db
+            .from('courses')
+            .select('id, course_name, course_code, price, status, category, duration_weeks')
+            .order('id', { ascending: true })
+            .range(from, to)
+        )
       )
     : Promise.resolve({ data: null, error: null });
 

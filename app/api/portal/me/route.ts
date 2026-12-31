@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { synchronizeStudentFromAdmission } from '@/lib/auth/admission-access';
 import { getAdmissionFirstVerifiedPaymentDate } from '@/lib/services/admission-calculation-service';
@@ -64,7 +65,9 @@ export async function GET(request: NextRequest) {
             ? admin.from('admissions').select(ADMISSION_PORTAL_COLUMNS).eq('admission_number', matched.admission_number).maybeSingle()
             : Promise.resolve({ data: null }),
         matched.course_id
-          ? admin.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', matched.course_id).maybeSingle()
+          ? getCachedCourseRead(`course-portal:${matched.course_id}`, () =>
+              admin.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', matched.course_id).maybeSingle()
+            )
           : Promise.resolve({ data: null }),
         admin
           .from('payments')
@@ -75,11 +78,13 @@ export async function GET(request: NextRequest) {
       const linkedAdmission = (admRes.data || undefined) as any;
       let course = (courseRes.data || null) as any;
       if (!course && linkedAdmission?.course_id) {
-        const { data: admCourse } = await admin
-          .from('courses')
-          .select(COURSE_PORTAL_COLUMNS)
-          .eq('id', linkedAdmission.course_id)
-          .maybeSingle();
+        const { data: admCourse } = await getCachedCourseRead(`course-portal:${linkedAdmission.course_id}`, () =>
+          admin
+            .from('courses')
+            .select(COURSE_PORTAL_COLUMNS)
+            .eq('id', linkedAdmission.course_id)
+            .maybeSingle()
+        );
         course = admCourse || null;
       }
 

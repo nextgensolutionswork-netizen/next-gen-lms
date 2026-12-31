@@ -17,6 +17,7 @@ import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/uti
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
 import { updateCanonicalContact } from '@/lib/services/contact-service';
 import type { Admission, Student, UserProfile } from '@/types';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 
 export class AdmissionUpdateError extends Error {
   statusCode: number;
@@ -654,6 +655,7 @@ export async function updateStudentAdmissionAndConvert(params: {
           }
         ),
       ]);
+      invalidateStudentDashboardProfileCache();
 
       await db
         .from('student_fee_accounts')

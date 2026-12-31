@@ -14,6 +14,7 @@ import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { updateCanonicalContact } from '@/lib/services/contact-service';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import type { Admission, Lead, Student, UserProfile } from '@/types';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 
 export class StudentSyncError extends Error {
   public readonly statusCode: number;
@@ -470,6 +471,7 @@ export async function syncLinkedStudentContact(
         .from('student_dashboard_profiles')
         .update(dashPatch)
         .eq('student_id', dbStudent.id as string);
+      invalidateStudentDashboardProfileCache();
     }
   }
 

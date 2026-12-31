@@ -11,6 +11,7 @@ import {
 import { fetchContactById, updateCanonicalContact } from '@/lib/services/contact-service';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import type { StudentDashboardProfile, UserProfile } from '@/types';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 
 const STUDENT_EDITABLE_FIELDS = [
   'aadhar_full_name',
@@ -488,6 +489,7 @@ export async function upsertStudentDashboardProfile(
     if (error) {
       throw new Error(error.message || 'Failed to save student dashboard profile.');
     }
+    invalidateStudentDashboardProfileCache();
     const saved: StudentDashboardProfile = {
       ...merged,
       ...(data as StudentDashboardProfile),
@@ -698,4 +700,3 @@ export async function upsertStudentDashboardProfile(
 
   return merged;
 }
-

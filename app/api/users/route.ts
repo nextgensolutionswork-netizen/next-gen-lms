@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -417,6 +418,7 @@ export async function PATCH(req: NextRequest) {
             adminClient.from('student_dashboard_profiles').update({ consultant_name: newName }).eq('consultant_id', id),
             adminClient.from('mock_interview_slots').update({ consultant_name: newName }).eq('consultant_id', id),
           ]);
+          invalidateStudentDashboardProfileCache();
         }
 
         if (assigned_course_ids !== undefined) {

@@ -13,6 +13,8 @@ import { emitSyncEvent } from './sync-events';
 import { resolveValidatedConsultant } from './consultant-service';
 import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { createContactRecord, updateCanonicalContact } from './contact-service';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -1773,11 +1775,9 @@ export async function updateLeadDetails(
         const adminDb = createAdminClient();
         let dbCourseName = resolvedCourseName;
         if (resolvedCourseId && !dbCourseName) {
-          const { data: courseRow } = await adminDb
-            .from('courses')
-            .select('course_name')
-            .eq('id', resolvedCourseId)
-            .maybeSingle();
+          const { data: courseRow } = await getCachedCourseRead(`course-name:${resolvedCourseId}`, () =>
+            adminDb.from('courses').select('course_name').eq('id', resolvedCourseId).maybeSingle()
+          );
           if (courseRow?.course_name) dbCourseName = String(courseRow.course_name);
         }
 
@@ -1874,6 +1874,9 @@ export async function updateLeadDetails(
             }
             if (downstreamSyncs.length > 0) {
               await Promise.all(downstreamSyncs);
+              if (Object.keys(profilePatch).length > 0) {
+                invalidateStudentDashboardProfileCache();
+              }
             }
           }
         }

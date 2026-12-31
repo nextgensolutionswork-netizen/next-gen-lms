@@ -31,6 +31,7 @@ import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { COURSE_PORTAL_COLUMNS, PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type { Admission, Course, UserProfile } from '@/types';
 
 async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
@@ -375,7 +376,9 @@ export async function GET(request: NextRequest) {
             ? db.from('profiles').select('id,full_name').in('id', missingCounsellorIds)
             : Promise.resolve({ data: [], error: null }),
           courseIds.length > 0
-            ? db.from('courses').select('id,course_name').in('id', courseIds)
+            ? getCachedCourseRead(`course-names:${[...courseIds].sort().join(',')}`, () =>
+                db.from('courses').select('id,course_name').in('id', courseIds)
+              )
             : Promise.resolve({ data: [], error: null }),
           batchIds.length > 0
             ? db.from('batches').select('id,batch_name,mode').in('id', batchIds)

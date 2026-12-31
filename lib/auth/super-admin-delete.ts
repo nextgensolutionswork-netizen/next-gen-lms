@@ -6,6 +6,7 @@ import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { clearPaymentTransactionHydrationCache } from '@/lib/services/payment-workflow-transaction';
 import { clearDashboardEnhancementsCache } from '@/lib/services/dashboard-cache';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import { realtimeHub } from '@/lib/services/realtime-service';
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import type { UserProfile } from '@/types';
@@ -916,6 +917,7 @@ export async function executeSuperAdminDeletion(
 
   clearPaymentTransactionHydrationCache();
   clearDashboardEnhancementsCache();
+  invalidateStudentDashboardProfileCache();
   const syncEvt = realtimeHub.publish('global-sync', 'record_deleted', {
     moduleKey,
     tableName: spec.tableName,

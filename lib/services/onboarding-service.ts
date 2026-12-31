@@ -28,6 +28,7 @@ import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
+import { getCachedDashboardConsultants } from './student-dashboard-profile-cache';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -275,7 +276,8 @@ function buildOnboardingFinancialClearance(
 }
 
 async function loadDashboardConsultantMap(
-  studentIds: string[]
+  studentIds: string[],
+  activeTenant: string
 ): Promise<Map<string, { consultant_id: string | null; consultant_name: string | null }>> {
   const map = new Map<string, { consultant_id: string | null; consultant_name: string | null }>();
   const wanted = new Set(studentIds.filter(Boolean));
@@ -293,12 +295,24 @@ async function loadDashboardConsultantMap(
   if (isLiveSupabaseEnabled()) {
     try {
       const db = createAdminClient();
-      const { data } = await db
-        .from('student_dashboard_profiles')
-        .select('student_id, consultant_id, consultant_name')
-        .in('student_id', Array.from(wanted));
+      const ids = Array.from(wanted).sort();
+      const rows = await getCachedDashboardConsultants(
+        `${activeTenant}:${ids.join(',')}`,
+        async () => {
+          const { data, error } = await db
+            .from('student_dashboard_profiles')
+            .select('student_id, consultant_id, consultant_name')
+            .in('student_id', ids);
+          if (error) throw new Error(`Failed to load dashboard consultant assignments: ${error.message}`);
+          return (data || []) as Array<{
+            student_id: string;
+            consultant_id: string | null;
+            consultant_name: string | null;
+          }>;
+        }
+      );
 
-      for (const row of data || []) {
+      for (const row of rows) {
         if (row?.student_id && (row.consultant_id || row.consultant_name)) {
           map.set(row.student_id, {
             consultant_id: row.consultant_id || null,
@@ -463,7 +477,8 @@ export async function getOnboardingCases(
   const defaultOnboardingStaff = activeOnboardingStaff[0];
   const dedupedCases = Array.from(dedupedByKey.values());
   const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
-    dedupedCases.map((c) => c.student_id).filter(Boolean)
+    dedupedCases.map((c) => c.student_id).filter(Boolean),
+    activeTenant
   );
 
   return dedupedCases
@@ -513,7 +528,8 @@ export async function getOnboardingCaseById(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
   );
   const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
-    caseRecord.student_id ? [caseRecord.student_id] : []
+    caseRecord.student_id ? [caseRecord.student_id] : [],
+    activeTenant
   );
   const consultant = resolveCaseConsultant(
     caseRecord,
@@ -544,17 +560,20 @@ export async function getOnboardingCaseById(
 /**
  * Computes dashboard KPIs scoped to the requesting user.
  */
-export async function getOnboardingKpis(user: UserProfile): Promise<OnboardingKpis> {
-  const cases = await getOnboardingCases(user);
+export async function getOnboardingKpis(
+  user: UserProfile,
+  cases?: OnboardingCase[]
+): Promise<OnboardingKpis> {
+  const onboardingCases = cases || await getOnboardingCases(user);
   const now = new Date();
 
   return {
-    total: cases.length,
-    pending: cases.filter((c) => c.status === 'pending').length,
-    inProgress: cases.filter((c) => c.status === 'in_progress').length,
-    completed: cases.filter((c) => c.status === 'completed').length,
-    blocked: cases.filter((c) => c.status === 'blocked').length,
-    overdue: cases.filter(
+    total: onboardingCases.length,
+    pending: onboardingCases.filter((c) => c.status === 'pending').length,
+    inProgress: onboardingCases.filter((c) => c.status === 'in_progress').length,
+    completed: onboardingCases.filter((c) => c.status === 'completed').length,
+    blocked: onboardingCases.filter((c) => c.status === 'blocked').length,
+    overdue: onboardingCases.filter(
       (c) => c.status !== 'completed' && c.due_date && new Date(c.due_date) < now
     ).length,
   };
@@ -1944,4 +1963,3 @@ export async function backfillLegacyAdmissions(
         : `No new legacy admissions needed backfilling (${casesSkipped} admissions already have onboarding cases).`,
   };
 }
-

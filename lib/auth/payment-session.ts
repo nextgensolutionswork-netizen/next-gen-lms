@@ -9,7 +9,7 @@ import { UserProfile } from '@/types';
 
 const PROFILE_AUTH_COLUMNS =
   'id, email, full_name, role, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids';
-const PROFILE_CACHE_TTL_MS = 60_000;
+const PROFILE_CACHE_TTL_MS = 180_000;
 const PROFILE_CACHE_MAX_ENTRIES = 500;
 const profileCache = new Map<string, { profile: UserProfile; expiresAt: number }>();
 

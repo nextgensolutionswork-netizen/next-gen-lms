@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { randomUUID } from 'crypto';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
@@ -537,11 +538,9 @@ export async function POST(
 
       let courseName = 'SAP Professional Program';
       if (studentRow.course_id) {
-        const { data: courseRow } = await db
-          .from('courses')
-          .select('course_name')
-          .eq('id', studentRow.course_id)
-          .maybeSingle();
+        const { data: courseRow } = await getCachedCourseRead(`course-name:${studentRow.course_id}`, () =>
+          db.from('courses').select('course_name').eq('id', studentRow.course_id).maybeSingle()
+        );
         if (courseRow?.course_name) courseName = courseRow.course_name;
       }
 

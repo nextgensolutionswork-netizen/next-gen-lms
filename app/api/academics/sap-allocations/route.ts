@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { SAP_ALLOCATION_LIST_COLUMNS } from '@/lib/db/projections';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { maskSensitiveAuditData } from '@/lib/services/audit-normalizer';
@@ -261,7 +262,9 @@ export async function GET(request: NextRequest) {
               ? db.from('contacts').select('id, full_name, email, phone').in('id', contactIds)
               : Promise.resolve({ data: [] }),
             courseIds.length > 0
-              ? db.from('courses').select('id, course_name').in('id', courseIds)
+              ? getCachedCourseRead(`course-names:${[...courseIds].sort().join(',')}`, () =>
+                  db.from('courses').select('id, course_name').in('id', courseIds)
+                )
               : Promise.resolve({ data: [] }),
           ]);
           for (const c of contactsRes.data || []) {

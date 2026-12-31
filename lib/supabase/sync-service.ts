@@ -1,5 +1,6 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
+import { getCachedCourseRead, invalidateCourseReadCache } from '@/lib/services/course-read-cache';
 import { persistentStorage } from '@/lib/services/persistent-storage-adapter';
 
 export interface DatabaseHealthReport {
@@ -164,6 +165,7 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
       if (error) {
         errors.push(`courses (${c.id}): ${error.message}`);
       } else {
+        invalidateCourseReadCache();
         totalSynced++;
       }
     }
@@ -429,7 +431,10 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 4. Pull Courses
-    const { data: courses, error: cErr } = await db.from('courses').select('*');
+    const { data: courses, error: cErr } = await getCachedCourseRead<{
+      data: typeof store.courses | null;
+      error: { message: string } | null;
+    }>('course-list:all', () => db.from('courses').select('*'));
     if (cErr) {
       errors.push(`courses pull: ${cErr.message}`);
     } else if (courses) {

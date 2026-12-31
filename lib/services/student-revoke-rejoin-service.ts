@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { tenantId } from '@/lib/auth/tenant';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type {
   RejoinCaseStatus,
   RejoinFollowupStatus,
@@ -137,11 +138,9 @@ async function resolveStudentForRevoke(studentIdOrCode: string, activeTenant: st
       const stu = stuRow as unknown as Student;
       let courseName = stu.course_name || null;
       if (!courseName && stu.course_id) {
-        const { data: crs } = await db
-          .from('courses')
-          .select('course_name')
-          .eq('id', stu.course_id)
-          .maybeSingle();
+        const { data: crs } = await getCachedCourseRead(`course-name:${stu.course_id}`, () =>
+          db.from('courses').select('course_name').eq('id', stu.course_id).maybeSingle()
+        );
         if (crs?.course_name) courseName = crs.course_name;
       }
       return {

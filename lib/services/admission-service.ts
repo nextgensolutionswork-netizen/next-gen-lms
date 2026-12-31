@@ -38,6 +38,7 @@ import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/uti
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { matchesCourseId } from '@/lib/services/academics-service';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import {
   PERSONAL_TRAINING_DEFAULT_SENTINEL,
   isPersonalTrainingBatch,
@@ -1029,6 +1030,7 @@ export async function createAdmissionWorkflow(
           if (sdpErr) {
             console.warn('[admission-service] Failed to persist assigned consultant profile on commit:', sdpErr.message);
           } else {
+            invalidateStudentDashboardProfileCache();
             invalidateConsultantStudentIdsCache(profilePayload.consultant_id);
           }
         } catch (err) {
@@ -1392,6 +1394,7 @@ export async function createAdmissionWorkflow(
       await supabase
         .from('student_dashboard_profiles')
         .upsert(consultantDashboardProfile, { onConflict: 'student_id' });
+      invalidateStudentDashboardProfileCache();
     }
 
     // 4. Direct update to leads table if converted ONLY after admission succeeded

@@ -21,18 +21,48 @@ import { createContactRecord, resolveContactId } from './contact-service';
 let transactionQueue: Promise<unknown> = Promise.resolve();
 
 const READ_HYDRATION_TTL_MS = 600_000;
+const FEE_REVISION_CACHE_TTL_MS = 60_000;
 const LARGE_SNAPSHOT_ROW_THRESHOLD = 150;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
+const feeRevisionCacheByTenant = new Map<string, { revision: number; expiresAt: number }>();
 const timedOutTenants = new Set<string>();
+
+function getCachedFeeRevision(tenant: string): number | undefined {
+  const cached = feeRevisionCacheByTenant.get(tenant);
+  if (!cached) return undefined;
+  if (Date.now() > cached.expiresAt) {
+    feeRevisionCacheByTenant.delete(tenant);
+    return undefined;
+  }
+  return cached.revision;
+}
+
+function setCachedFeeRevision(tenant: string, revision: number): void {
+  feeRevisionCacheByTenant.delete(tenant);
+  if (feeRevisionCacheByTenant.size >= 500) {
+    const oldestTenant = feeRevisionCacheByTenant.keys().next().value;
+    if (oldestTenant !== undefined) feeRevisionCacheByTenant.delete(oldestTenant);
+  }
+  feeRevisionCacheByTenant.set(tenant, {
+    revision,
+    expiresAt: Date.now() + FEE_REVISION_CACHE_TTL_MS,
+  });
+}
+
+function invalidateFeeRevisionCache(tenant: string): void {
+  feeRevisionCacheByTenant.delete(tenant);
+}
 
 export function clearPaymentTransactionHydrationCache(tenant?: string): void {
   if (tenant) {
     hydrationCacheByTenant.delete(tenant);
     inflightHydrationByTenant.delete(tenant);
+    invalidateFeeRevisionCache(tenant);
   } else {
     hydrationCacheByTenant.clear();
     inflightHydrationByTenant.clear();
+    feeRevisionCacheByTenant.clear();
   }
 }
 
@@ -97,6 +127,7 @@ async function commitDeltaToSupabase(
   if (!revResult.data) {
     throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
   }
+  invalidateFeeRevisionCache(tenant);
 
   const changedAdmissions = getChangedRows(before.admissions, snapshot.admissions);
   const changedStudents = getChangedRows(before.students, snapshot.students);
@@ -866,11 +897,14 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
           }
           if (data) {
             revision = data.revision;
+            setCachedFeeRevision(tenant, revision);
             mergeWorkflowSnapshot(data.snapshot, tenant);
 
             if (shouldHydrateNormalized) {
               if (admsRes.error) {
                 throw new Error(`Payment database unavailable: Failed to load admissions (${admsRes.error.message}).`);
+              } else {
+                setCachedFeeRevision(tenant, 0);
               }
               if (studsRes.error) {
                 throw new Error(`Payment database unavailable: Failed to load students (${studsRes.error.message}).`);
@@ -1116,12 +1150,25 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
       if (readOnly) {
         const cached = hydrationCacheByTenant.get(tenant);
         if (cached && Date.now() - cached.hydratedAt < READ_HYDRATION_TTL_MS) {
-          const revCheck = await db
-            .from('fee_workflow_state')
-            .select('revision')
-            .eq('tenant_id', tenant)
-            .maybeSingle();
-          if (!revCheck.error && revCheck.data && Number(revCheck.data.revision) === cached.revision) {
+          let currentRevision = getCachedFeeRevision(tenant);
+          if (currentRevision === undefined) {
+            const revCheck = await db
+              .from('fee_workflow_state')
+              .select('revision')
+              .eq('tenant_id', tenant)
+              .maybeSingle();
+            if (revCheck.error) {
+              throw new Error(`Payment database unavailable: ${revCheck.error.message}`);
+            }
+            if (revCheck.data) {
+              currentRevision = Number(revCheck.data.revision);
+              setCachedFeeRevision(tenant, currentRevision);
+            } else {
+              currentRevision = 0;
+              setCachedFeeRevision(tenant, currentRevision);
+            }
+          }
+          if (currentRevision !== undefined && currentRevision === cached.revision) {
             skipFullHydration = true;
           }
         }
@@ -1189,10 +1236,12 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
             } else if (!response.data) {
               throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
             }
+            if (!response.error) invalidateFeeRevisionCache(tenant);
           }
           if (useDeltaCommit) {
             const deltaCommitStart = Date.now();
             await commitDeltaToSupabase(db, tenant, revision, snapshot, before as Record<string, any[]>);
+            invalidateFeeRevisionCache(tenant);
             console.info('[paymentTransaction] Delta fallback commit completed:', {
               tenant,
               snapshotRowCount,

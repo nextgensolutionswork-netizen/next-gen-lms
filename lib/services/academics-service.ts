@@ -19,6 +19,7 @@ import { recordAuditLog } from './audit-service';
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { validateAssignmentDeadline, getInstituteTimezone } from '@/lib/utils/assignment-date';
 import { emitSyncEvent } from './sync-events';
+import { getCachedCourseRead, invalidateCourseReadCache } from './course-read-cache';
 
 // --- Canonical Course UUID Mapping & Helper Functions ---
 export const CANONICAL_COURSE_UUID_MAP: Record<string, string> = {
@@ -98,10 +99,9 @@ export async function getCourses(): Promise<Course[]> {
     try {
       const { createAdminClient } = await import('@/lib/supabase/admin');
       const supabase = createAdminClient();
-      const { data, error } = await supabase
-        .from('courses')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await getCachedCourseRead('course-list:created-desc', () =>
+        supabase.from('courses').select('*').order('created_at', { ascending: false })
+      );
 
       if (error) {
         throw new Error(`Failed to load courses from Supabase: ${error.message}`);
@@ -156,11 +156,9 @@ export async function getCourseById(id: string): Promise<Course | undefined> {
     try {
       const { createAdminClient } = await import('@/lib/supabase/admin');
       const supabase = createAdminClient();
-      const { data, error } = await supabase
-        .from('courses')
-        .select('*')
-        .eq('id', canonicalId)
-        .maybeSingle();
+      const { data, error } = await getCachedCourseRead(`course-by-id:${canonicalId}`, () =>
+        supabase.from('courses').select('*').eq('id', canonicalId).maybeSingle()
+      );
 
       if (error) {
         throw new Error(`Database error fetching course "${id}": ${error.message}`);
@@ -197,6 +195,7 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
       store.courses.unshift(createdCourse);
     }
     store.persist();
+    invalidateCourseReadCache();
     return createdCourse;
   }
 
@@ -279,6 +278,7 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
       if (!inserted) {
         throw new Error('Database failed to return created course record.');
       }
+      invalidateCourseReadCache();
     } catch (err: any) {
       throw new Error(`Course creation aborted due to database persistence failure: ${err.message}`);
     }
@@ -299,6 +299,7 @@ export async function createCourse(data: Omit<Course, 'id' | 'created_at' | 'upd
 
   store.courses.unshift(newCourse);
   store.persist();
+  invalidateCourseReadCache();
 
   return newCourse;
 }
@@ -328,6 +329,7 @@ export async function updateCourse(
     const updated = result.course as Course;
     Object.assign(course, updated);
     store.persist();
+    invalidateCourseReadCache();
     return course;
   }
 
@@ -384,6 +386,7 @@ export async function updateCourse(
       if (!updatedRecord) {
         throw new Error('Database failed to return updated course record.');
       }
+      invalidateCourseReadCache();
     } catch (err: any) {
       throw new Error(`Course update aborted due to database failure: ${err.message}`);
     }
@@ -391,6 +394,7 @@ export async function updateCourse(
 
   Object.assign(course, updatedPayload);
   store.persist();
+  invalidateCourseReadCache();
 
   return course;
 }
@@ -416,6 +420,7 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
     store.modules = store.modules.filter((m) => !matchesCourseId(m.course_id, targetCourse.id));
     store.lessons = store.lessons.filter((l) => !matchesCourseId(l.course_id, targetCourse.id));
     store.persist();
+    invalidateCourseReadCache();
     return true;
   }
 
@@ -440,6 +445,7 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
       if (error) {
         throw new Error(`Failed to delete course from database: ${error.message}`);
       }
+      invalidateCourseReadCache();
     } catch (err: any) {
       throw new Error(`Course deletion aborted due to database failure: ${err.message}`);
     }
@@ -449,6 +455,7 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
   store.modules = store.modules.filter((m) => !matchesCourseId(m.course_id, targetCourse.id));
   store.lessons = store.lessons.filter((l) => !matchesCourseId(l.course_id, targetCourse.id));
   store.persist();
+  invalidateCourseReadCache();
 
   return true;
 }
