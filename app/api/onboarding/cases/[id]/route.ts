@@ -9,9 +9,7 @@ import {
   setCaseBlocked,
   unblockCase,
   provisionStudentLmsAccount,
-  arrangeStudentOrientation,
   dispatchStudentWelcomeNotification,
-  confirmStudentPortalAccess,
   uploadStudentDocument,
   verifyStudentDocument,
   completeOnboardingWorkflow,
@@ -192,9 +190,7 @@ export async function PATCH(
             'block_case',
             'unblock_case',
             'provision_lms',
-            'arrange_orientation',
             'dispatch_welcome_notification',
-            'confirm_portal_access',
             'upload_document',
             'verify_document',
             'complete_workflow',
@@ -288,29 +284,6 @@ export async function PATCH(
         });
       }
 
-      case 'arrange_orientation': {
-        const { orientationDate, orientationMode, orientationNotes } = body;
-        if (!orientationDate || !orientationMode) {
-          return NextResponse.json(
-            { success: false, error: 'Fields "orientationDate" and "orientationMode" are required.' },
-            { status: 400 }
-          );
-        }
-        const updated = await arrangeStudentOrientation(
-          caseId,
-          orientationDate,
-          orientationMode,
-          orientationNotes,
-          user
-        );
-        await persistUpdatedCase(updated);
-        return NextResponse.json({
-          success: true,
-          message: `Orientation scheduled for ${orientationDate} via ${orientationMode}.`,
-          case: updated,
-        });
-      }
-
       case 'dispatch_welcome_notification': {
         const { orientationDate, orientationMode } = body;
         const result = await dispatchStudentWelcomeNotification(caseId, user, {
@@ -322,17 +295,6 @@ export async function PATCH(
           success: result.success,
           message: result.message,
           case: result.caseRecord,
-        });
-      }
-
-      case 'confirm_portal_access': {
-        const { notes } = body;
-        const updated = await confirmStudentPortalAccess(caseId, notes, user);
-        await persistUpdatedCase(updated);
-        return NextResponse.json({
-          success: true,
-          message: 'Student portal access and first class attendance confirmed.',
-          case: updated,
         });
       }
 
@@ -358,8 +320,9 @@ export async function PATCH(
       }
 
       case 'verify_document': {
-        const { documentId, status, rejectionReason } = body;
-        if (!documentId || (status !== 'verified' && status !== 'rejected')) {
+        const targetDocumentId = body.documentId || body.docId;
+        const { status, rejectionReason } = body;
+        if (!targetDocumentId || (status !== 'verified' && status !== 'rejected')) {
           return NextResponse.json(
             { success: false, error: 'Fields "documentId" and "status" ("verified"|"rejected") are required.' },
             { status: 400 }
@@ -367,7 +330,7 @@ export async function PATCH(
         }
         const updated = await verifyStudentDocument(
           caseId,
-          documentId,
+          targetDocumentId,
           status,
           rejectionReason,
           user

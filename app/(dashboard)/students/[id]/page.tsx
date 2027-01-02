@@ -17,6 +17,10 @@ const StudentFeeStatement = dynamic(
   () => import('@/components/accounts/student-fee-statement').then((m) => m.StudentFeeStatement),
   { ssr: false }
 );
+const NewAdmissionModal = dynamic(
+  () => import('@/components/admissions/new-admission-modal').then((m) => m.NewAdmissionModal),
+  { ssr: false }
+);
 import { useParams } from 'next/navigation';
 import { DetailPageSkeleton, AppErrorState } from '@/components/ui/app-design-system';
 import {
@@ -228,6 +232,7 @@ export default function StudentDetailsPage() {
 
   // Batch Transfer Modal state
   const [isTransferModalOpen, setIsTransferModalOpen] = React.useState(false);
+  const [isEditEnrollmentOpen, setIsEditEnrollmentOpen] = React.useState(false);
   const [targetBatchId, setTargetBatchId] = React.useState('');
   const [transferReason, setTransferReason] = React.useState('');
   const [transferLoading, setTransferLoading] = React.useState(false);
@@ -1218,12 +1223,36 @@ export default function StudentDetailsPage() {
                     Edit Discount
                   </Button>
                 )}
+                {['super_admin', 'admin', 'counsellor', 'counsellor_lead'].includes(role || '') &&
+                  (admission?.id || student.admission_id) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsEditEnrollmentOpen(true)}
+                      className="text-xs"
+                    >
+                      Update Enrollment
+                    </Button>
+                  )}
+                {(admission?.admission_number || student.admission_number) && (
+                  <Link
+                    href={`/accounts/invoices/${encodeURIComponent(
+                      admission?.admission_number || student.admission_number || ''
+                    )}`}
+                  >
+                    <Button type="button" variant="outline" size="sm" className="text-xs flex items-center gap-1.5">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Invoice</span>
+                    </Button>
+                  </Link>
+                )}
                 <Link
                   href={`/accounts/fees?search=${encodeURIComponent(
                     admission?.admission_number ||
                       student.admission_number ||
                       student.student_code ||
-                      student.id
+                      student.full_name
                   )}`}
                 >
                   <Button type="button" variant="outline" size="sm" className="text-xs">
@@ -1586,7 +1615,7 @@ export default function StudentDetailsPage() {
             </div>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Charges (₹) (Optional)</label>
+              <label className="font-semibold text-slate-700 block mb-1">Charges (₹)</label>
               <Input
                 type="number"
                 min="0"
@@ -1706,7 +1735,7 @@ export default function StudentDetailsPage() {
 
           <FileUpload
             bucket="payment-proofs"
-            label={payMode === 'Cash' ? 'Payment Proof / Counter Voucher (Optional)' : 'Payment Proof (Bank / UPI Slip) *'}
+            label={payMode === 'Cash' ? 'Payment Proof / Counter Voucher' : 'Payment Proof (Bank / UPI Slip) *'}
             value={payProofUrl}
             onChange={setPayProofUrl}
             onUploadingChange={setPayProofUploading}
@@ -1854,7 +1883,7 @@ export default function StudentDetailsPage() {
         isOpen={isRevokeModalOpen}
         onClose={() => setIsRevokeModalOpen(false)}
         title="Revoke Student Portal Access"
-        description="Immediately revokes student portal access and notifies Onboarding to remove from active checklist. Fees and academic records remain unchanged."
+        description="Immediately revokes student portal access and notifies Onboarding to finalize access termination. Fees and academic records remain unchanged."
         maxWidth="md"
       >
         <form
@@ -1882,7 +1911,7 @@ export default function StudentDetailsPage() {
               }
               setActiveRejoinCase(json.caseRecord || null);
               setIsRevokeModalOpen(false);
-              setRevokeSuccessMsg('Student portal access revoked and Onboarding checklist removal task created.');
+              setRevokeSuccessMsg('Student portal access revoked and Access Revocation task created for Onboarding.');
               void reloadData();
             } catch (err: any) {
               setRevokeError(err?.message || 'Unable to revoke student access.');
@@ -1902,7 +1931,7 @@ export default function StudentDetailsPage() {
             <Input value={student.full_name} readOnly disabled className="bg-slate-100 text-slate-800 font-medium" />
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date</label>
             <Input
               type="date"
               value={revokePlannedRejoinDate}
@@ -1910,7 +1939,7 @@ export default function StudentDetailsPage() {
             />
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Note (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Note</label>
             <textarea
               rows={3}
               value={revokeNote}
@@ -1991,7 +2020,7 @@ export default function StudentDetailsPage() {
             <p><span className="text-slate-500">Existing Access Status:</span> <Badge variant="danger" className="text-[10px]">Revoked</Badge></p>
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Rejoin Date</label>
             <Input
               type="date"
               value={actualRejoinDate}
@@ -1999,7 +2028,7 @@ export default function StudentDetailsPage() {
             />
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Note (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Note</label>
             <textarea
               rows={2}
               value={rejoinConfirmNote}
@@ -2071,7 +2100,7 @@ export default function StudentDetailsPage() {
             <Input type="date" value={rejoinDate} onChange={(e) => setRejoinDate(e.target.value)} required />
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Notes (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Notes</label>
             <Input
               type="text"
               value={rejoinNotes}
@@ -2189,7 +2218,7 @@ export default function StudentDetailsPage() {
           </div>
 
           <PhoneInput
-            label="Alternate Mobile Number (Optional)"
+            label="Alternate Mobile Number"
             countryCode={editAltPhoneCountryCode}
             onCountryCodeChange={(code) => setEditAltPhoneCountryCode(code)}
             phoneNumber={editAltPhone}
@@ -2203,7 +2232,7 @@ export default function StudentDetailsPage() {
 
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <label className="font-semibold text-slate-700 block">
-              Student Photograph (Optional)
+              Student Photograph
             </label>
             <div className="flex items-center space-x-4">
               {editPhotoPreview ? (
@@ -2361,6 +2390,19 @@ export default function StudentDetailsPage() {
           </div>
         </form>
       </Modal>
+
+      {isEditEnrollmentOpen && (admission?.id || student.admission_id) && (
+        <NewAdmissionModal
+          isOpen={true}
+          onClose={() => setIsEditEnrollmentOpen(false)}
+          mode="edit"
+          initialAdmissionId={admission?.id || student.admission_id || ''}
+          onSuccess={() => {
+            setIsEditEnrollmentOpen(false);
+            void reloadData();
+          }}
+        />
+      )}
     </div>
   );
 }

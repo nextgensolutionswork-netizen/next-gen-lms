@@ -145,7 +145,7 @@ export default function VendorsPage() {
       });
     }
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       list = list.filter(
         (v) =>
           v.vendor_name?.toLowerCase().includes(q) ||

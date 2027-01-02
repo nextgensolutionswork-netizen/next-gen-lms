@@ -3,11 +3,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import {
   getOnboardingCases,
+  getOnboardingCasesWithSummary,
   getOnboardingKpis,
+  getEligibleOnboardingStaff,
   ensureOnboardingCaseForAdmission,
   assignOnboardingStaff,
   OnboardingFilters,
 } from '@/lib/services/onboarding-service';
+import { tenantId } from '@/lib/auth/tenant';
 import { canAssignOnboardingStaff } from '@/lib/auth/rbac';
 import { store } from '@/lib/services/data-store';
 
@@ -40,6 +43,8 @@ export async function GET(request: NextRequest) {
     const courseId = searchParams.get('courseId') || undefined;
     const staffId = searchParams.get('staffId') || undefined;
     const includeKpis = searchParams.get('includeKpis') === 'true';
+    const includeCounts = searchParams.get('includeCounts') === 'true';
+    const includeStaff = searchParams.get('includeStaff') === 'true';
 
     const filters: OnboardingFilters = {
       search,
@@ -48,15 +53,21 @@ export async function GET(request: NextRequest) {
       staffId: staffId && staffId.toLowerCase() !== 'all' ? staffId : undefined,
     };
 
-    const cases = await getOnboardingCases(user, filters);
+    const { cases, counts } = await getOnboardingCasesWithSummary(user, filters);
     const kpis = includeKpis ? await getOnboardingKpis(user, cases) : undefined;
+    const eligibleStaff =
+      includeStaff && canAssignOnboardingStaff(user)
+        ? (await getEligibleOnboardingStaff()).filter((u) => tenantId(u) === tenantId(user))
+        : undefined;
 
     return NextResponse.json(
       {
         success: true,
         count: cases.length,
         cases,
+        ...(includeCounts ? { counts } : {}),
         ...(kpis ? { kpis } : {}),
+        ...(eligibleStaff ? { eligibleStaff } : {}),
       },
       { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
     );

@@ -1276,7 +1276,7 @@ export function SapServersWorkspace({
                 <Search className="h-4 w-4 absolute left-3 top-2.5 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search by student, admission #, user ID..."
+                  placeholder="Search by student, enrollment #, user ID..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0A6ED1]"
@@ -1353,7 +1353,7 @@ export function SapServersWorkspace({
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
                         <tr>
-                          <th className="px-4 py-3">Trainee / Admission</th>
+                          <th className="px-4 py-3">Trainee / Enrollment</th>
                           <th className="px-4 py-3">Email</th>
                           <th className="px-4 py-3">Phone</th>
                           <th className="px-4 py-3">SAP User ID</th>

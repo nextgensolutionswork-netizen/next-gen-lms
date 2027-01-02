@@ -1498,7 +1498,7 @@ export default function LeadsPage() {
 
               <div className="flex flex-wrap items-center gap-1.5 flex-1">
                 <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Stage:</span>
-                {['All', 'New', 'Follow-up', 'Demo Scheduled', 'Interested', 'Converted', 'Lost'].map((st) => (
+                {['All', 'New', 'Follow-up', 'Demo Scheduled', 'Interested', 'Lost'].map((st) => (
                   <button
                     key={st}
                     onClick={() => setSelectedStage(st)}
@@ -1963,9 +1963,9 @@ export default function LeadsPage() {
                               <div className="flex flex-col gap-0.5">
                                 <Badge variant="success" className="whitespace-nowrap font-medium">Converted</Badge>
                                 <Link
-                                  href={`/admissions?search=${encodeURIComponent(conversionInfo.admissionNumber || '')}`}
+                                  href={`/students?search=${encodeURIComponent(conversionInfo.admissionNumber || '')}`}
                                   className="text-[10px] text-emerald-700 font-semibold hover:underline"
-                                  title={`View admission ${conversionInfo.admissionNumber}`}
+                                  title={`View enrollment ${conversionInfo.admissionNumber}`}
                                 >
                                   {conversionInfo.admissionNumber}
                                 </Link>
@@ -2053,12 +2053,12 @@ export default function LeadsPage() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                  router.push(`/admissions?search=${encodeURIComponent(conversionInfo.matchingAdmission!.admission_number)}`);
+                                  router.push(`/students?search=${encodeURIComponent(conversionInfo.matchingAdmission!.admission_number)}`);
                                 }}
                                 className="h-7 px-2.5 text-xs text-blue-600 hover:text-blue-800 border-blue-200 hover:bg-blue-50 font-medium"
                                 title={`View live admission record ${conversionInfo.matchingAdmission.admission_number}`}
                               >
-                                View Admission
+                                View Enrollment
                               </Button>
                             ) : conversionInfo.status === 'payment_rejected' && conversionInfo.matchingAdmission?.admission_number ? (
                               <Button
@@ -2105,10 +2105,10 @@ export default function LeadsPage() {
                                     setConvertTargetLead(lead);
                                   }}
                                   className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap shadow-xs"
-                                  title="Convert to full admission"
+                                  title="Convert to full enrollment"
                                 >
                                   <CheckCircle2 className="h-3 w-3 mr-1" />
-                                  Convert
+                                  Enroll
                                 </Button>
                               )
                             )}
@@ -2549,7 +2549,7 @@ export default function LeadsPage() {
                       <Calendar className="h-3.5 w-3.5 text-[#0A6ED1]" />
                       <span>
                         Follow-up & Demo Schedule{' '}
-                        {nextStage === 'Follow-up' || nextStage === 'Demo Scheduled' ? '(Required)' : '(Optional)'}
+                        {nextStage === 'Follow-up' || nextStage === 'Demo Scheduled' ? '*' : ''}
                       </span>
                     </span>
                     {(nextStage === 'Follow-up' || nextStage === 'Demo Scheduled') && (
@@ -3044,7 +3044,7 @@ export default function LeadsPage() {
                     const courseBatches = (store.batches || []).filter((b) => b.course_id === convertCourseId);
                     return (
                       <>
-                        <option value="">{courseBatches.length === 0 ? 'No dedicated batches (General)' : 'Select Batch (Optional)'}</option>
+                        <option value="">{courseBatches.length === 0 ? 'No dedicated batches (General)' : 'Select Batch'}</option>
                         {courseBatches.map((b) => (
                           <option key={b.id} value={b.id}>
                             {formatBatchOptionLabel(b, publishedCourses.find((c) => c.id === convertCourseId)?.course_name)}

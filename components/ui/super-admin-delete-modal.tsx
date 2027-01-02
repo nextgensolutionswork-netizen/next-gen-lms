@@ -186,7 +186,6 @@ export function SuperAdminDeleteModal({
                 <p className="font-semibold text-slate-900 truncate">{t.label}</p>
                 {t.sublabel && <p className="text-[11px] text-slate-500 truncate">{t.sublabel}</p>}
               </div>
-              <span className="font-mono text-[10px] text-slate-400 shrink-0">{t.id.slice(0, 12)}</span>
             </div>
           ))}
           {targets.length > 10 && (

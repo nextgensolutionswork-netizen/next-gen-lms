@@ -621,7 +621,7 @@ export function DashboardEnhancementsSection({
               <CardHeader className="pb-2">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Users className="h-4 w-4 text-indigo-600" />
-                  Admissions Overview
+                  Enrollments Overview
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-2 gap-3 flex-1 items-stretch">
@@ -629,15 +629,15 @@ export function DashboardEnhancementsSection({
                   type="button"
                   onClick={() =>
                     openEnrollmentDrilldown(
-                      `Total Admissions (${periodLabel})`,
-                      `${data.leadSummary.thisMonthEnrollmentsCount} confirmed admission(s) (${periodLabel.toLowerCase()})`,
+                      `Total Enrollments (${periodLabel})`,
+                      `${data.leadSummary.thisMonthEnrollmentsCount} confirmed enrollment(s) (${periodLabel.toLowerCase()})`,
                       data.leadSummary.thisMonthEnrollments,
                       (d) => d?.leadSummary.thisMonthEnrollments || []
                     )
                   }
                   className="text-left p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors flex flex-col justify-between"
                 >
-                  <p className="text-[11px] font-semibold uppercase text-indigo-700">Total Admissions</p>
+                  <p className="text-[11px] font-semibold uppercase text-indigo-700">Total Enrollments</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">{data.leadSummary.thisMonthEnrollmentsCount}</p>
                   <p className="text-[11px] text-indigo-700 mt-1">{periodLabel} &rarr;</p>
                 </button>
@@ -674,7 +674,7 @@ export function DashboardEnhancementsSection({
                 <div>
                   <CardTitle className="text-base flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-rose-600" />
-                    <span>Rejected Admissions &amp; Returned Payments</span>
+                    <span>Rejected Enrollments &amp; Returned Payments</span>
                     <Badge variant={data.rejectedAdmissions.count > 0 ? 'destructive' : 'secondary'}>
                       {data.rejectedAdmissions.count}
                     </Badge>
@@ -682,7 +682,7 @@ export function DashboardEnhancementsSection({
                   <p className="text-xs text-slate-500 mt-0.5">
                     {data.rejectedAdmissions.count > 0
                       ? `${formatINR(data.rejectedAdmissions.totalAmount)} returned by Accounts for correction & resubmission`
-                      : 'All submitted admissions and payments are clear of rejections.'}
+                      : 'All submitted enrollments and payments are clear of rejections.'}
                   </p>
                 </div>
                 {data.rejectedAdmissions.count > data.rejectedAdmissions.items.length && (
@@ -693,14 +693,14 @@ export function DashboardEnhancementsSection({
                     className="text-xs"
                     onClick={() =>
                       setDrilldown({
-                        title: 'Rejected Admissions & Returned Payments',
+                        title: 'Rejected Enrollments & Returned Payments',
                         subtitle: `${data.rejectedAdmissions!.count} returned entry(s) totaling ${formatINR(data.rejectedAdmissions!.totalAmount)}`,
                         rows: data.rejectedAdmissions!.items,
                         getRows: (d) => d?.rejectedAdmissions?.items || [],
-                        searchPlaceholder: 'Search student, admission #, course, reason, or sales rep...',
+                        searchPlaceholder: 'Search student, enrollment #, course, reason, or sales rep...',
                         getSearchText: (r: RejectedAdmissionRow) =>
                           `${r.student_name} ${r.admission_number} ${r.course_name} ${r.rejection_reason} ${r.counsellor_name}`,
-                        emptyMessage: 'No rejected admissions or returned payments.',
+                        emptyMessage: 'No rejected enrollments or returned payments.',
                         columns: [
                           {
                             key: 'student_name',
@@ -743,7 +743,7 @@ export function DashboardEnhancementsSection({
               <CardContent className="p-0">
                 {data.rejectedAdmissions.items.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-400">
-                    No rejected admissions or returned payments right now.
+                    No rejected enrollments or returned payments right now.
                   </div>
                 ) : (
                   <div className="overflow-x-auto max-h-[340px]">

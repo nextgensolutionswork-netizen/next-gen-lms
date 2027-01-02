@@ -650,7 +650,7 @@ export function StudentDashboardHub({
                       {profile.consultant_id &&
                         !consultants.some((c) => c.id === profile.consultant_id) && (
                           <option value={profile.consultant_id} disabled>
-                            {profile.consultant_name || profile.consultant_id} (Unavailable)
+                            {profile.consultant_name || 'Assigned Consultant'} (Unavailable)
                           </option>
                         )}
                       {consultants.map((c) => (

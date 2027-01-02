@@ -614,6 +614,20 @@ export default function AuditLogsPage() {
                       summaryObj?.status ||
                       null;
 
+                    const humanRef =
+                      summaryObj?.admission_number ||
+                      summaryObj?.lead_code ||
+                      summaryObj?.case_number ||
+                      summaryObj?.receipt_number ||
+                      summaryObj?.batch_code ||
+                      summaryObj?.student_code ||
+                      summaryObj?.student_name ||
+                      summaryObj?.full_name ||
+                      (log.record_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(log.record_id)
+                        ? log.record_id
+                        : null) ||
+                      '—';
+
                     return (
                       <tr key={log.id} className="hover:bg-slate-50 transition-colors">
                         <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatDateTime(log.created_at)}</td>
@@ -630,7 +644,7 @@ export default function AuditLogsPage() {
                             {log.user_email ? ` · ${log.user_email}` : ''}
                           </p>
                         </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{log.record_id || '—'}</td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{humanRef}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-between space-x-2">
                             <div className="max-w-xs truncate text-[11px] text-slate-600">
@@ -688,15 +702,25 @@ export default function AuditLogsPage() {
                 <span className="text-[10px] uppercase font-bold text-slate-500">Actor Identity</span>
                 <p className="font-semibold text-slate-900">{selectedLog.user_name}</p>
                 <p className="text-[11px] text-slate-500 capitalize">
-                  {selectedLog.user_role} · {selectedLog.user_email || selectedLog.user_id}
+                  {selectedLog.user_role}
+                  {selectedLog.user_email ? ` · ${selectedLog.user_email}` : ''}
                 </p>
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-500">Target Record & Scope</span>
-                <p className="font-mono text-slate-800">{selectedLog.record_id || 'N/A'}</p>
+                <p className="font-mono text-slate-800">
+                  {(selectedLog.new_value as any)?.admission_number ||
+                    (selectedLog.new_value as any)?.lead_code ||
+                    (selectedLog.new_value as any)?.case_number ||
+                    (selectedLog.new_value as any)?.receipt_number ||
+                    (selectedLog.new_value as any)?.student_name ||
+                    (selectedLog.record_id &&
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selectedLog.record_id)
+                      ? selectedLog.record_id
+                      : '—')}
+                </p>
                 <p className="text-[10px] text-slate-500">
-                  Institute: {selectedLog.institute_name || selectedLog.institute_id || 'Default'} · IP:{' '}
-                  {selectedLog.ip_address || 'N/A'}
+                  Organization: {selectedLog.institute_name || 'Default'} · IP: {selectedLog.ip_address || 'N/A'}
                 </p>
               </div>
             </div>

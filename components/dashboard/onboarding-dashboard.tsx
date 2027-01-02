@@ -589,18 +589,18 @@ export function OnboardingDashboard() {
         </Card>
       </div>
 
-      {/* Row 3: Revoked Access / Checklist Removal Queue */}
+      {/* Row 3: Access Revocation Queue */}
       <Card className="border-slate-200 border-l-4 border-l-rose-500">
         <CardHeader className="py-3 px-4 border-b border-slate-100 flex flex-row items-center justify-between">
           <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-rose-600" />
-            <span>Revoked Access — Pending Checklist Removal ({data?.revokedChecklistCount ?? 0})</span>
+            <span>Pending Access Revocation ({data?.revokedChecklistCount ?? 0})</span>
           </CardTitle>
           <Link
             href="/onboarding/checklist-removal"
             className="text-xs font-semibold text-[#0A6ED1] hover:underline inline-flex items-center gap-1"
           >
-            <span>Open Checklist Removal</span>
+            <span>Open Access Revocation</span>
             <ArrowRight className="h-3 w-3" />
           </Link>
         </CardHeader>
@@ -613,7 +613,7 @@ export function OnboardingDashboard() {
             </div>
           ) : (data?.revokedChecklistCases || []).length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
-              No revoked students pending checklist removal.
+              No students pending access revocation.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -643,7 +643,7 @@ export function OnboardingDashboard() {
                           href="/onboarding/checklist-removal"
                           className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                         >
-                          Remove Checklist
+                          Revoke Access
                         </Link>
                       </td>
                     </tr>

@@ -12,15 +12,10 @@ import {
   uploadStudentDocument,
   verifyStudentDocument,
   provisionStudentLmsAccount,
-  arrangeStudentOrientation,
-  confirmStudentPortalAccess,
   setCaseBlocked,
   unblockCase,
   completeOnboardingWorkflow,
   getOnboardingAuditLogs,
-  getOnboardingStaffPerformance,
-  getUnbackfilledAdmissionsCount,
-  backfillLegacyAdmissions,
   dispatchStudentWelcomeNotification,
 } from '@/lib/services/onboarding-service';
 import { hasPermission, canAccessOnboardingCase, canAssignOnboardingStaff } from '@/lib/auth/rbac';
@@ -473,74 +468,6 @@ describe('24. Student Onboarding Team & Lifecycle Management Tests', () => {
       expect(provisioned.success).toBe(true);
       expect(matched?.is_active).toBe(true);
       expect(provisioned.caseRecord.lms_account_created).toBe(true);
-    });
-
-    it('computes accurate staff performance and SLA turnaround metrics for administrators', async () => {
-      const performanceList = await getOnboardingStaffPerformance(adminUser);
-      expect(performanceList.length).toBeGreaterThan(0);
-
-      // Verify each staff record has required SLA and workload metrics
-      const staff1Perf = performanceList.find((s) => s.staff_id === onboardingStaff1.id);
-      expect(staff1Perf).toBeDefined();
-      expect(staff1Perf?.staff_name).toBe(onboardingStaff1.full_name);
-      expect(typeof staff1Perf?.total_assigned).toBe('number');
-      expect(typeof staff1Perf?.pending_count).toBe('number');
-      expect(typeof staff1Perf?.in_progress_count).toBe('number');
-      expect(typeof staff1Perf?.completed_count).toBe('number');
-      expect(typeof staff1Perf?.overdue_count).toBe('number');
-      expect(typeof staff1Perf?.avg_completion_days).toBe('number');
-      expect(typeof staff1Perf?.sla_compliance_rate).toBe('number');
-      expect(['Available', 'Balanced', 'High Workload']).toContain(staff1Perf?.workload_status);
-    });
-
-    it('strictly denies non-admin users from viewing staff performance analytics', async () => {
-      // Onboarding team member must be rejected
-      await expect(getOnboardingStaffPerformance(onboardingStaff1)).rejects.toThrow(
-        'Access denied: Only administrators can view staff performance analytics.'
-      );
-
-      // Student user must be rejected
-      await expect(getOnboardingStaffPerformance(studentUser)).rejects.toThrow(
-        'Access denied: Only administrators can view staff performance analytics.'
-      );
-    });
-
-    it('accurately identifies and backfills unhandled legacy admissions idempotently for admins', async () => {
-      // 1. Check unbackfilled count
-      const initialUnbackfilled = await getUnbackfilledAdmissionsCount(adminUser);
-      expect(typeof initialUnbackfilled).toBe('number');
-
-      // 2. Perform backfill as administrator
-      const result = await backfillLegacyAdmissions(adminUser);
-      expect(result.total_processed).toBeGreaterThanOrEqual(result.cases_created);
-      expect(result.cases_created).toBe(initialUnbackfilled);
-      expect(result.created_case_numbers.length).toBe(result.cases_created);
-
-      // 3. Verify unbackfilled count is now 0
-      const remainingUnbackfilled = await getUnbackfilledAdmissionsCount(adminUser);
-      expect(remainingUnbackfilled).toBe(0);
-
-      // 4. Test idempotency: Running backfill again produces 0 new cases
-      const secondRun = await backfillLegacyAdmissions(adminUser);
-      expect(secondRun.cases_created).toBe(0);
-      expect(secondRun.cases_skipped).toBe(result.total_processed);
-
-      // 5. Verify audit logs recorded for backfilled cases
-      if (result.created_case_numbers.length > 0) {
-        const firstCase = store.onboardingCases.find((c) => c.case_number === result.created_case_numbers[0]);
-        expect(firstCase).toBeDefined();
-        const logs = await getOnboardingAuditLogs(firstCase!.id, adminUser);
-        expect(logs.some((l) => l.action === 'LEGACY_ADMISSION_BACKFILL')).toBe(true);
-      }
-    });
-
-    it('strictly denies non-admin users from executing legacy admission backfill', async () => {
-      await expect(backfillLegacyAdmissions(onboardingStaff1)).rejects.toThrow(
-        'Access denied: Only administrators can backfill legacy admissions.'
-      );
-      await expect(backfillLegacyAdmissions(studentUser)).rejects.toThrow(
-        'Access denied: Only administrators can backfill legacy admissions.'
-      );
     });
 
     it('dispatches multi-channel welcome notification and orientation kit via email & whatsapp', async () => {

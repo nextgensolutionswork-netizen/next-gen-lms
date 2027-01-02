@@ -181,7 +181,7 @@ export default function SupportDeskPage() {
     }
 
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       list = list.filter(
         (d) =>
           d.title.toLowerCase().includes(q) ||

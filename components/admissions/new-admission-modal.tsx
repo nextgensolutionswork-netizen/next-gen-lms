@@ -1122,10 +1122,10 @@ function NewAdmissionModalInner({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={isEditMode ? 'Update Student Admission' : 'Register New Student Admission'}
+        title={isEditMode ? 'Update Student Enrollment' : 'Register New Student Enrollment'}
         description={
           isEditMode
-            ? `Editing existing admission ${editAdmission?.admission_number || ''} — preserves student ID, admission ID, and existing verified payments.`
+            ? `Editing existing enrollment ${editAdmission?.admission_number || ''} — preserves student ID, enrollment ID, and existing verified payments.`
             : 'Enrolls the student, assigns course & batch, creates fee account, and tracks the outstanding balance.'
         }
         maxWidth="2xl"

@@ -347,7 +347,7 @@ export default function StudentPaymentDueDatesPage() {
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
                 type="text"
-                placeholder="Search by student name, admission #, or course..."
+                placeholder="Search by student name, enrollment #, mobile #, or course..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 text-xs"
@@ -578,7 +578,7 @@ export default function StudentPaymentDueDatesPage() {
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
                   <tr>
                     <th className="px-4 py-3">Student Name</th>
-                    <th className="px-4 py-3">Admission #</th>
+                    <th className="px-4 py-3">Enrollment #</th>
                     <th className="px-4 py-3">Course</th>
                     <th className="px-4 py-3">Payment Due Date</th>
                     <th className="px-4 py-3">Scheduled / Paid</th>

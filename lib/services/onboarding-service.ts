@@ -11,8 +11,8 @@ import {
   OnboardingDocument,
   OnboardingAuditEvent,
   OnboardingKpis,
-  OnboardingStaffPerformance,
-  LegacyBackfillResult,
+  OnboardingSummaryCounts,
+  OnboardingTabStatusCounts,
   UserProfile,
   Admission,
   Student,
@@ -30,6 +30,9 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
 import { getCachedDashboardConsultants } from './student-dashboard-profile-cache';
+import { unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
+import { formatYmdInTimeZone, isEligibleAdmissionPayment } from './admission-calculation-service';
+import { getInstituteTimezone } from '@/lib/utils/schedule-date';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -381,11 +384,49 @@ function resolveCaseConsultant(
  * Super Admin & Admin see all cases.
  * Onboarding Team members ONLY see cases assigned to them.
  */
-export async function getOnboardingCases(
+function computeTabStatusCounts(list: OnboardingCase[]): OnboardingTabStatusCounts {
+  let pending = 0;
+  let in_progress = 0;
+  let blocked = 0;
+  let completed = 0;
+  let totalDays = 0;
+  const now = Date.now();
+
+  for (const c of list) {
+    if (c.status === 'pending') pending += 1;
+    else if (c.status === 'in_progress') in_progress += 1;
+    else if (c.status === 'blocked') blocked += 1;
+    else if (c.status === 'completed') {
+      completed += 1;
+      const created = new Date(c.created_at).getTime();
+      const finished = c.completed_at ? new Date(c.completed_at).getTime() : now;
+      totalDays += Math.max(1, Math.round((finished - created) / (24 * 60 * 60 * 1000)));
+    }
+  }
+
+  return {
+    all: list.length,
+    pending,
+    in_progress,
+    blocked,
+    completed,
+    avgCompletionDays: completed > 0 ? Number((totalDays / completed).toFixed(1)) : 0,
+  };
+}
+
+/**
+ * Retrieves onboarding cases plus lightweight status/training counts BEFORE status filtering,
+ * so status-filtered requests (e.g. initial load of pending only) stay fast while keeping pill counts accurate.
+ */
+export async function getOnboardingCasesWithSummary(
   user: UserProfile,
   filters?: OnboardingFilters
-): Promise<OnboardingCase[]> {
-  if (!user || !user.is_active) return [];
+): Promise<{ cases: OnboardingCase[]; counts: OnboardingSummaryCounts }> {
+  const emptyCounts: OnboardingSummaryCounts = {
+    personal: { all: 0, pending: 0, in_progress: 0, blocked: 0, completed: 0, avgCompletionDays: 0 },
+    normal: { all: 0, pending: 0, in_progress: 0, blocked: 0, completed: 0, avgCompletionDays: 0 },
+  };
+  if (!user || !user.is_active) return { cases: [], counts: emptyCounts };
 
   let cases: OnboardingCase[] = [];
 
@@ -412,7 +453,7 @@ export async function getOnboardingCases(
     }
   } else {
     // Default-deny for any other role
-    return [];
+    return { cases: [], counts: emptyCounts };
   }
 
   const studentsById = new Map((store.students || []).map((s) => [s.id, s]));
@@ -439,10 +480,6 @@ export async function getOnboardingCases(
     );
   }
 
-  if (filters?.status && filters.status !== 'All') {
-    cases = cases.filter((c) => c.status === filters.status);
-  }
-
   if (filters?.courseId && filters.courseId !== 'All') {
     cases = cases.filter((c) => c.course_id === filters.courseId);
   }
@@ -466,6 +503,23 @@ export async function getOnboardingCases(
     }
   }
 
+  const allDedupedCases = Array.from(dedupedByKey.values());
+  const isPersonal = (c: OnboardingCase) =>
+    Boolean(c.course_name && c.course_name.trim().toUpperCase().includes('PERSONAL TRAINING'));
+  const counts: OnboardingSummaryCounts = {
+    personal: computeTabStatusCounts(allDedupedCases.filter(isPersonal)),
+    normal: computeTabStatusCounts(allDedupedCases.filter((c) => !isPersonal(c))),
+  };
+
+  const dedupedCases =
+    filters?.status && filters.status !== 'All'
+      ? allDedupedCases.filter((c) => c.status === filters.status)
+      : allDedupedCases;
+
+  if (dedupedCases.length === 0) {
+    return { cases: [], counts };
+  }
+
   const activeTenant = tenantId(user);
   const activeOnboardingStaff = store.users.filter(
     (u) => u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === activeTenant
@@ -474,13 +528,52 @@ export async function getOnboardingCases(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
   );
   const defaultOnboardingStaff = activeOnboardingStaff[0];
-  const dedupedCases = Array.from(dedupedByKey.values());
   const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
     dedupedCases.map((c) => c.student_id).filter(Boolean),
     activeTenant
   );
 
-  return dedupedCases
+  // Build O(P) lookup of earliest verified payment date (Enroll Date) per admission/student/fee account
+  const timeZone = getInstituteTimezone();
+  const tenantPayments = (store.payments || []).filter((p) => tenantId(p) === activeTenant);
+  const tenantStudentPayments = (store.studentPayments || []).filter((p) => tenantId(p) === activeTenant);
+  const tenantReceipts = (store.receipts || []).filter((r) => tenantId(r) === activeTenant);
+  const tenantStudents = (store.students || []).filter((s) => tenantId(s) === activeTenant);
+  const tenantStudentFees = (store.studentFees || []).filter((f) => tenantId(f) === activeTenant);
+  const tenantCourses = store.courses || [];
+  const unifiedPayments = unifyDualLedgerPayments(tenantPayments, tenantStudentPayments, {
+    receipts: tenantReceipts,
+    students: tenantStudents,
+    studentFees: tenantStudentFees,
+    courses: tenantCourses,
+  });
+
+  const earliestYmdByAdmissionId = new Map<string, string>();
+  const earliestYmdByStudentId = new Map<string, string>();
+  const earliestYmdByFeeAccountId = new Map<string, string>();
+  const pickEarlier = (map: Map<string, string>, key: string | undefined | null, ymd: string) => {
+    if (!key) return;
+    const prev = map.get(key);
+    if (!prev || ymd < prev) map.set(key, ymd);
+  };
+  for (const p of unifiedPayments) {
+    if (!isEligibleAdmissionPayment(p)) continue;
+    const ymd = formatYmdInTimeZone(p.payment_date, timeZone);
+    if (!ymd) continue;
+    const pAny = p as any;
+    pickEarlier(earliestYmdByAdmissionId, pAny.admission_id, ymd);
+    pickEarlier(earliestYmdByStudentId, p.student_id, ymd);
+    pickEarlier(earliestYmdByFeeAccountId, pAny.fee_account_id || p.fee_id, ymd);
+  }
+  const feeAccountByAdmissionId = new Map<string, string>();
+  const feeAccountByStudentId = new Map<string, string>();
+  for (const fa of store.feeAccounts || []) {
+    if (tenantId(fa) !== activeTenant || !fa.id) continue;
+    if (fa.admission_id) feeAccountByAdmissionId.set(fa.admission_id, fa.id);
+    if (fa.student_id) feeAccountByStudentId.set(fa.student_id, fa.id);
+  }
+
+  const enriched = dedupedCases
     .map((c) => {
       const resolvedStaffId = c.assigned_staff_id || defaultOnboardingStaff?.id;
       const resolvedStaffName =
@@ -494,6 +587,21 @@ export async function getOnboardingCases(
         staffNameById,
         dashboardConsultantByStudentId
       );
+      const stu = c.student_id ? studentsById.get(c.student_id) : undefined;
+      const adm = c.admission_id ? admissionsById.get(c.admission_id) : undefined;
+      const linkedFaId =
+        (c.admission_id ? feeAccountByAdmissionId.get(c.admission_id) : undefined) ||
+        (c.student_id ? feeAccountByStudentId.get(c.student_id) : undefined);
+      const firstPaymentYmd =
+        (c.admission_id ? earliestYmdByAdmissionId.get(c.admission_id) : undefined) ||
+        (c.student_id ? earliestYmdByStudentId.get(c.student_id) : undefined) ||
+        (linkedFaId ? earliestYmdByFeeAccountId.get(linkedFaId) : undefined) ||
+        null;
+      const rawFallbackDate = adm?.admission_date || stu?.joining_date || c.created_at || null;
+      const enrollmentDate =
+        firstPaymentYmd ||
+        (rawFallbackDate ? formatYmdInTimeZone(rawFallbackDate, timeZone) || String(rawFallbackDate).slice(0, 10) : null);
+
       return {
         ...c,
         assigned_staff_id: resolvedStaffId,
@@ -501,11 +609,22 @@ export async function getOnboardingCases(
         consultant_id: consultant.consultant_id,
         consultant_name: consultant.consultant_name,
         counsellor_name: consultant.counsellor_name,
+        enrollment_date: enrollmentDate,
         checklist,
         financial_clearance: buildOnboardingFinancialClearance(c, checklist, activeTenant),
       };
     })
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+  return { cases: enriched, counts };
+}
+
+export async function getOnboardingCases(
+  user: UserProfile,
+  filters?: OnboardingFilters
+): Promise<OnboardingCase[]> {
+  const { cases } = await getOnboardingCasesWithSummary(user, filters);
+  return cases;
 }
 
 /**
@@ -879,6 +998,12 @@ export async function updateChecklistItem(
     throw new Error(`Invalid checklist item key: ${itemKey}`);
   }
 
+  if (itemKey === 'lms_account_activation' && completed && !caseRecord.lms_account_created) {
+    throw new Error(
+      'Cannot check off LMS / Drive Access manually: Please click "Provision LMS Access" (or "Provision Drive") to activate access.'
+    );
+  }
+
   item.completed = completed;
   if (completed) {
     item.completed_at = new Date().toISOString();
@@ -1247,59 +1372,6 @@ export async function provisionStudentLmsAccount(
 }
 
 /**
- * Arranges student orientation session.
- */
-export async function arrangeStudentOrientation(
-  caseId: string,
-  orientationDate: string,
-  mode: 'Online' | 'Classroom' | 'Hybrid',
-  notes: string | undefined,
-  performedBy: UserProfile
-): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
-  if (!caseRecord) {
-    throw new Error(`Onboarding case not found: ${caseId}`);
-  }
-
-  if (!canAccessOnboardingCase(performedBy, caseRecord)) {
-    throw new Error('Access denied: You are not authorized to arrange orientation for this case.');
-  }
-
-  caseRecord.orientation_date = orientationDate;
-  caseRecord.orientation_mode = mode;
-  if (caseRecord.checklist.orientation_confirmation) {
-    caseRecord.checklist.orientation_confirmation.completed = true;
-    caseRecord.checklist.orientation_confirmation.completed_at = new Date().toISOString();
-    caseRecord.checklist.orientation_confirmation.completed_by = performedBy.id;
-    caseRecord.checklist.orientation_confirmation.completed_by_name = performedBy.full_name;
-    caseRecord.checklist.orientation_confirmation.notes = `Orientation scheduled on ${orientationDate} (${mode})${notes ? `: ${notes}` : ''}`;
-  }
-
-  caseRecord.updated_at = new Date().toISOString();
-  store.persist();
-
-  recordAuditEvent(
-    caseRecord.id,
-    'ORIENTATION_SCHEDULED',
-    performedBy,
-    `Orientation confirmed for ${orientationDate} via ${mode}`
-  );
-
-  // Auto-dispatch orientation update via multi-channel notification
-  try {
-    await dispatchStudentWelcomeNotification(caseId, performedBy, {
-      orientationDate,
-      orientationMode: mode,
-      customMessage: `Your student orientation for ${caseRecord.course_name} is confirmed for ${orientationDate} (${mode}).`,
-    });
-  } catch (notifErr) {
-    console.warn('[arrangeStudentOrientation] Could not auto-dispatch orientation update:', notifErr);
-  }
-
-  return caseRecord;
-}
-
-/**
  * Dispatches multi-channel welcome notification with orientation kit and portal credentials
  * via Resend Email and WhatsApp to the student.
  */
@@ -1406,49 +1478,6 @@ export async function dispatchStudentWelcomeNotification(
 }
 
 /**
- * Confirms successful portal access and live first class session.
- */
-export async function confirmStudentPortalAccess(
-  caseId: string,
-  notes: string | undefined,
-  performedBy: UserProfile
-): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
-  if (!caseRecord) {
-    throw new Error(`Onboarding case not found: ${caseId}`);
-  }
-
-  if (!canAccessOnboardingCase(performedBy, caseRecord)) {
-    throw new Error('Access denied: You are not authorized to update this case.');
-  }
-
-  if (!caseRecord.lms_account_created) {
-    throw new Error('Cannot confirm portal access: LMS account has not been activated yet.');
-  }
-
-  caseRecord.portal_access_confirmed = true;
-  if (caseRecord.checklist.first_class_confirmation) {
-    caseRecord.checklist.first_class_confirmation.completed = true;
-    caseRecord.checklist.first_class_confirmation.completed_at = new Date().toISOString();
-    caseRecord.checklist.first_class_confirmation.completed_by = performedBy.id;
-    caseRecord.checklist.first_class_confirmation.completed_by_name = performedBy.full_name;
-    if (notes) caseRecord.checklist.first_class_confirmation.notes = notes;
-  }
-
-  caseRecord.updated_at = new Date().toISOString();
-  store.persist();
-
-  recordAuditEvent(
-    caseRecord.id,
-    'PORTAL_ACCESS_CONFIRMED',
-    performedBy,
-    `Confirmed student logged into LMS portal and attended first session`
-  );
-
-  return caseRecord;
-}
-
-/**
  * Sets an onboarding case as blocked with a mandatory reason.
  */
 export async function setCaseBlocked(
@@ -1549,6 +1578,12 @@ export async function completeOnboardingWorkflow(
     const itemNames = incompleteMandatory.map((i) => `"${i.title}"`).join(', ');
     throw new Error(
       `Cannot complete onboarding: The following mandatory checklist items must be completed first: ${itemNames}`
+    );
+  }
+
+  if (caseRecord.checklist.lms_account_activation?.mandatory && !caseRecord.lms_account_created) {
+    throw new Error(
+      'Cannot complete onboarding: LMS Access / Drive Access has not been provisioned yet. Click "Provision LMS Access" first.'
     );
   }
 
@@ -1745,220 +1780,4 @@ export async function getEligibleOnboardingStaff(): Promise<UserProfile[]> {
       u.is_active &&
       (u.role === 'onboarding_team' || u.role === 'admin' || u.role === 'super_admin')
   );
-}
-
-/**
- * Returns detailed staff performance and SLA turnaround metrics.
- * STRICT: Restricted exclusively to administrators and super administrators.
- */
-export async function getOnboardingStaffPerformance(
-  user: UserProfile
-): Promise<OnboardingStaffPerformance[]> {
-  if (user.role !== 'admin' && user.role !== 'super_admin') {
-    throw new Error('Access denied: Only administrators can view staff performance analytics.');
-  }
-
-  const staffList = (await getEligibleOnboardingStaff()).filter((u) => tenantId(u) === tenantId(user));
-  const now = new Date().getTime();
-
-  return staffList.map((staff) => {
-    const staffCases = store.onboardingCases.filter((c) => c.assigned_staff_id === staff.id);
-    const total = staffCases.length;
-    const pending = staffCases.filter((c) => c.status === 'pending').length;
-    const inProgress = staffCases.filter((c) => c.status === 'in_progress').length;
-    const blocked = staffCases.filter((c) => c.status === 'blocked').length;
-    const completedCases = staffCases.filter((c) => c.status === 'completed');
-    const completed = completedCases.length;
-
-    // Overdue: active cases older than 7 days
-    const overdue = staffCases.filter((c) => {
-      if (c.status === 'completed') return false;
-      const createdTime = new Date(c.created_at).getTime();
-      return now - createdTime > 7 * 24 * 60 * 60 * 1000;
-    }).length;
-
-    // Average completion days & SLA compliance (<= 7 days)
-    let totalDays = 0;
-    let compliantCount = 0;
-    completedCases.forEach((c) => {
-      const created = new Date(c.created_at).getTime();
-      const finished = c.completed_at ? new Date(c.completed_at).getTime() : now;
-      const days = Math.max(1, Math.round((finished - created) / (24 * 60 * 60 * 1000)));
-      totalDays += days;
-      if (days <= 7) {
-        compliantCount += 1;
-      }
-    });
-
-    const avgDays = completed > 0 ? Number((totalDays / completed).toFixed(1)) : 0;
-    const slaRate = completed > 0 ? Math.round((compliantCount / completed) * 100) : 100;
-
-    const activeCount = pending + inProgress + blocked;
-    const workloadStatus: 'Available' | 'Balanced' | 'High Workload' =
-      activeCount > 10 ? 'High Workload' : activeCount === 0 ? 'Available' : 'Balanced';
-
-    return {
-      staff_id: staff.id,
-      staff_name: staff.full_name,
-      staff_email: staff.email,
-      staff_role: staff.role,
-      total_assigned: total,
-      pending_count: pending,
-      in_progress_count: inProgress,
-      blocked_count: blocked,
-      completed_count: completed,
-      overdue_count: overdue,
-      avg_completion_days: avgDays,
-      sla_compliance_rate: slaRate,
-      workload_status: workloadStatus,
-    };
-  });
-}
-
-/**
- * Returns the count of confirmed admissions that do not yet have an onboarding case.
- * Restricted to administrators and super administrators.
- */
-export async function getUnbackfilledAdmissionsCount(user: UserProfile): Promise<number> {
-  if (user.role !== 'admin' && user.role !== 'super_admin') {
-    return 0;
-  }
-  const confirmedAdmissions = store.admissions.filter((a) => a.status === 'Confirmed' && tenantId(a) === tenantId(user));
-  return confirmedAdmissions.filter((adm) => {
-    if (store.onboardingCases.some((c) => c.admission_id === adm.id)) return false;
-    const student = store.students.find(
-      (s) => s.admission_id === adm.id || s.admission_number === adm.admission_number || s.email === adm.email
-    );
-    if (student && store.onboardingCases.some((c) => c.student_id === student.id)) return false;
-    return true;
-  }).length;
-}
-
-/**
- * Backfills onboarding cases for legacy confirmed admissions created prior to onboarding system introduction.
- * IDEMPOTENT: Prevents duplicate cases.
- * STRICT: Restricted to administrators and super administrators.
- */
-export async function backfillLegacyAdmissions(
-  user: UserProfile
-): Promise<LegacyBackfillResult> {
-  if (user.role !== 'admin' && user.role !== 'super_admin') {
-    throw new Error('Access denied: Only administrators can backfill legacy admissions.');
-  }
-
-  const confirmedAdmissions = store.admissions.filter((a) => a.status === 'Confirmed' && tenantId(a) === tenantId(user));
-  let casesCreated = 0;
-  let casesSkipped = 0;
-  const createdNumbers: string[] = [];
-
-  for (const adm of confirmedAdmissions) {
-    // Check if case already exists by admission_id
-    if (store.onboardingCases.some((c) => c.admission_id === adm.id)) {
-      casesSkipped += 1;
-      continue;
-    }
-
-    // Match student record
-    const student = store.students.find(
-      (s) =>
-        s.admission_id === adm.id ||
-        s.admission_number === adm.admission_number ||
-        s.email === adm.email
-    );
-
-    // If student has an existing case by student_id
-    if (student && store.onboardingCases.some((c) => c.student_id === student.id)) {
-      casesSkipped += 1;
-      continue;
-    }
-
-    const studentUserId = student?.user_id;
-    const studentUser = studentUserId
-      ? store.users.find((u) => u.id === studentUserId)
-      : store.users.find((u) => u.email === adm.email);
-
-    const feeAccount = student
-      ? store.feeAccounts.find(
-          (fa) => fa.admission_id === adm.id || fa.student_id === student.id
-        )
-      : null;
-
-    const caseNumber = getNextOnboardingCaseNumber();
-
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 7);
-
-    const checklist = buildDefaultChecklist();
-
-    // Batch allocation (if assigned)
-    if (student?.batch_id || adm.batch_id) {
-      checklist.batch_allocation.completed = true;
-      checklist.batch_allocation.completed_at = new Date().toISOString();
-      checklist.batch_allocation.completed_by = user.id;
-      checklist.batch_allocation.completed_by_name = user.full_name;
-      checklist.batch_allocation.notes = `Batch: ${student?.batch_name || adm.batch_name || 'Assigned'}`;
-    }
-
-    // 6. LMS account activation
-    const isLmsActive = studentUser ? studentUser.is_active : false;
-    if (isLmsActive) {
-      checklist.lms_account_activation.completed = true;
-      checklist.lms_account_activation.completed_at = new Date().toISOString();
-      checklist.lms_account_activation.completed_by = user.id;
-      checklist.lms_account_activation.completed_by_name = user.full_name;
-      checklist.lms_account_activation.notes = `Active portal user account confirmed (${studentUser?.email})`;
-    }
-
-    const newCase: OnboardingCase = {
-      id: `onb-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      case_number: caseNumber,
-      admission_id: adm.id,
-      admission_number: adm.admission_number,
-      student_id: student ? student.id : `stu-legacy-${Date.now()}`,
-      student_name: adm.student_name,
-      student_email: adm.email,
-      student_phone: adm.phone,
-      course_id: adm.course_id,
-      course_name: adm.course_name || 'SAP Course',
-      batch_id: student?.batch_id || adm.batch_id,
-      batch_name: student?.batch_name || adm.batch_name,
-      trainer_id: student?.trainer_id || adm.trainer_id,
-      trainer_name: student?.trainer_name || adm.trainer_name,
-      status: 'pending',
-      checklist,
-      documents: [],
-      lms_account_created: isLmsActive,
-      portal_access_confirmed: false,
-      academic_handover_confirmed: false,
-      due_date: dueDate.toISOString().slice(0, 10),
-      created_at: adm.created_at || new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    store.onboardingCases.unshift(newCase);
-    casesCreated += 1;
-    createdNumbers.push(newCase.case_number);
-
-    recordAuditEvent(
-      newCase.id,
-      'LEGACY_ADMISSION_BACKFILL',
-      user,
-      `Legacy confirmed admission ${adm.admission_number} synchronized into onboarding pipeline by ${user.full_name}`
-    );
-  }
-
-  if (casesCreated > 0) {
-    store.persist();
-  }
-
-  return {
-    total_processed: confirmedAdmissions.length,
-    cases_created: casesCreated,
-    cases_skipped: casesSkipped,
-    created_case_numbers: createdNumbers,
-    message:
-      casesCreated > 0
-        ? `Successfully backfilled ${casesCreated} legacy admission${casesCreated > 1 ? 's' : ''} into the onboarding pipeline (${casesSkipped} skipped).`
-        : `No new legacy admissions needed backfilling (${casesSkipped} admissions already have onboarding cases).`,
-  };
 }

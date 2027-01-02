@@ -111,34 +111,65 @@ export async function POST(request: NextRequest) {
       const [stuRes, faRes] = await Promise.all([
         db
           .from('students')
-          .select('id, full_name, course_name, admission_id, tenant_id')
+          .select('id, full_name, course_id, admission_id, tenant_id')
           .eq('id', body.student_id)
           .eq('tenant_id', actorTenant)
           .maybeSingle(),
         body.fee_account_id
           ? db
               .from('student_fee_accounts')
-              .select('id, student_id, admission_id, course_name, outstanding_amount, next_due_date, due_date, due_date_revised_count, hard_balance_status, hard_balance_entered_at, hard_balance_reason, tenant_id')
+              .select('*')
               .eq('id', body.fee_account_id)
               .eq('tenant_id', actorTenant)
               .maybeSingle()
           : db
               .from('student_fee_accounts')
-              .select('id, student_id, admission_id, course_name, outstanding_amount, next_due_date, due_date, due_date_revised_count, hard_balance_status, hard_balance_entered_at, hard_balance_reason, tenant_id')
+              .select('*')
               .eq('student_id', body.student_id)
               .eq('tenant_id', actorTenant)
               .maybeSingle(),
       ]);
 
+      if (stuRes.error) {
+        return NextResponse.json(
+          { success: false, error: `Failed to load student: ${stuRes.error.message}` },
+          { status: 500 }
+        );
+      }
+      if (faRes.error) {
+        return NextResponse.json(
+          { success: false, error: `Failed to load fee account: ${faRes.error.message}` },
+          { status: 500 }
+        );
+      }
+
       const studentRow = stuRes.data as any;
-      const faRow = faRes.data as any;
+      let faRow = faRes.data as any;
       if (!studentRow) {
-        return NextResponse.json({ success: false, error: 'Student record not found.' }, { status: 400 });
+        return NextResponse.json({ success: false, error: 'Student record not found.' }, { status: 404 });
+      }
+      if (!faRow && studentRow.admission_id) {
+        const faByAdm = await db
+          .from('student_fee_accounts')
+          .select('*')
+          .eq('admission_id', studentRow.admission_id)
+          .eq('tenant_id', actorTenant)
+          .maybeSingle();
+        if (faByAdm.data) faRow = faByAdm.data;
       }
       if (!faRow) {
-        return NextResponse.json({ success: false, error: 'Student fee account not found.' }, { status: 400 });
+        return NextResponse.json({ success: false, error: 'Student fee account not found.' }, { status: 404 });
       }
-      if (Number(faRow.outstanding_amount || 0) <= 0) {
+
+      const resolvedOutstanding = Number(
+        faRow.outstanding_amount ??
+          faRow.outstanding_balance ??
+          Math.max(
+            0,
+            Number(faRow.net_payable ?? 0) - Number(faRow.collected_amount ?? faRow.paid_amount ?? 0)
+          )
+      );
+      if (resolvedOutstanding <= 0) {
         return NextResponse.json(
           { success: false, error: 'Cannot revise due date for a fully paid student.' },
           { status: 400 }
@@ -148,41 +179,32 @@ export async function POST(request: NextRequest) {
       const nowIso = new Date().toISOString();
       const oldDueDate = faRow.next_due_date || faRow.due_date || null;
       const wasAlreadyHardBalance = faRow.hard_balance_status === 'Active';
-      const nextRevisionCount = Number(faRow.due_date_revised_count || 0) + 1;
-      const shouldMoveToHardBalance = nextRevisionCount > 3;
-      const nextHbStatus = shouldMoveToHardBalance ? 'Active' : faRow.hard_balance_status;
-      const nextHbEnteredAt = shouldMoveToHardBalance
-        ? faRow.hard_balance_entered_at || nowIso
-        : faRow.hard_balance_entered_at;
-      const nextHbReason = shouldMoveToHardBalance
-        ? body.reason?.trim() || `Fee due date revised ${nextRevisionCount} times`
-        : faRow.hard_balance_reason;
 
-      const faUpdatePayload: Record<string, any> = {
-        next_due_date: body.new_due_date,
-        due_date: body.new_due_date,
-        due_date_revised_count: nextRevisionCount,
-        updated_at: nowIso,
-      };
-      if (shouldMoveToHardBalance) {
-        faUpdatePayload.hard_balance_status = 'Active';
-        faUpdatePayload.hard_balance_entered_at = nextHbEnteredAt;
-        faUpdatePayload.hard_balance_reason = nextHbReason;
-      }
+      const { count: priorRevAuditCount } = await db
+        .from('audit_logs')
+        .select('id', { count: 'exact', head: true })
+        .eq('record_id', faRow.id)
+        .in('action', ['DUE_DATE_REVISED', 'DUE_DATE_REVISED_HARD_BALANCE']);
+
+      const priorCount = Math.max(
+        Number(faRow.due_date_revised_count || 0),
+        Number(priorRevAuditCount || 0)
+      );
+      const nextRevisionCount = priorCount + 1;
+      const shouldMoveToHardBalance = nextRevisionCount > 3;
 
       const admIdToUpdate = faRow.admission_id || studentRow.admission_id;
-      const writePromises: PromiseLike<any>[] = [
-        db.from('student_fee_accounts').update(faUpdatePayload).eq('id', faRow.id),
-      ];
-      if (admIdToUpdate) {
-        writePromises.push(
-          db
-            .from('admissions')
-            .update({ fee_due_date: body.new_due_date, updated_at: nowIso })
-            .eq('id', admIdToUpdate)
-        );
-      }
-      writePromises.push(
+      const [faUpdRes, admUpdRes, auditInsRes] = await Promise.all([
+        db
+          .from('student_fee_accounts')
+          .update({ next_due_date: body.new_due_date, updated_at: nowIso })
+          .eq('id', faRow.id),
+        admIdToUpdate
+          ? db
+              .from('admissions')
+              .update({ fee_due_date: body.new_due_date, updated_at: nowIso })
+              .eq('id', admIdToUpdate)
+          : Promise.resolve({ error: null }),
         db.from('audit_logs').insert({
           id: crypto.randomUUID(),
           tenant_id: actorTenant,
@@ -192,21 +214,38 @@ export async function POST(request: NextRequest) {
           module: shouldMoveToHardBalance ? 'Hard Balance' : 'Accounts & Finance',
           action: shouldMoveToHardBalance ? 'DUE_DATE_REVISED_HARD_BALANCE' : 'DUE_DATE_REVISED',
           record_id: faRow.id,
-          old_value: { next_due_date: oldDueDate, due_date_revised_count: nextRevisionCount - 1 },
+          old_value: { next_due_date: oldDueDate, due_date_revised_count: priorCount },
           new_value: {
             next_due_date: body.new_due_date,
             due_date_revised_count: nextRevisionCount,
-            hard_balance_status: nextHbStatus || 'None',
+            hard_balance_status: shouldMoveToHardBalance ? 'Active' : faRow.hard_balance_status || 'None',
             moved_to_hard_balance: shouldMoveToHardBalance,
             reason: body.reason?.trim() || null,
           },
           created_at: nowIso,
-        })
-      );
+        }),
+      ]);
 
-      await Promise.all(writePromises);
+      if (faUpdRes.error) {
+        return NextResponse.json(
+          { success: false, error: `Failed to update fee due date: ${faUpdRes.error.message}` },
+          { status: 500 }
+        );
+      }
+      if (admUpdRes.error) {
+        console.warn('[hard-balance] admissions fee_due_date update warning:', admUpdRes.error.message);
+      }
+      if (auditInsRes.error) {
+        console.warn('[hard-balance] audit_logs insert warning:', auditInsRes.error.message);
+      }
 
-      // Keep in-memory store in sync if already hydrated
+      const nextHbEnteredAt = shouldMoveToHardBalance
+        ? faRow.hard_balance_entered_at || nowIso
+        : faRow.hard_balance_entered_at;
+      const nextHbReason = shouldMoveToHardBalance
+        ? body.reason?.trim() || `Fee due date revised ${nextRevisionCount} times`
+        : faRow.hard_balance_reason;
+
       const memFa = findTargetFeeAccount(studentRow.id, faRow.id, actorTenant);
       if (memFa) {
         memFa.next_due_date = body.new_due_date;
@@ -221,7 +260,10 @@ export async function POST(request: NextRequest) {
       }
 
       if (shouldMoveToHardBalance && !wasAlreadyHardBalance && extraOnboardingUsers.length > 0) {
-        const courseName = faRow.course_name || studentRow.course_name || 'Course';
+        const courseObj = studentRow.course_id
+          ? (store.courses || []).find((c) => c.id === studentRow.course_id)
+          : undefined;
+        const courseName = courseObj?.course_name || 'Course';
         const notifMsg = `${studentRow.full_name} (${courseName}) fee due date was revised ${nextRevisionCount} times (to ${body.new_due_date}) and moved to Hard Balance.`;
         for (const recipient of extraOnboardingUsers) {
           paymentNotification(
@@ -242,7 +284,18 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        feeAccount: { ...faRow, ...faUpdatePayload },
+        feeAccount: {
+          ...faRow,
+          next_due_date: body.new_due_date,
+          due_date_revised_count: nextRevisionCount,
+          ...(shouldMoveToHardBalance
+            ? {
+                hard_balance_status: 'Active',
+                hard_balance_entered_at: nextHbEnteredAt,
+                hard_balance_reason: nextHbReason,
+              }
+            : {}),
+        },
         movedToHardBalance: shouldMoveToHardBalance,
         dueDateRevisedCount: nextRevisionCount,
       });

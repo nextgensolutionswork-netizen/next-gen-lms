@@ -6,6 +6,7 @@ import { tenantId } from '@/lib/auth/tenant';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import { getCachedCourseRead } from '@/lib/services/course-read-cache';
+import { createInAppNotification } from '@/lib/services/ticketing-service';
 import type {
   RejoinCaseStatus,
   RejoinFollowupStatus,
@@ -351,6 +352,28 @@ export async function revokeStudentAccess(params: {
       },
     });
 
+    // Notify Onboarding Team to terminate LMS / Drive / SAP access & remove active checklist
+    try {
+      const { data: onbUsers } = await db
+        .from('profiles')
+        .select('id')
+        .eq('role', 'onboarding_team')
+        .eq('is_active', true)
+        .eq('tenant_id', activeTenant);
+      const notifyPromises = (onbUsers || []).map((u: any) =>
+        createInAppNotification({
+          userId: u.id,
+          title: 'Access Revoked — Checklist Removal Required',
+          message: `${student.full_name}${courseName ? ` (${courseName})` : ''} access was revoked by ${actor.full_name || 'Sales'}. Please terminate active access and remove the checklist.`,
+          type: 'Urgent',
+          link: '/onboarding/checklist-removal',
+        })
+      );
+      if (notifyPromises.length > 0) await Promise.allSettled(notifyPromises);
+    } catch (notifErr) {
+      console.warn('[revokeStudentAccess] Failed to notify onboarding team:', notifErr);
+    }
+
     return {
       ...(inserted as unknown as StudentAccessRejoinCase),
       student_name: student.full_name,
@@ -562,6 +585,59 @@ export async function removeActiveChecklistForRevoke(params: {
     const [hydrated] = await hydrateRejoinCaseContacts(db, [
       updated as unknown as StudentAccessRejoinCase,
     ]);
+
+    // Notify respective Sales member(s) and Consultant that Onboarding completed access termination & checklist removal
+    try {
+      const [{ data: stuMeta }, { data: admMeta }, { data: dpMeta }] = await Promise.all([
+        db
+          .from('students')
+          .select('counsellor_id, consultant_id, admission_id')
+          .eq('id', existing.student_id)
+          .maybeSingle(),
+        existing.enrollment_id
+          ? db
+              .from('admissions')
+              .select('counsellor_id, consultant_id')
+              .eq('id', existing.enrollment_id)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        db
+          .from('student_dashboard_profiles')
+          .select('consultant_id')
+          .eq('student_id', existing.student_id)
+          .maybeSingle(),
+      ]);
+      const recipientIds = new Set<string>();
+      for (const idCandidate of [
+        existing.revoked_by,
+        (stuMeta as any)?.counsellor_id,
+        (admMeta as any)?.counsellor_id,
+        (stuMeta as any)?.consultant_id,
+        (admMeta as any)?.consultant_id,
+        (dpMeta as any)?.consultant_id,
+      ]) {
+        if (idCandidate && typeof idCandidate === 'string' && idCandidate !== actor.id) {
+          recipientIds.add(idCandidate);
+        }
+      }
+      if (recipientIds.size > 0) {
+        const studentLabel = hydrated?.student_name || existing.admission_number || 'Student';
+        await Promise.allSettled(
+          Array.from(recipientIds).map((uid) =>
+            createInAppNotification({
+              userId: uid,
+              title: 'Revoked Student Access Terminated by Onboarding',
+              message: `${actor.full_name || 'Onboarding Team'} completed access termination and checklist removal for ${studentLabel}${existing.admission_number ? ` (${existing.admission_number})` : ''}.`,
+              type: 'Info',
+              link: `/students/${existing.student_id}`,
+            })
+          )
+        );
+      }
+    } catch (notifErr) {
+      console.warn('[removeActiveChecklistForRevoke] Failed to notify sales/consultant:', notifErr);
+    }
+
     return hydrated;
   }
 

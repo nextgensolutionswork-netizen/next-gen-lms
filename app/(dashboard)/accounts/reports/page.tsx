@@ -184,8 +184,7 @@ export default function FinanceReportsPage() {
 
   const handleExportCollections = () => {
     const rows = approvedFilteredPayments.map((p: any) => ({
-      PaymentID: p.id || '',
-      AdmissionNumber: p.admission_number || '',
+      EnrollmentNumber: p.admission_number || '',
       StudentName: p.student_name || '',
       StudentCode: p.student_code || '',
       Phone: p.student_phone || p.phone || '',

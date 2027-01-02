@@ -628,6 +628,7 @@ export interface UpcomingPaymentDueItem {
   id: string;
   student_id: string;
   student_name: string;
+  student_phone?: string;
   admission_number: string;
   course_id: string;
   course_name: string;
@@ -1321,6 +1322,7 @@ export interface PlacementEnrollment {
   id: string;
   student_id: string;
   student_name: string;
+  student_phone?: string;
   admission_number: string;
   student_code: string;
   email: string;
@@ -1855,6 +1857,7 @@ export interface OnboardingCase {
   consultant_id?: string | null;
   consultant_name?: string | null;
   counsellor_name?: string | null;
+  enrollment_date?: string | null;
   status: OnboardingStatus;
   blocked_reason?: string;
   checklist: Record<string, OnboardingChecklistItem>;
@@ -1883,6 +1886,20 @@ export interface OnboardingKpis {
   completed: number;
   blocked: number;
   overdue: number;
+}
+
+export interface OnboardingTabStatusCounts {
+  all: number;
+  pending: number;
+  in_progress: number;
+  blocked: number;
+  completed: number;
+  avgCompletionDays: number;
+}
+
+export interface OnboardingSummaryCounts {
+  personal: OnboardingTabStatusCounts;
+  normal: OnboardingTabStatusCounts;
 }
 
 export interface OnboardingStaffPerformance {

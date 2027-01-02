@@ -214,7 +214,7 @@ export default function DashboardPage() {
       params.set('to', customDateRange.endDate);
     }
     const qs = params.toString();
-    return qs ? `/admissions?${qs}` : '/admissions';
+    return qs ? `/students?${qs}` : '/students';
   }, [filterInstitute, filterPeriod, customDateRange]);
 
 
@@ -554,10 +554,10 @@ export default function DashboardPage() {
               <div className="flex items-start justify-between">
                 <div className="space-y-1">
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-700 transition-colors">
-                    {filterPeriod === 'all' ? 'Students & Batches' : `Admissions & Batches (${periodLabel})`}
+                    {filterPeriod === 'all' ? 'Students & Batches' : `Enrollments & Batches (${periodLabel})`}
                   </p>
                   <h3 className="text-2xl font-bold text-slate-900 mt-1">
-                    {filterPeriod === 'all' ? `${totalStudents} Enrolled Students` : `${enrollmentMetrics.newEnrollmentsCount} New Admissions`}
+                    {filterPeriod === 'all' ? `${totalStudents} Enrolled Students` : `${enrollmentMetrics.newEnrollmentsCount} New Enrollments`}
                   </h3>
                   <p className="text-xs text-indigo-600 font-semibold mt-1">
                     {activeBatches === null ? 'Batches unavailable' : `${activeBatches} Active ${activeBatches === 1 ? 'Batch' : 'Batches'}`} | {conversionRate} Conv. ({convertedLeads}/{totalLeads} leads)
@@ -706,10 +706,10 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
-              <CardTitle className="text-base">Recent Admissions</CardTitle>
+              <CardTitle className="text-base">Recent Enrollments</CardTitle>
               <p className="text-xs text-slate-500">Newly registered SAP enterprise students</p>
             </div>
-            <Link href="/admissions">
+            <Link href="/students">
               <Button variant="outline" size="sm" className="text-xs flex items-center space-x-1">
                 <span>View All</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -721,7 +721,7 @@ export default function DashboardPage() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-100 font-semibold">
                   <tr>
-                    <th className="px-4 py-3">Adm #</th>
+                    <th className="px-4 py-3">Enrollment #</th>
                     <th className="px-4 py-3">Student</th>
                     <th className="px-4 py-3">Course</th>
                     <th className="px-4 py-3">Fee / Net</th>
@@ -732,7 +732,7 @@ export default function DashboardPage() {
                   {periodAdmissions.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
-                        No admissions found for the selected {periodLabel.toLowerCase()}{filterCourse !== 'All' ? ` (${filterCourse})` : ''}.
+                        No enrollments found for the selected {periodLabel.toLowerCase()}{filterCourse !== 'All' ? ` (${filterCourse})` : ''}.
                       </td>
                     </tr>
                   ) : (

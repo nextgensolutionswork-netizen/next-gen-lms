@@ -99,7 +99,7 @@ export default function ReceiptsListPage() {
 
   const filteredReceipts = React.useMemo(() => {
     if (!search.trim()) return receipts;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return receipts.filter(
       (r) =>
         String(r?.receipt_number || '').toLowerCase().includes(q) ||
@@ -349,7 +349,7 @@ export default function ReceiptsListPage() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by receipt #, student name, admission #, or course..."
+              placeholder="Search by receipt #, student name, enrollment #, or course..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
@@ -379,7 +379,7 @@ export default function ReceiptsListPage() {
                 <tr>
                   <th className="px-4 py-3">Receipt Number</th>
                   <th className="px-4 py-3">Student Name</th>
-                  <th className="px-4 py-3">Admission #</th>
+                  <th className="px-4 py-3">Enrollment #</th>
                   <th className="px-4 py-3">Course</th>
                   <th className="px-4 py-3">Amount Paid</th>
                   <th className="px-4 py-3 whitespace-nowrap">Method</th>
@@ -418,7 +418,7 @@ export default function ReceiptsListPage() {
                               No receipts match &ldquo;{search}&rdquo;
                             </h3>
                             <p className="text-xs text-slate-500">
-                              Try searching with different keywords such as admission number or student name.
+                              Try searching with different keywords such as enrollment number or student name.
                             </p>
                             <Button
                               variant="outline"
@@ -679,7 +679,7 @@ export default function ReceiptsListPage() {
                   <option value="Cheque Bounced / Dishonoured">Cheque Bounced / Dishonoured</option>
                   <option value="Chargeback / Bank Transaction Disputed">Chargeback / Bank Transaction Disputed</option>
                   <option value="Duplicate Billing Entry / System Error">Duplicate Billing Entry / System Error</option>
-                  <option value="Admission Cancelled / Tuition Fee Refunded">Admission Cancelled / Tuition Fee Refunded</option>
+                  <option value="Admission Cancelled / Tuition Fee Refunded">Enrollment Cancelled / Tuition Fee Refunded</option>
                   <option value="Wrong Student Account Credited">Wrong Student Account Credited</option>
                   <option value="Other Financial Reversal">Other Financial Reversal</option>
                 </select>

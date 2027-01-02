@@ -584,7 +584,7 @@ export default function FeeApprovalsPage() {
       }
       // Search query
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.trim().toLowerCase();
         const matchesName = fee.student_name?.toLowerCase().includes(q);
         const matchesCode = fee.student_code?.toLowerCase().includes(q);
         const matchesAdmission = fee.admission_number?.toLowerCase().includes(q);
@@ -1603,8 +1603,7 @@ export default function FeeApprovalsPage() {
             size="sm"
             onClick={() => {
               const rows = payments.map((p: any) => ({
-                PaymentID: p.id,
-                AdmissionNumber: p.admission_number || '',
+                EnrollmentNumber: p.admission_number || '',
                 StudentName: p.student_name || '',
                 StudentCode: p.student_code || '',
                 Phone: p.student_phone || p.phone || '',
@@ -1615,7 +1614,6 @@ export default function FeeApprovalsPage() {
                 PaymentDate: p.payment_date || '',
                 TransactionReference: p.transaction_reference || p.bank_upi_reference || '',
                 ReceivingBank: p.our_bank_name || p.our_bank_account_name || '',
-                ReceivingAccountId: p.our_bank_account_id || '',
                 VerificationStatus: p.verification_status || p.status || '',
                 VerifiedBy: p.verified_by_name || '',
                 VerifiedAt: p.verified_at || '',
@@ -3043,7 +3041,7 @@ export default function FeeApprovalsPage() {
 
             <div>
               <label className="block text-slate-700 font-medium mb-1">
-                Accountant Approval Notes (Optional):
+                Accountant Approval Notes:
               </label>
               <textarea
                 rows={2}
@@ -3662,7 +3660,10 @@ export default function FeeApprovalsPage() {
             <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-2">
               <div className="flex justify-between">
                 <span className="text-slate-500">Student:</span>
-                <span className="font-bold text-slate-800">{selectedPayment.student_name} ({selectedPayment.admission_number || selectedPayment.student_id})</span>
+                <span className="font-bold text-slate-800">
+                  {selectedPayment.student_name}
+                  {selectedPayment.admission_number ? ` (${selectedPayment.admission_number})` : ''}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Category:</span>
@@ -3847,7 +3848,7 @@ export default function FeeApprovalsPage() {
 
             <div>
               <label className="block text-slate-700 font-medium mb-1">
-                Accountant Verification Notes / Bank Statement Ref (Optional)
+                Accountant Verification Notes / Bank Statement Ref
               </label>
               <textarea
                 rows={2}
@@ -3977,7 +3978,10 @@ export default function FeeApprovalsPage() {
             <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-2 gap-2">
               <div>
                 <span className="text-slate-500 block">Student:</span>
-                <span className="font-bold text-slate-800">{updatingPayment.student_name} ({updatingPayment.admission_number || updatingPayment.student_id})</span>
+                <span className="font-bold text-slate-800">
+                  {updatingPayment.student_name}
+                  {updatingPayment.admission_number ? ` (${updatingPayment.admission_number})` : ''}
+                </span>
               </div>
               <div>
                 <span className="text-slate-500 block">Category:</span>
@@ -4176,7 +4180,7 @@ export default function FeeApprovalsPage() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-medium mb-1">Sales Modification Notes (Optional)</label>
+              <label className="block text-slate-700 font-medium mb-1">Sales Modification Notes</label>
               <textarea
                 rows={2}
                 value={editNotes}
@@ -4296,7 +4300,7 @@ export default function FeeApprovalsPage() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-medium mb-1">Charges (₹) (Optional)</label>
+              <label className="block text-slate-700 font-medium mb-1">Charges (₹)</label>
               <input
                 type="number"
                 min="0"
@@ -4436,7 +4440,7 @@ export default function FeeApprovalsPage() {
               />
             </div>
 
-            <FileUpload bucket="payment-proofs" label={recMode === 'Cash' ? 'Payment proof / cash voucher (Optional)' : 'Payment proof *'} value={recProofUrl} onChange={setRecProofUrl} onUploadingChange={setPaymentProofUploading} />
+            <FileUpload bucket="payment-proofs" label={recMode === 'Cash' ? 'Payment proof / cash voucher' : 'Payment proof *'} value={recProofUrl} onChange={setRecProofUrl} onUploadingChange={setPaymentProofUploading} />
             <div>
               <label className="block text-slate-700 font-medium mb-1">
                 Deposit Proof URL / Slip Link

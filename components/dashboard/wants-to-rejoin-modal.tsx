@@ -239,7 +239,7 @@ export function WantsToRejoinModal({
               <span>Wants to Rejoin — Scheduled Rejoining Students</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Students appear here only after Onboarding completes active checklist removal.
+              Students appear here only after Onboarding completes access revocation.
             </p>
           </div>
           <div className="flex items-center gap-2">

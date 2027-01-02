@@ -5,6 +5,8 @@ import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
+import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
+import { matchesEnterpriseSearch } from '@/lib/utils/search-utils';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,17 +53,22 @@ export async function GET(request: NextRequest) {
 
     const effectiveStatusFilter = statusFilter === 'rejected' ? 'all' : statusFilter;
 
-    const result = getAllPaymentDues(actor, {
-      scope,
-      search,
-      statusFilter: effectiveStatusFilter,
-      courseId,
-      startDate,
-      endDate,
-      page,
-      pageSize,
-      baseDate,
-    });
+    const result = await paymentTransaction(
+      actor,
+      async () =>
+        getAllPaymentDues(actor, {
+          scope,
+          search,
+          statusFilter: effectiveStatusFilter,
+          courseId,
+          startDate,
+          endDate,
+          page,
+          pageSize,
+          baseDate,
+        }),
+      true
+    );
 
     const actorTenant = tenantId(actor) || 'default';
     let rejectedPayments: Array<{
@@ -124,10 +131,12 @@ export async function GET(request: NextRequest) {
             new Set((stuRows || []).map((s: any) => s.contact_id).filter(Boolean))
           ) as string[];
           const contactNameById = new Map<string, string>();
+          const contactPhoneById = new Map<string, string>();
           if (contactIds.length > 0) {
-            const { data: cRows } = await db.from('contacts').select('id, full_name').in('id', contactIds);
+            const { data: cRows } = await db.from('contacts').select('id, full_name, phone').in('id', contactIds);
             for (const c of cRows || []) {
               if (c?.id && c?.full_name) contactNameById.set(String(c.id), String(c.full_name));
+              if (c?.id && c?.phone) contactPhoneById.set(String(c.id), String(c.phone));
             }
           }
 
@@ -148,12 +157,17 @@ export async function GET(request: NextRequest) {
                 stu?.full_name ||
                 adm?.student_name ||
                 'Student';
+              const livePhone =
+                (stu?.contact_id ? contactPhoneById.get(String(stu.contact_id)) : undefined) ||
+                '';
               const cid = adm?.course_id || stu?.course_id;
               return {
                 payment_id: String(p.id),
                 student_id: String(p.student_id || ''),
                 student_name: liveName,
+                student_phone: livePhone,
                 admission_number: adm?.admission_number || stu?.admission_number || '—',
+                course_id: cid ? String(cid) : '',
                 course_name: (cid ? courseNameById.get(String(cid)) : undefined) || '—',
                 amount: Number(p.amount || 0),
                 payment_date: String(p.payment_date || p.created_at || '').slice(0, 10),
@@ -161,6 +175,22 @@ export async function GET(request: NextRequest) {
                 rejection_reason: String(p.rejection_reason || p.verification_notes || 'Rejected by Accounts'),
                 counsellor_name: adm?.counsellor_name || 'Unassigned',
               };
+            })
+            .filter((rp: any) => {
+              if (courseId && courseId !== 'All' && rp.course_id !== courseId) return false;
+              if (startDate && rp.payment_date && rp.payment_date < startDate) return false;
+              if (endDate && rp.payment_date && rp.payment_date > endDate) return false;
+              if (
+                search &&
+                !matchesEnterpriseSearch(
+                  search,
+                  [rp.student_name, rp.admission_number, rp.course_name, rp.counsellor_name],
+                  [rp.student_phone]
+                )
+              ) {
+                return false;
+              }
+              return true;
             });
         }
       } catch (err) {

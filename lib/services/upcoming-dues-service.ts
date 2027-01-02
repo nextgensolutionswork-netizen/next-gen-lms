@@ -262,6 +262,7 @@ export function getAllPaymentDues(
       id: inst.id,
       student_id: inst.student_id,
       student_name: student?.full_name || admission?.student_name || 'Enrolled Student',
+      student_phone: student?.phone || admission?.phone || '',
       admission_number: student?.admission_number || admission?.admission_number || '—',
       course_id: course?.id || student?.course_id || feeAccount?.course_id || '',
       course_name: course?.course_name || student?.course_name || feeAccount?.course_name || admission?.course_name || 'Course Program',
@@ -333,6 +334,7 @@ export function getAllPaymentDues(
       id: `inv-${fa.id}`,
       student_id: fa.student_id,
       student_name: student?.full_name || admission?.student_name || 'Enrolled Student',
+      student_phone: student?.phone || admission?.phone || '',
       admission_number: student?.admission_number || admission?.admission_number || '—',
       course_id: course?.id || fa.course_id,
       course_name: course?.course_name || student?.course_name || fa.course_name || 'Course Program',
@@ -408,6 +410,7 @@ export function getAllPaymentDues(
       id: `adm-due-${adm.id}`,
       student_id: studentId,
       student_name: student?.full_name || adm.student_name,
+      student_phone: student?.phone || adm.phone || '',
       admission_number: student?.admission_number || adm.admission_number,
       course_id: course?.id || adm.course_id,
       course_name: course?.course_name || student?.course_name || adm.course_name || 'Course Program',
@@ -511,6 +514,7 @@ export function getAllPaymentDues(
       id: `unsched-fa-${fa.id}`,
       student_id: fa.student_id,
       student_name: student?.full_name || admission?.student_name || 'Enrolled Student',
+      student_phone: student?.phone || admission?.phone || '',
       admission_number: student?.admission_number || admission?.admission_number || '—',
       course_id: course?.id || fa.course_id || '',
       course_name: course?.course_name || student?.course_name || fa.course_name || 'Course Program',
@@ -572,6 +576,7 @@ export function getAllPaymentDues(
       id: `unsched-adm-${adm.id}`,
       student_id: studentId,
       student_name: student?.full_name || adm.student_name,
+      student_phone: student?.phone || adm.phone || '',
       admission_number: student?.admission_number || adm.admission_number,
       course_id: course?.id || adm.course_id,
       course_name: course?.course_name || student?.course_name || adm.course_name || 'Course Program',
@@ -654,7 +659,7 @@ export function getAllPaymentDues(
         matchesEnterpriseSearch(
           search,
           [d.student_name, d.admission_number, d.student_id, d.course_name],
-          [(d as any).student_phone, (d as any).phone]
+          [d.student_phone, (d as any).phone]
         )
       );
     }

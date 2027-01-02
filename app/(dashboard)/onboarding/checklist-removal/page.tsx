@@ -1,9 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AppPageContainer, AppPageHeader, AppEmptyState, AppErrorState } from '@/components/ui/app-design-system';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
@@ -11,7 +11,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { formatDate } from '@/lib/utils/formatters';
 import type { StudentAccessRejoinCase } from '@/types';
 
-export default function PendingChecklistRemovalPage() {
+export default function AccessRevocationPage() {
   const { role, isLoading: authLoading } = useAuth();
   const toast = useToast();
   const [cases, setCases] = React.useState<StudentAccessRejoinCase[]>([]);
@@ -34,11 +34,11 @@ export default function PendingChecklistRemovalPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success) {
-        throw new Error(data?.error || 'Failed to load pending checklist removals.');
+        throw new Error(data?.error || 'Failed to load access revocation queue.');
       }
       setCases(Array.isArray(data.cases) ? data.cases : []);
     } catch (err: any) {
-      setError(err?.message || 'Unable to load pending checklist removal tasks.');
+      setError(err?.message || 'Unable to load access revocation tasks.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -53,7 +53,7 @@ export default function PendingChecklistRemovalPage() {
     }
   }, [authLoading, canAccess, loadPendingRemovals]);
 
-  const handleRemoveChecklist = async (rc: StudentAccessRejoinCase) => {
+  const handleConfirmRevocation = async (rc: StudentAccessRejoinCase) => {
     setRemovingId(rc.id);
     setError(null);
     setSuccessMsg(null);
@@ -64,16 +64,16 @@ export default function PendingChecklistRemovalPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Failed to remove active checklist.');
+        throw new Error(json?.error || 'Failed to complete access revocation.');
       }
-      const msg = `${rc.student_name} removed from active checklist and transferred to Sales Wants to Rejoin.`;
+      const msg = `${rc.student_name} access terminated and moved to Rejoin Queue.`;
       setSuccessMsg(msg);
-      toast.success('Checklist removal completed', msg);
+      toast.success('Access revocation completed', msg);
       await loadPendingRemovals(true);
     } catch (err: any) {
-      const errMsg = err?.message || 'Unable to complete checklist removal.';
+      const errMsg = err?.message || 'Unable to complete access revocation.';
       setError(errMsg);
-      toast.error('Checklist removal failed', errMsg);
+      toast.error('Access revocation failed', errMsg);
     } finally {
       setRemovingId(null);
     }
@@ -84,7 +84,7 @@ export default function PendingChecklistRemovalPage() {
       <AppPageContainer>
         <AppErrorState
           title="Access Denied"
-          message="Only Onboarding Team or Super Admin can access Pending Checklist Removal."
+          message="Only Onboarding Team or Super Admin can access Access Revocation."
         />
       </AppPageContainer>
     );
@@ -93,8 +93,7 @@ export default function PendingChecklistRemovalPage() {
   return (
     <AppPageContainer>
       <AppPageHeader
-        title="Pending Checklist Removal"
-        description="Revoked students awaiting active onboarding checklist removal before transfer to Sales Wants to Rejoin."
+        title="Access Revocation"
         icon={ShieldAlert}
         badge={
           <Badge variant="warning" className="text-xs">
@@ -134,44 +133,34 @@ export default function PendingChecklistRemovalPage() {
 
       {error && (
         <AppErrorState
-          title="Error loading checklist removal queue"
+          title="Error loading access revocation queue"
           message={error}
           onRetry={() => void loadPendingRemovals(true)}
         />
       )}
 
       <Card className="border-slate-200 overflow-hidden">
-        <CardHeader className="py-3 px-4 border-b border-slate-100 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-amber-600" />
-            <span>Revoked Students Awaiting Checklist Removal ({cases.length})</span>
-          </CardTitle>
-        </CardHeader>
         <CardContent className="p-0">
           {loading ? (
             <div className="py-12 text-center text-xs text-slate-500 animate-pulse">
-              Loading pending checklist removal tasks...
+              Loading pending access revocations...
             </div>
           ) : cases.length === 0 ? (
             <AppEmptyState
               icon={CheckCircle2}
-              title="No pending checklist removal tasks"
-              description="When Sales revokes a student's portal access, they will appear here for checklist removal."
+              title="No pending access revocations"
+              description="Students whose portal access is revoked by Sales will appear here for termination."
             />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-[11px] text-slate-600 uppercase border-b border-slate-200 font-semibold">
+                <thead className="bg-slate-50 text-[10px] text-slate-600 uppercase border-b border-slate-200 font-semibold">
                   <tr>
-                    <th className="px-3.5 py-2.5">Student Name</th>
-                    <th className="px-3.5 py-2.5">Mobile Number</th>
-                    <th className="px-3.5 py-2.5">Institute</th>
+                    <th className="px-3.5 py-2.5">Student</th>
                     <th className="px-3.5 py-2.5">Course</th>
-                    <th className="px-3.5 py-2.5">Sales Person</th>
-                    <th className="px-3.5 py-2.5">Revoked Date</th>
-                    <th className="px-3.5 py-2.5">Rejoin Date</th>
-                    <th className="px-3.5 py-2.5">Note</th>
-                    <th className="px-3.5 py-2.5">Checklist Status</th>
+                    <th className="px-3.5 py-2.5">Revoked By</th>
+                    <th className="px-3.5 py-2.5">Reason / Note</th>
+                    <th className="px-3.5 py-2.5">Status</th>
                     <th className="px-3.5 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
@@ -180,50 +169,53 @@ export default function PendingChecklistRemovalPage() {
                     const isBusy = removingId === rc.id;
                     const hasActive = rc.has_active_checklist !== false;
                     return (
-                      <tr key={rc.id} className="hover:bg-slate-50/70">
-                        <td className="px-3.5 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
-                          {rc.student_name}
+                      <tr key={rc.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3.5 py-2">
+                          <p className="font-semibold text-slate-900 leading-tight">{rc.student_name}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 leading-tight">
+                            <span>{rc.mobile_number || '—'}</span>
+                            {rc.institute_name && (
+                              <>
+                                <span className="text-slate-300">•</span>
+                                <span>{rc.institute_name}</span>
+                              </>
+                            )}
+                          </p>
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
-                          {rc.mobile_number || '—'}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
-                          {rc.institute_name || '—'}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
+                        <td className="px-3.5 py-2 text-slate-700 font-medium">
                           {rc.course_name || '—'}
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
-                          {rc.revoked_by_name || '—'}
+                        <td className="px-3.5 py-2 whitespace-nowrap">
+                          <p className="font-medium text-slate-800 leading-tight">
+                            {rc.revoked_by_name || '—'}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 leading-tight">
+                            {formatDate(rc.revoked_at)}
+                            {rc.planned_rejoin_date ? ` • Rejoin: ${formatDate(rc.planned_rejoin_date)}` : ''}
+                          </p>
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">
-                          {formatDate(rc.revoked_at)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
-                          {rc.planned_rejoin_date ? formatDate(rc.planned_rejoin_date) : '—'}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 max-w-[180px] truncate" title={rc.revoke_note || ''}>
+                        <td className="px-3.5 py-2 text-slate-600 max-w-[260px] leading-snug">
                           {rc.revoke_note || '—'}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-3.5 py-2 whitespace-nowrap">
                           <Badge variant={hasActive ? 'warning' : 'secondary'} className="text-[10px]">
-                            {rc.checklist_status_label || (hasActive ? 'Active Checklist' : 'No Active Checklist')}
+                            {hasActive ? 'Active Access' : 'Access Cleared'}
                           </Badge>
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap text-right">
+                        <td className="px-3.5 py-2 whitespace-nowrap text-right">
                           <Button
                             type="button"
                             size="sm"
                             variant="sap"
                             disabled={isBusy}
-                            onClick={() => void handleRemoveChecklist(rc)}
-                            className="h-7 px-2.5 text-xs"
+                            onClick={() => void handleConfirmRevocation(rc)}
+                            className="h-7 px-3 text-[11px]"
                           >
                             {isBusy
                               ? 'Processing...'
                               : hasActive
-                                ? 'Remove from Active Checklist'
-                                : 'Mark Checklist Cleared'}
+                                ? 'Confirm Revocation'
+                                : 'Mark Cleared'}
                           </Button>
                         </td>
                       </tr>

@@ -785,7 +785,7 @@ export default function UsersPage() {
                           ) : u.role === 'placement_coordinator' ? (
                             <span className="text-purple-700 font-medium text-xs">Job Openings & Placements</span>
                           ) : u.role === 'counsellor' ? (
-                            <span className="text-amber-700 font-medium text-xs">CRM Leads & Admissions</span>
+                            <span className="text-amber-700 font-medium text-xs">CRM Leads & Enrollments</span>
                           ) : u.role === 'student' ? (
                             <span className="text-emerald-700 font-medium text-xs">Student Learning Portal</span>
                           ) : (
@@ -956,7 +956,7 @@ export default function UsersPage() {
               <option value="support">Academic Support Mentor</option>
               <option value="accountant">Accountant (Financial Ledgers Only)</option>
               <option value="counsellor_lead">Counsellor Lead</option>
-              <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Admissions)</option>
+              <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Enrollments)</option>
               <option value="placement_coordinator">Placement Coordinator</option>
               <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>
@@ -1216,7 +1216,7 @@ export default function UsersPage() {
               <option value="support">Academic Support Mentor</option>
               <option value="accountant">Accountant (Financial Ledgers Only)</option>
               <option value="counsellor_lead">Counsellor Lead</option>
-              <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Admissions)</option>
+              <option value="counsellor">{getRoleLabel('counsellor')} (CRM & Enrollments)</option>
               <option value="placement_coordinator">Placement Coordinator</option>
               <option value="consultant">Consultant (Mock Interviews)</option>
               <option value="student">Student Account</option>

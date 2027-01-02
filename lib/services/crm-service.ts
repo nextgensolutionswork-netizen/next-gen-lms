@@ -515,7 +515,9 @@ export async function getLeadsPaginated(
     )
       .filter((l) =>
         (!teamIds || Boolean(l.created_by && teamIds.includes(l.created_by))) &&
-        (!filters.stage || filters.stage === 'All' || l.stage === filters.stage) &&
+        (!filters.stage || filters.stage === 'All'
+          ? l.stage !== 'Converted'
+          : l.stage === filters.stage) &&
         (!filters.training_preference || filters.training_preference === 'All' || l.training_preference === filters.training_preference) &&
         (!filters.lead_source || filters.lead_source === 'All' || l.lead_source === filters.lead_source) &&
         (!filters.counsellor_id || l.counsellor_id === filters.counsellor_id) &&
@@ -672,82 +674,30 @@ export async function getLeadsPaginated(
       rawLeads = (res.data || []) as Lead[];
     }
   } else {
-    // Converted-last deterministic pagination: unconverted first (newest first), then Converted (newest first).
-    // Execute unconverted + converted queries in parallel to eliminate sequential round-trips.
+    // Exclude Converted leads from the All Leads working list
     const offset = (requestedPage - 1) * pageSize;
-    const unconvPromise = applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
+    const unconvRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
       .neq('stage', 'Converted')
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .range(offset, offset + pageSize - 1);
-
-    const convPromise =
-      requestedPage === 1
-        ? applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS, { count: 'exact' }))
-            .eq('stage', 'Converted')
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(0, pageSize - 1)
-        : applyFilters(db.from('leads').select('id', { count: 'exact', head: true }))
-            .eq('stage', 'Converted');
-
-    const [unconvRes, convHeadOrPageRes] = await Promise.all([unconvPromise, convPromise]);
     if (unconvRes.error) throw new Error('CRM query unavailable.');
-    if (convHeadOrPageRes.error) throw new Error('CRM query unavailable.');
 
-    const unconvertedCount = typeof unconvRes.count === 'number' ? unconvRes.count : (unconvRes.data || []).length;
-    const unconvertedRows = (unconvRes.data || []) as Lead[];
-    const convertedCount =
-      typeof convHeadOrPageRes.count === 'number'
-        ? convHeadOrPageRes.count
-        : (convHeadOrPageRes.data || []).length;
-
-    let convertedRows: Lead[] = [];
-    if (unconvertedRows.length < pageSize && convertedCount > 0) {
-      const remaining = pageSize - unconvertedRows.length;
-      if (requestedPage === 1) {
-        convertedRows = ((convHeadOrPageRes.data || []) as Lead[]).slice(0, remaining);
-      } else {
-        const convOffset = Math.max(0, offset - unconvertedCount);
-        const convRes = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
-          .eq('stage', 'Converted')
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(convOffset, convOffset + remaining - 1);
-        if (convRes.error) throw new Error('CRM query unavailable.');
-        convertedRows = (convRes.data || []) as Lead[];
-      }
-    }
-
-    totalItems = unconvertedCount + convertedCount;
+    totalItems = typeof unconvRes.count === 'number' ? unconvRes.count : (unconvRes.data || []).length;
     totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
     page = Math.min(requestedPage, totalPages);
 
     if (page !== requestedPage && totalItems > 0) {
       const clampedOffset = (page - 1) * pageSize;
-      const uSlice = clampedOffset < unconvertedCount
-        ? await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
-            .neq('stage', 'Converted')
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: true })
-            .range(clampedOffset, clampedOffset + pageSize - 1)
-        : { data: [], error: null };
-      if (uSlice.error) throw new Error('CRM query unavailable.');
-      const uRows = (uSlice.data || []) as Lead[];
-      let cRows: Lead[] = [];
-      if (uRows.length < pageSize && convertedCount > 0) {
-        const cOffset = Math.max(0, clampedOffset - unconvertedCount);
-        const cSlice = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
-          .eq('stage', 'Converted')
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(cOffset, cOffset + (pageSize - uRows.length) - 1);
-        if (cSlice.error) throw new Error('CRM query unavailable.');
-        cRows = (cSlice.data || []) as Lead[];
-      }
-      rawLeads = [...uRows, ...cRows];
+      const retry = await applyFilters(db.from('leads').select(LEAD_LIST_COLUMNS))
+        .neq('stage', 'Converted')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(clampedOffset, clampedOffset + pageSize - 1);
+      if (retry.error) throw new Error('CRM query unavailable.');
+      rawLeads = (retry.data || []) as Lead[];
     } else {
-      rawLeads = [...unconvertedRows, ...convertedRows];
+      rawLeads = (unconvRes.data || []) as Lead[];
     }
   }
 

@@ -10,8 +10,6 @@ import { GET as getCasesRoute, POST as postCasesRoute } from '@/app/api/onboardi
 import { GET as getCaseDetailRoute, PATCH as patchCaseDetailRoute } from '@/app/api/onboarding/cases/[id]/route';
 import { GET as getCanonicalRoute, POST as postCanonicalRoute } from '@/app/api/onboarding/route';
 import { GET as getCanonicalDetailRoute, PATCH as patchCanonicalDetailRoute } from '@/app/api/onboarding/[id]/route';
-import { GET as getAnalyticsRoute } from '@/app/api/onboarding/analytics/route';
-import { POST as postBackfillRoute } from '@/app/api/onboarding/backfill/route';
 import { OnboardingCase } from '@/types';
 
 // Helper to create authenticated NextRequest with HMAC signed cookies
@@ -638,67 +636,7 @@ describe('Server-Side /api/onboarding Route Handlers & Session Security', () => 
   });
 
   // =========================================================================
-  // 5. GET /api/onboarding/analytics
-  // =========================================================================
-  describe('GET /api/onboarding/analytics', () => {
-    it('returns aggregate KPIs and detailed staff SLA analytics for Admins', async () => {
-      const req = createAuthRequest('http://localhost:3000/api/onboarding/analytics', adminUser);
-      const res = await getAnalyticsRoute(req);
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.kpis).toBeDefined();
-      expect(Array.isArray(data.staffPerformance)).toBe(true);
-      expect(Array.isArray(data.eligibleStaff)).toBe(true);
-      expect(typeof data.unbackfilledCount).toBe('number');
-    });
-
-    it('returns scoped KPIs for onboarding_team staff without admin supervision details', async () => {
-      const req = createAuthRequest(
-        'http://localhost:3000/api/onboarding/analytics',
-        onboardingStaffA
-      );
-      const res = await getAnalyticsRoute(req);
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.kpis).toBeDefined();
-      expect(data.staffPerformance).toBeUndefined(); // Hidden from non-admins
-    });
-  });
-
-  // =========================================================================
-  // 6. POST /api/onboarding/backfill (ADMIN-ONLY)
-  // =========================================================================
-  describe('POST /api/onboarding/backfill', () => {
-    it('prevents onboarding_team members from triggering legacy backfill', async () => {
-      const req = createAuthRequest(
-        'http://localhost:3000/api/onboarding/backfill',
-        onboardingStaffA,
-        { method: 'POST' }
-      );
-      const res = await postBackfillRoute(req);
-      expect(res.status).toBe(403);
-    });
-
-    it('executes 1-click legacy admission backfill successfully when called by Admin', async () => {
-      const req = createAuthRequest(
-        'http://localhost:3000/api/onboarding/backfill',
-        adminUser,
-        { method: 'POST' }
-      );
-      const res = await postBackfillRoute(req);
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.result).toBeDefined();
-      expect(typeof data.result.cases_created).toBe('number');
-      expect(typeof data.result.cases_skipped).toBe('number');
-    });
-  });
-
-  // =========================================================================
-  // 7. CANONICAL REST ROUTE HANDLERS: /api/onboarding and /api/onboarding/[id]
+  // 5. CANONICAL REST ROUTE HANDLERS: /api/onboarding and /api/onboarding/[id]
   // =========================================================================
   describe('Canonical /api/onboarding and /api/onboarding/[id] Routes', () => {
     it('rejects unauthenticated requests with 401 on /api/onboarding', async () => {
