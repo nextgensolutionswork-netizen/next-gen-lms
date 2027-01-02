@@ -509,12 +509,32 @@ export function computeDashboardEnhancements(input: {
     if (isDateInPeriod(enrollmentDate, period, customRange, now, timeZone)) {
       thisMonthOutstandingItems.push(row);
     }
-    if (outstanding < 5000) {
-      below5000Outstanding.push(row);
-    }
   }
 
-  below5000Outstanding.sort((a, b) => a.outstanding_amount - b.outstanding_amount);
+  for (const p of approvedThisMonthPayments) {
+    const amt = safeNum(p.amount);
+    if (amt <= 0 || amt >= 5000) continue;
+    const student = p.student_id ? studentMap.get(p.student_id) : undefined;
+    const adm = p.student_id ? admissionByStudentId.get(p.student_id) : undefined;
+    const payDate = String(p.payment_date || '').slice(0, 10);
+    below5000Outstanding.push({
+      student_id: p.student_id || p.id,
+      student_name: student?.full_name || adm?.student_name || p.student_name || 'Student',
+      course_name: p.course_name || student?.course_name || 'Course',
+      phone: student?.phone || adm?.phone || '',
+      enrollment_date: payDate,
+      net_payable: amt,
+      paid_amount: amt,
+      outstanding_amount: amt,
+      due_date: payDate,
+    });
+  }
+
+  below5000Outstanding.sort((a, b) => {
+    const ta = new Date(a.due_date || 0).getTime();
+    const tb = new Date(b.due_date || 0).getTime();
+    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+  });
   const thisMonthOutstanding = thisMonthOutstandingItems.reduce((sum, r) => sum + r.outstanding_amount, 0);
   const totalOutstanding = totalOutstandingItems.reduce((sum, r) => sum + r.outstanding_amount, 0);
 
@@ -661,6 +681,31 @@ export function computeDashboardEnhancements(input: {
   const seenRejectedIds = new Set<string>();
   const rejectedItems: RejectedAdmissionRow[] = [];
   const rawPayPool = [...(input.studentPayments || []), ...(input.payments || [])];
+
+  // Track the latest approved/verified payment timestamp per student/admission
+  // so rejected payments superseded by a newer approved "Fix Payment" are cleared.
+  const latestApprovedTsByKey = new Map<string, number>();
+  for (const p of rawPayPool) {
+    if (!p) continue;
+    const statusStr = String(p.status || '').toLowerCase();
+    const verStr = String(p.verification_status || '').toLowerCase();
+    const isApproved =
+      statusStr === 'approved' ||
+      statusStr === 'verified' ||
+      statusStr === 'success' ||
+      verStr === 'verified';
+    if (!isApproved) continue;
+    const ts = new Date(
+      p.verified_at || p.updated_at || p.created_at || p.payment_date || 0
+    ).getTime();
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+    const keys = [p.student_id, p.admission_id, p.enrollment_id].filter(Boolean).map(String);
+    for (const k of keys) {
+      const prev = latestApprovedTsByKey.get(k) || 0;
+      if (ts > prev) latestApprovedTsByKey.set(k, ts);
+    }
+  }
+
   for (const p of rawPayPool) {
     if (!p) continue;
     const statusStr = String(p.status || '').toLowerCase();
@@ -670,6 +715,16 @@ export function computeDashboardEnhancements(input: {
     const dedupKey = String(p.external_payment_id || p.id || '');
     if (!dedupKey || seenRejectedIds.has(dedupKey)) continue;
     seenRejectedIds.add(dedupKey);
+
+    const rejTs = new Date(
+      p.rejected_at || p.updated_at || p.created_at || p.payment_date || 0
+    ).getTime();
+    const lookupKeys = [p.student_id, p.admission_id, p.enrollment_id].filter(Boolean).map(String);
+    const hasNewerApproved = lookupKeys.some((k) => {
+      const appTs = latestApprovedTsByKey.get(k) || 0;
+      return appTs > 0 && (!Number.isFinite(rejTs) || appTs >= rejTs);
+    });
+    if (hasNewerApproved) continue;
 
     const linkedAdm =
       (p.enrollment_id && rejAdmissionById.get(p.enrollment_id)) ||

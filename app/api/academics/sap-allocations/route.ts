@@ -1201,7 +1201,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
               {
                 success: false,
-                error: 'Duplicate SAP User ID or complimentary entitlement already exists for this system/enrollment.',
+                error: 'Complimentary entitlement has already been activated for this enrollment and server type.',
                 correlationId,
               },
               { status: 409, headers: { 'Cache-Control': 'no-store' } }

@@ -288,13 +288,13 @@ export function DashboardEnhancementsSection({
 
   const openCollectionDrilldown = (rows: CollectionPaymentRow[]) => {
     setDrilldown({
-      title: 'This Month Collection (Approved Payments)',
-      subtitle: `${rows.length} approved payment(s) in the current month`,
+      title: `${periodLabel} Collection (Approved Payments)`,
+      subtitle: `${rows.length} approved payment(s) (${periodLabel.toLowerCase()})`,
       rows,
       getRows: (d) => d?.financialSummary.thisMonthCollectionItems || rows,
       searchPlaceholder: 'Search student, receipt #, or payment mode...',
       getSearchText: (r) => `${r.receipt_number} ${r.student_name} ${r.course_name} ${r.payment_mode}`,
-      emptyMessage: 'No approved payments recorded this month.',
+      emptyMessage: `No approved payments recorded (${periodLabel.toLowerCase()}).`,
       columns: [
         { key: 'receipt_number', label: 'Receipt #', render: (r) => <span className="font-mono text-[#0A6ED1]">{r.receipt_number}</span> },
         {
@@ -518,7 +518,7 @@ export function DashboardEnhancementsSection({
         onClick={() => openCollectionDrilldown(data.financialSummary.thisMonthCollectionItems)}
         className="text-left p-4 rounded-xl border border-blue-200 bg-blue-50/50 hover:bg-blue-50 transition-colors shadow-xs h-full flex flex-col justify-between"
       >
-        <p className="text-xs font-semibold uppercase text-[#0A6ED1]">This Month Collection</p>
+        <p className="text-xs font-semibold uppercase text-[#0A6ED1]">{periodLabel} Collection</p>
         <p className="text-2xl font-bold text-slate-900 mt-1">{formatINR(data.financialSummary.thisMonthCollection)}</p>
         <p className="text-xs text-slate-500 mt-1">
           {data.financialSummary.thisMonthCollectionCount ?? data.financialSummary.thisMonthCollectionItems.length} approved txns →
@@ -529,15 +529,15 @@ export function DashboardEnhancementsSection({
         type="button"
         onClick={() =>
           openOutstandingDrilldown(
-            'This Month Outstanding Fee',
-            'Pending balances for enrollments made during the current month',
+            `${periodLabel} Outstanding Fee`,
+            `Pending balances for enrollments (${periodLabel.toLowerCase()})`,
             data.financialSummary.thisMonthOutstandingItems,
             (d) => d?.financialSummary.thisMonthOutstandingItems || []
           )
         }
         className="text-left p-4 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors shadow-xs h-full flex flex-col justify-between"
       >
-        <p className="text-xs font-semibold uppercase text-amber-700">This Month Outstanding Fee</p>
+        <p className="text-xs font-semibold uppercase text-amber-700">{periodLabel} Outstanding Fee</p>
         <p className="text-2xl font-bold text-slate-900 mt-1">{formatINR(data.financialSummary.thisMonthOutstanding)}</p>
         <p className="text-xs text-slate-500 mt-1">
           {data.financialSummary.thisMonthOutstandingCount ?? data.financialSummary.thisMonthOutstandingItems.length} student(s) →
@@ -714,7 +714,15 @@ export function DashboardEnhancementsSection({
                               </Link>
                             ),
                           },
-                          { key: 'admission_number', label: 'Admission #', render: (r: RejectedAdmissionRow) => <span className="font-mono text-xs">{r.admission_number}</span> },
+                          {
+                            key: 'payment_date',
+                            label: 'Date',
+                            render: (r: RejectedAdmissionRow) => (
+                              <span className="text-xs text-slate-600 whitespace-nowrap">
+                                {r.payment_date || r.rejected_at ? formatDate(r.payment_date || r.rejected_at) : '—'}
+                              </span>
+                            ),
+                          },
                           { key: 'course_name', label: 'Course', render: (r: RejectedAdmissionRow) => r.course_name },
                           {
                             key: 'amount',
@@ -743,7 +751,7 @@ export function DashboardEnhancementsSection({
                       <thead className="bg-rose-50/70 text-rose-900 uppercase border-b border-rose-100 font-semibold sticky top-0">
                         <tr>
                           <th className="px-4 py-2.5">Student</th>
-                          <th className="px-4 py-2.5">Admission #</th>
+                          <th className="px-4 py-2.5">Date</th>
                           <th className="px-4 py-2.5">Course</th>
                           <th className="px-4 py-2.5 text-right">Amount</th>
                           <th className="px-4 py-2.5">Sales Rep</th>
@@ -759,7 +767,9 @@ export function DashboardEnhancementsSection({
                           return (
                             <tr key={row.payment_id} className="hover:bg-rose-50/30">
                               <td className="px-4 py-2.5 font-semibold text-slate-900">{row.student_name}</td>
-                              <td className="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">{row.admission_number}</td>
+                              <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                {row.payment_date || row.rejected_at ? formatDate(row.payment_date || row.rejected_at) : '—'}
+                              </td>
                               <td className="px-4 py-2.5 text-slate-600 truncate max-w-[160px]">{row.course_name}</td>
                               <td className="px-4 py-2.5 text-right font-semibold text-rose-700 tabular-nums whitespace-nowrap">
                                 {formatINR(row.amount)}
@@ -793,16 +803,16 @@ export function DashboardEnhancementsSection({
               <Card>
                 <CardHeader className="pb-3 flex flex-row items-center justify-between">
                   <div>
-                    <CardTitle className="text-base">Below ₹5,000 Outstanding List</CardTitle>
+                    <CardTitle className="text-base">Payments Below ₹5,000</CardTitle>
                     <p className="text-xs text-slate-500">
-                      Students with pending balance less than ₹5,000 ({data.salesVisualizations.below5000Outstanding.length})
+                      Approved payments less than ₹5,000 ({data.salesVisualizations.below5000Outstanding.length})
                     </p>
                   </div>
                 </CardHeader>
                 <CardContent className="p-0">
                   {data.salesVisualizations.below5000Outstanding.length === 0 ? (
                     <div className="p-8 text-center text-xs text-slate-400">
-                      No students currently have a pending balance below ₹5,000.
+                      No approved payments below ₹5,000 in this period.
                     </div>
                   ) : (
                     <div className="overflow-x-auto max-h-[340px]">
@@ -811,24 +821,24 @@ export function DashboardEnhancementsSection({
                           <tr>
                             <th className="px-4 py-2.5">Student</th>
                             <th className="px-4 py-2.5">Course</th>
-                            <th className="px-4 py-2.5 text-right">Pending</th>
-                            <th className="px-4 py-2.5">Due Date</th>
+                            <th className="px-4 py-2.5 text-right">Amount</th>
+                            <th className="px-4 py-2.5">Payment Date</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {data.salesVisualizations.below5000Outstanding.map((row) => (
-                            <tr key={row.student_id} className="hover:bg-slate-50">
+                          {data.salesVisualizations.below5000Outstanding.map((row, idx) => (
+                            <tr key={`${row.student_id}-${row.due_date}-${row.paid_amount}-${idx}`} className="hover:bg-slate-50">
                               <td className="px-4 py-2.5">
                                 <Link href={`/students/${row.student_id}`} className="font-semibold text-[#0A6ED1] hover:underline">
                                   {row.student_name}
                                 </Link>
                               </td>
                               <td className="px-4 py-2.5 text-slate-600 truncate max-w-[160px]">{row.course_name}</td>
-                              <td className="px-4 py-2.5 text-right font-semibold text-amber-700 tabular-nums">
-                                {formatINR(row.outstanding_amount)}
+                              <td className="px-4 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">
+                                {formatINR(row.paid_amount || row.outstanding_amount)}
                               </td>
                               <td className="px-4 py-2.5 text-slate-500">
-                                {row.due_date ? formatDate(row.due_date) : 'Unscheduled'}
+                                {row.due_date ? formatDate(row.due_date) : '—'}
                               </td>
                             </tr>
                           ))}
@@ -953,21 +963,21 @@ export function DashboardEnhancementsSection({
           {/* Fallback Below ₹5,000 Outstanding List when no courseReconciliationSlot */}
           <div className="space-y-6">
 
-            {/* Visualization 3: Below ₹5,000 Outstanding List (fallback when no courseReconciliationSlot) */}
+            {/* Visualization 3: Payments Below ₹5,000 (fallback when no courseReconciliationSlot) */}
             {!courseReconciliationSlot && (
             <Card>
               <CardHeader className="pb-3 flex flex-row items-center justify-between">
                 <div>
-                  <CardTitle className="text-base">Below ₹5,000 Outstanding List</CardTitle>
+                  <CardTitle className="text-base">Payments Below ₹5,000</CardTitle>
                   <p className="text-xs text-slate-500">
-                    Students with pending balance less than ₹5,000 ({data.salesVisualizations.below5000Outstanding.length})
+                    Approved payments less than ₹5,000 ({data.salesVisualizations.below5000Outstanding.length})
                   </p>
                 </div>
               </CardHeader>
               <CardContent className="p-0">
                 {data.salesVisualizations.below5000Outstanding.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-400">
-                    No students currently have a pending balance below ₹5,000.
+                    No approved payments below ₹5,000 in this period.
                   </div>
                 ) : (
                   <div className="overflow-x-auto max-h-[340px]">
@@ -976,36 +986,27 @@ export function DashboardEnhancementsSection({
                         <tr>
                           <th className="px-4 py-2.5">Student</th>
                           <th className="px-4 py-2.5">Course</th>
-                          <th className="px-4 py-2.5">Balance Progress</th>
-                          <th className="px-4 py-2.5 text-right">Pending</th>
-                          <th className="px-4 py-2.5">Due Date</th>
+                          <th className="px-4 py-2.5 text-right">Amount</th>
+                          <th className="px-4 py-2.5">Payment Date</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {data.salesVisualizations.below5000Outstanding.map((row) => {
-                          const pct = Math.min(100, Math.max(4, Math.round((row.outstanding_amount / 5000) * 100)));
-                          return (
-                            <tr key={row.student_id} className="hover:bg-slate-50">
-                              <td className="px-4 py-2.5">
-                                <Link href={`/students/${row.student_id}`} className="font-semibold text-[#0A6ED1] hover:underline">
-                                  {row.student_name}
-                                </Link>
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-600 truncate max-w-[180px]">{row.course_name}</td>
-                              <td className="px-4 py-2.5 w-40">
-                                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                                  <div className="h-full bg-amber-500 rounded-full" style={{ width: `${pct}%` }} />
-                                </div>
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-semibold text-amber-700 tabular-nums">
-                                {formatINR(row.outstanding_amount)}
-                              </td>
-                              <td className="px-4 py-2.5 text-slate-500">
-                                {row.due_date ? formatDate(row.due_date) : 'Unscheduled'}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                        {data.salesVisualizations.below5000Outstanding.map((row, idx) => (
+                          <tr key={`${row.student_id}-${row.due_date}-${row.paid_amount}-${idx}`} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5">
+                              <Link href={`/students/${row.student_id}`} className="font-semibold text-[#0A6ED1] hover:underline">
+                                {row.student_name}
+                              </Link>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-600 truncate max-w-[180px]">{row.course_name}</td>
+                            <td className="px-4 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">
+                              {formatINR(row.paid_amount || row.outstanding_amount)}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-500">
+                              {row.due_date ? formatDate(row.due_date) : '—'}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>

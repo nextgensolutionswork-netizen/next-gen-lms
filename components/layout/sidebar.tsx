@@ -100,7 +100,7 @@ export function Sidebar({
   const isCounsellor = currentRole === 'counsellor' || currentRole === 'counsellor_lead';
   const hasPerm = typeof hasPermission === 'function';
   const canAccessCrm = hasPerm ? hasPermission('crm:read') : (isAdmin || isCounsellor);
-  const canAccessAccountsSection = (hasPerm ? hasPermission('accounts:read') : false) || isAccountant || isCounsellor;
+  const canAccessAccountsSection = (hasPerm ? hasPermission('accounts:read') : false) || isAccountant;
   const canAccessFinancialManagement = isAccountant;
   const isTrainer = isSuperAdmin || isAdmin || currentRole === 'trainer';
   const isPlacement = hasPerm ? (hasPermission('placements:read') || hasPermission('placement:read')) : (isSuperAdmin || isAdmin || currentRole === 'placement_coordinator');
@@ -162,8 +162,7 @@ export function Sidebar({
     isAccountant ||
     isCounsellor ||
     isConsultant ||
-    currentRole === 'trainer' ||
-    isOnboardingOnly;
+    currentRole === 'trainer';
 
   return (
     <aside className={`w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-screen sticky top-0 ${className}`}>

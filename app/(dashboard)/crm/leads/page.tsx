@@ -396,6 +396,7 @@ export default function LeadsPage() {
   const [experience, setExperience] = React.useState('');
   const [experienceError, setExperienceError] = React.useState('');
   const [dob, setDob] = React.useState('');
+  const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other' | ''>('');
   const [address, setAddress] = React.useState('');
 
   // --- Edit Lead / Update Stage state ---
@@ -424,6 +425,7 @@ export default function LeadsPage() {
   const [editNotes, setEditNotes] = React.useState('');
   const [editExperience, setEditExperience] = React.useState('');
   const [editDob, setEditDob] = React.useState('');
+  const [editGender, setEditGender] = React.useState<'Male' | 'Female' | 'Other' | ''>('');
   const [editAddress, setEditAddress] = React.useState('');
   const [isSavingDetails, setIsSavingDetails] = React.useState(false);
   const [saveDetailsError, setSaveDetailsError] = React.useState('');
@@ -597,6 +599,7 @@ export default function LeadsPage() {
     setEditNotes(lead.notes || '');
     setEditExperience(lead.experience || (lead.current_status === 'Fresher' ? 'Fresher' : '0–2 Years'));
     setEditDob(lead.dob || '');
+    setEditGender((lead.gender as any) || '');
     setEditAddress(lead.address || '');
     setIsSavingDetails(false);
     setSaveDetailsError('');
@@ -882,6 +885,7 @@ export default function LeadsPage() {
         experience: experience.trim(),
         experience_years: expYears,
         dob: dob.trim() || undefined,
+        gender: gender || undefined,
         address: address.trim() || undefined,
         training_preference: trainingPref,
         lead_source: source,
@@ -914,6 +918,7 @@ export default function LeadsPage() {
       setExperience('');
       setExperienceError('');
       setDob('');
+      setGender('');
       setAddress('');
       toast.success('Lead created successfully', createdLead.full_name);
       void refreshLeads();
@@ -1026,6 +1031,7 @@ export default function LeadsPage() {
           notes: editNotes,
           experience: editExperience.trim() || undefined,
           dob: editDob.trim(),
+          gender: editGender || undefined,
           address: editAddress.trim(),
           // NOTE: stage is strictly omitted so it is NOT overwritten!
         },
@@ -1075,7 +1081,7 @@ export default function LeadsPage() {
     setConvertBatchId(matchedBatch?.id || '');
     setConvertCourseFee(matchedCourse?.price ?? 0);
     setConvertDob(lead.dob || '');
-    setConvertGender('');
+    setConvertGender((lead.gender as any) || '');
     setConvertCity('');
     setConvertAddress(lead.address || '');
     setDiscount(0);
@@ -2366,13 +2372,28 @@ export default function LeadsPage() {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
               label="Date of Birth (Optional)"
               type="date"
               value={dob}
               onChange={(e) => setDob(e.target.value)}
             />
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Gender (Optional)
+              </label>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value as 'Male' | 'Female' | 'Other' | '')}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+              >
+                <option value="">Select Gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
             <Input
               label="Residential Address (Optional)"
               placeholder="e.g. Flat 302, Silicon Hills, Hyderabad"
@@ -2793,13 +2814,28 @@ export default function LeadsPage() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Input
                     label="Date of Birth"
                     type="date"
                     value={editDob}
                     onChange={(e) => setEditDob(e.target.value)}
                   />
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                      Gender
+                    </label>
+                    <select
+                      value={editGender}
+                      onChange={(e) => setEditGender(e.target.value as 'Male' | 'Female' | 'Other' | '')}
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
+                    >
+                      <option value="">Select Gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
                   <Input
                     label="Residential Address"
                     placeholder="e.g. Flat 302, Silicon Hills, Hyderabad"

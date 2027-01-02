@@ -516,7 +516,7 @@ export async function getOnboardingCaseById(
   id: string,
   user: UserProfile
 ): Promise<OnboardingCase | undefined> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === id);
+  const caseRecord = store.onboardingCases.find((c) => c.id === id || c.case_number === id);
   if (!caseRecord) return undefined;
 
   if (!canAccessOnboardingCase(user, caseRecord)) {
@@ -810,7 +810,7 @@ export async function assignOnboardingStaff(
     throw new Error('Unauthorized: Only administrators can assign onboarding staff.');
   }
 
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -861,7 +861,7 @@ export async function updateChecklistItem(
   notes: string | undefined,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -938,7 +938,7 @@ export async function uploadStudentDocument(
   },
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -980,7 +980,7 @@ export async function verifyStudentDocument(
   rejectionReason: string | undefined,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1038,7 +1038,7 @@ export async function provisionStudentLmsAccount(
   caseId: string,
   performedBy: UserProfile
 ): Promise<{ success: boolean; message: string; caseRecord: OnboardingCase }> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1257,7 +1257,7 @@ export async function arrangeStudentOrientation(
   notes: string | undefined,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1318,7 +1318,7 @@ export async function dispatchStudentWelcomeNotification(
   caseRecord: OnboardingCase;
   dispatchResult: any;
 }> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1414,7 +1414,7 @@ export async function confirmStudentPortalAccess(
   notes: string | undefined,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1457,7 +1457,7 @@ export async function setCaseBlocked(
   reason: string,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1492,7 +1492,7 @@ export async function unblockCase(
   caseId: string,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1525,7 +1525,7 @@ export async function completeOnboardingWorkflow(
   caseId: string,
   performedBy: UserProfile
 ): Promise<OnboardingCase> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) {
     throw new Error(`Onboarding case not found: ${caseId}`);
   }
@@ -1727,7 +1727,7 @@ export async function getOnboardingAuditLogs(
   caseId: string,
   user: UserProfile
 ): Promise<OnboardingAuditEvent[]> {
-  const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+  const caseRecord = store.onboardingCases.find((c) => c.id === caseId || c.case_number === caseId);
   if (!caseRecord) return [];
 
   if (!canAccessOnboardingCase(user, caseRecord)) {

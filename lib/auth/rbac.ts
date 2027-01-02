@@ -398,7 +398,7 @@ export const DEFAULT_ROLE_ROUTES: Record<UserRole, string> = {
   trainer: '/dashboard',
   placement_coordinator: '/placement',
   support: '/support',
-  onboarding_team: '/dashboard',
+  onboarding_team: '/onboarding',
   consultant: '/dashboard',
   student: '/portal',
 };

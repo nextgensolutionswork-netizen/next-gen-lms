@@ -9,6 +9,7 @@ import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
 import type { StudentFeeAccount, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -128,15 +129,27 @@ export async function POST(request: NextRequest) {
         if ((feeAccount.outstanding_amount || 0) <= 0) {
           throw new Error('Cannot revise due date for a fully paid student.');
         }
+        const todayYmd = getTodayInInstituteTimezone();
+        if (body.new_due_date <= todayYmd) {
+          throw new Error('Revised due date must be a future date (after today).');
+        }
 
         const oldDueDate = feeAccount.next_due_date || feeAccount.due_date || null;
+        const wasAlreadyHardBalance = feeAccount.hard_balance_status === 'Active';
+        const nextRevisionCount = (feeAccount.due_date_revised_count || 0) + 1;
+        const shouldMoveToHardBalance = nextRevisionCount > 3;
+
         feeAccount.next_due_date = body.new_due_date;
         feeAccount.due_date = body.new_due_date;
-        feeAccount.hard_balance_status = 'Active';
-        feeAccount.hard_balance_entered_at = feeAccount.hard_balance_entered_at || nowIso;
-        feeAccount.hard_balance_reason = body.reason?.trim() || 'Fee due date revised';
-        feeAccount.due_date_revised_count = (feeAccount.due_date_revised_count || 0) + 1;
+        feeAccount.due_date_revised_count = nextRevisionCount;
         feeAccount.updated_at = nowIso;
+
+        if (shouldMoveToHardBalance) {
+          feeAccount.hard_balance_status = 'Active';
+          feeAccount.hard_balance_entered_at = feeAccount.hard_balance_entered_at || nowIso;
+          feeAccount.hard_balance_reason =
+            body.reason?.trim() || `Fee due date revised ${nextRevisionCount} times`;
+        }
 
         for (const sf of linkedFees) {
           (sf as any).next_due_date = body.new_due_date;
@@ -156,27 +169,30 @@ export async function POST(request: NextRequest) {
             .eq('id', feeAccount.id);
         }
 
-        // Notify Onboarding Team
-        const onboardingMap = new Map<string, UserProfile>();
-        for (const u of store.users || []) {
-          if (u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === actorTenant) {
+        let notifiedOnboardingCount = 0;
+        if (shouldMoveToHardBalance && !wasAlreadyHardBalance) {
+          const onboardingMap = new Map<string, UserProfile>();
+          for (const u of store.users || []) {
+            if (u.role === 'onboarding_team' && u.is_active !== false && tenantId(u) === actorTenant) {
+              onboardingMap.set(u.id, u);
+            }
+          }
+          for (const u of extraOnboardingUsers) {
             onboardingMap.set(u.id, u);
           }
-        }
-        for (const u of extraOnboardingUsers) {
-          onboardingMap.set(u.id, u);
-        }
 
-        const courseName = feeAccount.course_name || student.course_name || 'Course';
-        const notifMsg = `${student.full_name} (${courseName}) fee due date was revised to ${body.new_due_date} and moved to Hard Balance.`;
-        for (const recipient of onboardingMap.values()) {
-          paymentNotification(
-            recipient,
-            'Student Moved to Hard Balance',
-            notifMsg,
-            `/students/${student.id}`,
-            `hard-balance:${student.id}:${nowIso}`
-          );
+          const courseName = feeAccount.course_name || student.course_name || 'Course';
+          const notifMsg = `${student.full_name} (${courseName}) fee due date was revised ${nextRevisionCount} times (to ${body.new_due_date}) and moved to Hard Balance.`;
+          for (const recipient of onboardingMap.values()) {
+            paymentNotification(
+              recipient,
+              'Student Moved to Hard Balance',
+              notifMsg,
+              `/students/${student.id}`,
+              `hard-balance:${student.id}:${nowIso}`
+            );
+          }
+          notifiedOnboardingCount = onboardingMap.size;
         }
 
         if (!store.auditLogs) store.auditLogs = [];
@@ -186,22 +202,26 @@ export async function POST(request: NextRequest) {
           user_id: actor.id,
           user_name: actor.full_name,
           user_role: actor.role,
-          module: 'Hard Balance',
-          action: 'DUE_DATE_REVISED_HARD_BALANCE',
+          module: shouldMoveToHardBalance ? 'Hard Balance' : 'Accounts & Finance',
+          action: shouldMoveToHardBalance ? 'DUE_DATE_REVISED_HARD_BALANCE' : 'DUE_DATE_REVISED',
           record_id: feeAccount.id,
-          old_value: { next_due_date: oldDueDate },
+          old_value: { next_due_date: oldDueDate, due_date_revised_count: nextRevisionCount - 1 },
           new_value: {
             next_due_date: body.new_due_date,
-            hard_balance_status: 'Active',
-            reason: feeAccount.hard_balance_reason,
-            notified_onboarding_count: onboardingMap.size,
+            due_date_revised_count: nextRevisionCount,
+            hard_balance_status: feeAccount.hard_balance_status || 'None',
+            moved_to_hard_balance: shouldMoveToHardBalance,
+            reason: body.reason?.trim() || null,
+            notified_onboarding_count: notifiedOnboardingCount,
           },
           created_at: nowIso,
         });
 
         return {
           feeAccount,
-          notifiedOnboardingCount: onboardingMap.size,
+          movedToHardBalance: shouldMoveToHardBalance,
+          dueDateRevisedCount: nextRevisionCount,
+          notifiedOnboardingCount,
         };
       }
 

@@ -79,7 +79,8 @@ export default function StudentPaymentDueDatesPage() {
   // Filters
   const [search, setSearch] = React.useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = React.useState<string>('');
-  const [statusFilter, setStatusFilter] = React.useState<'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled'>('all');
+  const [rejectedPayments, setRejectedPayments] = React.useState<any[]>([]);
+  const [statusFilter, setStatusFilter] = React.useState<'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled' | 'rejected'>('all');
   const [courseFilter, setCourseFilter] = React.useState<string>('All');
   const [instituteFilter, setInstituteFilter] = React.useState<string>('All');
   const [startDate, setStartDate] = React.useState<string>('');
@@ -97,7 +98,7 @@ export default function StudentPaymentDueDatesPage() {
   }, [search, setPage]);
 
   // Reset page when filter changes
-  const handleStatusFilterChange = (status: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled') => {
+  const handleStatusFilterChange = (status: 'all' | 'overdue' | 'today' | 'next3days' | 'upcoming' | 'unscheduled' | 'rejected') => {
     setStatusFilter(status);
     setPage(1);
   };
@@ -140,9 +141,10 @@ export default function StudentPaymentDueDatesPage() {
         throw new Error(errJson.error || `HTTP error ${res.status}`);
       }
 
-      const data: AllPaymentDuesResponse = await res.json();
+      const data: AllPaymentDuesResponse & { rejectedPayments?: any[] } = await res.json();
       if (data.success) {
         setDues(data.dues || []);
+        setRejectedPayments(Array.isArray(data.rejectedPayments) ? data.rejectedPayments : []);
         setTotalDueAmount(data.totalDueAmount || 0);
         if (data.summary) setSummary(data.summary);
         if (data.pagination) setPagination(data.pagination);
@@ -383,6 +385,7 @@ export default function StudentPaymentDueDatesPage() {
                   { id: 'next3days', label: 'Next 3 Days' },
                   { id: 'upcoming', label: 'Upcoming' },
                   { id: 'unscheduled', label: `Unscheduled (${summary.unscheduledCount ?? 0})` },
+                  { id: 'rejected', label: `Rejected (${rejectedPayments.length})` },
                 ] as const
               ).map((tab) => (
                 <button
@@ -452,17 +455,103 @@ export default function StudentPaymentDueDatesPage() {
       )}
 
       {/* Main Obligations Table Card */}
+      {/* Rejected Payments Alert Banner (when viewing scheduled dues) */}
+      {statusFilter !== 'rejected' && rejectedPayments.length > 0 && (
+        <div className="p-3 rounded-xl border border-rose-200 bg-rose-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-rose-800">
+            <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+            <span>
+              <strong>{rejectedPayments.length} rejected payment(s)</strong> returned by Accounts for correction &amp; resubmission.
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleStatusFilterChange('rejected')}
+            className="h-7 px-3 text-xs border-rose-300 text-rose-700 hover:bg-rose-100"
+          >
+            View Rejected ({rejectedPayments.length})
+          </Button>
+        </div>
+      )}
+
       <Card className="shadow-xs">
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
-            <CardTitle className="text-base">Outstanding Payment Obligations</CardTitle>
+            <CardTitle className="text-base">
+              {statusFilter === 'rejected'
+                ? 'Rejected & Returned Payments'
+                : 'Outstanding Payment Obligations'}
+            </CardTitle>
             <p className="text-xs text-slate-500">
-              Showing {pagination.totalItems} matching obligations • Filtered Total: {formatINR(totalDueAmount)}
+              {statusFilter === 'rejected'
+                ? `${rejectedPayments.length} rejected payment(s) awaiting correction`
+                : `Showing ${pagination.totalItems} matching obligations • Filtered Total: ${formatINR(totalDueAmount)}`}
             </p>
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          {isLoading ? (
+          {statusFilter === 'rejected' ? (
+            rejectedPayments.length === 0 ? (
+              <div className="p-12 text-center text-xs text-slate-500">
+                No rejected payments pending correction.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-rose-100 bg-rose-50/70 text-[11px] font-semibold text-rose-900 uppercase tracking-wider">
+                      <th className="px-4 py-3">Student</th>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Course</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                      <th className="px-4 py-3">Sales Rep</th>
+                      <th className="px-4 py-3">Rejection Reason</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {rejectedPayments.map((rp) => (
+                      <tr key={rp.payment_id} className="hover:bg-rose-50/30">
+                        <td className="px-4 py-3 font-semibold text-slate-900">
+                          <Link
+                            href={`/students/${encodeURIComponent(rp.admission_number !== '—' ? rp.admission_number : rp.student_id)}?recordPayment=1`}
+                            className="text-[#0A6ED1] hover:underline"
+                          >
+                            {rp.student_name}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                          {rp.payment_date || rp.rejected_at ? formatDate(rp.payment_date || rp.rejected_at) : '—'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 truncate max-w-[180px]">{rp.course_name}</td>
+                        <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums whitespace-nowrap">
+                          {formatINR(rp.amount)}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{rp.counsellor_name}</td>
+                        <td className="px-4 py-3 text-rose-700 max-w-[240px] truncate" title={rp.rejection_reason}>
+                          {rp.rejection_reason}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <Link
+                            href={
+                              role === 'counsellor'
+                                ? `/students/${encodeURIComponent(rp.admission_number !== '—' ? rp.admission_number : rp.student_id)}?recordPayment=1`
+                                : `/accounts/approvals?desk=payments&status=Rejected&paymentId=${encodeURIComponent(rp.payment_id)}`
+                            }
+                            className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                          >
+                            {role === 'counsellor' ? 'Fix Payment' : 'Review'}
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : isLoading ? (
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <tbody className="divide-y divide-slate-100">

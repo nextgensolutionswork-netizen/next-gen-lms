@@ -8,6 +8,7 @@ import { store } from '@/lib/services/data-store';
 import { listExternalSapServers } from '@/lib/services/external-sap-server-service';
 import { normalizeOnboardingChecklist } from '@/lib/services/onboarding-service';
 import { getCachedCourseRead } from '@/lib/services/course-read-cache';
+import { listRejoinCases } from '@/lib/services/student-revoke-rejoin-service';
 import type { OnboardingCase, OnboardingChecklistKey, SapServerAllocation } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -132,7 +133,10 @@ export async function GET(req: NextRequest) {
       }));
     }
 
-    const externalServers = await listExternalSapServers(actorTenant).catch(() => []);
+    const [externalServers, revokedCases] = await Promise.all([
+      listExternalSapServers(actorTenant).catch(() => []),
+      listRejoinCases(actor, { view: 'pending_checklist_removal' }).catch(() => []),
+    ]);
 
     const cutoffYmd = getPeriodCutoffYmd(period);
     const filteredCases = cases.filter((c) => {
@@ -275,6 +279,16 @@ export async function GET(req: NextRequest) {
       checklistProgress,
       externalServersSummary,
       pendingQueue,
+      revokedChecklistCount: revokedCases.length,
+      revokedChecklistCases: revokedCases.slice(0, 8).map((r) => ({
+        id: r.id,
+        student_id: r.student_id,
+        student_name: r.student_name || 'Student',
+        admission_number: r.admission_number || '—',
+        course_name: r.course_name || '—',
+        revoked_at: r.revoked_at || r.created_at || '',
+        planned_rejoin_date: r.planned_rejoin_date || null,
+      })),
     });
   } catch (err: any) {
     console.error('[API /dashboard/onboarding] GET error:', err);

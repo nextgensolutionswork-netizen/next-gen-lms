@@ -742,7 +742,7 @@ export async function getLeadsPaginated(
         ? db
             .from('contacts')
             .select(
-              'id,full_name,email,phone,whatsapp_number,country_code,whatsapp_country_code,dob,current_address,highest_qualification,total_work_experience'
+              'id,full_name,email,phone,whatsapp_number,country_code,whatsapp_country_code,dob,gender,current_address,highest_qualification,total_work_experience'
             )
             .in('id', pageContactIds)
         : Promise.resolve({ data: [], error: null });
@@ -813,6 +813,7 @@ export async function getLeadsPaginated(
           country_code: c.country_code ?? l.country_code,
           whatsapp_country_code: c.whatsapp_country_code ?? l.whatsapp_country_code,
           dob: c.dob ?? l.dob,
+          gender: c.gender ?? l.gender,
           address: c.current_address ?? l.address,
           education: c.highest_qualification ?? l.education,
           ...(Number.isFinite(parsedExp) ? { experience_years: parsedExp } : {}),
@@ -1257,6 +1258,7 @@ export async function createLead(
           country_code: newLead.country_code || null,
           whatsapp_country_code: newLead.whatsapp_country_code || null,
           dob: newLead.dob || null,
+          gender: newLead.gender || null,
           current_address: newLead.address || null,
           highest_qualification: newLead.education || null,
           total_work_experience:
@@ -1612,6 +1614,7 @@ export async function updateLeadDetails(
     }
   }
   if (updates.address !== undefined) lead.address = updates.address.trim() || undefined;
+  if (updates.gender !== undefined) lead.gender = (updates.gender as any) || undefined;
   if (updates.experience_years !== undefined) lead.experience_years = updates.experience_years;
   if (updates.education !== undefined) lead.education = updates.education.trim() || undefined;
   // NOTE: do NOT modify lead.stage unless updates.stage is explicitly provided!
@@ -1706,6 +1709,7 @@ export async function updateLeadDetails(
     updates.full_name !== undefined ||
     updates.whatsapp_number !== undefined ||
     updates.dob !== undefined ||
+    updates.gender !== undefined ||
     updates.address !== undefined ||
     updates.education !== undefined ||
     updates.experience_years !== undefined ||
@@ -1812,6 +1816,7 @@ export async function updateLeadDetails(
             ...(updates.phone !== undefined ? { phone: lead.phone } : {}),
             ...(updates.whatsapp_number !== undefined ? { whatsapp_number: lead.whatsapp_number || null } : {}),
             ...(updates.dob !== undefined ? { dob: lead.dob || null } : {}),
+            ...(updates.gender !== undefined ? { gender: lead.gender || null } : {}),
             ...(updates.address !== undefined ? { current_address: lead.address || null } : {}),
             ...(updates.education !== undefined ? { highest_qualification: lead.education || null } : {}),
             ...(updates.experience_years !== undefined

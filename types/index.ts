@@ -156,6 +156,7 @@ export interface Lead {
   experience_years?: number;
   experience?: 'Fresher' | '0–2 Years' | '2–5 Years' | '5+ Years' | string;
   dob?: string;
+  gender?: 'Male' | 'Female' | 'Other';
   address?: string;
   training_preference?: LeadTrainingPreference;
   lead_source?: LeadSource;
@@ -264,6 +265,7 @@ export interface Student {
   profile_photo?: string;
   photo_url?: string;
   dob?: string;
+  gender?: 'Male' | 'Female' | 'Other';
   address?: string;
   city?: string;
   state?: string;

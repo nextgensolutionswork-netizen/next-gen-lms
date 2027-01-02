@@ -122,6 +122,11 @@ export default function OnboardingPage() {
   const [isBackfilling, setIsBackfilling] = React.useState<boolean>(false);
   const [pageSuccessMsg, setPageSuccessMsg] = React.useState<string | null>(null);
   const [pageErrorMsg, setPageErrorMsg] = React.useState<string | null>(null);
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   // Selected Case Modal
   const [selectedCase, setSelectedCase] = React.useState<OnboardingCase | null>(null);
@@ -354,7 +359,17 @@ export default function OnboardingPage() {
         completed: nextCompleted,
       });
       const updated = json.case!;
-      setSelectedCase((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : updated));
+      setSelectedCase((prev) => {
+        if (!prev || prev.id !== updated.id) return updated;
+        const mergedChecklist = { ...prev.checklist, ...updated.checklist };
+        // Preserve any concurrent in-flight optimistic toggles in the UI
+        for (const k of Object.keys(togglingChecklistKeys)) {
+          if (k !== itemKey && prev.checklist[k as OnboardingChecklistKey]) {
+            mergedChecklist[k as OnboardingChecklistKey] = prev.checklist[k as OnboardingChecklistKey];
+          }
+        }
+        return { ...prev, ...updated, checklist: mergedChecklist };
+      });
       setCases((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
       const msg = `✓ "${updated.checklist[itemKey]?.title || itemKey}" marked as ${nextCompleted ? 'Completed' : 'Pending'}.`;
       setActionSuccessMsg(msg);
@@ -362,7 +377,6 @@ export default function OnboardingPage() {
         `${updated.checklist[itemKey]?.title || 'Checklist item'} updated`,
         nextCompleted ? 'Marked as Completed' : 'Marked as Pending'
       );
-      void refreshCurrentCase(updated.id, updated);
     } catch (err: any) {
       setSelectedCase(prevCase);
       setCases((prev) => prev.map((c) => (c.id === prevCase.id ? prevCase : c)));
@@ -853,11 +867,12 @@ export default function OnboardingPage() {
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                   >
                     <option value="All">All SAP Courses</option>
-                    {store.courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.course_name}
-                      </option>
-                    ))}
+                    {mounted &&
+                      store.courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.course_name}
+                        </option>
+                      ))}
                   </select>
                 </div>
 
@@ -1578,7 +1593,7 @@ export default function OnboardingPage() {
                             <div className="flex items-start space-x-2.5">
                               <button
                                 type="button"
-                                disabled={isSavingItem}
+                                disabled={isSavingItem || Object.keys(togglingChecklistKeys).length > 0}
                                 onClick={() => handleToggleChecklist(item.key, isCompleted)}
                                 className="mt-0.5 text-slate-700 hover:text-blue-600 transition-colors disabled:opacity-60 disabled:cursor-wait"
                               >

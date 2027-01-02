@@ -19,6 +19,8 @@ import {
   persistOnboardingCaseToSupabase,
 } from '@/lib/services/onboarding-service';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { tenantId } from '@/lib/auth/tenant';
 import { canAccessOnboardingCase, canAssignOnboardingStaff } from '@/lib/auth/rbac';
 import { OnboardingChecklistKey } from '@/types';
 import { store } from '@/lib/services/data-store';
@@ -58,7 +60,25 @@ export async function GET(
       );
     }
 
-    const caseRecord = store.onboardingCases.find((c) => c.id === caseId);
+    let caseRecord = store.onboardingCases.find(
+      (c) => c.id === caseId || c.case_number === caseId
+    );
+
+    if (!caseRecord && isLiveSupabaseEnabled()) {
+      const db = createAdminClient();
+      const { data: dbCase } = await db
+        .from('onboarding_cases')
+        .select('*')
+        .eq('tenant_id', tenantId(user) || 'default')
+        .or(`id.eq.${caseId},case_number.eq.${caseId}`)
+        .maybeSingle();
+      if (dbCase) {
+        caseRecord = dbCase as any;
+        if (!store.onboardingCases.some((c) => c.id === caseRecord!.id)) {
+          store.onboardingCases.unshift(caseRecord!);
+        }
+      }
+    }
 
     if (!caseRecord) {
       return NextResponse.json(
@@ -136,7 +156,9 @@ export async function PATCH(
       );
     }
 
-    const existingCase = store.onboardingCases.find((c) => c.id === caseId);
+    const existingCase = store.onboardingCases.find(
+      (c) => c.id === caseId || c.case_number === caseId
+    );
 
     if (!existingCase) {
       return NextResponse.json(

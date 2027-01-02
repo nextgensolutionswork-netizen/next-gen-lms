@@ -64,6 +64,17 @@ interface OnboardingDashboardPayload {
     totalSteps: number;
     created_at: string;
   }>;
+  revokedChecklistCount?: number;
+  revokedChecklistCases?: Array<{
+    id: string;
+    student_id: string;
+    student_name: string;
+    admission_number: string;
+    course_name: string;
+    revoked_at: string;
+    planned_rejoin_date?: string | null;
+    note?: string | null;
+  }>;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -577,6 +588,72 @@ export function OnboardingDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Row 3: Revoked Access / Checklist Removal Queue */}
+      <Card className="border-slate-200 border-l-4 border-l-rose-500">
+        <CardHeader className="py-3 px-4 border-b border-slate-100 flex flex-row items-center justify-between">
+          <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-rose-600" />
+            <span>Revoked Access — Pending Checklist Removal ({data?.revokedChecklistCount ?? 0})</span>
+          </CardTitle>
+          <Link
+            href="/onboarding/checklist-removal"
+            className="text-xs font-semibold text-[#0A6ED1] hover:underline inline-flex items-center gap-1"
+          >
+            <span>Open Checklist Removal</span>
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </CardHeader>
+        <CardContent className="p-0">
+          {loading && !data ? (
+            <div className="p-4 space-y-2">
+              {[0, 1].map((i) => (
+                <div key={i} className="h-10 bg-slate-100 rounded-lg animate-pulse" />
+              ))}
+            </div>
+          ) : (data?.revokedChecklistCases || []).length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              No revoked students pending checklist removal.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase">
+                    <th className="px-4 py-2.5">Student</th>
+                    <th className="px-4 py-2.5">Admission #</th>
+                    <th className="px-4 py-2.5">Course</th>
+                    <th className="px-4 py-2.5">Revoked Date</th>
+                    <th className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {(data?.revokedChecklistCases || []).map((rc) => (
+                    <tr key={rc.id} className="hover:bg-rose-50/30">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">
+                        <Link href={`/students/${encodeURIComponent(rc.student_id)}`} className="text-[#0A6ED1] hover:underline">
+                          {rc.student_name}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-slate-600">{rc.admission_number}</td>
+                      <td className="px-4 py-2.5 text-slate-600 truncate max-w-[200px]">{rc.course_name}</td>
+                      <td className="px-4 py-2.5 text-slate-500">{rc.revoked_at ? formatDate(rc.revoked_at) : '—'}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <Link
+                          href="/onboarding/checklist-removal"
+                          className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        >
+                          Remove Checklist
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

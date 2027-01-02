@@ -87,6 +87,7 @@ import { StudentMockInterviewsCard } from '@/components/students/student-mock-in
 import { ConsultantStudentPlanCard } from '@/components/students/consultant-student-plan-card';
 import { PaymentMethod } from '@/types';
 import { useRecordLoad } from '@/lib/hooks/use-record-load';
+import { getTodayInInstituteTimezone } from '@/lib/utils/schedule-date';
 
 export default function StudentDetailsPage() {
   const { user, role, isLoading: authLoading } = useAuth();
@@ -1766,6 +1767,11 @@ export default function StudentDetailsPage() {
               setHbActionError('Please select a revised due date.');
               return;
             }
+            const todayYmd = getTodayInInstituteTimezone();
+            if (reviseDueDate <= todayYmd) {
+              setHbActionError('Revised due date must be a future date (after today).');
+              return;
+            }
             setHbActionLoading(true);
             setHbActionError(null);
             try {
@@ -1785,7 +1791,11 @@ export default function StudentDetailsPage() {
                 throw new Error(json?.error || 'Failed to revise due date.');
               }
               setIsReviseDueModalOpen(false);
-              setHbActionMsg('Due date revised. Student moved to Hard Balance and Onboarding Team notified.');
+              setHbActionMsg(
+                json?.movedToHardBalance
+                  ? 'Due date revised. Student moved to Hard Balance and Onboarding Team notified.'
+                  : `Fee due date revised (${json?.dueDateRevisedCount ?? (feeAccount?.due_date_revised_count || 0) + 1} of 3 revisions before Hard Balance).`
+              );
               await reloadData();
             } catch (err: any) {
               setHbActionError(err?.message || 'Failed to revise due date.');
@@ -1798,9 +1808,28 @@ export default function StudentDetailsPage() {
           {hbActionError && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
           )}
+          {(feeAccount?.due_date_revised_count || 0) + 1 > 3 ? (
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-800">
+              Due date has already been revised {feeAccount?.due_date_revised_count || 0} times. Saving this change will move the student to Hard Balance.
+            </div>
+          ) : (
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-600">
+              Due date revision {(feeAccount?.due_date_revised_count || 0) + 1} of 3 (moves to Hard Balance after more than 3 changes).
+            </div>
+          )}
           <div>
             <label className="font-semibold text-slate-700 block mb-1">New Due Date *</label>
-            <Input type="date" value={reviseDueDate} onChange={(e) => setReviseDueDate(e.target.value)} required />
+            <Input
+              type="date"
+              min={(() => {
+                const [y, m, d] = getTodayInInstituteTimezone().split('-').map(Number);
+                const next = new Date(Date.UTC(y, m - 1, d + 1));
+                return next.toISOString().slice(0, 10);
+              })()}
+              value={reviseDueDate}
+              onChange={(e) => setReviseDueDate(e.target.value)}
+              required
+            />
           </div>
           <div>
             <label className="font-semibold text-slate-700 block mb-1">Reason (Optional)</label>
@@ -1816,7 +1845,11 @@ export default function StudentDetailsPage() {
               Cancel
             </Button>
             <Button type="submit" variant="sap" size="sm" disabled={hbActionLoading}>
-              {hbActionLoading ? 'Saving...' : 'Save & Move to Hard Balance'}
+              {hbActionLoading
+                ? 'Saving...'
+                : (feeAccount?.due_date_revised_count || 0) + 1 > 3
+                ? 'Save & Move to Hard Balance'
+                : 'Save Due Date'}
             </Button>
           </div>
         </form>
