@@ -236,7 +236,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
         }`}
       >
         {/* Country Selector Button */}
-        <div className="relative shrink-0" ref={dropdownRef}>
+        <div className="shrink-0" ref={dropdownRef}>
           <button
             type="button"
             disabled={disabled}
@@ -256,7 +256,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
 
           {/* Searchable Dropdown Popover */}
           {isOpen && (
-            <div className="absolute left-0 top-full mt-1 w-72 max-h-72 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl z-50 flex flex-col">
+            <div className="absolute left-0 right-0 top-full mt-1 max-h-72 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl z-50 flex flex-col">
               <div className="p-2 border-b border-slate-100 bg-slate-50">
                 <div className="relative">
                   <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />

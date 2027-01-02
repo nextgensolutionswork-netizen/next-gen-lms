@@ -352,7 +352,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  SAP T-Code (Optional)
+                  SAP T-Code
                 </label>
                 <Input
                   value={sapTcode}
@@ -379,7 +379,7 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
 
             <FileUpload
               bucket="doubt-attachments"
-              label="Attachment (Optional)"
+              label="Attachment"
               entityId={studentId}
               value={attachmentUrl}
               onChange={(url) => setAttachmentUrl(url)}

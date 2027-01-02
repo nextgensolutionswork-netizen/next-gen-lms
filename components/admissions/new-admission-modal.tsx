@@ -31,6 +31,7 @@ import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import {
   getEligibleAdmissionsCounsellors,
   fetchAuthoritativeCounsellors,
+  resolveCanonicalCounsellorId,
   EligibleCounsellorOption,
 } from '@/lib/services/counsellor-service';
 import {
@@ -192,7 +193,9 @@ function NewAdmissionModalInner({
   const [photoError, setPhotoError] = React.useState('');
   const [isPhotoUploading, setIsPhotoUploading] = React.useState(false);
   const [dob, setDob] = React.useState(() => initialLead?.dob || '');
-  const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other'>('Male');
+  const [gender, setGender] = React.useState<'Male' | 'Female' | 'Other'>(
+    () => (initialLead?.gender as any) || 'Male'
+  );
   const [address, setAddress] = React.useState(() => initialLead?.address || '');
   const [city, setCity] = React.useState('Hyderabad');
   const [stateCode, setStateCode] = React.useState('36');
@@ -235,6 +238,7 @@ function NewAdmissionModalInner({
     setPhoneCountryCode(initialLead.country_code || parsedP.dialCode || '+91');
     setEmail(initialLead.email || '');
     setDob(initialLead.dob || '');
+    if (initialLead.gender) setGender(initialLead.gender as any);
     setAddress(initialLead.address || '');
     if (initialLead.interested_course_id) setCourseId(initialLead.interested_course_id);
     if (initialLead.counsellor_id) setCounsellorId(initialLead.counsellor_id);
@@ -337,6 +341,50 @@ function NewAdmissionModalInner({
     () => initialLead?.counsellor_name || (role === 'counsellor' && user?.full_name ? user.full_name : '')
   );
   const [counsellorError, setCounsellorError] = React.useState('');
+
+  React.useEffect(() => {
+    if (!authoritativeCounsellors.length) return;
+    if (role === 'counsellor' && user?.id) return;
+
+    const currentCanonical = resolveCanonicalCounsellorId(counsellorId) || counsellorId;
+    const exactIdMatch = currentCanonical
+      ? authoritativeCounsellors.find(
+          (c) => c.id === currentCanonical || c.id === counsellorId
+        )
+      : undefined;
+
+    if (exactIdMatch) {
+      if (counsellorId !== exactIdMatch.id) setCounsellorId(exactIdMatch.id);
+      if (counsellorName !== exactIdMatch.full_name) setCounsellorName(exactIdMatch.full_name);
+      return;
+    }
+
+    const rawName = (counsellorName || initialLead?.counsellor_name || '').trim().toLowerCase();
+    if (rawName) {
+      const exactNameMatches = authoritativeCounsellors.filter(
+        (c) => c.full_name.trim().toLowerCase() === rawName
+      );
+      const partialNameMatches =
+        exactNameMatches.length > 0
+          ? exactNameMatches
+          : authoritativeCounsellors.filter((c) => {
+              const cn = c.full_name.trim().toLowerCase();
+              return cn.startsWith(rawName) || cn.includes(rawName) || rawName.startsWith(cn);
+            });
+      if (partialNameMatches.length === 1) {
+        setCounsellorId(partialNameMatches[0].id);
+        setCounsellorName(partialNameMatches[0].full_name);
+        return;
+      }
+    }
+
+    // Clear ineligible or stale IDs (e.g. super_admin ID stored on a lead) so the user
+    // isn't blocked by an invisible unselectable ID on submit.
+    if (counsellorId) {
+      setCounsellorId('');
+      setCounsellorName('');
+    }
+  }, [authoritativeCounsellors, initialLead?.id, initialLead?.counsellor_name, role, user?.id, counsellorId, counsellorName]);
   const [trainingCategoryOverride, setTrainingCategoryOverride] =
     React.useState<TrainingCategory | null>(null);
   const activeSelectedCourse = React.useMemo(
@@ -476,7 +524,7 @@ function NewAdmissionModalInner({
   const [initialPaymentAmount, setInitialPaymentAmount] = React.useState<number | ''>('');
   const numericInitialPayment = Number(initialPaymentAmount) || 0;
   const collectInitialPayment = numericInitialPayment > 0;
-  const [initialPaymentMode, setInitialPaymentMode] = React.useState<PaymentMethod>('UPI');
+  const [initialPaymentMode, setInitialPaymentMode] = React.useState<PaymentMethod | ''>('');
   const [initialPaymentRef, setInitialPaymentRef] = React.useState('');
   const [initialPaymentDate, setInitialPaymentDate] = React.useState(actualPaymentDate);
   const [payDateError, setPayDateError] = React.useState('');
@@ -917,6 +965,16 @@ function NewAdmissionModalInner({
     if (
       collectInitialPayment &&
       numericInitialPayment > 0 &&
+      !initialPaymentMode
+    ) {
+      alert('Please select a Payment Mode.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (
+      collectInitialPayment &&
+      numericInitialPayment > 0 &&
       initialPaymentMode !== 'Cash' &&
       !isValidPaymentReference(initialPaymentRef)
     ) {
@@ -987,7 +1045,7 @@ function NewAdmissionModalInner({
         lead_id: convertedLeadId,
         collect_initial_payment: collectInitialPayment,
         initial_payment_amount: collectInitialPayment ? numericInitialPayment : 0,
-        payment_mode: initialPaymentMode,
+        payment_mode: initialPaymentMode || undefined,
         transaction_reference: initialPaymentMode === 'Cash' ? null : initialPaymentRef,
         payment_proof_url: initialPaymentProofUrl || undefined,
         payment_date: initialPaymentDate || actualPaymentDate(),
@@ -1184,31 +1242,35 @@ function NewAdmissionModalInner({
 
               {/* 2. Personal & Professional Background */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-                <div className="md:col-span-3">
-                  <Input
-                    label="Date of Birth *"
-                    type="date"
-                    value={dob}
-                    onChange={(e) => setDob(e.target.value)}
-                    disabled={isEditMode}
-                    required
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                    Gender *
-                  </label>
-                  <select
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value as any)}
-                    disabled={isEditMode}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
+                {!initialLead && (
+                  <>
+                    <div className="md:col-span-3">
+                      <Input
+                        label="Date of Birth *"
+                        type="date"
+                        value={dob}
+                        onChange={(e) => setDob(e.target.value)}
+                        disabled={isEditMode}
+                        required
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                        Gender *
+                      </label>
+                      <select
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value as any)}
+                        disabled={isEditMode}
+                        className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2 py-2 text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                      >
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                  </>
+                )}
                 <div className="md:col-span-3">
                   <Input
                     label="Education *"
@@ -1403,7 +1465,7 @@ function NewAdmissionModalInner({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-blue-900 mb-1">
-                    Conversion Note (Optional)
+                    Conversion Note
                   </label>
                   <Input
                     value={conversionNote}
@@ -1519,7 +1581,7 @@ function NewAdmissionModalInner({
 
               <div className="md:col-span-3">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Assign Batch {isRecCourse ? '(Optional)' : '*'} {isPtCourse && <span className="text-[10px] normal-case text-blue-700">(Auto-assigned &amp; locked)</span>}
+                  Assign Batch {isRecCourse ? '' : '*'} {isPtCourse && <span className="text-[10px] normal-case text-blue-700">(Auto-assigned &amp; locked)</span>}
                 </label>
                 {isPtCourse ? (
                   <>
@@ -1774,8 +1836,10 @@ function NewAdmissionModalInner({
                 <select
                   value={initialPaymentMode}
                   onChange={(e) => changeInitialPaymentMode(e.target.value as PaymentMethod)}
+                  required={collectInitialPayment && numericInitialPayment > 0}
                   className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 font-semibold"
                 >
+                  <option value="" disabled>Select Pay Mode *</option>
                   <option value="UPI">UPI</option>
                   <option value="Credit Card">Credit Card</option>
                   <option value="Debit Card">Debit Card</option>
@@ -1787,7 +1851,7 @@ function NewAdmissionModalInner({
               </div>
               <div>
                 <Input
-                  label="Charges (₹) (Optional)"
+                  label="Charges (₹)"
                   type="number"
                   min="0"
                   step="0.01"
@@ -1825,7 +1889,7 @@ function NewAdmissionModalInner({
               )}
               {isEditMode ? (
                 <Input
-                  label="Fee Due Date (Optional)"
+                  label="Fee Due Date"
                   type="date"
                   value={feeDueDate}
                   onChange={(e) => {
@@ -1942,7 +2006,7 @@ function NewAdmissionModalInner({
                   bucket="payment-proofs"
                   label={
                     initialPaymentMode === 'Cash'
-                      ? 'Payment Proof / Cash Voucher (Optional)'
+                      ? 'Payment Proof / Cash Voucher'
                       : 'Payment Proof / Screenshot *'
                   }
                   value={initialPaymentProofUrl}

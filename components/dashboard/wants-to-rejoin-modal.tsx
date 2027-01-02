@@ -616,7 +616,7 @@ export function WantsToRejoinModal({
                 </p>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Rejoin Date (Optional)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Rejoin Date</label>
                 <input
                   type="date"
                   value={actualRejoinDate}
@@ -625,7 +625,7 @@ export function WantsToRejoinModal({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Note (Optional)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Note</label>
                 <textarea
                   rows={2}
                   value={rejoinNote}

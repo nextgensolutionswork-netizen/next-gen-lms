@@ -834,7 +834,7 @@ export default function ConsultantTicketingPage() {
               />
               <FileUpload
                 bucket="doubt-attachments"
-                label="Attachment (Optional)"
+                label="Attachment"
                 entityId={selectedTicket.student_id}
                 value={replyAttachmentUrl}
                 onChange={setReplyAttachmentUrl}

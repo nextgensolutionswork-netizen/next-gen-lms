@@ -183,16 +183,28 @@ export default function FinanceReportsPage() {
 
 
   const handleExportCollections = () => {
-    const rows = approvedFilteredPayments.map((p) => ({
-      ReceiptNumber: p.receipt_number,
-      StudentName: p.student_name,
-      Course: p.course_name,
-      Amount: p.amount,
-      PaymentMode: p.payment_mode,
-      Date: p.payment_date,
-      Reference: p.transaction_reference,
+    const rows = approvedFilteredPayments.map((p: any) => ({
+      PaymentID: p.id || '',
+      AdmissionNumber: p.admission_number || '',
+      StudentName: p.student_name || '',
+      StudentCode: p.student_code || '',
+      Phone: p.student_phone || p.phone || '',
+      Course: p.course_name || '',
+      FeeCategory: p.fee_category || 'Course Admission Fee',
+      AmountPaid: p.amount ?? p.amount_paid ?? 0,
+      PaymentMode: p.payment_mode || '',
+      PaymentDate: p.payment_date || '',
+      TransactionReference: p.transaction_reference || p.bank_upi_reference || '',
+      ReceivingBank: p.our_bank_name || p.our_bank_account_name || '',
+      VerificationStatus: p.verification_status || p.status || 'Approved',
+      VerifiedBy: p.verified_by_name || '',
+      VerifiedAt: p.verified_at || '',
+      RecordedBy: p.recorded_by_name || '',
+      ReceiptNumber: p.receipt_number || '',
+      ProofAttachmentURL: p.payment_proof_url || p.proof_url || '',
+      Notes: p.notes || '',
     }));
-    exportToCSV(`collections_${period.toLowerCase()}`, rows);
+    exportToCSV(`collections_full_report_${period.toLowerCase()}`, rows);
   };
 
   const handleExportCollectionsExcel = () => {

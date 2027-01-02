@@ -637,7 +637,7 @@ export async function createAdmissionWorkflow(
     );
   }
   const withinCourseSalesLimit = !discountEval.exceedsCourseLimit;
-  const requiresSuperAdminDiscountApproval = false;
+  const requiresSuperAdminDiscountApproval = (input.discount || 0) > 0 && net_payable === 0;
 
   if (input.collect_initial_payment && (!input.initial_payment_amount || input.initial_payment_amount <= 0)) throw new Error('Amount to Collect must be greater than zero.');
   // B08: Shared Strict Payment Validation for Initial Payments
@@ -1134,10 +1134,10 @@ export async function createAdmissionWorkflow(
     approved_discount: discountAmount,
     approved_tax: taxGstAmount,
     approved_total: net_payable,
-    approval_notes: discountEval.isSuperAdminOverride
+    approval_notes: requiresSuperAdminDiscountApproval
+      ? `100% Discount (${discountAmount.toLocaleString('en-IN')}) — Routed to Accounts Approval (${(input.discount_reason || '').trim()})`
+      : discountEval.isSuperAdminOverride
       ? `Super Admin Override: ${(input.discount_reason || '').trim()}`
-      : requiresSuperAdminDiscountApproval
-      ? 'Discount exceeds course Sales limit; routed to Super Admin / Management approval.'
       : !discountEval.exceedsCourseLimit && discountAmount > 0
       ? 'Auto-approved within configured Sales discount limit.'
       : 'Auto-approved on admission workflow with Accounts authorization',
@@ -1237,6 +1237,52 @@ export async function createAdmissionWorkflow(
       our_bank_account_id: input.our_bank_account_id,
       our_upi_details: input.our_upi_details,
     }, performedByUserId, performingUser.role);
+  } else if (requiresSuperAdminDiscountApproval) {
+    const discountApprovalId = crypto.randomUUID();
+    const zeroApprovalRecord: StudentPaymentRecord = {
+      id: discountApprovalId,
+      tenant_id: admissionTenant,
+      fee_id: newStudentFee.id,
+      student_id: newStudent.id,
+      student_name: newStudent.full_name,
+      student_code: newStudent.student_code || newStudent.id,
+      admission_number: newAdmission.admission_number,
+      enrollment_id: newAdmission.id,
+      fee_category: '100% Discount Approval',
+      amount_paid: 0,
+      payment_mode: 'Other',
+      payment_date: input.admission_date || actualPaymentDate(),
+      transaction_reference: undefined,
+      notes: `100% Discount (${discountAmount.toLocaleString('en-IN')}) — ${input.discount_reason || 'Requires Accounts Approval'}`,
+      verification_status: 'Pending',
+      status: 'Pending Approval',
+      recorded_by: performedByUserId,
+      recorded_by_name: performingUser.full_name || performingUser.email || 'Staff',
+      recorded_by_role: performingUser.role,
+      created_at: nowStr,
+      updated_at: nowStr,
+    };
+    if (!store.studentPayments) store.studentPayments = [];
+    store.studentPayments.unshift(zeroApprovalRecord);
+    if (!store.payments) store.payments = [];
+    store.payments.unshift({
+      id: discountApprovalId,
+      tenant_id: admissionTenant,
+      student_id: newStudent.id,
+      student_name: newStudent.full_name,
+      fee_account_id: newFeeAccount.id,
+      receipt_number: '',
+      course_id: input.course_id,
+      course_name: course?.course_name,
+      collected_by: performedByUserId,
+      amount: 0,
+      payment_date: input.admission_date || actualPaymentDate(),
+      payment_mode: 'Other',
+      status: 'Pending',
+      notes: zeroApprovalRecord.notes,
+      created_at: nowStr,
+    });
+    initialPayment = zeroApprovalRecord;
   }
 
   // 6. If converted from CRM lead, mark lead as converted

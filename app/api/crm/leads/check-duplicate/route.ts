@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
             .from('leads')
             .select('id, lead_code, full_name, phone, country_code, stage, counsellor_name, tenant_id')
             .eq('tenant_id', activeTenant)
+            .limit(5000)
         ).data || store.leads)
       : store.leads;
 

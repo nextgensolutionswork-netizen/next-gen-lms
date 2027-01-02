@@ -127,7 +127,7 @@ export function StudentFollowUpNotesCard({ studentId, mode = 'staff' }: StudentF
                 </select>
               </div>
               <Input
-                label="Next Follow-up Date (Optional)"
+                label="Next Follow-up Date"
                 type="date"
                 value={nextDate}
                 onChange={(e) => setNextDate(e.target.value)}

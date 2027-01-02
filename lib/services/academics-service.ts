@@ -1169,7 +1169,7 @@ export async function updateBatch(
     const course = store.courses.find((c) => c.id === data.course_id);
     if (course) batch.course_name = course.course_name;
   }
-  if (data.trainer_id && data.trainer_id !== batch.trainer_id) {
+  if (data.trainer_id && data.trainer_id !== batch.trainer_id && !data.trainer_name) {
     const trainer = store.users.find((u) => u.id === data.trainer_id);
     if (trainer) batch.trainer_name = trainer.full_name;
   }

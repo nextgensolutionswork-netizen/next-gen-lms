@@ -732,7 +732,7 @@ export function MockInterviewSlotsCard({
           </div>
 
           <Input
-            label="Notes (Optional)"
+            label="Notes"
             placeholder="Meeting link or preparation instructions"
             value={createNotes}
             onChange={(e) => setCreateNotes(e.target.value)}

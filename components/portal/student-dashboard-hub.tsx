@@ -78,6 +78,7 @@ interface StudentDashboardHubProps {
   mode?: 'student' | 'staff';
   canEditStudentFields?: boolean;
   canEditConsultantFields?: boolean;
+  canAssignConsultant?: boolean;
   canEvaluateMocks?: boolean;
   onConsultantStatusChange?: (status: string | null) => void;
   onStudentContactUpdated?: (updates: {
@@ -123,12 +124,14 @@ export function StudentDashboardHub({
   mode = 'student',
   canEditStudentFields = true,
   canEditConsultantFields = false,
+  canAssignConsultant,
   canEvaluateMocks = false,
   onConsultantStatusChange,
   onStudentContactUpdated,
 }: StudentDashboardHubProps) {
+  const allowConsultantAssign = canAssignConsultant ?? canEditConsultantFields;
   const [consultants, setConsultants] = React.useState<EligibleConsultantOption[]>([]);
-  const [consultantsLoading, setConsultantsLoading] = React.useState(canEditConsultantFields);
+  const [consultantsLoading, setConsultantsLoading] = React.useState(allowConsultantAssign);
   const [consultantsError, setConsultantsError] = React.useState<string | null>(null);
   const toast = useToast();
   const [activeTab, setActiveTab] = React.useState<DashboardSubTab>('overview');
@@ -140,7 +143,7 @@ export function StudentDashboardHub({
   const [studentTickets, setStudentTickets] = React.useState<StudentDoubt[]>([]);
 
   React.useEffect(() => {
-    if (!canEditConsultantFields) return;
+    if (!allowConsultantAssign) return;
     let active = true;
     fetchAuthoritativeConsultants({
       studentId: student.id,
@@ -165,7 +168,7 @@ export function StudentDashboardHub({
     return () => {
       active = false;
     };
-  }, [canEditConsultantFields, student.id, student.course_id, student.institute_id]);
+  }, [allowConsultantAssign, student.id, student.course_id, student.institute_id]);
 
   React.useEffect(() => {
     let active = true;
@@ -593,7 +596,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Duration
                 </span>
-                {canEditConsultantFields ? (
+                {allowConsultantAssign ? (
                   <select
                     value={profile.course_duration || ''}
                     onChange={(e) => setProfile({ ...profile, course_duration: e.target.value })}
@@ -620,7 +623,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Assigned Consultant
                 </span>
-                {canEditConsultantFields ? (
+                {allowConsultantAssign ? (
                   <>
                     <select
                       value={profile.consultant_id || ''}
@@ -676,7 +679,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Support Time Slot
                 </span>
-                {canEditConsultantFields ? (
+                {allowConsultantAssign ? (
                   <select
                     value={
                       profile.support_time_slot === '6 AM – 2 PM'
@@ -752,7 +755,7 @@ export function StudentDashboardHub({
                 <span className="text-[11px] text-slate-400 uppercase font-semibold block">
                   Student Status
                 </span>
-                {canEditConsultantFields ? (
+                {allowConsultantAssign ? (
                   <select
                     value={profile.consultant_student_status || 'Active'}
                     onChange={(e) =>
@@ -794,7 +797,7 @@ export function StudentDashboardHub({
                   })()
                 )}
               </div>
-              {canEditConsultantFields && (
+              {(canEditConsultantFields || allowConsultantAssign) && (
                 <div className="col-span-2 sm:col-span-3 flex items-center justify-between pt-2 border-t border-slate-100">
                   {saveMessage ? (
                     <span

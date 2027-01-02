@@ -646,7 +646,7 @@ export default function AdmissionsPage() {
                   <th className="px-3.5 py-2.5 min-w-[140px]">Course</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Counsellor Name</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Fee Structure</th>
-                  <th className="px-3.5 py-2.5 min-w-[95px]">Date</th>
+                  <th className="px-3.5 py-2.5 min-w-[95px]">Created Date</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Admission Date (First Fee Date)</th>
                   <th className="px-3.5 py-2.5 min-w-[100px]">Status</th>
                   <th className="px-3.5 py-2.5 min-w-[130px] text-right">Actions</th>
@@ -938,9 +938,13 @@ export default function AdmissionsPage() {
                               );
                             const latestPayment = admPayments[0];
                             const isPaymentRejected =
-                              latestPayment?.verification_status === 'Rejected' ||
-                              latestPayment?.status === 'Rejected';
-                            const outstanding = matchingStudent?.outstanding_amount ?? adm.net_payable;
+                              (adm as any).is_payment_rejected ??
+                              (latestPayment?.verification_status === 'Rejected' ||
+                                latestPayment?.status === 'Rejected');
+                            const outstanding =
+                              typeof (adm as any).outstanding_amount === 'number'
+                                ? (adm as any).outstanding_amount
+                                : matchingStudent?.outstanding_amount ?? adm.net_payable;
                             if (!isPaymentRejected && outstanding <= 0) return null;
                             return (
                               <Link href={`/students/${profileId}?recordPayment=1`}>

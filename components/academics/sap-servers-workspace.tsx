@@ -1985,7 +1985,7 @@ export function SapServersWorkspace({
           />
 
           <Input
-            label="SAP Router String (Optional)"
+            label="SAP Router String"
             placeholder="e.g. /H/103.212.120.45/S/3299"
             value={serverRouter}
             onChange={(e) => setServerRouter(e.target.value)}

@@ -56,6 +56,27 @@ function sanitizeUserProfile(raw: any): UserProfile | null {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const SERVER_PROFILE_CACHE_TTL_MS = 60_000;
+const serverProfileCache = new Map<string, { profile: UserProfile; expiresAt: number }>();
+
+function getCachedServerProfile(key: string): UserProfile | null {
+  const entry = serverProfileCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    serverProfileCache.delete(key);
+    return null;
+  }
+  return entry.profile;
+}
+
+function setCachedServerProfile(profile: UserProfile): void {
+  const expiresAt = Date.now() + SERVER_PROFILE_CACHE_TTL_MS;
+  serverProfileCache.set(profile.id, { profile, expiresAt });
+  if (profile.email) {
+    serverProfileCache.set(profile.email.toLowerCase(), { profile, expiresAt });
+  }
+}
+
 /**
  * Verifies the authenticated user on the server (deduplicated per request via React.cache).
  * Never trusts unsigned cookies or client-supplied roles/tenants.
@@ -96,6 +117,13 @@ export const getServerAuthenticatedUser = cache(async (): Promise<UserProfile | 
         const targetId = payload?.id ? String(payload.id) : '';
         const targetEmail = payload?.email ? String(payload.email).toLowerCase() : '';
 
+        const cachedProfile =
+          (targetId ? getCachedServerProfile(targetId) : null) ||
+          (targetEmail ? getCachedServerProfile(targetEmail) : null);
+        if (cachedProfile) {
+          return cachedProfile;
+        }
+
         if (isLiveSupabaseEnabled()) {
           try {
             const adminClient = createAdminClient();
@@ -120,7 +148,9 @@ export const getServerAuthenticatedUser = cache(async (): Promise<UserProfile | 
               if (data) profileRow = data;
             }
             if (profileRow) {
-              return sanitizeUserProfile(profileRow);
+              const sanitized = sanitizeUserProfile(profileRow);
+              if (sanitized) setCachedServerProfile(sanitized);
+              return sanitized;
             }
             // If the DB lookup errored (e.g. missing/invalid service key or transient network error)
             // or the signed cookie belongs to a non-UUID account, trust the verified HMAC payload

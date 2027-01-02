@@ -68,7 +68,7 @@ export default function UsersPage() {
   const [phone, setPhone] = React.useState('');
   const [phoneCountryCode, setPhoneCountryCode] = React.useState('+91');
   const [phoneError, setPhoneError] = React.useState('');
-  const [role, setRole] = React.useState<UserRole>('trainer');
+  const [role, setRole] = React.useState<UserRole | ''>('');
   const [initialPassword, setInitialPassword] = React.useState('');
   const [createSuccessMsg, setCreateSuccessMsg] = React.useState<string | null>(null);
   const [courses, setCourses] = React.useState<Course[]>(store.courses || []);
@@ -179,6 +179,10 @@ export default function UsersPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !email) return;
+    if (!role) {
+      setActionError('Please select a User Role before creating the member.');
+      return;
+    }
 
     const emailCheck = validateEmailAddress(email, 'Email address', true);
     if (!emailCheck.isValid) {
@@ -572,12 +576,13 @@ export default function UsersPage() {
             size="sm"
             onClick={() => {
               setActionError(null);
+              setRole('');
               setIsAddModal(true);
             }}
             className="text-xs flex items-center space-x-1"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Staff Member</span>
+            <span>Add Member</span>
           </Button>
         )}
       </div>
@@ -1140,7 +1145,7 @@ export default function UsersPage() {
       <Modal
         isOpen={isAddModal}
         onClose={() => setIsAddModal(false)}
-        title="Add Staff Member / Trainer"
+        title="Add Member"
         description="Assign RBAC roles and academic course scopes."
         footer={
           <div className="flex justify-end space-x-2">
@@ -1198,8 +1203,12 @@ export default function UsersPage() {
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
+              required
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold"
             >
+              <option value="" disabled>
+                Select User Role *
+              </option>
               {currentRole === 'super_admin' && <option value="super_admin">Super Admin / Director</option>}
               <option value="admin">{getRoleLabel('admin')}</option>
               <option value="onboarding_team">Student Onboarding Specialist</option>

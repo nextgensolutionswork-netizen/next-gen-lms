@@ -2,6 +2,7 @@
 
 import { getRoleLabel } from '@/lib/utils/role-labels';
 import * as React from 'react';
+import { exportToCSV } from '@/lib/utils/formatters';
 import { paymentWorkflowClient } from '@/lib/services/payment-workflow-client';
 import { PaymentReferenceField } from '@/components/ui/payment-reference-input';
 import {
@@ -42,6 +43,7 @@ import {
   CreditCard,
   Edit3,
   ExternalLink,
+  Download,
   CheckCircle,
   Phone,
   Mail,
@@ -1593,6 +1595,46 @@ export default function FeeApprovalsPage() {
             </span>
           )}
         </button>
+
+        {['accountant', 'admin', 'super_admin'].includes(role || '') && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const rows = payments.map((p: any) => ({
+                PaymentID: p.id,
+                AdmissionNumber: p.admission_number || '',
+                StudentName: p.student_name || '',
+                StudentCode: p.student_code || '',
+                Phone: p.student_phone || p.phone || '',
+                Course: p.course_name || '',
+                FeeCategory: p.fee_category || 'Course Admission Fee',
+                AmountPaid: p.amount_paid ?? 0,
+                PaymentMode: p.payment_mode || '',
+                PaymentDate: p.payment_date || '',
+                TransactionReference: p.transaction_reference || p.bank_upi_reference || '',
+                ReceivingBank: p.our_bank_name || p.our_bank_account_name || '',
+                ReceivingAccountId: p.our_bank_account_id || '',
+                VerificationStatus: p.verification_status || p.status || '',
+                VerifiedBy: p.verified_by_name || '',
+                VerifiedAt: p.verified_at || '',
+                RecordedBy: p.recorded_by_name || '',
+                RecordedByRole: p.recorded_by_role || '',
+                ReceiptNumber: p.receipt_number || '',
+                ProofAttachmentURL: p.payment_proof_url || p.proof_url || '',
+                RejectionReason: p.rejection_reason || '',
+                Notes: p.notes || '',
+                CreatedAt: p.created_at || '',
+              }));
+              exportToCSV('accounts_full_payment_report', rows);
+            }}
+            className="ml-auto text-xs flex items-center gap-1.5"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Download Full Report (All Fields)</span>
+          </Button>
+        )}
       </div>
 
       {/* Notification Toasts */}
@@ -2954,6 +2996,20 @@ export default function FeeApprovalsPage() {
                 <span className="text-slate-500">Sales:</span>
                 <span className="text-slate-800">{selectedFee.counsellor_name}</span>
               </div>
+              {((selectedFee as any).payment_proof_url || (selectedFee as any).proof_url) && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Attachment:</span>
+                  <a
+                    href={(selectedFee as any).payment_proof_url || (selectedFee as any).proof_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-blue-600 hover:underline flex items-center space-x-1 font-medium"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>View Attachment</span>
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Financial Breakdown Table */}
@@ -3627,20 +3683,31 @@ export default function FeeApprovalsPage() {
                 <span className="text-slate-500">Reference / UTR:</span>
                 <span className="font-mono font-semibold text-slate-800">{selectedPayment.transaction_reference || selectedPayment.bank_upi_reference || 'N/A'}</span>
               </div>}
-              {selectedPayment.payment_proof_url && (
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Deposit Proof:</span>
-                  <a
-                    href={selectedPayment.payment_proof_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-blue-600 hover:underline flex items-center space-x-1 font-medium"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    <span>{selectedPayment.payment_mode === 'Cash' ? 'View Cash Voucher' : 'View Deposit Slip'}</span>
-                  </a>
-                </div>
-              )}
+              {(() => {
+                const proofUrl = selectedPayment.payment_proof_url || (selectedPayment as any).proof_url;
+                return (
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500">Attachment / Proof:</span>
+                    {proofUrl ? (
+                      <a
+                        href={proofUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-blue-600 hover:underline flex items-center space-x-1 font-semibold"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>
+                          {selectedPayment.payment_mode === 'Cash'
+                            ? 'View Attachment (Cash Voucher)'
+                            : 'View Attachment'}
+                        </span>
+                      </a>
+                    ) : (
+                      <span className="text-slate-400 italic">No attachment uploaded</span>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex justify-between">
                 <span className="text-slate-500">Recorded By:</span>
                 <span className="text-slate-800">{selectedPayment.recorded_by_name} ({selectedPayment.recorded_by_role})</span>

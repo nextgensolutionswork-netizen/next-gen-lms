@@ -1,3 +1,5 @@
+import { isPhoneLikeSearchQuery, normalizeSearchText } from '@/lib/utils/search-utils';
+
 export interface SearchableFeeAccount {
   id?: string | null;
   student_id?: string | null;
@@ -31,17 +33,19 @@ export function matchesFeeAccountSearch(
   const trimmed = rawQuery.trim();
   if (!trimmed) return true;
 
-  const q = trimmed.toLowerCase();
+  const q = normalizeSearchText(trimmed);
   const textMatch =
-    Boolean(fa.student_name?.toLowerCase().includes(q)) ||
-    Boolean(fa.course_name?.toLowerCase().includes(q)) ||
-    Boolean(fa.student_id?.toLowerCase().includes(q)) ||
-    Boolean(fa.admission_id?.toLowerCase().includes(q)) ||
-    Boolean(fa.admission_number?.toLowerCase().includes(q)) ||
-    Boolean(fa.student_code?.toLowerCase().includes(q)) ||
-    Boolean(fa.id?.toLowerCase().includes(q));
+    Boolean(normalizeSearchText(fa.student_name).includes(q)) ||
+    Boolean(normalizeSearchText(fa.course_name).includes(q)) ||
+    Boolean(normalizeSearchText(fa.student_id).includes(q)) ||
+    Boolean(normalizeSearchText(fa.admission_id).includes(q)) ||
+    Boolean(normalizeSearchText(fa.admission_number).includes(q)) ||
+    Boolean(normalizeSearchText(fa.student_code).includes(q)) ||
+    Boolean(normalizeSearchText(fa.id).includes(q));
 
   if (textMatch) return true;
+
+  if (!isPhoneLikeSearchQuery(trimmed)) return false;
 
   const { digits: qDigits, national: qNational } = normalizePhoneDigitsForSearch(trimmed);
   if (qDigits.length < 4) return false;

@@ -15,6 +15,12 @@ import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { createContactRecord, updateCanonicalContact } from './contact-service';
 import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import { getCachedCourseRead } from '@/lib/services/course-read-cache';
+import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
+import {
+  extractPhoneSearchVariants,
+  matchesEnterpriseSearch,
+  matchesPhoneSearch,
+} from '@/lib/utils/search-utils';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -518,7 +524,12 @@ export async function getLeadsPaginated(
         (!filters.institute_id || filters.institute_id === 'All' || (filters.institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === filters.institute_id || l.institute_name === filters.institute_id))) &&
         (!filters.from || l.created_at.slice(0, 10) >= filters.from) &&
         (!filters.to || l.created_at.slice(0, 10) <= filters.to) &&
-        (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some((v) => (v || '').toLowerCase().includes(filters.search!.toLowerCase())))
+        (!filters.search ||
+          matchesEnterpriseSearch(
+            filters.search,
+            [l.full_name, l.email, l.lead_code],
+            [l.phone, l.whatsapp_number]
+          ))
       )
       .sort(compareLeadsConvertedLast);
 
@@ -569,16 +580,26 @@ export async function getLeadsPaginated(
     if (filters.to) q = q.lte('created_at', `${filters.to}T23:59:59.999Z`);
     if (filters.search && filters.search.trim()) {
       const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+      const phoneVariants = extractPhoneSearchVariants(filters.search);
+      const orParts: string[] = [];
       if (safeSearch) {
-        const orParts = [
+        orParts.push(
           `full_name.ilike.%${safeSearch}%`,
           `email.ilike.%${safeSearch}%`,
           `phone.ilike.%${safeSearch}%`,
-          `lead_code.ilike.%${safeSearch}%`,
-        ];
-        if (searchContactIds.length > 0) {
-          orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
-        }
+          `lead_code.ilike.%${safeSearch}%`
+        );
+      }
+      if (phoneVariants.postgrestDigitPattern) {
+        orParts.push(
+          `phone.ilike.%${phoneVariants.postgrestDigitPattern}%`,
+          `whatsapp_number.ilike.%${phoneVariants.postgrestDigitPattern}%`
+        );
+      }
+      if (searchContactIds.length > 0) {
+        orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+      }
+      if (orParts.length > 0) {
         q = q.or(orParts.join(','));
       }
     }
@@ -588,14 +609,37 @@ export async function getLeadsPaginated(
   let searchContactIds: string[] = [];
   if (filters.search && filters.search.trim()) {
     const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+    const phoneVariants = extractPhoneSearchVariants(filters.search);
+    const contactOrParts: string[] = [];
     if (safeSearch) {
+      contactOrParts.push(
+        `full_name.ilike.%${safeSearch}%`,
+        `email.ilike.%${safeSearch}%`,
+        `phone.ilike.%${safeSearch}%`,
+        `whatsapp_number.ilike.%${safeSearch}%`
+      );
+    }
+    if (phoneVariants.postgrestDigitPattern) {
+      contactOrParts.push(
+        `phone.ilike.%${phoneVariants.postgrestDigitPattern}%`,
+        `whatsapp_number.ilike.%${phoneVariants.postgrestDigitPattern}%`
+      );
+    }
+    if (contactOrParts.length > 0) {
       const { data: cSearchRows } = await db
         .from('contacts')
-        .select('id')
-        .or(
-          `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,whatsapp_number.ilike.%${safeSearch}%`
-        );
-      searchContactIds = (cSearchRows || []).map((r: any) => String(r.id || '')).filter(Boolean);
+        .select('id, phone, whatsapp_number')
+        .or(contactOrParts.join(','));
+      searchContactIds = (cSearchRows || [])
+        .filter((r: any) => {
+          if (!phoneVariants.isPhoneLike) return true;
+          return (
+            matchesPhoneSearch(r.phone, filters.search) ||
+            matchesPhoneSearch(r.whatsapp_number, filters.search)
+          );
+        })
+        .map((r: any) => String(r.id || ''))
+        .filter(Boolean);
     }
   }
 
@@ -910,7 +954,12 @@ export async function getLeads(filters: LeadFilters = {}, actor?: UserProfile): 
     && (!(filters as any).institute_id || (filters as any).institute_id === 'All' || ((filters as any).institute_id === 'unassigned' ? (!l.institute_id && !l.institute_name) : (l.institute_id === (filters as any).institute_id || l.institute_name === (filters as any).institute_id)))
     && (!filters.from || l.created_at.slice(0, 10) >= filters.from)
     && (!filters.to || l.created_at.slice(0, 10) <= filters.to)
-    && (!filters.search || [l.full_name, l.email, l.phone, l.lead_code].some(v => (v || '').toLowerCase().includes(filters.search!.toLowerCase()))))
+    && (!filters.search ||
+      matchesEnterpriseSearch(
+        filters.search,
+        [l.full_name, l.email, l.lead_code],
+        [l.phone, l.whatsapp_number]
+      )))
     .map(l => ({ ...l })).sort(compareLeadsConvertedLast);
 }
 
@@ -1778,12 +1827,17 @@ export async function updateLeadDetails(
       try {
         const adminDb = createAdminClient();
         let dbCourseName = resolvedCourseName;
-        if (resolvedCourseId && !dbCourseName) {
-          const { data: courseRow } = await getCachedCourseRead(`course-name:${resolvedCourseId}`, () =>
-            adminDb.from('courses').select('course_name').eq('id', resolvedCourseId).maybeSingle()
+        let dbCoursePrice: number | undefined = resolvedCourseId
+          ? (store.courses || []).find((c) => c.id === resolvedCourseId)?.price
+          : undefined;
+        if (resolvedCourseId && (!dbCourseName || dbCoursePrice === undefined)) {
+          const { data: courseRow } = await getCachedCourseRead(`course-meta:${resolvedCourseId}`, () =>
+            adminDb.from('courses').select('course_name, price').eq('id', resolvedCourseId).maybeSingle()
           );
           if (courseRow?.course_name) dbCourseName = String(courseRow.course_name);
+          if (typeof courseRow?.price === 'number') dbCoursePrice = Number(courseRow.price);
         }
+        const resolvedTrainingCategory = dbCourseName ? detectTrainingCategory(dbCourseName) : undefined;
 
         const admPatch: Record<string, any> = { updated_at: syncNow };
         const stuPatch: Record<string, any> = { updated_at: syncNow };
@@ -1802,6 +1856,12 @@ export async function updateLeadDetails(
         if (resolvedCourseId) {
           admPatch.course_id = resolvedCourseId;
           stuPatch.course_id = resolvedCourseId;
+          if (resolvedTrainingCategory) {
+            admPatch.training_category = resolvedTrainingCategory;
+          }
+          if (dbCourseName) {
+            stuPatch.course_name = dbCourseName;
+          }
         }
         const [{ data: admRows }] = await Promise.all([
           adminDb
@@ -1809,7 +1869,7 @@ export async function updateLeadDetails(
             .update(admPatch)
             .eq('lead_id', leadId)
             .eq('tenant_id', scope.actor.tenant_id || 'default')
-            .select('id'),
+            .select('id, discount, net_payable, course_fee'),
           updateCanonicalContact(adminDb, { leadId }, {
             ...(updates.full_name !== undefined ? { full_name: lead.full_name } : {}),
             ...(updates.email !== undefined ? { email: lead.email || null } : {}),
@@ -1876,6 +1936,54 @@ export async function updateLeadDetails(
                   .update(onboardingPatch)
                   .in('student_id', syncedStudentIds)
               );
+
+              if (typeof dbCoursePrice === 'number' && Number.isFinite(dbCoursePrice)) {
+                for (const admRow of admRows || []) {
+                  const prevDisc = Math.max(0, Number((admRow as any).discount || 0));
+                  const nextDisc = Math.min(prevDisc, dbCoursePrice);
+                  const nextNet = Math.max(0, Number((dbCoursePrice - nextDisc).toFixed(2)));
+                  downstreamSyncs.push(
+                    adminDb
+                      .from('admissions')
+                      .update({
+                        course_fee: dbCoursePrice,
+                        discount: nextDisc,
+                        net_payable: nextNet,
+                        updated_at: now,
+                      })
+                      .eq('id', (admRow as any).id)
+                  );
+                  const { data: faRows } = await adminDb
+                    .from('student_fee_accounts')
+                    .select('id, total_paid')
+                    .eq('admission_id', (admRow as any).id);
+                  for (const faRow of faRows || []) {
+                    const paid = Math.max(0, Number((faRow as any).total_paid || 0));
+                    const nextOut = Math.max(0, Number((nextNet - paid).toFixed(2)));
+                    downstreamSyncs.push(
+                      adminDb
+                        .from('student_fee_accounts')
+                        .update({
+                          course_id: resolvedCourseId,
+                          net_payable: nextNet,
+                          outstanding_amount: nextOut,
+                          updated_at: now,
+                        })
+                        .eq('id', (faRow as any).id)
+                    );
+                    downstreamSyncs.push(
+                      adminDb
+                        .from('students')
+                        .update({
+                          total_fee: nextNet,
+                          outstanding_amount: nextOut,
+                          updated_at: now,
+                        })
+                        .in('id', syncedStudentIds)
+                    );
+                  }
+                }
+              }
             }
             if (downstreamSyncs.length > 0) {
               await Promise.all(downstreamSyncs);

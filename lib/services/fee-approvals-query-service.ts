@@ -150,7 +150,11 @@ export function filterAndPaginateApprovalPayments(
       transaction_reference: origSp?.transaction_reference || u.transaction_reference,
       bank_upi_reference: origSp?.bank_upi_reference || (u as any).bank_upi_reference,
       receipt_number: origSp?.receipt_number || u.receipt_number,
-      payment_proof_url: origSp?.payment_proof_url || (u as any).payment_proof_url,
+      payment_proof_url:
+        origSp?.payment_proof_url ||
+        (origSp as any)?.proof_url ||
+        (u as any).payment_proof_url ||
+        (u as any).proof_url,
       notes: origSp?.notes || u.notes,
       recorded_by: origSp?.recorded_by || u.collected_by,
       recorded_by_name: origSp?.recorded_by_name || u.collected_by_name || 'Staff',

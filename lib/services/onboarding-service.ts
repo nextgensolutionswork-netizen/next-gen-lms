@@ -18,6 +18,7 @@ import {
   Student,
 } from '@/types';
 import { canAccessOnboardingCase, canAssignOnboardingStaff } from '@/lib/auth/rbac';
+import { matchesEnterpriseSearch } from '@/lib/utils/search-utils';
 import {
   dispatchMultiChannelNotification,
   sendMultiChannelNotification,
@@ -429,14 +430,12 @@ export async function getOnboardingCases(
   cases = cases.map(hydrateCaseContact);
 
   if (filters?.search?.trim()) {
-    const q = filters.search.toLowerCase().trim();
-    cases = cases.filter(
-      (c) =>
-        c.student_name?.toLowerCase().includes(q) ||
-        c.admission_number?.toLowerCase().includes(q) ||
-        c.case_number?.toLowerCase().includes(q) ||
-        c.student_email?.toLowerCase().includes(q) ||
-        c.student_phone?.includes(q)
+    cases = cases.filter((c) =>
+      matchesEnterpriseSearch(
+        filters.search,
+        [c.student_name, c.admission_number, c.case_number, c.student_email],
+        [c.student_phone]
+      )
     );
   }
 

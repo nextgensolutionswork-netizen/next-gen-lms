@@ -10,6 +10,11 @@ import {
 import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  extractPhoneSearchVariants,
+  matchesEnterpriseSearch,
+  matchesPhoneSearch,
+} from '@/lib/utils/search-utils';
 import type { Admission, Student, UserProfile } from '@/types';
 
 export const runtime = 'nodejs';
@@ -296,9 +301,9 @@ export async function GET(request: NextRequest) {
       // and mobile_number stored in student_dashboard_profiles always match
       let searchDashStudentIds: string[] = [];
       let searchContactIds: string[] = [];
-      const searchDigits = search ? search.replace(/\D/g, '') : '';
-      const searchDigitPattern =
-        searchDigits.length >= 4 ? searchDigits.split('').join('%') : '';
+      const phoneVariants = extractPhoneSearchVariants(search);
+      const searchDigits = phoneVariants.digits;
+      const searchDigitPattern = phoneVariants.postgrestDigitPattern;
       if (search) {
         const safeSearch = sanitizePostgrestFilterValue(search);
         const dashOrParts: string[] = [];
@@ -323,13 +328,20 @@ export async function GET(request: NextRequest) {
             ? db.from('student_dashboard_profiles').select('student_id').or(dashOrParts.join(','))
             : Promise.resolve({ data: [] }),
           contactOrParts.length > 0
-            ? db.from('contacts').select('id').or(contactOrParts.join(','))
+            ? db.from('contacts').select('id, phone, alternate_phone').or(contactOrParts.join(','))
             : Promise.resolve({ data: [] }),
         ]);
         searchDashStudentIds = (dashSearchRes.data || [])
           .map((r: any) => String(r.student_id || ''))
           .filter(Boolean);
         searchContactIds = (contactSearchRes.data || [])
+          .filter((r: any) => {
+            if (!phoneVariants.isPhoneLike || !searchDigits) return true;
+            return (
+              matchesPhoneSearch(r.phone, search) ||
+              matchesPhoneSearch(r.alternate_phone, search)
+            );
+          })
           .map((r: any) => String(r.id || ''))
           .filter(Boolean);
       }
@@ -636,19 +648,12 @@ export async function GET(request: NextRequest) {
         );
       }
       if (search) {
-        const q = search.toLowerCase();
-        const qDigits = search.replace(/\D/g, '');
-        scoped = scoped.filter(
-          (s) =>
-            s.full_name?.toLowerCase().includes(q) ||
-            s.student_code?.toLowerCase().includes(q) ||
-            s.student_unique_id?.toLowerCase().includes(q) ||
-            s.admission_number?.toLowerCase().includes(q) ||
-            s.email?.toLowerCase().includes(q) ||
-            (s.phone != null && String(s.phone).toLowerCase().includes(q)) ||
-            (qDigits.length >= 4 &&
-              ((s.phone != null && String(s.phone).replace(/\D/g, '').includes(qDigits)) ||
-                (s.alternate_phone != null && String(s.alternate_phone).replace(/\D/g, '').includes(qDigits))))
+        scoped = scoped.filter((s) =>
+          matchesEnterpriseSearch(
+            search,
+            [s.full_name, s.student_code, s.student_unique_id, s.admission_number, s.email],
+            [s.phone, s.alternate_phone]
+          )
         );
       }
 

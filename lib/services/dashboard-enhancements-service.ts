@@ -356,9 +356,27 @@ export function computeDashboardEnhancements(input: {
     if (fa.admission_id) accountByAdmissionId.set(fa.admission_id, fa);
     if (fa.student_id) accountByStudentId.set(fa.student_id, fa);
   }
+  const studentByAdmissionId = new Map<string, any>();
+  for (const s of input.students || []) {
+    if (s.admission_id) studentByAdmissionId.set(s.admission_id, s);
+  }
+  const getAdmissionEnrollmentDate = (adm: Admission): string => {
+    const stu =
+      (adm.student_id ? studentMap.get(adm.student_id) : undefined) ||
+      studentByAdmissionId.get(adm.id);
+    return (
+      effectiveDateByAdmissionId.get(adm.id) ||
+      stu?.joining_date ||
+      adm.admission_date ||
+      adm.created_at ||
+      ''
+    ).slice(0, 10);
+  };
 
   const toEnrollmentRow = (adm: Admission): CourseCategoryEnrollmentRow => {
-    const student = adm.student_id ? studentMap.get(adm.student_id) : undefined;
+    const student =
+      (adm.student_id ? studentMap.get(adm.student_id) : undefined) ||
+      studentByAdmissionId.get(adm.id);
     const course = adm.course_id ? courseMap.get(adm.course_id) : undefined;
     const fa =
       accountByAdmissionId.get(adm.id) ||
@@ -376,12 +394,7 @@ export function computeDashboardEnhancements(input: {
       student_id: adm.student_id || student?.id || adm.id,
       student_name: adm.student_name || student?.full_name || 'Student',
       course: course?.course_name || adm.course_name || student?.course_name || 'Course',
-      enrollment_date: (
-        effectiveDateByAdmissionId.get(adm.id) ||
-        adm.admission_date ||
-        adm.created_at ||
-        ''
-      ).slice(0, 10),
+      enrollment_date: getAdmissionEnrollmentDate(adm),
       net_payable: netPayable,
       paid_amount: paidAmount,
       outstanding_amount: outstandingAmount,
@@ -389,10 +402,10 @@ export function computeDashboardEnhancements(input: {
     };
   };
 
-  // 2. Course-Wise Enrollment (Selected Period — based on first verified payment date)
+  // 2. Course-Wise Enrollment (Selected Period — based on first verified payment date or joining date)
   const thisMonthAdmissions = confirmedAdmissions.filter((adm) =>
     isDateInPeriod(
-      effectiveDateByAdmissionId.get(adm.id) || adm.admission_date || adm.created_at,
+      getAdmissionEnrollmentDate(adm),
       period,
       customRange,
       now,
@@ -487,8 +500,8 @@ export function computeDashboardEnhancements(input: {
       (student?.course_id ? courseMap.get(student.course_id) : undefined);
     const enrollmentDate = (
       (adm?.id ? effectiveDateByAdmissionId.get(adm.id) : undefined) ||
-      adm?.admission_date ||
       student?.joining_date ||
+      adm?.admission_date ||
       fa.created_at ||
       ''
     ).slice(0, 10);
@@ -511,22 +524,51 @@ export function computeDashboardEnhancements(input: {
     }
   }
 
+  const totalApprovedPaidByStudent = new Map<string, number>();
+  for (const up of unifiedPayments) {
+    if (up.verification_status !== 'Approved' && up.status !== 'Approved') continue;
+    const key = String(up.student_id || '');
+    if (!key) continue;
+    totalApprovedPaidByStudent.set(key, (totalApprovedPaidByStudent.get(key) || 0) + safeNum(up.amount));
+  }
+
+  const below5kByStudent = new Map<
+    string,
+    { latestPayDate: string; samplePayment: any }
+  >();
   for (const p of approvedThisMonthPayments) {
     const amt = safeNum(p.amount);
-    if (amt <= 0 || amt >= 5000) continue;
+    if (amt <= 0) continue;
+    const studentKey = String(p.student_id || p.id || '');
+    if (!studentKey) continue;
+    const payDate = String(p.payment_date || '').slice(0, 10);
+    const existing = below5kByStudent.get(studentKey);
+    if (!existing || payDate > existing.latestPayDate) {
+      below5kByStudent.set(studentKey, { latestPayDate: payDate, samplePayment: p });
+    }
+  }
+
+  for (const [studentKey, entry] of below5kByStudent.entries()) {
+    const p = entry.samplePayment;
+    const fa = accountByStudentId.get(studentKey);
+    const totalPaid = Math.max(
+      totalApprovedPaidByStudent.get(studentKey) || 0,
+      safeNum(fa?.paid_amount)
+    );
+    if (totalPaid <= 0 || totalPaid >= 5000) continue;
+
     const student = p.student_id ? studentMap.get(p.student_id) : undefined;
     const adm = p.student_id ? admissionByStudentId.get(p.student_id) : undefined;
-    const payDate = String(p.payment_date || '').slice(0, 10);
     below5000Outstanding.push({
       student_id: p.student_id || p.id,
       student_name: student?.full_name || adm?.student_name || p.student_name || 'Student',
       course_name: p.course_name || student?.course_name || 'Course',
       phone: student?.phone || adm?.phone || '',
-      enrollment_date: payDate,
-      net_payable: amt,
-      paid_amount: amt,
-      outstanding_amount: amt,
-      due_date: payDate,
+      enrollment_date: entry.latestPayDate,
+      net_payable: totalPaid,
+      paid_amount: totalPaid,
+      outstanding_amount: totalPaid,
+      due_date: entry.latestPayDate,
     });
   }
 

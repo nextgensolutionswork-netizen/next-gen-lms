@@ -11,6 +11,11 @@ import {
   validateAlternatePhoneNumber,
 } from '@/lib/utils/phone-validation';
 import {
+  extractPhoneSearchVariants,
+  matchesEnterpriseSearch,
+  matchesPhoneSearch,
+} from '@/lib/utils/search-utils';
+import {
   ADMISSION_READ_ROLES,
   ADMISSION_WRITE_ROLES,
   assertAdmissionAccess,
@@ -277,17 +282,27 @@ export async function GET(request: NextRequest) {
         if (dateTo) q = q.lte('admission_date', dateTo);
         if (search) {
           const safeSearch = sanitizePostgrestFilterValue(search);
+          const phoneVariants = extractPhoneSearchVariants(search);
+          const orParts: string[] = [];
           if (safeSearch) {
-            const orParts = [
+            orParts.push(
               `student_name.ilike.%${safeSearch}%`,
               `admission_number.ilike.%${safeSearch}%`,
               `email.ilike.%${safeSearch}%`,
               `phone.ilike.%${safeSearch}%`,
-              `student_unique_id.ilike.%${safeSearch}%`,
-            ];
-            if (searchContactIds.length > 0) {
-              orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
-            }
+              `student_unique_id.ilike.%${safeSearch}%`
+            );
+          }
+          if (phoneVariants.postgrestDigitPattern) {
+            orParts.push(
+              `phone.ilike.%${phoneVariants.postgrestDigitPattern}%`,
+              `alternate_phone.ilike.%${phoneVariants.postgrestDigitPattern}%`
+            );
+          }
+          if (searchContactIds.length > 0) {
+            orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+          }
+          if (orParts.length > 0) {
             q = q.or(orParts.join(','));
           }
         }
@@ -297,14 +312,37 @@ export async function GET(request: NextRequest) {
       let searchContactIds: string[] = [];
       if (search) {
         const safeSearch = sanitizePostgrestFilterValue(search);
+        const phoneVariants = extractPhoneSearchVariants(search);
+        const contactOrParts: string[] = [];
         if (safeSearch) {
+          contactOrParts.push(
+            `full_name.ilike.%${safeSearch}%`,
+            `email.ilike.%${safeSearch}%`,
+            `phone.ilike.%${safeSearch}%`,
+            `alternate_phone.ilike.%${safeSearch}%`
+          );
+        }
+        if (phoneVariants.postgrestDigitPattern) {
+          contactOrParts.push(
+            `phone.ilike.%${phoneVariants.postgrestDigitPattern}%`,
+            `alternate_phone.ilike.%${phoneVariants.postgrestDigitPattern}%`
+          );
+        }
+        if (contactOrParts.length > 0) {
           const { data: cSearchRows } = await db
             .from('contacts')
-            .select('id')
-            .or(
-              `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,alternate_phone.ilike.%${safeSearch}%`
-            );
-          searchContactIds = (cSearchRows || []).map((r: any) => String(r.id || '')).filter(Boolean);
+            .select('id, phone, alternate_phone')
+            .or(contactOrParts.join(','));
+          searchContactIds = (cSearchRows || [])
+            .filter((r: any) => {
+              if (!phoneVariants.isPhoneLike) return true;
+              return (
+                matchesPhoneSearch(r.phone, search) ||
+                matchesPhoneSearch(r.alternate_phone, search)
+              );
+            })
+            .map((r: any) => String(r.id || ''))
+            .filter(Boolean);
         }
       }
 
@@ -366,7 +404,10 @@ export async function GET(request: NextRequest) {
             ? db.from('students').select('id,admission_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           admIds.length > 0
-            ? db.from('student_fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
+            ? db
+                .from('student_fee_accounts')
+                .select('id,admission_id,student_id,net_payable,total_paid,outstanding_amount')
+                .in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           studentIds.length > 0
             ? db.from('payments').select('id,student_id,fee_account_id,amount,payment_date,status,created_at,tenant_id').in('student_id', studentIds)
@@ -409,6 +450,12 @@ export async function GET(request: NextRequest) {
           (batchRes.data || []).filter((b: any) => b.id).map((b: any) => [b.id, b])
         );
 
+        const feeAccountByAdmId = new Map<string, any>(
+          linkedFeeAccounts
+            .filter((fa: any) => fa.admission_id)
+            .map((fa: any) => [String(fa.admission_id), fa])
+        );
+
         admissions = admissions.map((adm: any) => {
           const first = getAdmissionFirstVerifiedPaymentDate(adm, unifiedPayments, {
             students: linkedStudents as any[],
@@ -416,6 +463,30 @@ export async function GET(request: NextRequest) {
           });
           const linkedBatch = adm.batch_id ? batchById.get(adm.batch_id) : undefined;
           const contact = adm.contact_id ? contactById.get(String(adm.contact_id)) : undefined;
+          const fa = feeAccountByAdmId.get(String(adm.id));
+          const resolvedStudentId =
+            adm.student_id ||
+            (linkedStudents as any[]).find((s) => s.admission_id === adm.id)?.id ||
+            fa?.student_id;
+          const admUnifiedPayments = unifiedPayments
+            .filter(
+              (p: any) =>
+                (resolvedStudentId && p.student_id === resolvedStudentId) ||
+                (fa?.id && p.fee_account_id === fa.id)
+            )
+            .sort(
+              (a: any, b: any) =>
+                new Date(b.created_at || b.payment_date || 0).getTime() -
+                new Date(a.created_at || a.payment_date || 0).getTime()
+            );
+          const latestAdmPayment = admUnifiedPayments[0];
+          const isPaymentRejected =
+            latestAdmPayment?.verification_status === 'Rejected' ||
+            latestAdmPayment?.status === 'Rejected';
+          const computedOutstanding =
+            fa && typeof fa.outstanding_amount === 'number'
+              ? Math.max(0, Number(fa.outstanding_amount))
+              : undefined;
           return stripSensitiveAdmissionFinancials(
             {
               ...adm,
@@ -434,6 +505,8 @@ export async function GET(request: NextRequest) {
               batch_name: adm.batch_name?.trim() || linkedBatch?.batch_name || undefined,
               training_mode: adm.training_mode || linkedBatch?.mode || undefined,
               effective_admission_date: first.ymd,
+              ...(computedOutstanding !== undefined ? { outstanding_amount: computedOutstanding } : {}),
+              is_payment_rejected: isPaymentRejected,
               counsellor_name:
                 adm.counsellor_name?.trim() ||
                 (adm.counsellor_id ? userNameById.get(adm.counsellor_id) : undefined) ||
@@ -483,14 +556,12 @@ export async function GET(request: NextRequest) {
       if (dateFrom) scoped = scoped.filter((a) => (a.admission_date || '') >= dateFrom);
       if (dateTo) scoped = scoped.filter((a) => (a.admission_date || '') <= dateTo);
       if (search) {
-        const q = search.toLowerCase();
-        scoped = scoped.filter(
-          (a) =>
-            a.student_name?.toLowerCase().includes(q) ||
-            a.admission_number?.toLowerCase().includes(q) ||
-            a.email?.toLowerCase().includes(q) ||
-            a.phone?.toLowerCase().includes(q) ||
-            a.student_unique_id?.toLowerCase().includes(q)
+        scoped = scoped.filter((a) =>
+          matchesEnterpriseSearch(
+            search,
+            [a.student_name, a.admission_number, a.email, a.student_unique_id],
+            [a.phone, a.alternate_phone]
+          )
         );
       }
 

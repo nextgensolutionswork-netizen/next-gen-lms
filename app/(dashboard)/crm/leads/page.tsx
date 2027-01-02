@@ -388,10 +388,12 @@ export default function LeadsPage() {
 
   const [email, setEmail] = React.useState('');
   const [emailError, setEmailError] = React.useState('');
-  const [counsellorId, setCounsellorId] = React.useState<string>(user?.id || '');
-  const [currentStatus, setCurrentStatus] = React.useState<LeadCurrentStatus>('Working Professional');
-  const [trainingPref, setTrainingPref] = React.useState<'Online' | 'Offline'>('Online');
-  const [source, setSource] = React.useState<LeadSource>('Website');
+  const [counsellorId, setCounsellorId] = React.useState<string>(
+    role === 'counsellor' || role === 'counsellor_lead' ? user?.id || '' : ''
+  );
+  const [currentStatus, setCurrentStatus] = React.useState<LeadCurrentStatus | ''>('');
+  const [trainingPref, setTrainingPref] = React.useState<'Online' | 'Offline' | ''>('');
+  const [source, setSource] = React.useState<LeadSource | ''>('');
   const [notes, setNotes] = React.useState('');
   const [experience, setExperience] = React.useState('');
   const [experienceError, setExperienceError] = React.useState('');
@@ -719,6 +721,7 @@ export default function LeadsPage() {
   });
 
   const dupCheckTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editDupCheckTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const checkTenantDuplicatePhone = React.useCallback(
     (dialCode: string, numberVal: string) => {
@@ -751,7 +754,44 @@ export default function LeadsPage() {
         } catch {
           // Ignore transient lookup errors; server submit enforces rejectOnDuplicate
         }
-      }, 600);
+      }, 200);
+    },
+    [leads]
+  );
+
+  const checkEditDuplicatePhone = React.useCallback(
+    (dialCode: string, numberVal: string, excludeId?: string) => {
+      if (editDupCheckTimerRef.current) clearTimeout(editDupCheckTimerRef.current);
+      const localDup = findDuplicateLeadByPhone(leads, numberVal, dialCode, excludeId);
+      if (localDup) {
+        setEditPhoneDuplicateWarning(
+          `Existing lead found with this number: ${localDup.full_name} (${localDup.stage})`
+        );
+        return;
+      }
+      setEditPhoneDuplicateWarning('');
+      editDupCheckTimerRef.current = setTimeout(async () => {
+        try {
+          const qs = new URLSearchParams({
+            phone: numberVal,
+            country_code: dialCode,
+          });
+          if (excludeId) qs.set('exclude_id', excludeId);
+          const res = await fetch(`/api/crm/leads/check-duplicate?${qs.toString()}`, {
+            credentials: 'same-origin',
+          });
+          const data = await res.json();
+          if (data?.success && data.exists && data.duplicate) {
+            const d = data.duplicate;
+            const ownerSuffix = d.counsellor_name ? ` · Owner: ${d.counsellor_name}` : '';
+            setEditPhoneDuplicateWarning(
+              `Existing lead found with this number: ${d.full_name} (${d.stage})${ownerSuffix}`
+            );
+          }
+        } catch {
+          // Ignore transient lookup errors
+        }
+      }, 200);
     },
     [leads]
   );
@@ -830,6 +870,10 @@ export default function LeadsPage() {
       setPhoneError(pCheck.error || 'Invalid mobile number');
       return;
     }
+    if (phoneDuplicateWarning) {
+      setPhoneError(phoneDuplicateWarning);
+      return;
+    }
 
     const finalWaCountry = isWhatsAppSame ? countryCode : whatsappCountryCode;
     const finalWaNumber = isWhatsAppSame ? phone : whatsappNumber;
@@ -842,7 +886,10 @@ export default function LeadsPage() {
       }
     }
 
-    const assignedCounsellorId = counsellorId || user.id || availableCounsellors[0]?.id;
+    const assignedCounsellorId =
+      counsellorId ||
+      (role === 'counsellor' || role === 'counsellor_lead' ? user.id : '') ||
+      availableCounsellors[0]?.id;
     if (!assignedCounsellorId) {
       setAddLeadError('Please select an assigned counsellor.');
       return;
@@ -864,6 +911,27 @@ export default function LeadsPage() {
       return;
     }
     setExperienceError('');
+
+    if (!trainingPref) {
+      setAddLeadError('Please select a Training Mode.');
+      return;
+    }
+    if (!source) {
+      setAddLeadError('Please select a Lead Source.');
+      return;
+    }
+    if (!currentStatus) {
+      setAddLeadError('Please select Current Status.');
+      return;
+    }
+    if (!dob) {
+      setAddLeadError('Please enter Date of Birth.');
+      return;
+    }
+    if (!gender) {
+      setAddLeadError('Please select Gender.');
+      return;
+    }
 
     const expYears = experience === 'Fresher' ? 0 : experience === '0–2 Years' ? 1 : experience === '2–5 Years' ? 3 : 5;
     const chosenInstitute = activeInstitutes.find((inst) => inst.id === instituteId);
@@ -1289,41 +1357,41 @@ export default function LeadsPage() {
           {!initialLoaded && isLoading ? (
             <ActionButtonsSkeleton count={3} />
           ) : (
-          <>
-          {canExport && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="text-xs"
-            >
-              <Download className="h-3.5 w-3.5 mr-1" />
-              Export CSV
-            </Button>
-          )}
-          {canCreateLead && (
             <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsImportModalOpen(true)}
-                className="text-xs"
-              >
-                <Upload className="h-3.5 w-3.5 mr-1" />
-                Import Leads
-              </Button>
-              <Button
-                variant="sap"
-                size="sm"
-                onClick={() => setIsAddModalOpen(true)}
-                className="text-xs"
-              >
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                Add Lead
-              </Button>
+              {canExport && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportCSV}
+                  className="text-xs"
+                >
+                  <Download className="h-3.5 w-3.5 mr-1" />
+                  Export CSV
+                </Button>
+              )}
+              {canCreateLead && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="text-xs"
+                  >
+                    <Upload className="h-3.5 w-3.5 mr-1" />
+                    Import Leads
+                  </Button>
+                  <Button
+                    variant="sap"
+                    size="sm"
+                    onClick={() => setIsAddModalOpen(true)}
+                    className="text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Add Lead
+                  </Button>
+                </>
+              )}
             </>
-          )}
-          </>
           )}
         </div>
       </div>
@@ -1344,36 +1412,36 @@ export default function LeadsPage() {
           )}
         </div>
       ) : (
-      <div className="flex flex-wrap items-center justify-between gap-2" aria-label="Lead statistics">
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1">
-          {['total', 'new', 'followups', 'pending', 'converted', 'conversionRate'].map((key, index) => (
-            <div
-              key={key}
-              className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between shadow-2xs"
+        <div className="flex flex-wrap items-center justify-between gap-2" aria-label="Lead statistics">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1">
+            {['total', 'new', 'followups', 'pending', 'converted', 'conversionRate'].map((key, index) => (
+              <div
+                key={key}
+                className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between shadow-2xs"
+              >
+                <span className="text-[11px] text-slate-500 font-medium truncate mr-2">
+                  {['Total', 'New', 'Follow-ups', 'Pending', 'Converted', 'Conv. Rate'][index]}
+                </span>
+                <span className="text-sm font-bold text-slate-900 shrink-0">
+                  {visibleSummary?.metrics?.[key] ?? '—'}
+                  {key === 'conversionRate' ? '%' : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+          {role !== 'counsellor' && visibleSummary && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowTeamPerformance((v) => !v)}
+              className="text-xs h-8 px-2.5 shrink-0"
             >
-              <span className="text-[11px] text-slate-500 font-medium truncate mr-2">
-                {['Total', 'New', 'Follow-ups', 'Pending', 'Converted', 'Conv. Rate'][index]}
-              </span>
-              <span className="text-sm font-bold text-slate-900 shrink-0">
-                {visibleSummary?.metrics?.[key] ?? '—'}
-                {key === 'conversionRate' ? '%' : ''}
-              </span>
-            </div>
-          ))}
+              <Users className="h-3.5 w-3.5 mr-1 text-slate-500" />
+              {showTeamPerformance ? 'Hide Team Stats' : 'Team Stats'}
+            </Button>
+          )}
         </div>
-        {role !== 'counsellor' && visibleSummary && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowTeamPerformance((v) => !v)}
-            className="text-xs h-8 px-2.5 shrink-0"
-          >
-            <Users className="h-3.5 w-3.5 mr-1 text-slate-500" />
-            {showTeamPerformance ? 'Hide Team Stats' : 'Team Stats'}
-          </Button>
-        )}
-      </div>
       )}
 
       {showTeamPerformance && role !== 'counsellor' && visibleSummary && (
@@ -1415,226 +1483,225 @@ export default function LeadsPage() {
             </div>
           </div>
         ) : (
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col lg:flex-row gap-2.5 items-center justify-between">
-            <div className="relative w-full lg:w-72 shrink-0">
-              <Search className="absolute left-3 top-2 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search name, phone, email, ID..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
-              />
-            </div>
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col lg:flex-row gap-2.5 items-center justify-between">
+              <div className="relative w-full lg:w-72 shrink-0">
+                <Search className="absolute left-3 top-2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search name, phone, email, ID..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0A6ED1]"
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 flex-1">
-              <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Stage:</span>
-              {['All', 'New', 'Follow-up', 'Demo Scheduled', 'Interested', 'Converted', 'Lost'].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setSelectedStage(st)}
-                  className={`px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                    selectedStage === st
+              <div className="flex flex-wrap items-center gap-1.5 flex-1">
+                <span className="text-xs text-slate-500 font-medium whitespace-nowrap">Stage:</span>
+                {['All', 'New', 'Follow-up', 'Demo Scheduled', 'Interested', 'Converted', 'Lost'].map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setSelectedStage(st)}
+                    className={`px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${selectedStage === st
                       ? 'bg-[#0A6ED1] text-white shadow-xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
+                      }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowAdvancedFilters((v) => !v)}
-                className="text-xs h-7 px-2.5"
-              >
-                {showAdvancedFilters ? 'Hide Filters' : 'More Filters'}
-                {(() => {
-                  const activeCount = [
-                    selectedTrainingMode !== 'All',
-                    selectedSource !== 'All',
-                    selectedInstituteFilter !== 'All',
-                    Boolean(creatorFilter),
-                    Boolean(salespersonFilter),
-                    Boolean(courseFilter),
-                    Boolean(teamFilter),
-                    Boolean(dateFrom),
-                    Boolean(dateTo),
-                  ].filter(Boolean).length;
-                  return activeCount > 0 ? (
-                    <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-[#0A6ED1] text-white text-[10px] font-bold">
-                      {activeCount}
-                    </span>
-                  ) : null;
-                })()}
-              </Button>
-              {(search ||
-                selectedStage !== 'All' ||
-                selectedTrainingMode !== 'All' ||
-                selectedSource !== 'All' ||
-                selectedInstituteFilter !== 'All' ||
-                creatorFilter ||
-                salespersonFilter ||
-                courseFilter ||
-                teamFilter ||
-                dateFrom ||
-                dateTo) && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setSearch('');
-                    setSelectedStage('All');
-                    setSelectedTrainingMode('All');
-                    setSelectedSource('All');
-                    setSelectedInstituteFilter('All');
-                    setCreatorFilter('');
-                    setSalespersonFilter('');
-                    setCourseFilter('');
-                    setTeamFilter('');
-                    setDateFrom('');
-                    setDateTo('');
-                  }}
-                  className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                  onClick={() => setShowAdvancedFilters((v) => !v)}
+                  className="text-xs h-7 px-2.5"
                 >
-                  Reset
+                  {showAdvancedFilters ? 'Hide Filters' : 'More Filters'}
+                  {(() => {
+                    const activeCount = [
+                      selectedTrainingMode !== 'All',
+                      selectedSource !== 'All',
+                      selectedInstituteFilter !== 'All',
+                      Boolean(creatorFilter),
+                      Boolean(salespersonFilter),
+                      Boolean(courseFilter),
+                      Boolean(teamFilter),
+                      Boolean(dateFrom),
+                      Boolean(dateTo),
+                    ].filter(Boolean).length;
+                    return activeCount > 0 ? (
+                      <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-[#0A6ED1] text-white text-[10px] font-bold">
+                        {activeCount}
+                      </span>
+                    ) : null;
+                  })()}
                 </Button>
-              )}
+                {(search ||
+                  selectedStage !== 'All' ||
+                  selectedTrainingMode !== 'All' ||
+                  selectedSource !== 'All' ||
+                  selectedInstituteFilter !== 'All' ||
+                  creatorFilter ||
+                  salespersonFilter ||
+                  courseFilter ||
+                  teamFilter ||
+                  dateFrom ||
+                  dateTo) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSearch('');
+                        setSelectedStage('All');
+                        setSelectedTrainingMode('All');
+                        setSelectedSource('All');
+                        setSelectedInstituteFilter('All');
+                        setCreatorFilter('');
+                        setSalespersonFilter('');
+                        setCourseFilter('');
+                        setTeamFilter('');
+                        setDateFrom('');
+                        setDateTo('');
+                      }}
+                      className="text-xs h-7 px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                    >
+                      Reset
+                    </Button>
+                  )}
+              </div>
             </div>
+
+            {showAdvancedFilters && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                {role !== 'counsellor' && (
+                  <>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Created By</label>
+                      <select
+                        value={creatorFilter}
+                        onChange={(e) => setCreatorFilter(e.target.value)}
+                        className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                      >
+                        <option value="">All Creators</option>
+                        {visibleSummary?.users?.map((u: any) => (
+                          <option key={u.id} value={u.id}>{u.full_name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Salesperson</label>
+                      <select
+                        value={salespersonFilter}
+                        onChange={(e) => setSalespersonFilter(e.target.value)}
+                        className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                      >
+                        <option value="">All Assignments</option>
+                        {visibleSummary?.users?.map((u: any) => (
+                          <option key={u.id} value={u.id}>{u.full_name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Team</label>
+                      <select
+                        value={teamFilter}
+                        onChange={(e) => setTeamFilter(e.target.value)}
+                        className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                      >
+                        <option value="">All Teams</option>
+                        {visibleSummary?.teams?.map((t: any) => (
+                          <option key={t.id} value={t.id}>{t.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Course</label>
+                  <select
+                    value={courseFilter}
+                    onChange={(e) => setCourseFilter(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                  >
+                    <option value="">All Courses</option>
+                    {publishedCourses.map((c) => (
+                      <option key={c.id} value={c.id}>{c.course_name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Training Mode</label>
+                  <select
+                    value={selectedTrainingMode}
+                    onChange={(e) => setSelectedTrainingMode(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                  >
+                    <option value="All">All Modes</option>
+                    <option value="Online">Online</option>
+                    <option value="Offline">Offline</option>
+                    <option value="Hybrid">Hybrid (Legacy)</option>
+                    <option value="Classroom">Classroom (Legacy)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Source</label>
+                  <select
+                    value={selectedSource}
+                    onChange={(e) => setSelectedSource(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                  >
+                    <option value="All">All Sources</option>
+                    {LEAD_SOURCE_OPTIONS.map((src) => (
+                      <option key={src} value={src}>{src}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Institute</label>
+                  <select
+                    value={selectedInstituteFilter}
+                    onChange={(e) => setSelectedInstituteFilter(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
+                  >
+                    <option value="All">All Institutes</option>
+                    {activeInstitutes.map((inst) => (
+                      <option key={inst.id} value={inst.id}>{inst.name}</option>
+                    ))}
+                    <option value="unassigned">{formatInstituteLabel(null)}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">From Date</label>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1 text-slate-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">To Date</label>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1 text-slate-700"
+                  />
+                </div>
+              </div>
+            )}
           </div>
-
-          {showAdvancedFilters && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
-              {role !== 'counsellor' && (
-                <>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Created By</label>
-                    <select
-                      value={creatorFilter}
-                      onChange={(e) => setCreatorFilter(e.target.value)}
-                      className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                    >
-                      <option value="">All Creators</option>
-                      {visibleSummary?.users?.map((u: any) => (
-                        <option key={u.id} value={u.id}>{u.full_name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Salesperson</label>
-                    <select
-                      value={salespersonFilter}
-                      onChange={(e) => setSalespersonFilter(e.target.value)}
-                      className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                    >
-                      <option value="">All Assignments</option>
-                      {visibleSummary?.users?.map((u: any) => (
-                        <option key={u.id} value={u.id}>{u.full_name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Team</label>
-                    <select
-                      value={teamFilter}
-                      onChange={(e) => setTeamFilter(e.target.value)}
-                      className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                    >
-                      <option value="">All Teams</option>
-                      {visibleSummary?.teams?.map((t: any) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Course</label>
-                <select
-                  value={courseFilter}
-                  onChange={(e) => setCourseFilter(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                >
-                  <option value="">All Courses</option>
-                  {publishedCourses.map((c) => (
-                    <option key={c.id} value={c.id}>{c.course_name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Training Mode</label>
-                <select
-                  value={selectedTrainingMode}
-                  onChange={(e) => setSelectedTrainingMode(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                >
-                  <option value="All">All Modes</option>
-                  <option value="Online">Online</option>
-                  <option value="Offline">Offline</option>
-                  <option value="Hybrid">Hybrid (Legacy)</option>
-                  <option value="Classroom">Classroom (Legacy)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Source</label>
-                <select
-                  value={selectedSource}
-                  onChange={(e) => setSelectedSource(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                >
-                  <option value="All">All Sources</option>
-                  {LEAD_SOURCE_OPTIONS.map((src) => (
-                    <option key={src} value={src}>{src}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Institute</label>
-                <select
-                  value={selectedInstituteFilter}
-                  onChange={(e) => setSelectedInstituteFilter(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1.5 text-slate-700"
-                >
-                  <option value="All">All Institutes</option>
-                  {activeInstitutes.map((inst) => (
-                    <option key={inst.id} value={inst.id}>{inst.name}</option>
-                  ))}
-                  <option value="unassigned">{formatInstituteLabel(null)}</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">From Date</label>
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1 text-slate-700"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-500 mb-1">To Date</label>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-1 text-slate-700"
-                />
-              </div>
-            </div>
-          )}
-        </div>
         )}
       </Card>
 
@@ -1649,8 +1716,8 @@ export default function LeadsPage() {
                 ? ' (all matching)'
                 : pagedLeads.items.length > 0 &&
                   pagedLeads.items.every((l) => selectedLeadIds.includes(l.id))
-                ? ' (current page)'
-                : ''}
+                  ? ' (current page)'
+                  : ''}
             </span>
             {leads.length > pagedLeads.items.length && selectedLeadIds.length < leads.length && (
               <button
@@ -2114,14 +2181,14 @@ export default function LeadsPage() {
               size="sm"
               disabled={Boolean(
                 isSubmittingLead ||
-                  phoneError ||
-                  whatsappError ||
-                  !instituteId ||
-                  !fullName.trim() ||
-                  !phone.trim() ||
-                  !email.trim() ||
-                  !courseId ||
-                  !experience
+                phoneError ||
+                whatsappError ||
+                !instituteId ||
+                !fullName.trim() ||
+                !phone.trim() ||
+                !email.trim() ||
+                !courseId ||
+                !experience
               )}
             >
               {isSubmittingLead ? 'Creating...' : 'Create Lead'}
@@ -2129,7 +2196,7 @@ export default function LeadsPage() {
           </div>
         }
       >
-        <form id="create-lead-form" onSubmit={handleCreateLead} className="space-y-4 text-xs">
+        <form id="create-lead-form" onSubmit={handleCreateLead} className="space-y-2 text-xs">
           {addLeadError && (
             <div
               role="alert"
@@ -2138,9 +2205,7 @@ export default function LeadsPage() {
               {addLeadError}
             </div>
           )}
-          <p className="text-slate-600">Created by: {user?.full_name} (your signed-in account)</p>
-          <div className="p-3.5 bg-slate-50/40 border border-slate-200 rounded-lg space-y-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Candidate Contact Details</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
             <Input
               label="Full Name *"
               placeholder="e.g. Ramesh Kumar"
@@ -2149,24 +2214,20 @@ export default function LeadsPage() {
               required
             />
 
-            {/* Mobile Number with Country Code Dropdown */}
-            <PhoneInput
-              label="Mobile Number"
-              countryCode={countryCode}
-              onCountryCodeChange={handleCountryCodeChange}
-              phoneNumber={phone}
-              onPhoneNumberChange={handlePhoneChange}
-              error={phoneError}
-              duplicateWarning={phoneDuplicateWarning}
-              required
-              placeholder="98765 43210"
-            />
-          </div>
-
-          {/* WhatsApp Number Section */}
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5 cursor-pointer">
+            <div className="space-y-1.5">
+              {/* Mobile Number with Country Code Dropdown */}
+              <PhoneInput
+                label="Mobile Number"
+                countryCode={countryCode}
+                onCountryCodeChange={handleCountryCodeChange}
+                phoneNumber={phone}
+                onPhoneNumberChange={handlePhoneChange}
+                error={phoneError}
+                duplicateWarning={phoneDuplicateWarning}
+                required
+                placeholder="98765 43210"
+              />
+              <label className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5 cursor-pointer select-none pt-0.5">
                 <input
                   type="checkbox"
                   checked={isWhatsAppSame}
@@ -2181,67 +2242,65 @@ export default function LeadsPage() {
                   }}
                   className="rounded border-slate-300 text-[#0A6ED1] focus:ring-[#0A6ED1] h-3.5 w-3.5"
                 />
-                <span>WhatsApp number is same as mobile number</span>
+                <span>WhatsApp Number</span>
               </label>
             </div>
-
-            {isWhatsAppSame ? (
-              <p className="text-[11px] text-slate-500 italic">
-                WhatsApp communication will be sent to the primary mobile number ({countryCode} {phone || '...'}).
-              </p>
-            ) : (
-              <PhoneInput
-                label="Separate WhatsApp Number"
-                countryCode={whatsappCountryCode}
-                onCountryCodeChange={handleWhatsappCountryCodeChange}
-                phoneNumber={whatsappNumber}
-                onPhoneNumberChange={handleWhatsappChange}
-                error={whatsappError}
-                placeholder="Separate WhatsApp number"
-              />
-            )}
           </div>
 
-          <div>
-            <Input
-              label="Email Address *"
-              type="email"
-              placeholder="ramesh@example.com"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (emailError) setEmailError('');
-              }}
-              required
+          {!isWhatsAppSame && (
+            <PhoneInput
+              label="Separate WhatsApp Number"
+              countryCode={whatsappCountryCode}
+              onCountryCodeChange={handleWhatsappCountryCodeChange}
+              phoneNumber={whatsappNumber}
+              onPhoneNumberChange={handleWhatsappChange}
+              error={whatsappError}
+              placeholder="Separate WhatsApp number"
             />
-            {emailError && <p className="text-xs text-rose-500 font-medium mt-1">{emailError}</p>}
-          </div>
+          )}
 
-          <div>
-            <label
-              htmlFor="create-lead-institute"
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1"
-            >
-              Institute / Brand *
-            </label>
-            <select
-              id="create-lead-institute"
-              value={instituteId}
-              onChange={(e) => {
-                setInstituteId(e.target.value);
-                if (instituteError) setInstituteError('');
-              }}
-              required
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
-            >
-              <option value="">Select Institute</option>
-              {activeInstitutes.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.name}
-                </option>
-              ))}
-            </select>
-            {instituteError && <p className="text-xs text-rose-500 font-medium mt-1">{instituteError}</p>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <Input
+                label="Email Address *"
+                type="email"
+                placeholder="ramesh@example.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (emailError) setEmailError('');
+                }}
+                required
+              />
+              {emailError && <p className="text-xs text-rose-500 font-medium mt-1">{emailError}</p>}
+            </div>
+
+            <div>
+              <label
+                htmlFor="create-lead-institute"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1"
+              >
+                Organization *
+              </label>
+              <select
+                id="create-lead-institute"
+                value={instituteId}
+                onChange={(e) => {
+                  setInstituteId(e.target.value);
+                  if (instituteError) setInstituteError('');
+                }}
+                required
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+              >
+                <option value="">Select Organization</option>
+                {activeInstitutes.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+              {instituteError && <p className="text-xs text-rose-500 font-medium mt-1">{instituteError}</p>}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2269,7 +2328,7 @@ export default function LeadsPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Assigned Sales * {role === 'counsellor' && <span className="text-[10px] normal-case text-slate-500">(Locked to your login)</span>}
+                Assigned Sales *
               </label>
               <select
                 value={role === 'counsellor' && user?.id ? user.id : counsellorId}
@@ -2301,8 +2360,10 @@ export default function LeadsPage() {
               <select
                 value={trainingPref}
                 onChange={(e) => setTrainingPref(e.target.value as 'Online' | 'Offline')}
+                required
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
+                <option value="" disabled>Select Training Mode *</option>
                 <option value="Online">Online</option>
                 <option value="Offline">Offline</option>
               </select>
@@ -2316,8 +2377,10 @@ export default function LeadsPage() {
               <select
                 value={source}
                 onChange={(e) => setSource(e.target.value as LeadSource)}
+                required
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
+                <option value="" disabled>Select Lead Source *</option>
                 <option value="Website">Website</option>
                 <option value="Google Ads">Google Ads</option>
                 <option value="Meta Ads">Meta Ads</option>
@@ -2329,89 +2392,90 @@ export default function LeadsPage() {
             </div>
           </div>
 
-          {/* Current Status: Exactly 4 options */}
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Current Status *
-            </label>
-            <select
-              value={currentStatus}
-              onChange={(e) => setCurrentStatus(e.target.value as LeadCurrentStatus)}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
-            >
-              {CURRENT_STATUS_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Current Status: Exactly 4 options */}
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Current Status *
+              </label>
+              <select
+                value={currentStatus}
+                onChange={(e) => setCurrentStatus(e.target.value as LeadCurrentStatus)}
+                required
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+              >
+                <option value="" disabled>Select Current Status *</option>
+                {CURRENT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Experience Level: Mandatory with options Fresher, 0–2 Years, 2–5 Years, 5+ Years (no pre-selection) */}
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Experience *
+              </label>
+              <select
+                value={experience}
+                onChange={(e) => {
+                  setExperience(e.target.value);
+                  if (experienceError) setExperienceError('');
+                }}
+                className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
+                required
+              >
+                <option value="">Select Experience Level *</option>
+                <option value="Fresher">Fresher</option>
+                <option value="0–2 Years">0–2 Years</option>
+                <option value="2–5 Years">2–5 Years</option>
+                <option value="5+ Years">5+ Years</option>
+              </select>
+              {experienceError && (
+                <p className="text-xs text-rose-500 font-medium mt-1">{experienceError}</p>
+              )}
+            </div>
           </div>
 
-          {/* Experience Level: Mandatory with options Fresher, 0–2 Years, 2–5 Years, 5+ Years (no pre-selection) */}
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Experience *
-            </label>
-            <select
-              value={experience}
-              onChange={(e) => {
-                setExperience(e.target.value);
-                if (experienceError) setExperienceError('');
-              }}
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
-              required
-            >
-              <option value="">Select Experience Level *</option>
-              <option value="Fresher">Fresher</option>
-              <option value="0–2 Years">0–2 Years</option>
-              <option value="2–5 Years">2–5 Years</option>
-              <option value="5+ Years">5+ Years</option>
-            </select>
-            {experienceError && (
-              <p className="text-xs text-rose-500 font-medium mt-1">{experienceError}</p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
-              label="Date of Birth (Optional)"
+              label="Date of Birth *"
               type="date"
               value={dob}
               onChange={(e) => setDob(e.target.value)}
+              required
             />
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Gender (Optional)
+                Gender *
               </label>
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as 'Male' | 'Female' | 'Other' | '')}
+                required
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
               >
-                <option value="">Select Gender</option>
+                <option value="" disabled>Select Gender *</option>
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
                 <option value="Other">Other</option>
               </select>
             </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
-              label="Residential Address (Optional)"
+              label="Address"
               placeholder="e.g. Flat 302, Silicon Hills, Hyderabad"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Sales Notes / Demo Preferences
-            </label>
-            <textarea
-              rows={3}
+            <Input
+              label="Notes"
+              placeholder="e.g. Requested syllabus brochure for SAP S/4HANA"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Candidate requested syllabus brochure for SAP S/4HANA..."
-              className="w-full text-xs bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:ring-2 focus:ring-[#0A6ED1] focus:outline-none"
             />
           </div>
 
@@ -2432,22 +2496,20 @@ export default function LeadsPage() {
               <button
                 type="button"
                 onClick={() => setModalTab('stage')}
-                className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                  modalTab === 'stage'
-                    ? 'border-[#0A6ED1] text-[#0A6ED1]'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
+                className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors ${modalTab === 'stage'
+                  ? 'border-[#0A6ED1] text-[#0A6ED1]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
               >
                 Follow-up & Stage
               </button>
               <button
                 type="button"
                 onClick={() => setModalTab('details')}
-                className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                  modalTab === 'details'
-                    ? 'border-[#0A6ED1] text-[#0A6ED1]'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
+                className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors ${modalTab === 'details'
+                  ? 'border-[#0A6ED1] text-[#0A6ED1]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
               >
                 Candidate Information
               </button>
@@ -2477,11 +2539,10 @@ export default function LeadsPage() {
                 </div>
 
                 <div
-                  className={`p-3 rounded-lg border transition-colors ${
-                    nextStage === 'Follow-up' || nextStage === 'Demo Scheduled'
-                      ? 'bg-amber-50/80 border-amber-300'
-                      : 'bg-slate-50 border-slate-200'
-                  }`}
+                  className={`p-3 rounded-lg border transition-colors ${nextStage === 'Follow-up' || nextStage === 'Demo Scheduled'
+                    ? 'bg-amber-50/80 border-amber-300'
+                    : 'bg-slate-50 border-slate-200'
+                    }`}
                 >
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
@@ -2572,17 +2633,31 @@ export default function LeadsPage() {
                     if (editPhone.trim()) {
                       const res = validatePhoneNumber(code, editPhone, 'Mobile number');
                       setEditPhoneError(res.isValid ? '' : (res.error || ''));
+                      if (res.isValid) {
+                        checkEditDuplicatePhone(code, editPhone, selectedLead?.id);
+                      } else {
+                        setEditPhoneDuplicateWarning('');
+                      }
                     }
                   }}
                   phoneNumber={editPhone}
                   onPhoneNumberChange={(val) => {
                     setEditPhone(val);
                     if (!val.trim()) {
+                      if (editDupCheckTimerRef.current) clearTimeout(editDupCheckTimerRef.current);
                       setEditPhoneError('');
+                      setEditPhoneDuplicateWarning('');
                       return;
                     }
                     const res = validatePhoneNumber(editCountryCode, val, 'Mobile number');
-                    setEditPhoneError(res.isValid ? '' : (res.error || ''));
+                    if (!res.isValid) {
+                      if (editDupCheckTimerRef.current) clearTimeout(editDupCheckTimerRef.current);
+                      setEditPhoneError(res.error || 'Invalid mobile number');
+                      setEditPhoneDuplicateWarning('');
+                    } else {
+                      setEditPhoneError('');
+                      checkEditDuplicatePhone(editCountryCode, val, selectedLead?.id);
+                    }
                   }}
                   error={editPhoneError}
                   duplicateWarning={editPhoneDuplicateWarning}
@@ -2606,7 +2681,7 @@ export default function LeadsPage() {
                       }}
                       className="rounded border-slate-300 text-[#0A6ED1] focus:ring-[#0A6ED1] h-3.5 w-3.5"
                     />
-                    <span>WhatsApp number is same as mobile number</span>
+                    <span>WhatsApp Number</span>
                   </label>
 
                   {!editIsWaSame && (

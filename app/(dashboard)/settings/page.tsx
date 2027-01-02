@@ -804,8 +804,8 @@ export default function SettingsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <Input
-                label="Primary Institute UPI VPA ID (Optional)"
-                placeholder="e.g. 9550499661-2@ybl (Optional)"
+                label="Primary Institute UPI VPA ID"
+                placeholder="e.g. 9550499661-2@ybl"
                 value={settings.upi_id || ''}
                 onChange={(e) => setSettings({ ...settings, upi_id: e.target.value })}
                 disabled={!canManageSettings}
@@ -1217,7 +1217,7 @@ export default function SettingsPage() {
                   onChange={(e) => setNewInstituteName(e.target.value)}
                 />
                 <Input
-                  label="Code (Optional)"
+                  label="Code"
                   placeholder="e.g. SAPGLB"
                   value={newInstituteCode}
                   onChange={(e) => setNewInstituteCode(e.target.value)}

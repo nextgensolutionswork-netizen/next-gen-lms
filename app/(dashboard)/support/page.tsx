@@ -1013,7 +1013,7 @@ export default function SupportDeskPage() {
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-              Handover Notes / Delegation Instructions (Optional)
+              Handover Notes / Delegation Instructions
             </label>
             <textarea
               rows={2}

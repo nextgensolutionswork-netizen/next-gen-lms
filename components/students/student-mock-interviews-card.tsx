@@ -416,7 +416,7 @@ export function StudentMockInterviewsCard({
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Internal Staff Notes (Optional)
+              Internal Staff Notes
             </label>
             <textarea
               rows={2}

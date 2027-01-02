@@ -623,6 +623,7 @@ export async function updateStudentAdmissionAndConvert(params: {
                   full_name: updatedAdmission.student_name,
                   email: updatedAdmission.email,
                   phone: updatedAdmission.phone,
+                  interested_course_id: updatedAdmission.course_id,
                   updated_at: now,
                 })
                 .eq('id', updatedAdmission.lead_id),

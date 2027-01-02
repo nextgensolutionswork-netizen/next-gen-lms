@@ -1925,7 +1925,7 @@ export default function OnboardingPage() {
             <div>
               <details className="text-[11px] text-slate-500 cursor-pointer">
                 <summary className="hover:text-slate-700 select-none">
-                  Manual Storage URL fallback (optional)
+                  Manual Storage URL fallback
                 </summary>
                 <div className="pt-2">
                   <Input

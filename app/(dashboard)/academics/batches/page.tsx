@@ -108,7 +108,7 @@ export default function BatchesPage() {
   const [trainers, setTrainers] = React.useState<UserProfile[]>([]);
   React.useEffect(() => {
     let active = true;
-    fetch('/api/staff?roles=trainer', { cache: 'no-store' })
+    fetch('/api/staff?roles=trainer,consultant', { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (active && data?.success && Array.isArray(data.staff)) {
@@ -126,9 +126,9 @@ export default function BatchesPage() {
   // New Batch form state
   const [batchCode, setBatchCode] = React.useState('');
   const [batchName, setBatchName] = React.useState('');
-  const [courseId, setCourseId] = React.useState(courses[0]?.id || store.courses[0]?.id || '');
-  const [trainerId, setTrainerId] = React.useState(user?.id || '');
-  const [trainingMode, setTrainingMode] = React.useState<'Online' | 'Classroom' | 'Hybrid'>('Hybrid');
+  const [courseId, setCourseId] = React.useState('');
+  const [trainerId, setTrainerId] = React.useState(role === 'trainer' ? user?.id || '' : '');
+  const [trainingMode, setTrainingMode] = React.useState<'Online' | 'Classroom' | 'Hybrid' | ''>('');
   const [startDate, setStartDate] = React.useState('2026-03-15');
   const [endDate, setEndDate] = React.useState('2026-06-15');
   const [startTime, setStartTime] = React.useState('08:00');
@@ -257,6 +257,10 @@ export default function BatchesPage() {
       setStatusMessage({ type: 'error', text: 'Please select a course for this batch.' });
       return;
     }
+    if (!trainingMode) {
+      setStatusMessage({ type: 'error', text: 'Please select a Training Mode.' });
+      return;
+    }
     try {
       await createBatch({
         batch_code: batchCode.trim(),
@@ -301,9 +305,11 @@ export default function BatchesPage() {
     e.preventDefault();
     if (!activeBatch) return;
     try {
+      const selectedTrainer = trainers.find((t) => t.id === editTrainerId);
       await updateBatch(activeBatch.id, {
         batch_name: editBatchName.trim(),
         trainer_id: editTrainerId,
+        ...(selectedTrainer ? { trainer_name: selectedTrainer.full_name } : {}),
         training_mode: editMode,
         start_date: editStartDate,
         end_date: editEndDate,
@@ -746,8 +752,10 @@ export default function BatchesPage() {
               <select
                 value={trainingMode}
                 onChange={(e) => setTrainingMode(e.target.value as any)}
+                required
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
               >
+                <option value="" disabled>Select Training Mode *</option>
                 <option value="Hybrid">Hybrid</option>
                 <option value="Online">Online</option>
                 <option value="Classroom">Classroom</option>
@@ -866,13 +874,21 @@ export default function BatchesPage() {
                 value={editTrainerId}
                 onChange={(e) => setEditTrainerId(e.target.value)}
                 className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
-                required
+                required={!activeBatch?.batch_code?.startsWith('PT-') && trainers.length > 0}
               >
-                {trainers.length === 0 && (
-                  <option value="" disabled>No active trainers available</option>
-                )}
+                <option value="">
+                  {trainers.length === 0 ? 'No active trainers available' : 'Select a trainer'}
+                </option>
+                {activeBatch?.trainer_id &&
+                  !trainers.some((t) => t.id === activeBatch.trainer_id) && (
+                    <option value={activeBatch.trainer_id}>
+                      {activeBatch.trainer_name || activeBatch.trainer_id}
+                    </option>
+                  )}
                 {trainers.map((t) => (
-                  <option key={t.id} value={t.id}>{t.full_name}</option>
+                  <option key={t.id} value={t.id}>
+                    {t.full_name} ({t.role === 'consultant' ? 'Consultant' : 'Trainer'})
+                  </option>
                 ))}
               </select>
             </div>

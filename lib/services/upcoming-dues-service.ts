@@ -1,6 +1,7 @@
 import { store } from '@/lib/services/data-store';
 import { tenantId } from '@/lib/auth/tenant';
 import { getInstituteTimezone, getTodayInInstituteTimezone, stepDate } from '@/lib/utils/schedule-date';
+import { matchesEnterpriseSearch } from '@/lib/utils/search-utils';
 import type {
   UserProfile,
   PaymentDueStatus,
@@ -647,14 +648,14 @@ export function getAllPaymentDues(
     }
 
     // Search query filter
-    const search = options?.search?.trim().toLowerCase();
+    const search = options?.search?.trim();
     if (search) {
-      filteredDues = filteredDues.filter(
-        (d) =>
-          d.student_name.toLowerCase().includes(search) ||
-          d.admission_number.toLowerCase().includes(search) ||
-          d.student_id.toLowerCase().includes(search) ||
-          d.course_name.toLowerCase().includes(search)
+      filteredDues = filteredDues.filter((d) =>
+        matchesEnterpriseSearch(
+          search,
+          [d.student_name, d.admission_number, d.student_id, d.course_name],
+          [(d as any).student_phone, (d as any).phone]
+        )
       );
     }
 

@@ -1132,16 +1132,18 @@ export default function StudentDetailsPage() {
                       <span>Rejoin Student</span>
                     </Button>
                   )}
-                <Button
-                  type="button"
-                  variant="sap"
-                  size="sm"
-                  onClick={() => openRecordPaymentModal()}
-                  className="text-xs flex items-center gap-1.5"
-                >
-                  <CreditCard className="h-3.5 w-3.5" />
-                  <span>Record Fee Payment</span>
-                </Button>
+                {authoritativeFinancials.outstandingDue > 0 && (
+                  <Button
+                    type="button"
+                    variant="sap"
+                    size="sm"
+                    onClick={() => openRecordPaymentModal()}
+                    className="text-xs flex items-center gap-1.5"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    <span>Record Fee Payment</span>
+                  </Button>
+                )}
                 {canReviseDueDate &&
                   authoritativeFinancials.outstandingDue > 0 &&
                   feeAccount?.hard_balance_status !== 'Closed' && (
@@ -1279,6 +1281,7 @@ export default function StudentDetailsPage() {
         mode="staff"
         canEditStudentFields={['super_admin', 'admin', 'consultant', 'counsellor', 'counsellor_lead', 'student'].includes(role || '')}
         canEditConsultantFields={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
+        canAssignConsultant={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator', 'counsellor', 'counsellor_lead'].includes(role || '')}
         canEvaluateMocks={['super_admin', 'admin', 'consultant', 'trainer', 'placement_coordinator'].includes(role || '')}
         onConsultantStatusChange={setConsultantStudentStatus}
         onStudentContactUpdated={() => {
@@ -1362,7 +1365,7 @@ export default function StudentDetailsPage() {
             />
 
             <Input
-              label="Discount Reason (Optional)"
+              label="Discount Reason"
               placeholder="e.g. Management Approval, Scholarship, Alumni Referral"
               value={editDiscountReason}
               onChange={(e) => setEditDiscountReason(e.target.value)}
@@ -1808,15 +1811,6 @@ export default function StudentDetailsPage() {
           {hbActionError && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
           )}
-          {(feeAccount?.due_date_revised_count || 0) + 1 > 3 ? (
-            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-800">
-              Due date has already been revised {feeAccount?.due_date_revised_count || 0} times. Saving this change will move the student to Hard Balance.
-            </div>
-          ) : (
-            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-600">
-              Due date revision {(feeAccount?.due_date_revised_count || 0) + 1} of 3 (moves to Hard Balance after more than 3 changes).
-            </div>
-          )}
           <div>
             <label className="font-semibold text-slate-700 block mb-1">New Due Date *</label>
             <Input
@@ -1832,7 +1826,7 @@ export default function StudentDetailsPage() {
             />
           </div>
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Reason (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Reason</label>
             <Input
               type="text"
               value={reviseReason}
@@ -2139,7 +2133,7 @@ export default function StudentDetailsPage() {
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-700">{hbActionError}</div>
           )}
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">Closure Reason (Optional)</label>
+            <label className="font-semibold text-slate-700 block mb-1">Closure Reason</label>
             <Input
               type="text"
               value={closeHbReason}
