@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { createClient as createServerSupabaseClient } from '@/lib/supabase/server';
 import {
   getPlacementEnrollments,
@@ -31,11 +32,9 @@ export async function GET(request: NextRequest) {
     const moduleFilter = searchParams.get('module') || undefined;
     let studentId = searchParams.get('student_id') || undefined;
 
-    // Students can strictly view only their own placement enrollment
+    // Students can strictly view only their own placement enrollment (OBS-AUTH-002)
     if (auth.user.role === 'student') {
-      const student = (store.students || []).find(
-        (s) => s.id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
-      );
+      const student = resolveOwnStudent(store.students, auth.user);
       studentId = student?.id || auth.user.id;
     }
 
@@ -100,18 +99,55 @@ export async function POST(request: NextRequest) {
       return auth.errorResponse;
     }
 
-    const body = await request.json();
-    let studentIdToUse = body.student_id;
+    const rawBody = await request.json();
+    const body = rawBody && typeof rawBody === 'object' ? { ...rawBody } : {};
 
-    if (auth.user.role === 'student') {
-      const student = (store.students || []).find(
-        (s) => s.id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
-      );
-      studentIdToUse = student?.id || auth.user.id;
-      body.student_id = studentIdToUse;
+    // MST-006: Never allow callers to spoof server-owned review/tenant/identity fields on POST
+    const PRIVILEGED_FIELDS = [
+      'id',
+      'tenant_id',
+      'institute_id',
+      'institute_name',
+      'enrollment_status',
+      'is_placement_eligible',
+      'eligibility_reasons',
+      'reviewed_at',
+      'reviewed_by',
+      'reviewed_by_name',
+      'assigned_placement_officer_id',
+      'assigned_placement_officer_name',
+      'internal_notes',
+      'resume_status',
+    ] as const;
+    for (const field of PRIVILEGED_FIELDS) {
+      delete body[field];
     }
 
-    const enrollment = await createPlacementEnrollment(body, auth.user.id);
+    if (auth.user.role === 'student') {
+      const student = resolveOwnStudent(store.students, auth.user);
+      body.student_id = student?.id || auth.user.id;
+      // Students may never set eligibility override fields
+      delete body.eligibility_overridden;
+      delete body.override_reason;
+      delete body.overridden_by;
+      delete body.overridden_at;
+    } else if (body.eligibility_overridden === true) {
+      if (typeof body.override_reason !== 'string' || !body.override_reason.trim()) {
+        return NextResponse.json(
+          { success: false, error: 'Mandatory justification reason is required for administrative eligibility override.' },
+          { status: 400 }
+        );
+      }
+      body.override_reason = body.override_reason.trim();
+      body.overridden_by = auth.user.id;
+    } else {
+      delete body.eligibility_overridden;
+      delete body.override_reason;
+      delete body.overridden_by;
+      delete body.overridden_at;
+    }
+
+    const enrollment = await createPlacementEnrollment(body, auth.user.id, auth.user.role);
 
     return NextResponse.json(
       {

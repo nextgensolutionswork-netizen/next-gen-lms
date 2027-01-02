@@ -3,9 +3,17 @@ import { store } from '@/lib/services/data-store';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { tenantId } from '@/lib/auth/tenant';
+import {
+  canAccessStudent,
+  resolveCounsellorTeamMembers,
+  resolveStudentScope,
+} from '@/lib/auth/admission-access';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type {
+  Admission,
   RejoinCaseStatus,
   RejoinFollowupStatus,
   Student,
@@ -53,6 +61,75 @@ export function canConfirmRejoin(role?: UserRole | null): boolean {
   return Boolean(role && SALES_REJOIN_ROLES.includes(role));
 }
 
+/**
+ * MST-029 (STU-006, REJ-001): Enforces counsellor/lead-team assignment isolation
+ * and institute scope for revoke/rejoin operations and listings.
+ */
+async function canActorAccessStudentForRevokeRejoin(
+  actor: UserProfile,
+  studentId: string,
+  activeTenant: string,
+  rejoinCase?: Pick<StudentAccessRejoinCase, 'institute_id'> | null
+): Promise<boolean> {
+  if (!actor || actor.is_active === false) {
+    return false;
+  }
+  if (actor.role === 'super_admin' || actor.role === 'admin' || actor.role === 'onboarding_team') {
+    return true;
+  }
+  if (
+    actor.institute_id &&
+    rejoinCase?.institute_id &&
+    rejoinCase.institute_id !== actor.institute_id
+  ) {
+    return false;
+  }
+
+  let student: Student | undefined = (store.students || []).find(
+    (s) => s && s.id === studentId && tenantId(s) === activeTenant
+  );
+  if (!student && isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const { data, error } = await db
+      .from('students')
+      .select('id, tenant_id, counsellor_id, course_id, admission_id, institute_id')
+      .eq('id', studentId)
+      .eq('tenant_id', activeTenant)
+      .maybeSingle();
+    if (error) {
+      throw new RevokeRejoinError(500, 'Failed to verify student assignment scope.', 'SCOPE_ERROR');
+    }
+    if (data) student = data as Student;
+  }
+  if (!student) {
+    return false;
+  }
+
+  let admission: Admission | undefined = student.admission_id
+    ? (store.admissions || []).find(
+        (a) => a && a.id === student!.admission_id && tenantId(a) === activeTenant
+      )
+    : undefined;
+  if (!admission && student.admission_id && isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const { data, error } = await db
+      .from('admissions')
+      .select('id, tenant_id, counsellor_id, course_id, institute_id')
+      .eq('id', student.admission_id)
+      .eq('tenant_id', activeTenant)
+      .maybeSingle();
+    if (error) {
+      throw new RevokeRejoinError(500, 'Failed to verify admission assignment scope.', 'SCOPE_ERROR');
+    }
+    if (data) admission = data as Admission;
+  }
+
+  const teamMembers =
+    actor.role === 'counsellor_lead' ? await resolveCounsellorTeamMembers(actor) : undefined;
+  const scope = await resolveStudentScope(actor, teamMembers);
+  return canAccessStudent(scope, student, admission);
+}
+
 function normalizeDateInput(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim().slice(0, 10);
@@ -76,6 +153,48 @@ function normalizeFollowupStatus(raw?: string | null): RejoinFollowupStatus {
   return 'Pending Follow-up';
 }
 
+async function hydrateRejoinCaseContacts(
+  db: any,
+  cases: StudentAccessRejoinCase[]
+): Promise<StudentAccessRejoinCase[]> {
+  if (!Array.isArray(cases) || cases.length === 0) return cases;
+  const studentIds = Array.from(new Set(cases.map((c) => c.student_id).filter(Boolean)));
+  if (studentIds.length === 0) return cases;
+  try {
+    const { data: stuRows } = await db
+      .from('students')
+      .select('id, full_name, phone, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+    ) as string[];
+    const contactById = new Map<string, any>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await db
+        .from('contacts')
+        .select('id, full_name, phone')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id) contactById.set(String(c.id), c);
+      }
+    }
+    return cases.map((c) => {
+      const stu = c.student_id ? stuById.get(String(c.student_id)) : undefined;
+      const contact = stu?.contact_id ? contactById.get(String(stu.contact_id)) : undefined;
+      return {
+        ...c,
+        student_name: contact?.full_name || stu?.full_name || c.student_name || 'Student',
+        mobile_number: contact?.phone ?? stu?.phone ?? c.mobile_number ?? null,
+      };
+    });
+  } catch (err) {
+    console.warn('[student-revoke-rejoin-service] Failed to hydrate contacts:', err);
+    return cases;
+  }
+}
+
 async function resolveStudentForRevoke(studentIdOrCode: string, activeTenant: string): Promise<{
   student: Student;
   instituteId: string | null;
@@ -95,11 +214,9 @@ async function resolveStudentForRevoke(studentIdOrCode: string, activeTenant: st
       const stu = stuRow as unknown as Student;
       let courseName = stu.course_name || null;
       if (!courseName && stu.course_id) {
-        const { data: crs } = await db
-          .from('courses')
-          .select('course_name')
-          .eq('id', stu.course_id)
-          .maybeSingle();
+        const { data: crs } = await getCachedCourseRead(`course-name:${stu.course_id}`, () =>
+          db.from('courses').select('course_name').eq('id', stu.course_id).maybeSingle()
+        );
         if (crs?.course_name) courseName = crs.course_name;
       }
       return {
@@ -174,9 +291,8 @@ export async function isStudentPortalAccessRevoked(user: Pick<UserProfile, 'id' 
     }
   }
 
-  const localStudent = (store.students || []).find(
-    (s) => s.user_id === user.id || (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
-  );
+  // OBS-AUTH-002: Authoritative tenant-scoped student ownership
+  const localStudent = resolveOwnStudent(store.students, user);
   if (localStudent?.portal_access_status === 'Revoked') return true;
   if (localStudent) {
     return (store.studentAccessRejoinCases || []).some(
@@ -214,6 +330,17 @@ export async function revokeStudentAccess(params: {
     params.studentId,
     activeTenant
   );
+  if (
+    !(await canActorAccessStudentForRevokeRejoin(actor, student.id, activeTenant, {
+      institute_id: instituteId,
+    }))
+  ) {
+    throw new RevokeRejoinError(
+      403,
+      'Forbidden: You can only revoke access for students assigned to you or your team.',
+      'FORBIDDEN_UNASSIGNED_STUDENT'
+    );
+  }
   const plannedRejoinDate = normalizeDateInput(params.plannedRejoinDate);
   const note = typeof params.note === 'string' && params.note.trim() ? params.note.trim() : null;
   const now = new Date().toISOString();
@@ -243,8 +370,6 @@ export async function revokeStudentAccess(params: {
       student_id: student.id,
       enrollment_id: student.admission_id || student.id,
       admission_number: student.admission_number || null,
-      student_name: student.full_name,
-      mobile_number: student.phone || null,
       course_id: student.course_id || null,
       course_name: courseName,
       access_status: 'Revoked',
@@ -312,7 +437,11 @@ export async function revokeStudentAccess(params: {
       },
     });
 
-    return inserted as unknown as StudentAccessRejoinCase;
+    return {
+      ...(inserted as unknown as StudentAccessRejoinCase),
+      student_name: student.full_name,
+      mobile_number: student.phone || null,
+    };
   }
 
   // In-memory / Vitest store mode
@@ -516,7 +645,10 @@ export async function removeActiveChecklistForRevoke(params: {
       },
     });
 
-    return updated as unknown as StudentAccessRejoinCase;
+    const [hydrated] = await hydrateRejoinCaseContacts(db, [
+      updated as unknown as StudentAccessRejoinCase,
+    ]);
+    return hydrated;
   }
 
   // In-memory / Vitest store mode
@@ -639,6 +771,20 @@ export async function addRejoinFollowup(params: {
     if (!existing) {
       throw new RevokeRejoinError(404, 'Rejoin case not found.', 'CASE_NOT_FOUND');
     }
+    if (
+      !(await canActorAccessStudentForRevokeRejoin(
+        actor,
+        existing.student_id,
+        activeTenant,
+        existing
+      ))
+    ) {
+      throw new RevokeRejoinError(
+        403,
+        'Forbidden: You can only add follow-ups for students assigned to you or your team.',
+        'FORBIDDEN_UNASSIGNED_CASE'
+      );
+    }
     if (existing.rejoin_case_status !== 'Wants to Rejoin') {
       throw new RevokeRejoinError(
         409,
@@ -724,8 +870,11 @@ export async function addRejoinFollowup(params: {
       },
     });
 
+    const [hydratedCase] = await hydrateRejoinCaseContacts(db, [
+      updatedCase as unknown as StudentAccessRejoinCase,
+    ]);
     return {
-      caseRecord: updatedCase as unknown as StudentAccessRejoinCase,
+      caseRecord: hydratedCase,
       followup: insertedFollowup as unknown as StudentRejoinFollowup,
     };
   }
@@ -738,6 +887,20 @@ export async function addRejoinFollowup(params: {
     throw new RevokeRejoinError(404, 'Rejoin case not found.', 'CASE_NOT_FOUND');
   }
   const existing = store.studentAccessRejoinCases[idx];
+  if (
+    !(await canActorAccessStudentForRevokeRejoin(
+      actor,
+      existing.student_id,
+      activeTenant,
+      existing
+    ))
+  ) {
+    throw new RevokeRejoinError(
+      403,
+      'Forbidden: You can only add follow-ups for students assigned to you or your team.',
+      'FORBIDDEN_UNASSIGNED_CASE'
+    );
+  }
   if (existing.rejoin_case_status !== 'Wants to Rejoin') {
     throw new RevokeRejoinError(
       409,
@@ -839,6 +1002,21 @@ export async function confirmStudentRejoin(params: {
       throw new RevokeRejoinError(404, 'Rejoin case not found.', 'CASE_NOT_FOUND');
     }
 
+    if (
+      !(await canActorAccessStudentForRevokeRejoin(
+        actor,
+        existing.student_id,
+        activeTenant,
+        existing
+      ))
+    ) {
+      throw new RevokeRejoinError(
+        403,
+        'Forbidden: You can only confirm rejoining for students assigned to you or your team.',
+        'FORBIDDEN_UNASSIGNED_CASE'
+      );
+    }
+
     if (existing.rejoin_case_status === 'Rejoined') {
       throw new RevokeRejoinError(
         409,
@@ -924,7 +1102,10 @@ export async function confirmStudentRejoin(params: {
       },
     });
 
-    return updated as unknown as StudentAccessRejoinCase;
+    const [hydrated] = await hydrateRejoinCaseContacts(db, [
+      updated as unknown as StudentAccessRejoinCase,
+    ]);
+    return hydrated;
   }
 
   // In-memory / Vitest store mode
@@ -935,6 +1116,20 @@ export async function confirmStudentRejoin(params: {
     throw new RevokeRejoinError(404, 'Rejoin case not found.', 'CASE_NOT_FOUND');
   }
   const existing = store.studentAccessRejoinCases[idx];
+  if (
+    !(await canActorAccessStudentForRevokeRejoin(
+      actor,
+      existing.student_id,
+      activeTenant,
+      existing
+    ))
+  ) {
+    throw new RevokeRejoinError(
+      403,
+      'Forbidden: You can only confirm rejoining for students assigned to you or your team.',
+      'FORBIDDEN_UNASSIGNED_CASE'
+    );
+  }
   if (existing.rejoin_case_status === 'Rejoined') {
     throw new RevokeRejoinError(
       409,
@@ -1060,7 +1255,7 @@ export async function listRejoinCases(
     if (error) {
       throw new RevokeRejoinError(500, error.message || 'Failed to load revoke/rejoin cases.');
     }
-    cases = (data || []) as unknown as StudentAccessRejoinCase[];
+    cases = await hydrateRejoinCaseContacts(db, (data || []) as unknown as StudentAccessRejoinCase[]);
 
     if (cases.length > 0) {
       const caseIds = cases.map((c) => c.id);
@@ -1137,9 +1332,15 @@ export async function listRejoinCases(
     cases = cases.filter((c) => c.rejoin_case_status === 'Rejoined');
   }
 
-  // Role-based institute/sales scoping for counsellors
-  if (actor.role === 'counsellor' && actor.institute_id) {
-    cases = cases.filter((c) => !c.institute_id || c.institute_id === actor.institute_id);
+  // MST-029 (STU-006, REJ-001): Enforce assignment, course, consultant, and institute scope
+  if (actor.role !== 'super_admin' && actor.role !== 'admin' && actor.role !== 'onboarding_team') {
+    const allowed: StudentAccessRejoinCase[] = [];
+    for (const c of cases) {
+      if (await canActorAccessStudentForRevokeRejoin(actor, c.student_id, activeTenant, c)) {
+        allowed.push(c);
+      }
+    }
+    cases = allowed;
   }
 
   // Additional filters

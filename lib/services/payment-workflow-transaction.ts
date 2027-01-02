@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { store } from './data-store';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
@@ -17,7 +16,6 @@ let transactionQueue: Promise<unknown> = Promise.resolve();
 const READ_HYDRATION_TTL_MS = 60_000;
 const hydrationCacheByTenant = new Map<string, { revision: number; hydratedAt: number }>();
 const inflightHydrationByTenant = new Map<string, Promise<void>>();
-const timedOutTenants = new Set<string>();
 
 export function clearPaymentTransactionHydrationCache(tenant?: string): void {
   if (tenant) {
@@ -27,17 +25,6 @@ export function clearPaymentTransactionHydrationCache(tenant?: string): void {
     hydrationCacheByTenant.clear();
     inflightHydrationByTenant.clear();
   }
-}
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function toDeterministicUuid(prefix: string, tenant: string, rawId: string): string {
-  if (UUID_REGEX.test(rawId)) return rawId;
-  if (prefix === 'onb' && /^onb-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)) {
-    return rawId.slice(4);
-  }
-  const hash = crypto.createHash('md5').update(`${prefix}:${tenant}:${rawId}`).digest('hex');
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
 }
 
 function getChangedRows<T extends { id?: string }>(beforeArr: T[] | undefined, afterArr: T[] | undefined): T[] {
@@ -56,10 +43,28 @@ function getChangedRows<T extends { id?: string }>(beforeArr: T[] | undefined, a
   return changed;
 }
 
+function buildWorkflowDelta(
+  before: Record<string, any[]>,
+  snapshot: WorkflowSnapshot,
+  tenant: string
+) {
+  const scope = (arr: any[] | undefined) => (arr || []).filter((item) => !item?.tenant_id || item.tenant_id === tenant);
+  return {
+    admissions: getChangedRows(scope(before.admissions), snapshot.admissions),
+    students: getChangedRows(scope(before.students), snapshot.students),
+    feeAccounts: getChangedRows(scope(before.feeAccounts), snapshot.feeAccounts),
+    installments: getChangedRows(scope(before.installments), snapshot.installments),
+    studentPayments: getChangedRows(scope(before.studentPayments), snapshot.studentPayments),
+    receipts: getChangedRows(scope(before.receipts), snapshot.receipts),
+    onboardingCases: getChangedRows(scope(before.onboardingCases), snapshot.onboardingCases),
+    auditLogs: getChangedRows(scope(before.auditLogs), snapshot.auditLogs),
+  };
+}
+
 /**
- * Fast delta-only commit used when commit_fee_workflow hits 57014 statement timeout
- * on large tenants. Updates fee_workflow_state with optimistic revision locking first,
- * then upserts only the rows added or modified during the transaction.
+ * Atomic delta-only commit used when commit_fee_workflow hits 57014 statement timeout
+ * on large tenants. Executes inside a single PostgreSQL transaction via
+ * commit_fee_workflow_delta so no partial writes can ever commit on error or timeout.
  */
 async function commitDeltaToSupabase(
   db: ReturnType<typeof createAdminClient>,
@@ -68,339 +73,22 @@ async function commitDeltaToSupabase(
   snapshot: WorkflowSnapshot,
   before: Record<string, any[]>
 ): Promise<number> {
-  // 1. Optimistic revision check & state snapshot update
-  const revResult =
-    revision === 0
-      ? await db
-          .from('fee_workflow_state')
-          .insert({ tenant_id: tenant, revision: 1, snapshot })
-          .select('revision')
-          .maybeSingle()
-      : await db
-          .from('fee_workflow_state')
-          .update({ revision: revision + 1, snapshot, updated_at: new Date().toISOString() })
-          .eq('tenant_id', tenant)
-          .eq('revision', revision)
-          .select('revision')
-          .maybeSingle();
+  const delta = buildWorkflowDelta(before, snapshot, tenant);
+  const response = await db.rpc('commit_fee_workflow_delta', {
+    p_tenant: tenant,
+    p_revision: revision,
+    p_snapshot: snapshot,
+    p_delta: delta,
+  });
 
-  if (revResult.error) {
-    throw mapRpcCommitError(revResult.error, tenant, revision);
+  if (response.error) {
+    throw mapRpcCommitError(response.error, tenant, revision);
   }
-  if (!revResult.data) {
+  if (!response.data) {
     throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
   }
 
-  const changedAdmissions = getChangedRows(before.admissions, snapshot.admissions);
-  const changedStudents = getChangedRows(before.students, snapshot.students);
-  const changedFeeAccounts = getChangedRows(before.feeAccounts, snapshot.feeAccounts);
-  const changedInstallments = getChangedRows(before.installments, snapshot.installments);
-  const changedPayments = getChangedRows(before.studentPayments, snapshot.studentPayments);
-  const changedReceipts = getChangedRows(before.receipts, snapshot.receipts);
-  const changedOnboarding = getChangedRows(before.onboardingCases, snapshot.onboardingCases);
-  const changedAuditLogs = getChangedRows(before.auditLogs, snapshot.auditLogs);
-
-  const todayDate = new Date().toISOString().slice(0, 10);
-
-  const admInstituteById = new Map<string, string | null>();
-  const stuInstituteById = new Map<string, string | null>();
-  const leadInstituteById = new Map<string, string | null>();
-  for (const lead of (snapshot.leads || []) as any[]) {
-    if (lead?.id && lead?.institute_id) leadInstituteById.set(lead.id, lead.institute_id);
-  }
-  for (const adm of (snapshot.admissions || []) as any[]) {
-    const resolvedInst = adm?.institute_id ?? (adm?.lead_id ? leadInstituteById.get(adm.lead_id) : null) ?? null;
-    if (adm?.id && resolvedInst) admInstituteById.set(adm.id, resolvedInst);
-  }
-  for (const stu of (snapshot.students || []) as any[]) {
-    const resolvedInst = stu?.institute_id ?? (stu?.admission_id ? admInstituteById.get(stu.admission_id) : null) ?? null;
-    if (stu?.id && resolvedInst) stuInstituteById.set(stu.id, resolvedInst);
-  }
-
-  if (changedAdmissions.length > 0) {
-    const rows = changedAdmissions.map((adm: any) => ({
-      id: adm.id,
-      admission_number: adm.admission_number,
-      student_name: adm.student_name || 'Student',
-      phone: adm.phone || '',
-      email: adm.email || '',
-      dob: adm.dob || todayDate,
-      gender: adm.gender || 'Other',
-      address: adm.address || '',
-      city: adm.city || '',
-      education: adm.education || '',
-      experience_years: Number(adm.experience_years ?? 0),
-      current_employment_status: adm.current_employment_status || 'Student',
-      course_id: adm.course_id,
-      training_mode: adm.training_mode || 'Online',
-      admission_date: adm.admission_date || todayDate,
-      course_fee: Number(adm.course_fee ?? 0),
-      discount: Number(adm.discount ?? 0),
-      discount_reason: adm.discount_reason ?? null,
-      net_payable: Number(adm.net_payable ?? 0),
-      payment_plan: adm.payment_plan || 'Full Payment',
-      counsellor_id: adm.counsellor_id || null,
-      status: adm.status || 'Confirmed',
-      tenant_id: tenant,
-      institute_id: adm.institute_id ?? admInstituteById.get(adm.id) ?? null,
-      student_unique_id: adm.student_unique_id ?? null,
-      our_bank_name: adm.our_bank_name ?? null,
-      our_bank_account_name: adm.our_bank_account_name ?? null,
-      our_bank_account_id: adm.our_bank_account_id ?? null,
-      our_upi_details: adm.our_upi_details ?? null,
-      lead_id: adm.lead_id || null,
-      updated_at: new Date().toISOString(),
-    }));
-    const { error } = await db.from('admissions').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
-  }
-
-  if (changedStudents.length > 0) {
-    const rows = changedStudents.map((stu: any) => ({
-      id: stu.id,
-      admission_id: stu.admission_id || null,
-      student_code: stu.student_code,
-      admission_number: stu.admission_number,
-      full_name: stu.full_name || 'Student',
-      email: stu.email || '',
-      phone: stu.phone || '',
-      course_id: stu.course_id || null,
-      total_fee: Number(stu.total_fee ?? 0),
-      paid_amount: Number(stu.paid_amount ?? 0),
-      outstanding_amount: Number(stu.outstanding_amount ?? 0),
-      status: stu.status || 'Active',
-      tenant_id: tenant,
-      institute_id: stu.institute_id ?? stuInstituteById.get(stu.id) ?? (stu.admission_id ? admInstituteById.get(stu.admission_id) : null) ?? null,
-      student_unique_id: stu.student_unique_id ?? null,
-      updated_at: new Date().toISOString(),
-    }));
-    const { error } = await db.from('students').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
-
-    const lmsAccessRows: Array<{ user_id: string; tenant_id: string; enabled: boolean; updated_at: string }> = [];
-    for (const stu of changedStudents as any[]) {
-      if (stu.onboarding_required && stu.user_id) {
-        const caseRecord = (snapshot.onboardingCases || []).find((oc: any) => oc.admission_id === stu.admission_id);
-        const requiredKeys = [
-          'admission_confirmation',
-          'student_details_verification',
-          'document_verification',
-          'course_confirmation',
-          'batch_allocation',
-          'fee_clearance_verification',
-        ];
-        const enabled =
-          Boolean(caseRecord?.lms_account_created) &&
-          (caseRecord?.status || 'blocked') !== 'blocked' &&
-          requiredKeys.every((k) => Boolean(caseRecord?.checklist?.[k]?.completed));
-        lmsAccessRows.push({
-          user_id: stu.user_id,
-          tenant_id: tenant,
-          enabled,
-          updated_at: new Date().toISOString(),
-        });
-      }
-    }
-    if (lmsAccessRows.length > 0) {
-      await db.from('student_lms_access').upsert(lmsAccessRows, { onConflict: 'user_id' });
-    }
-  }
-
-  if (changedFeeAccounts.length > 0) {
-    const validStatuses = new Set(['Paid', 'Partial', 'Pending', 'Overdue']);
-    const rows = changedFeeAccounts.map((fa: any) => ({
-      id: fa.id,
-      student_id: fa.student_id,
-      admission_id: fa.admission_id,
-      original_fee: Number(fa.original_fee ?? 0),
-      discount: Number(fa.discount ?? 0),
-      net_payable: Number(fa.net_payable ?? 0),
-      collected_amount: Number(fa.paid_amount ?? 0),
-      outstanding_balance: Number(fa.outstanding_amount ?? 0),
-      status: validStatuses.has(fa.status) ? fa.status : 'Pending',
-      tenant_id: tenant,
-      institute_id:
-        fa.institute_id ??
-        (fa.admission_id ? admInstituteById.get(fa.admission_id) : null) ??
-        (fa.student_id ? stuInstituteById.get(fa.student_id) : null) ??
-        null,
-      updated_at: new Date().toISOString(),
-    }));
-    const { error } = await db.from('student_fee_accounts').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
-  }
-
-  if (changedInstallments.length > 0) {
-    const validStatuses = new Set(['Paid', 'Partial', 'Upcoming', 'Overdue']);
-    const rows = changedInstallments.map((inst: any) => ({
-      id: toDeterministicUuid('inst', tenant, String(inst.id)),
-      fee_account_id: inst.fee_account_id,
-      installment_number: Number(inst.installment_number ?? 1),
-      due_date: inst.due_date || todayDate,
-      due_amount: Number(inst.due_amount ?? inst.amount ?? 0),
-      paid_amount: Number(inst.paid_amount ?? 0),
-      status: validStatuses.has(inst.status) ? inst.status : 'Upcoming',
-      paid_at: inst.paid_at || null,
-      tenant_id: tenant,
-    }));
-    const { error } = await db.from('installments').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
-  }
-
-  if (changedPayments.length > 0) {
-    const feeAccountByStudent = new Map<string, string>();
-    for (const fa of snapshot.feeAccounts || []) {
-      if (fa?.student_id && fa?.id) feeAccountByStudent.set(fa.student_id, fa.id);
-    }
-    const rows = changedPayments.map((pay: any) => {
-      const amount = Number(pay.amount_paid ?? 0);
-      if (amount <= 0) {
-        throw new Error('Payment amount must be greater than zero');
-      }
-      return {
-        id: toDeterministicUuid('pay', tenant, String(pay.id)),
-        external_payment_id: String(pay.id),
-        receipt_number: pay.receipt_number || `PENDING-${pay.id}`,
-        fee_account_id: feeAccountByStudent.get(pay.student_id) || null,
-        student_id: pay.student_id,
-        amount,
-        payment_mode: pay.payment_mode || 'UPI',
-        transaction_reference: pay.transaction_reference ?? pay.bank_upi_reference ?? null,
-        payment_date: pay.payment_date || todayDate,
-        collected_by: pay.recorded_by || pay.verified_by || null,
-        remarks: pay.notes ?? null,
-        our_bank_profile_id: pay.our_bank_profile_id ?? null,
-        our_bank_name: pay.our_bank_name ?? null,
-        our_bank_account_name: pay.our_bank_account_name ?? null,
-        our_bank_account_id: pay.our_bank_account_id ?? null,
-        our_upi_details: pay.our_upi_details ?? null,
-        status: pay.status || 'Pending Approval',
-        verification_status: pay.verification_status || 'Pending Verification',
-        verified_by: pay.verified_by || null,
-        verified_at: pay.verified_at || null,
-        rejection_reason: pay.rejection_reason ?? null,
-        tenant_id: tenant,
-        institute_id: pay.institute_id ?? stuInstituteById.get(pay.student_id) ?? null,
-      };
-    });
-    const { error } = await db.from('payments').upsert(rows, { onConflict: 'id' });
-    if (error) throw mapRpcCommitError(error, tenant, revision);
-  }
-
-  if (changedReceipts.length > 0) {
-    const newReceipts: any[] = [];
-    for (const rcpt of changedReceipts as any[]) {
-      const issuer = UUID_REGEX.test(String(rcpt.issued_by || ''))
-        ? String(rcpt.issued_by)
-        : UUID_REGEX.test(String(rcpt.authorized_by || ''))
-        ? String(rcpt.authorized_by)
-        : null;
-      if (!issuer) {
-        throw new Error('Database failure: Receipt issuer identity is missing or invalid. Please sign in again and retry.');
-      }
-      const { data: issuerProfile } = await db
-        .from('profiles')
-        .select('id, role, is_active, tenant_id')
-        .eq('id', issuer)
-        .eq('tenant_id', tenant)
-        .maybeSingle();
-      if (!issuerProfile || !issuerProfile.is_active || !['accountant', 'admin', 'super_admin'].includes(issuerProfile.role)) {
-        throw new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
-      }
-      const rawPayId = String(rcpt.payment_id || '');
-      const resolvedPayUuid = UUID_REGEX.test(rawPayId)
-        ? rawPayId
-        : toDeterministicUuid('pay', tenant, rawPayId.replace(/^pay-/, ''));
-      const receiptAmount = Number(rcpt.payment_amount ?? rcpt.amount ?? 0);
-      if (!Number.isFinite(receiptAmount) || receiptAmount <= 0) {
-        throw new Error('Receipt amount must be greater than zero.');
-      }
-      const matchingPayment = changedPayments.find(
-        (cp: any) =>
-          toDeterministicUuid('pay', tenant, String(cp.id)) === resolvedPayUuid ||
-          (cp.receipt_number && cp.receipt_number === rcpt.receipt_number)
-      );
-      if (matchingPayment && Math.abs(Number(matchingPayment.amount_paid ?? 0) - receiptAmount) >= 0.01) {
-        throw new Error(
-          `Receipt amount mismatch for ${rcpt.receipt_number}: receipt ₹${receiptAmount} does not match verified payment ₹${Number(matchingPayment.amount_paid ?? 0)}.`
-        );
-      }
-      newReceipts.push({
-        id: toDeterministicUuid('rcpt', tenant, String(rcpt.id)),
-        receipt_number: rcpt.receipt_number,
-        payment_id: resolvedPayUuid,
-        student_id: rcpt.student_id,
-        student_name: rcpt.student_name || 'Student',
-        student_code: rcpt.student_code || '',
-        course_name: rcpt.course_name || 'Course',
-        amount: receiptAmount,
-        amount_in_words: rcpt.amount_in_words || '',
-        payment_mode: rcpt.payment_mode || 'UPI',
-        transaction_reference: rcpt.transaction_reference ?? null,
-        receipt_date: rcpt.payment_date || todayDate,
-        issued_by: issuer,
-        tenant_id: tenant,
-        institute_id: rcpt.institute_id ?? stuInstituteById.get(rcpt.student_id) ?? null,
-      });
-    }
-    if (newReceipts.length > 0) {
-      const { error } = await db
-        .from('receipts')
-        .upsert(newReceipts, { onConflict: 'receipt_number', ignoreDuplicates: true });
-      if (error) throw mapRpcCommitError(error, tenant, revision);
-    }
-  }
-
-  if (changedOnboarding.length > 0) {
-    const validOnbStatuses = new Set(['pending', 'in_progress', 'blocked', 'completed']);
-    const rows = changedOnboarding.map((oc: any) => {
-      const normStatus = String(oc.status || '').toLowerCase().replace(/\s+/g, '_');
-      return {
-        id: toDeterministicUuid('onb', tenant, String(oc.id)),
-        case_number: oc.case_number || `ONB-${oc.admission_number}`,
-        admission_id: oc.admission_id,
-        admission_number: oc.admission_number,
-        student_id: oc.student_id,
-        student_name: oc.student_name || 'Student',
-        student_email: oc.student_email || '',
-        student_phone: oc.student_phone || '',
-        course_id: oc.course_id || null,
-        course_name: oc.course_name || 'Course',
-        status: validOnbStatuses.has(normStatus) ? normStatus : 'in_progress',
-        checklist: oc.checklist || {},
-        documents: oc.documents || [],
-        assigned_staff_id: oc.assigned_staff_id || null,
-        assigned_staff_name: oc.assigned_staff_name || null,
-        tenant_id: tenant,
-        updated_at: new Date().toISOString(),
-      };
-    });
-    const { error } = await db.from('onboarding_cases').upsert(rows, { onConflict: 'id' });
-    if (error) {
-      if ((error.code === '42703' || error.code === 'PGRST204') && /assigned_staff/i.test(error.message || '')) {
-        const stripped = rows.map(({ assigned_staff_id: _sid, assigned_staff_name: _sname, ...rest }) => rest);
-        const { error: retryErr } = await db.from('onboarding_cases').upsert(stripped, { onConflict: 'id' });
-        if (retryErr) throw mapRpcCommitError(retryErr, tenant, revision);
-      } else {
-        throw mapRpcCommitError(error, tenant, revision);
-      }
-    }
-  }
-
-  if (changedAuditLogs.length > 0) {
-    const rows = changedAuditLogs.map((aud: any) => ({
-      id: toDeterministicUuid('aud', tenant, String(aud.id)),
-      user_id: UUID_REGEX.test(String(aud.user_id || '')) ? aud.user_id : null,
-      user_email: aud.user_name || 'system@next-generpsolutions.com',
-      module: aud.module || 'FINANCE',
-      action: aud.action || 'WORKFLOW_EVENT',
-      record_id: aud.record_id ?? null,
-      payload: aud.new_value || {},
-    }));
-    await db.from('audit_logs').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
-  }
-
-  return Number(revResult.data.revision) || revision + 1;
+  return Number(response.data) || revision + 1;
 }
 
 let currentPostCommitTasks: Array<() => Promise<void>> | null = null;
@@ -417,6 +105,12 @@ export function onTransactionCommit(task: () => Promise<void>): void {
   }
 }
 
+function withStatusCode(message: string, statusCode: number): Error {
+  const err = new Error(message);
+  (err as any).statusCode = statusCode;
+  return err;
+}
+
 function mapRpcCommitError(error: { code?: string; message?: string; details?: string; hint?: string; constraint?: string }, tenant: string, revision: number): Error {
   const pgCode = error.code;
   const pgMsg = error.message || '';
@@ -427,21 +121,27 @@ function mapRpcCommitError(error: { code?: string; message?: string; details?: s
     expectedRevision: revision,
   });
   if (pgCode === '40001' || pgMsg.includes('Conflict: workflow revision changed')) {
-    return new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
+    return withStatusCode('Conflict: This payment was updated by another user. Review the latest payment details before continuing.', 409);
   }
   if (pgMsg.includes('Receipt issuer identity')) {
     return new Error('Database failure: Receipt issuer identity is missing or invalid. Please sign in again and retry.');
   }
   if (pgCode === '22023' && pgMsg) {
-    return new Error(pgMsg);
+    return withStatusCode(pgMsg, 400);
   }
   if (pgCode === '42501' || pgMsg.includes('Unauthorized or inactive receipt issuer')) {
-    return new Error('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.');
+    return withStatusCode('Forbidden: Receipt issuer is unauthorized, inactive, or belongs to a different tenant.', 403);
   }
   if (pgCode === '23505') {
     const constraint = error.constraint || '';
+    if (constraint === 'students_admission_id_key' || pgMsg.includes('students_admission_id_key')) {
+      return withStatusCode(
+        'Conflict: A student record already exists for this admission. Refresh and review the existing admission before retrying.',
+        409
+      );
+    }
     if (constraint === 'payments_transaction_reference_key' || pgMsg.includes('payments_transaction_reference_key')) {
-      return new Error('Conflict: This transaction reference is already associated with another payment.');
+      return withStatusCode('Conflict: This transaction reference is already associated with another payment.', 409);
     }
     if (
       constraint === 'payments_receipt_number_key' ||
@@ -449,42 +149,43 @@ function mapRpcCommitError(error: { code?: string; message?: string; details?: s
       pgMsg.includes('payments_receipt_number_key') ||
       pgMsg.includes('receipts_receipt_number_key')
     ) {
-      return new Error('Conflict: Receipt number already exists. No payment was verified. Contact Accounts support.');
+      return withStatusCode('Conflict: Receipt number already exists. No payment was verified. Contact Accounts support.', 409);
     }
     if (constraint === 'receipts_payment_id_key' || pgMsg.includes('receipts_payment_id_key')) {
-      return new Error('Conflict: This payment already has an issued receipt. Refresh and review the payment.');
+      return withStatusCode('Conflict: This payment already has an issued receipt. Refresh and review the payment.', 409);
     }
     if (
       constraint === 'onboarding_cases_case_number_key' ||
       pgMsg.includes('onboarding_cases_case_number_key')
     ) {
-      return new Error('Conflict: Duplicate onboarding case number generated. Please retry.');
+      return withStatusCode('Conflict: Duplicate onboarding case number generated. Please retry.', 409);
     }
     if (
       constraint === 'admissions_admission_number_key' ||
       pgMsg.includes('admissions_admission_number_key')
     ) {
-      return new Error('Conflict: Duplicate admission number generated. Please retry.');
+      return withStatusCode('Conflict: Duplicate admission number generated. Please retry.', 409);
     }
     if (
       constraint === 'students_student_code_key' ||
       pgMsg.includes('students_student_code_key')
     ) {
-      return new Error('Conflict: Duplicate student code generated. Please retry.');
+      return withStatusCode('Conflict: Duplicate student code generated. Please retry.', 409);
     }
     if (constraint === 'students_email_key' || pgMsg.includes('students_email_key')) {
-      return new Error('Conflict: A student with this email address already exists.');
+      return withStatusCode('Conflict: A student with this email address already exists.', 409);
     }
     const detail = constraint || pgMsg;
-    return new Error(
-      `Conflict: A duplicate database record prevented this operation${detail ? ` (${detail})` : ''}.`
+    return withStatusCode(
+      `Conflict: A duplicate database record prevented this operation${detail ? ` (${detail})` : ''}.`,
+      409
     );
   }
   if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
-    return new Error('Database timeout: Payment verification timed out while committing. Please retry.');
+    return withStatusCode('Database timeout: Payment verification timed out while committing. Please retry.', 504);
   }
   const detailSuffix = pgMsg ? ` (${pgCode ? `${pgCode}: ` : ''}${pgMsg})` : '';
-  return new Error(`Database failure: Payment verification could not be completed. Please try again after checking the transaction status.${detailSuffix}`);
+  return withStatusCode(`Database failure: Payment verification could not be completed. Please try again after checking the transaction status.${detailSuffix}`, 500);
 }
 
 function upsertScopedArray<T extends { id?: string }>(arr: T[], incoming: T | T[] | null | undefined): T[] {
@@ -676,6 +377,9 @@ export async function fetchPagedNormalizedRows(
   return { data: rows, error: null };
 }
 
+const STUDENT_WORKFLOW_HYDRATION_COLUMNS =
+  'id, user_id, admission_id, student_code, admission_number, full_name, email, phone, alternate_phone, photo_url, profile_photo, address, state, state_code, gstin, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, updated_at, tenant_id, institute_id, institute_name, student_unique_id';
+
 /** Serialize the local adapter; use compare-and-swap for cross-process PostgreSQL commits.
  * All financial effects, receipts, audits and in-app notifications commit in one row update.
  * A stale writer fails with 409; no partial ledger changes or external effects escape.
@@ -699,7 +403,7 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               ? fetchPagedNormalizedRows(() => db.from('admissions').select(ADMISSION_WORKFLOW_COLUMNS).eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
-              ? fetchPagedNormalizedRows(() => db.from('students').select('id, total_fee, paid_amount, outstanding_amount, institute_id, institute_name').eq('tenant_id', tenant))
+              ? fetchPagedNormalizedRows(() => db.from('students').select(STUDENT_WORKFLOW_HYDRATION_COLUMNS).eq('tenant_id', tenant))
               : Promise.resolve({ data: null, error: null }),
             shouldHydrateNormalized
               ? fetchPagedNormalizedRows(() => db.from('payments').select('id, external_payment_id, amount, receipt_number').eq('tenant_id', tenant))
@@ -819,20 +523,73 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
               }
               if (Array.isArray(studsRes.data)) {
                 const liveStudMap = new Map(studsRes.data.map((r: any) => [r.id, r]));
+                const existingStudIds = new Set<string>();
                 store.students = store.students
                   .filter((s) => tenantId(s) !== tenant || liveStudMap.has(s.id))
                   .map((s) => {
                     const row = liveStudMap.get(s.id);
                     if (!row) return s;
+                    existingStudIds.add(s.id);
                     return {
                       ...s,
+                      tenant_id: tenant,
+                      id: row.id,
+                      user_id: row.user_id ?? s.user_id,
+                      admission_id: row.admission_id ?? s.admission_id,
+                      admission_number: row.admission_number ?? s.admission_number,
+                      student_code: row.student_code ?? s.student_code,
+                      student_unique_id: row.student_unique_id ?? s.student_unique_id,
+                      full_name: row.full_name ?? s.full_name,
+                      email: row.email ?? s.email,
+                      phone: row.phone ?? s.phone,
+                      alternate_phone: row.alternate_phone ?? s.alternate_phone,
+                      photo_url: row.photo_url ?? s.photo_url,
+                      profile_photo: row.profile_photo ?? s.profile_photo,
+                      address: row.address ?? s.address,
+                      state: row.state ?? s.state,
+                      state_code: row.state_code ?? s.state_code,
+                      gstin: row.gstin ?? s.gstin,
+                      course_id: row.course_id ?? s.course_id,
+                      batch_id: row.batch_id ?? s.batch_id,
+                      trainer_id: row.trainer_id ?? s.trainer_id,
+                      joining_date: row.joining_date ?? s.joining_date,
+                      status: row.status ?? s.status,
                       total_fee: typeof row.total_fee === 'number' ? row.total_fee : s.total_fee,
                       paid_amount: typeof row.paid_amount === 'number' ? row.paid_amount : s.paid_amount,
                       outstanding_amount: typeof row.outstanding_amount === 'number' ? row.outstanding_amount : s.outstanding_amount,
+                      attendance_percentage: typeof row.attendance_percentage === 'number' ? row.attendance_percentage : s.attendance_percentage,
+                      course_progress: typeof row.course_progress === 'number' ? row.course_progress : s.course_progress,
+                      placement_status: row.placement_status ?? s.placement_status,
                       institute_id: row.institute_id ?? s.institute_id ?? null,
                       institute_name: row.institute_name ?? s.institute_name ?? null,
+                      created_at: row.created_at ?? s.created_at,
+                      updated_at: row.updated_at ?? s.updated_at,
                     };
                   });
+                for (const row of studsRes.data as any[]) {
+                  if (!existingStudIds.has(row.id)) {
+                    store.students.push({
+                      ...(row as any),
+                      tenant_id: tenant,
+                    });
+                    existingStudIds.add(row.id);
+                  }
+                }
+                // Backfill authoritative admission.student_id from normalized students
+                // (public.admissions does not store student_id directly)
+                const studentIdByAdmissionId = new Map<string, string>();
+                for (const row of studsRes.data as any[]) {
+                  if (row?.admission_id && row?.id) {
+                    studentIdByAdmissionId.set(String(row.admission_id), String(row.id));
+                  }
+                }
+                for (const adm of store.admissions) {
+                  if (tenantId(adm) !== tenant) continue;
+                  const authoritativeStudentId = studentIdByAdmissionId.get(adm.id);
+                  if (authoritativeStudentId && adm.student_id !== authoritativeStudentId) {
+                    adm.student_id = authoritativeStudentId;
+                  }
+                }
               }
               if (Array.isArray(paysRes.data)) {
                 const livePayMap = new Map<string, any>();
@@ -1036,27 +793,23 @@ export function paymentTransaction<T>(actor: UserProfile, operation: () => Promi
         store.reconcileDualLedgers();
         const snapshot = workflowSnapshot(tenant);
         if (db) {
-          let rpcTimedOut = timedOutTenants.has(tenant);
-          if (!rpcTimedOut) {
-            const response = await db.rpc('commit_fee_workflow', { p_tenant: tenant, p_revision: revision, p_snapshot: snapshot });
-            if (response.error) {
-              const pgCode = response.error.code;
-              const pgMsg = response.error.message || '';
-              if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
-                console.warn('[paymentTransaction] commit_fee_workflow timed out (57014); switching to fast delta commit for tenant:', tenant);
-                timedOutTenants.add(tenant);
-                rpcTimedOut = true;
-              } else {
-                throw mapRpcCommitError(response.error, tenant, revision);
-              }
-            } else if (!response.data) {
-              throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
+          const response = await db.rpc('commit_fee_workflow', { p_tenant: tenant, p_revision: revision, p_snapshot: snapshot });
+          let nextRevision = revision + 1;
+          if (response.error) {
+            const pgCode = response.error.code;
+            const pgMsg = response.error.message || '';
+            if (pgCode === '57014' || /statement timeout|canceling statement/i.test(pgMsg)) {
+              console.warn('[paymentTransaction] commit_fee_workflow timed out (57014); retrying via atomic delta RPC for tenant:', tenant);
+              nextRevision = await commitDeltaToSupabase(db, tenant, revision, snapshot, before as Record<string, any[]>);
+            } else {
+              throw mapRpcCommitError(response.error, tenant, revision);
             }
+          } else if (!response.data) {
+            throw new Error('Conflict: This payment was updated by another user. Review the latest payment details before continuing.');
+          } else {
+            nextRevision = Number(response.data) || revision + 1;
           }
-          if (rpcTimedOut) {
-            await commitDeltaToSupabase(db, tenant, revision, snapshot, before as Record<string, any[]>);
-          }
-          hydrationCacheByTenant.set(tenant, { revision: revision + 1, hydratedAt: Date.now() });
+          hydrationCacheByTenant.set(tenant, { revision: nextRevision, hydratedAt: Date.now() });
         } else if (!store.persistSync()) {
           throw new Error('Payment storage failed; no changes were committed.');
         }

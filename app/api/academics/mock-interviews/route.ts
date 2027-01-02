@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
 import { canAccessCourse, filterByCourseScope } from '@/lib/auth/rbac';
 import { tenantId } from '@/lib/auth/tenant';
@@ -52,11 +53,9 @@ export async function GET(req: NextRequest) {
 
     let effectiveStudentId = studentIdParam;
 
-    // Students can only read their own mock interview history
+    // Students can only read their own mock interview history (OBS-AUTH-002)
     if (actor.role === 'student') {
-      const studentRecord = (store.students || []).find(
-        (s) => s.user_id === actor.id || s.id === (actor as any).student_id || s.email?.toLowerCase() === actor.email?.toLowerCase()
-      );
+      const studentRecord = resolveOwnStudent(store.students, actor);
       if (!studentRecord) {
         return NextResponse.json({ success: true, interviews: [] });
       }

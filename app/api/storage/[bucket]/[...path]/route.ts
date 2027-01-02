@@ -5,6 +5,12 @@ import os from 'os';
 import { STORAGE_BUCKETS, type StorageBucket } from '@/lib/services/storage-service';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { authenticateApiRequest } from '@/lib/auth/server-session';
+
+const SERVER_ONLY_ENDPOINTS: Partial<Record<StorageBucket, string>> = {
+  'payment-proofs': 'Use the authenticated payment proof endpoint (/api/fees/proof).',
+  'student-photos': 'Use the authenticated student photo endpoint (/api/students/photo).',
+};
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -28,17 +34,34 @@ function guessContentType(filePath: string, fallback?: string): string {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ bucket: string; path: string[] }> }
 ) {
   try {
     const { bucket, path: pathSegments } = await params;
 
-    if (!STORAGE_BUCKETS[bucket as StorageBucket]) {
+    const bucketConfig = STORAGE_BUCKETS[bucket as StorageBucket];
+    if (!bucketConfig) {
       return NextResponse.json(
         { success: false, error: `Invalid storage bucket "${bucket}"` },
         { status: 400 }
       );
+    }
+
+    const dedicatedEndpointMsg = SERVER_ONLY_ENDPOINTS[bucket as StorageBucket];
+    if (dedicatedEndpointMsg) {
+      return NextResponse.json(
+        { success: false, error: dedicatedEndpointMsg },
+        { status: 403 }
+      );
+    }
+
+    // MST-002: Enforce authentication for all private/sensitive storage buckets
+    if (!bucketConfig.public) {
+      const auth = await authenticateApiRequest(req);
+      if (auth.errorResponse) {
+        return auth.errorResponse;
+      }
     }
 
     const safeSegments = (pathSegments || []).filter(
@@ -65,7 +88,8 @@ export async function GET(
           headers: {
             'Content-Type': guessContentType(fileName),
             'Content-Disposition': `inline; filename="${fileName}"`,
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': bucketConfig.public ? 'public, max-age=3600' : 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
           },
         });
       } catch {
@@ -85,7 +109,8 @@ export async function GET(
             headers: {
               'Content-Type': guessContentType(fileName, data.type),
               'Content-Disposition': `inline; filename="${fileName}"`,
-              'Cache-Control': 'private, max-age=3600',
+              'Cache-Control': bucketConfig.public ? 'public, max-age=3600' : 'private, no-store',
+              'X-Content-Type-Options': 'nosniff',
             },
           });
         }

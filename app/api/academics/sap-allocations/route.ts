@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { SAP_ALLOCATION_LIST_COLUMNS } from '@/lib/db/projections';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { maskSensitiveAuditData } from '@/lib/services/audit-normalizer';
@@ -64,7 +65,25 @@ const resetPasswordSchema = z.object({
   sap_password: z.string().trim().min(6).max(100).optional(),
 });
 
-const postSchema = z.discriminatedUnion('action', [confirmSchema, revealSchema, renewSchema, resetPasswordSchema]);
+const editAllocationSchema = z.object({
+  action: z.literal('edit_allocation'),
+  allocationId: z.string().min(1),
+  system_id: z.string().trim().min(1).optional(),
+  server_type: z.enum(['SAP_ECC', 'SAP_S4HANA']).optional(),
+  client_number: z.string().trim().min(1).max(10).optional(),
+  sap_user_id: z.string().trim().min(2).max(60).optional(),
+  valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  valid_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  course_name: z.string().trim().max(200).optional(),
+});
+
+const postSchema = z.discriminatedUnion('action', [
+  confirmSchema,
+  revealSchema,
+  renewSchema,
+  resetPasswordSchema,
+  editAllocationSchema,
+]);
 
 function sanitizeAllocationListRow(alloc: SapServerAllocation): SapServerAllocation {
   return {
@@ -146,37 +165,158 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const { searchParams } = request.nextUrl;
+    const studentIdFilter = searchParams.get('student_id')?.trim() || undefined;
+    const statusFilter = searchParams.get('status')?.trim() || undefined;
+    const serverTypeFilter = searchParams.get('server_type')?.trim() || undefined;
+    const searchFilter = searchParams.get('search')?.trim() || undefined;
+    const hasPaginationParam = searchParams.has('page') || searchParams.has('page_size');
+    const rawPage = Number(searchParams.get('page') || '1');
+    const rawPageSize = Number(searchParams.get('page_size') || '25');
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(100, Math.floor(rawPageSize)) : 25;
+
     let allocations: SapServerAllocation[] = [...(store.sapAllocations || [])];
     let students: Student[] = [...(store.students || [])];
+    let contactsById = new Map<string, { full_name?: string; email?: string; phone?: string }>();
+    let coursesById = new Map<string, string>();
+    let totalItems: number | undefined;
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
-      const [allocRes, stuRes] = await Promise.all([
-        db.from('sap_server_allocations').select(SAP_ALLOCATION_LIST_COLUMNS).order('created_at', { ascending: false }),
-        db.from('students').select('id, user_id, email, phone, tenant_id, institute_id'),
-      ]);
+      const actorTenant = tenantId(actor);
+      let allocQuery = db
+        .from('sap_server_allocations')
+        .select(SAP_ALLOCATION_LIST_COLUMNS, hasPaginationParam ? { count: 'exact' } : undefined)
+        .eq('tenant_id', actorTenant)
+        .order('created_at', { ascending: false });
+
+      if (studentIdFilter) allocQuery = allocQuery.eq('student_id', studentIdFilter);
+      if (statusFilter && statusFilter !== 'All') allocQuery = allocQuery.eq('status', statusFilter);
+      if (serverTypeFilter && serverTypeFilter !== 'All') allocQuery = allocQuery.eq('server_type', serverTypeFilter);
+      if (searchFilter) {
+        const safe = searchFilter.replace(/[,()]/g, ' ').trim();
+        if (safe) {
+          const [stuNameRes, contactNameRes] = await Promise.all([
+            db.from('students').select('id').eq('tenant_id', actorTenant).ilike('full_name', `%${safe}%`),
+            db.from('contacts').select('id').ilike('full_name', `%${safe}%`),
+          ]);
+          const matchedStuIds = new Set<string>(
+            (stuNameRes.data || []).map((s: any) => String(s.id)).filter(Boolean)
+          );
+          const matchedContactIds = (contactNameRes.data || [])
+            .map((c: any) => String(c.id))
+            .filter(Boolean);
+          if (matchedContactIds.length > 0) {
+            const { data: contactStus } = await db
+              .from('students')
+              .select('id')
+              .eq('tenant_id', actorTenant)
+              .in('contact_id', matchedContactIds);
+            for (const s of contactStus || []) {
+              if (s?.id) matchedStuIds.add(String(s.id));
+            }
+          }
+          const orClauses = [
+            `admission_number.ilike.%${safe}%`,
+            `sap_user_id.ilike.%${safe}%`,
+            `system_name.ilike.%${safe}%`,
+            `course_name.ilike.%${safe}%`,
+          ];
+          if (matchedStuIds.size > 0) {
+            orClauses.push(`student_id.in.(${Array.from(matchedStuIds).join(',')})`);
+          }
+          allocQuery = allocQuery.or(orClauses.join(','));
+        }
+      }
+      if (hasPaginationParam) {
+        const from = (page - 1) * pageSize;
+        allocQuery = allocQuery.range(from, from + pageSize - 1);
+      }
+
+      const allocRes = await allocQuery;
       if (allocRes.error) {
         return NextResponse.json({ success: false, error: 'Failed to load SAP allocations.' }, { status: 500 });
       }
-      allocations = (allocRes.data || []) as SapServerAllocation[];
-      if (!stuRes.error && Array.isArray(stuRes.data)) {
-        students = stuRes.data as Student[];
+      allocations = (allocRes.data || []) as unknown as SapServerAllocation[];
+      if (hasPaginationParam) {
+        totalItems = allocRes.count ?? allocations.length;
       }
+
+      const allocStudentIds = Array.from(new Set(allocations.map((a) => a.student_id).filter(Boolean)));
+      if (allocStudentIds.length > 0) {
+        const { data: stuData, error: stuErr } = await db
+          .from('students')
+          .select('id, user_id, contact_id, course_id, full_name, email, phone, tenant_id, institute_id')
+          .in('id', allocStudentIds);
+        if (!stuErr && Array.isArray(stuData)) {
+          students = stuData as unknown as Student[];
+          const contactIds = Array.from(
+            new Set(stuData.map((s: any) => s.contact_id).filter(Boolean))
+          ) as string[];
+          const courseIds = Array.from(
+            new Set(stuData.map((s: any) => s.course_id).filter(Boolean))
+          ) as string[];
+          const [contactsRes, coursesRes] = await Promise.all([
+            contactIds.length > 0
+              ? db.from('contacts').select('id, full_name, email, phone').in('id', contactIds)
+              : Promise.resolve({ data: [] }),
+            courseIds.length > 0
+              ? getCachedCourseRead(`course-names:${[...courseIds].sort().join(',')}`, () =>
+                  db.from('courses').select('id, course_name').in('id', courseIds)
+                )
+              : Promise.resolve({ data: [] }),
+          ]);
+          for (const c of contactsRes.data || []) {
+            if (c?.id) contactsById.set(String(c.id), c);
+          }
+          for (const cr of coursesRes.data || []) {
+            if (cr?.id && cr?.course_name) coursesById.set(String(cr.id), String(cr.course_name));
+          }
+        }
+      } else {
+        students = [];
+      }
+    } else if (studentIdFilter) {
+      allocations = allocations.filter((a) => a.student_id === studentIdFilter);
     }
 
     const studentsById = new Map(students.map((s) => [s.id, s]));
     const visible = allocations
       .filter((alloc) => canActorAccessSapAllocation(actor, alloc, studentsById.get(alloc.student_id)))
-      .map((alloc) => ({
-        ...sanitizeAllocationListRow(alloc),
-        student_email:
-          studentsById.get(alloc.student_id)?.email || (alloc as any).student_email || undefined,
-        student_phone:
-          studentsById.get(alloc.student_id)?.phone || (alloc as any).student_phone || undefined,
-      }));
+      .map((alloc) => {
+        const stu = studentsById.get(alloc.student_id) as any;
+        const contact = stu?.contact_id ? contactsById.get(String(stu.contact_id)) : undefined;
+        const liveCourseName = stu?.course_id ? coursesById.get(String(stu.course_id)) : undefined;
+        return {
+          ...sanitizeAllocationListRow(alloc),
+          student_name: contact?.full_name ?? stu?.full_name ?? alloc.student_name ?? 'Student',
+          course_id: stu?.course_id || alloc.course_id,
+          course_name: liveCourseName || alloc.course_name,
+          student_email: contact?.email ?? stu?.email ?? (alloc as any).student_email ?? undefined,
+          student_phone: contact?.phone ?? stu?.phone ?? (alloc as any).student_phone ?? undefined,
+        };
+      });
 
+    const total = totalItems ?? visible.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     return NextResponse.json(
-      { success: true, allocations: visible },
+      {
+        success: true,
+        allocations: visible,
+        ...(hasPaginationParam
+          ? {
+              pagination: {
+                page,
+                pageSize,
+                totalItems: total,
+                totalPages,
+                hasNextPage: page < totalPages,
+                hasPreviousPage: page > 1,
+              },
+            }
+          : {}),
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
@@ -203,6 +343,132 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: parsed.error.issues[0]?.message || 'Invalid SAP allocation request.' },
         { status: 400 }
+      );
+    }
+
+    if (parsed.data.action === 'edit_allocation') {
+      if (!['super_admin', 'admin', 'trainer', 'support', 'onboarding_team'].includes(actor.role)) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Role is not permitted to edit SAP allocations.' },
+          { status: 403 }
+        );
+      }
+
+      const {
+        allocationId,
+        system_id,
+        server_type,
+        client_number,
+        sap_user_id,
+        valid_from,
+        valid_to,
+        course_name,
+      } = parsed.data;
+
+      if (valid_from && valid_to && valid_to < valid_from) {
+        return NextResponse.json(
+          { success: false, error: 'Valid To date cannot be earlier than Valid From date.' },
+          { status: 400 }
+        );
+      }
+
+      const now = new Date().toISOString();
+      const updatePatch: Record<string, any> = { updated_at: now };
+      if (server_type !== undefined) updatePatch.server_type = server_type;
+      if (client_number !== undefined) updatePatch.client_number = client_number;
+      if (sap_user_id !== undefined) updatePatch.sap_user_id = sap_user_id;
+      if (valid_from !== undefined) updatePatch.valid_from = valid_from;
+      if (valid_to !== undefined) updatePatch.valid_to = valid_to;
+      if (course_name !== undefined && course_name.trim()) updatePatch.course_name = course_name.trim();
+
+      let updatedAlloc: SapServerAllocation | undefined;
+
+      if (isLiveSupabaseEnabled()) {
+        const db = createAdminClient();
+        const { data: existingAlloc, error: existingErr } = await db
+          .from('sap_server_allocations')
+          .select('*')
+          .eq('id', allocationId)
+          .eq('tenant_id', tenantId(actor))
+          .maybeSingle();
+        if (existingErr || !existingAlloc) {
+          return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
+        }
+
+        if (system_id && system_id !== existingAlloc.system_id) {
+          const { data: sysRow } = await db
+            .from('sap_server_systems')
+            .select('id, system_name, server_host, sid, instance_number, default_client, server_type')
+            .eq('id', system_id)
+            .maybeSingle();
+          if (!sysRow) {
+            return NextResponse.json({ success: false, error: 'Selected SAP server system not found.' }, { status: 404 });
+          }
+          updatePatch.system_id = sysRow.id;
+          updatePatch.system_name = sysRow.system_name;
+          updatePatch.server_host = sysRow.server_host;
+          updatePatch.sid = sysRow.sid;
+          updatePatch.instance_number = sysRow.instance_number;
+          if (!client_number && sysRow.default_client) {
+            updatePatch.client_number = sysRow.default_client;
+          }
+          if (!server_type && sysRow.server_type) {
+            updatePatch.server_type = sysRow.server_type;
+          }
+        }
+
+        const { data: savedAlloc, error: saveErr } = await db
+          .from('sap_server_allocations')
+          .update(updatePatch)
+          .eq('id', allocationId)
+          .select('*')
+          .single();
+        if (saveErr || !savedAlloc) {
+          return NextResponse.json(
+            { success: false, error: saveErr?.message || 'Failed to update SAP allocation.' },
+            { status: 500 }
+          );
+        }
+        updatedAlloc = savedAlloc as SapServerAllocation;
+
+        await insertSapAuditLog(db, request, {
+          correlationId,
+          actor,
+          action: 'SAP_ALLOCATION_UPDATED',
+          recordId: allocationId,
+          tenantId: updatedAlloc.tenant_id || 'default',
+          instituteId: updatedAlloc.institute_id || null,
+          oldValue: {
+            system_id: existingAlloc.system_id,
+            system_name: existingAlloc.system_name,
+            server_type: existingAlloc.server_type,
+            client_number: existingAlloc.client_number,
+            sap_user_id: existingAlloc.sap_user_id,
+            valid_from: existingAlloc.valid_from,
+            valid_to: existingAlloc.valid_to,
+            course_name: existingAlloc.course_name,
+          },
+          newValue: updatePatch,
+        });
+      }
+
+      const localIdx = (store.sapAllocations || []).findIndex((a) => a.id === allocationId);
+      if (localIdx >= 0) {
+        store.sapAllocations[localIdx] = {
+          ...store.sapAllocations[localIdx],
+          ...updatePatch,
+        };
+        if (!updatedAlloc) updatedAlloc = store.sapAllocations[localIdx];
+        store.persist();
+      }
+
+      if (!updatedAlloc) {
+        return NextResponse.json({ success: false, error: 'SAP allocation not found.' }, { status: 404 });
+      }
+
+      return NextResponse.json(
+        { success: true, allocation: sanitizeAllocationListRow(updatedAlloc) },
+        { headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -397,14 +663,20 @@ export async function POST(request: NextRequest) {
 
         if (isLiveSupabaseEnabled()) {
           const db = createAdminClient();
+          const isPaymentUuid =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId);
           const [{ data: existingPaidAlloc }, { data: dbPay }, { data: dbFee }] = await Promise.all([
             db
               .from('sap_server_allocations')
               .select('id')
               .contains('applied_payment_ids', [paymentId])
               .limit(1),
-            db.from('student_payments').select('*').eq('id', paymentId).maybeSingle(),
-            db.from('student_fees').select('*').eq('student_id', targetAlloc.student_id).maybeSingle(),
+            db
+              .from('payments')
+              .select('*')
+              .eq(isPaymentUuid ? 'id' : 'external_payment_id', paymentId)
+              .maybeSingle(),
+            db.from('student_fee_accounts').select('*').eq('student_id', targetAlloc.student_id).maybeSingle(),
           ]);
           if (Array.isArray(existingPaidAlloc) && existingPaidAlloc.length > 0) {
             return NextResponse.json(
@@ -412,8 +684,19 @@ export async function POST(request: NextRequest) {
               { status: 409, headers: { 'Cache-Control': 'no-store' } }
             );
           }
-          payment = (dbPay || undefined) as StudentPaymentRecord | undefined;
-          fee = (dbFee || undefined) as StudentFee | undefined;
+          payment = dbPay
+            ? ({
+                ...dbPay,
+                amount_paid: Number((dbPay as any).amount_paid ?? (dbPay as any).amount ?? 0),
+              } as StudentPaymentRecord)
+            : undefined;
+          fee = dbFee
+            ? ({
+                ...dbFee,
+                outstanding_amount: Number((dbFee as any).outstanding_amount ?? (dbFee as any).outstanding_balance ?? 0),
+                paid_amount: Number((dbFee as any).paid_amount ?? (dbFee as any).collected_amount ?? 0),
+              } as StudentFee)
+            : undefined;
         } else {
           payment = (store.studentPayments || []).find((p) => p.id === paymentId) as StudentPaymentRecord | undefined;
           fee = (store.studentFees || []).find((f) => f.student_id === targetAlloc!.student_id) as StudentFee | undefined;

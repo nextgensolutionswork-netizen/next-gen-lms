@@ -98,37 +98,20 @@ export function NotificationBell({ placement = 'header' }: NotificationBellProps
       }
       return task;
     },
-    [user?.id]
+    [user]
   );
 
   React.useEffect(() => {
     if (!user?.id) return;
-    let active = true;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const scheduleNext = () => {
-      if (active) {
-        timer = setTimeout(() => {
-          if (active && document.visibilityState !== 'hidden') {
-            void fetchNotifications({ signal: controller.signal }).finally(scheduleNext);
-          } else {
-            scheduleNext();
-          }
-        }, 60000);
-      }
-    };
     const initialTimer = setTimeout(() => {
-      if (active && document.visibilityState !== 'hidden') {
-        void fetchNotifications({ signal: controller.signal }).finally(scheduleNext);
-      } else {
-        scheduleNext();
+      if (document.visibilityState !== 'hidden') {
+        void fetchNotifications({ signal: controller.signal });
       }
     }, 1000);
 
     return () => {
-      active = false;
       clearTimeout(initialTimer);
-      clearTimeout(timer);
       controller.abort();
     };
   }, [user?.id, fetchNotifications]);

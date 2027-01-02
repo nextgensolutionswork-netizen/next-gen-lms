@@ -506,7 +506,8 @@ export function assertStudentAccess(
 export function synchronizeStudentFromAdmission(
   student: Student,
   admission?: Admission | null,
-  course?: Course | null
+  course?: Course | null,
+  counsellorNameById?: Map<string, string>
 ): Student {
   const synced: Student = { ...student };
   if (admission) {
@@ -520,6 +521,12 @@ export function synchronizeStudentFromAdmission(
     synced.institute_id = admission.institute_id ?? synced.institute_id;
     synced.institute_name = admission.institute_name ?? synced.institute_name;
   }
+  const resolvedProfileName = synced.counsellor_id
+    ? counsellorNameById?.get(synced.counsellor_id)?.trim()
+    : undefined;
+  const fallbackStoredName =
+    admission?.counsellor_name?.trim() || synced.counsellor_name?.trim() || undefined;
+  synced.counsellor_name = resolvedProfileName || fallbackStoredName;
   if (course) {
     synced.course_name = course.course_name || synced.course_name;
   }

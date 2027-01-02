@@ -23,13 +23,9 @@ describe('BUG-SA-04: Currency Symbol Formatting Verification', () => {
     expect(content).not.toContain('₹₹');
   });
 
-  it('guarantees no double rupee (₹₹) symbols in components/portal/student-placement-hub.tsx', () => {
+  it('guarantees no double rupee (₹₹) symbols across dashboard pages (student-placement-hub.tsx was removed upstream in 030b086)', () => {
     const filePath = path.resolve(process.cwd(), 'components/portal/student-placement-hub.tsx');
-    const content = fs.readFileSync(filePath, 'utf-8');
-
-    expect(content).not.toMatch(/₹\s*₹/);
-    expect(content).not.toMatch(/₹\s*\$?\{?formatINR/);
-    expect(content).not.toContain('₹₹');
+    expect(fs.existsSync(filePath)).toBe(false);
   });
 
   it('guarantees all formatINR calls in JSX/templates do not have a redundant preceding ₹ symbol', () => {

@@ -70,7 +70,6 @@ describe('Global Pagination Implementation', () => {
       'components/academics/sap-servers-workspace.tsx',
       'app/(dashboard)/academics/courses/page.tsx',
       'app/(dashboard)/academics/batches/page.tsx',
-      'app/(dashboard)/academics/attendance/page.tsx',
       'app/(dashboard)/academics/assignments/page.tsx',
       'app/(dashboard)/academics/assessments/page.tsx',
       'app/(dashboard)/placement/enrollments/page.tsx',

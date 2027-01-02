@@ -39,7 +39,7 @@ describe('Phase 2 — Client Bundle & Lazy Loading Optimization', () => {
     expect(enhSrc).toContain("import dynamic from 'next/dynamic'");
     expect(enhSrc).toContain('./dashboard-drilldown-modal');
     expect(enhSrc).toContain('./module-enrollment-pie-chart');
-    expect(enhSrc).toContain('{Boolean(drilldown) && (');
+    expect(enhSrc).toContain('{Boolean(activeDrilldown) && (');
 
     const portalHubSrc = fs.readFileSync(path.join(root, 'components/portal/student-dashboard-hub.tsx'), 'utf8');
     expect(portalHubSrc).toContain("import dynamic from 'next/dynamic'");

@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { verifySignedUrlToken, STORAGE_BUCKETS, StorageBucket } from '@/lib/services/storage-service';
+import {
+  verifySignedUrlToken,
+  isStorageSigningConfigured,
+  STORAGE_BUCKETS,
+  StorageBucket,
+} from '@/lib/services/storage-service';
 import { getDb, isLiveSupabaseEnabled } from '@/lib/supabase/db';
 
 export const dynamic = 'force-dynamic';
@@ -7,15 +12,39 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
+    // MST-014: Reject duplicate security-sensitive query parameters
+    for (const key of ['bucket', 'path', 'expires', 'signature']) {
+      if (searchParams.getAll(key).length > 1) {
+        return NextResponse.json(
+          { success: false, error: 'Malformed signed URL: duplicate security parameters' },
+          { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+    }
+
     const bucket = searchParams.get('bucket') || '';
     const path = searchParams.get('path') || '';
-    const expires = parseInt(searchParams.get('expires') || '0', 10);
+    const expiresRaw = searchParams.get('expires') || '';
     const signature = searchParams.get('signature') || '';
 
-    if (!bucket || !path || !expires || !signature) {
+    if (!bucket || !path || !expiresRaw || !signature) {
       return NextResponse.json(
         { success: false, error: 'Malformed signed URL: missing security parameters' },
-        { status: 400 }
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    if (!/^\d+$/.test(expiresRaw)) {
+      return NextResponse.json(
+        { success: false, error: 'Malformed signed URL: invalid expiration parameter' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    const expires = Number(expiresRaw);
+    if (!Number.isSafeInteger(expires) || expires <= 0) {
+      return NextResponse.json(
+        { success: false, error: 'Malformed signed URL: invalid expiration parameter' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
 
@@ -23,6 +52,59 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: `Invalid storage bucket "${bucket}"` },
         { status: 400 }
+      );
+    }
+
+    // MST-013: Enforce dedicated endpoints for payment proofs and student photos
+    if (bucket === 'payment-proofs' || bucket === 'student-photos') {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            bucket === 'payment-proofs'
+              ? 'Use the authenticated payment proof endpoint (/api/fees/proof).'
+              : 'Use the authenticated student photo endpoint (/api/students/photo).',
+        },
+        { status: 403, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } }
+      );
+    }
+
+    // MST-013: Reject path traversal / encoded traversal / backslashes / null bytes
+    if (path.includes('\0') || path.includes('\\') || path.includes('://')) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid storage object path' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    let decodedPath = path;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const next = decodeURIComponent(decodedPath);
+        if (next === decodedPath) break;
+        decodedPath = next;
+      } catch {
+        return NextResponse.json(
+          { success: false, error: 'Invalid storage object path' },
+          { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+    }
+    if (
+      decodedPath.includes('\0') ||
+      decodedPath.includes('\\') ||
+      decodedPath.split('/').some((seg) => seg === '..' || seg === '.')
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid storage object path' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
+    // MST-014: Fail closed when custom signing secret is not securely configured
+    if (!isStorageSigningConfigured()) {
+      return NextResponse.json(
+        { success: false, error: 'Signed storage access is currently unavailable.' },
+        { status: 503, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } }
       );
     }
 
@@ -55,7 +137,8 @@ export async function GET(request: NextRequest) {
             headers: {
               'Content-Type': contentType,
               'Content-Disposition': `inline; filename="${path.split('/').pop() || 'download'}"`,
-              'Cache-Control': 'private, max-age=3600',
+              'Cache-Control': 'private, no-store',
+              'X-Content-Type-Options': 'nosniff',
             },
           });
         }
@@ -65,15 +148,18 @@ export async function GET(request: NextRequest) {
     }
 
     // In sandbox / mock mode: return JSON verification metadata or simulated binary payload
-    return NextResponse.json({
-      success: true,
-      message: 'Signed URL verified and authenticated successfully',
-      bucket,
-      path,
-      expiresAt: new Date(expires * 1000).toISOString(),
-      verified: true,
-      authenticatedAccess: true,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Signed URL verified and authenticated successfully',
+        bucket,
+        path,
+        expiresAt: new Date(expires * 1000).toISOString(),
+        verified: true,
+        authenticatedAccess: true,
+      },
+      { headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } }
+    );
   } catch (err: any) {
     console.error('Error verifying signed storage URL:', err);
     return NextResponse.json(

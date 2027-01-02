@@ -59,7 +59,10 @@ export function MoveToPlacementCard({
   }, [studentId]);
 
   React.useEffect(() => {
-    void fetchEligibility();
+    const timer = window.setTimeout(() => {
+      void fetchEligibility();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchEligibility]);
 
   const handleConfirmTransfer = async () => {

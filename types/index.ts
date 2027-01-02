@@ -22,6 +22,7 @@ export interface UserProfile {
   phone?: string;
   avatar_url?: string;
   is_active: boolean;
+  must_change_password?: boolean;
   status?: string;
   branch_id?: string;
   institute_id?: string;
@@ -1128,6 +1129,8 @@ export interface AuthorizedBankAccount {
   verified_by?: string;
   authorized_signatory?: string;
   authorized_roles?: string[];
+  tenant_id?: string;
+  institute_id?: string;
   created_at?: string;
   updated_at?: string;
 }

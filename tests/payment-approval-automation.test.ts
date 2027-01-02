@@ -129,15 +129,31 @@ describe('Automated payment approval', () => {
     expect(audit.find((a) => a.action === 'PAYMENT_REJECTED')?.new_value?.rejection_reason).toBe('Reference does not match proof');
   });
 
-  it('supports partial payments against one balance and rechecks it at approval', () => {
+  it('blocks overlapping pending payments exceeding balance and still rechecks balance at approval', () => {
     const one = fees.recordPayment({ ...input(), amount_paid: 20000 }, counsellor.id);
-    const two = fees.recordPayment({ ...input(), amount_paid: 20000, transaction_reference: '10003' }, counsellor.id);
-    fees.verifyPayment(one.id, accountant.id, undefined, enteredPaymentVerification(one.id));
-    expect(() => fees.verifyPayment(two.id, accountant.id, undefined, enteredPaymentVerification(two.id))).toThrow(/outstanding/);
-    expect(two.status).toBe('Pending Approval');
+    // While ₹20,000 is pending on a ₹30,000 fee, another ₹20,000 cannot be submitted
+    expect(() =>
+      fees.recordPayment({ ...input(), amount_paid: 20000, transaction_reference: '10003' }, counsellor.id)
+    ).toThrow(/remaining balance after pending approvals/i);
+    // Submitting the exact remaining ₹10,000 succeeds
     const final = fees.recordPayment({ ...input(), amount_paid: 10000, transaction_reference: '10004' }, counsellor.id);
+    fees.verifyPayment(one.id, accountant.id, undefined, enteredPaymentVerification(one.id));
     fees.verifyPayment(final.id, accountant.id, undefined, enteredPaymentVerification(final.id));
     expect(fee.outstanding_amount).toBe(0);
+    // Approval still rejects any legacy pre-existing pending payment that would overpay
+    const legacyPending = {
+      ...final,
+      id: 'spr-legacy-overlap',
+      transaction_reference: '10009',
+      amount_paid: 5000,
+      status: 'Pending Approval' as const,
+      verification_status: 'Pending Verification' as const,
+      receipt_number: undefined,
+    };
+    store.studentPayments.push(legacyPending);
+    expect(() =>
+      fees.verifyPayment(legacyPending.id, accountant.id, undefined, enteredPaymentVerification(legacyPending.id))
+    ).toThrow(/outstanding/);
     expect(store.installments).toHaveLength(0);
   });
 
@@ -270,12 +286,13 @@ describe('Conditional admission payments and manual Accounts verification', () =
     expect(store.studentPayments).toHaveLength(0);
     expect(store.receipts).toHaveLength(0);
   });
-  it('strips stale reference and proof from cash on the server and defaults the actual date', async () => {
-    const response = await admit(await req(counsellor, { ...admissionInput('Cash'), payment_date: undefined, transaction_reference: '10006', payment_proof_url: 'stale-invalid-upload' }));
+  it('strips stale reference from cash on the server, preserves valid voucher proof, and defaults the actual date', async () => {
+    const cashProof = 'https://example.test/cash-voucher.png';
+    const response = await admit(await req(counsellor, { ...admissionInput('Cash'), payment_date: undefined, transaction_reference: '10006', payment_proof_url: cashProof }));
     expect(response.status).toBe(200);
     const p = (await response.json()).result.payment;
     expect(p.transaction_reference).toBeNull();
-    expect(p.payment_proof_url).toBeUndefined();
+    expect(p.payment_proof_url).toBe(cashProof);
     expect(p.payment_date).toBe(actualPaymentDate());
     expect(store.payments[0].transaction_reference).toBeNull();
   });
@@ -289,7 +306,7 @@ describe('Conditional admission payments and manual Accounts verification', () =
     expect((await POST(await req(counsellor, { action: 'update', paymentId: p.id, input: details }))).status).toBe(200);
     expect(store.studentPayments[0]).toMatchObject({ payment_mode: 'Cash', transaction_reference: null });
     expect(store.studentPayments[0].bank_upi_reference).toBeUndefined();
-    expect(store.studentPayments[0].payment_proof_url).toBeUndefined();
+    expect(store.studentPayments[0].payment_proof_url).toBe('https://example.test/proof.png');
     expect(store.payments[0].transaction_reference).toBeNull();
     expect((await POST(await req(counsellor, { action: 'update', paymentId: p.id, input: { ...details, payment_mode: mode, transaction_reference: null, bank_upi_reference: undefined } }))).status).toBe(400);
     expect((await POST(await req(counsellor, { action: 'update', paymentId: p.id, input: { ...details, payment_mode: mode, transaction_reference: '10007', payment_proof_url: undefined } }))).status).toBe(200);
@@ -315,12 +332,13 @@ describe('Conditional admission payments and manual Accounts verification', () =
   it('uses the institute calendar date across UTC midnight boundaries', () => {
     expect(actualPaymentDate(new Date('2026-10-30T20:00:00Z'))).toBe('2026-10-31');
   });
-  it('never carries reference or proof through cash when switching among all seven modes', () => {
+  it('never carries reference through cash while preserving voucher proof across modes', () => {
     for (const from of modes) for (const to of modes) {
       const original = { payment_mode: from, transaction_reference: '10008', payment_proof_url: 'https://example.test/proof' };
       const cash = normalizePaymentFields({ ...original, payment_mode: 'Cash' });
       const next = normalizePaymentFields({ ...cash, payment_mode: to });
-      expect(next.transaction_reference).toBeNull(); expect(next.payment_proof_url).toBeUndefined();
+      expect(next.transaction_reference).toBeNull();
+      expect(next.payment_proof_url).toBe('https://example.test/proof');
       expect(original.transaction_reference).toBe('10008');
     }
   });

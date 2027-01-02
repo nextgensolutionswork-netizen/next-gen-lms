@@ -12,6 +12,9 @@ import { concurrencyGuard, RecordConflictError } from './concurrency-guard';
 import { emitSyncEvent } from './sync-events';
 import { resolveValidatedConsultant } from './consultant-service';
 import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import { createContactRecord, updateCanonicalContact } from './contact-service';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 
 /**
  * Finds the authoritative admission linked to a lead, if one exists.
@@ -63,6 +66,7 @@ export const VERIFIED_HISTORICAL_LEAD_MAP: Readonly<Record<string, string>> = Ob
 export type LeadConversionLifecycleStatus =
   | 'unconverted'
   | 'active'
+  | 'payment_rejected'
   | 'historical'
   | 'cancelled'
   | 'integrity_error';
@@ -73,6 +77,9 @@ export interface LeadConversionStatusInfo {
   admissionNumber?: string;
   historicalReference?: string;
   isIntegrityError: boolean;
+  latestPaymentStatus?: string;
+  rejectionReason?: string;
+  rejectedPaymentId?: string;
   message: string;
 }
 
@@ -82,12 +89,16 @@ export interface LeadConversionStatusInfo {
  */
 export function getLeadAdmission(lead: Lead, admissions?: Admission[]): Admission | undefined {
   const list = admissions || store.admissions || [];
+  const leadPhoneDigits = (lead.phone || '').replace(/\D/g, '').slice(-10);
   return list.find(
     (a) =>
       a.lead_id === lead.id ||
       (a as any).lead_id === lead.id ||
       (lead.notes && a.admission_number && lead.notes.includes(a.admission_number) && (!lead.email || !a.email || a.email.toLowerCase() === lead.email.toLowerCase())) ||
-      (a.email && lead.email && a.email.toLowerCase() === lead.email.toLowerCase() && (a.course_id === lead.interested_course_id || matchesCourseId(a.course_id, lead.interested_course_id)))
+      (a.email && lead.email && a.email.toLowerCase() === lead.email.toLowerCase() && (a.course_id === lead.interested_course_id || matchesCourseId(a.course_id, lead.interested_course_id))) ||
+      (leadPhoneDigits.length >= 10 &&
+        (a.phone || '').replace(/\D/g, '').slice(-10) === leadPhoneDigits &&
+        a.status !== 'Cancelled')
   );
 }
 
@@ -118,7 +129,8 @@ export function getLeadHistoricalAdmissionNumber(lead: Lead): string | undefined
 export function classifyLeadConversion(
   lead: Lead,
   admissions?: Admission[],
-  verifiedHistoricalList: readonly string[] = VERIFIED_HISTORICAL_ADMISSIONS
+  verifiedHistoricalList: readonly string[] = VERIFIED_HISTORICAL_ADMISSIONS,
+  payments?: readonly any[]
 ): LeadConversionStatusInfo {
   const matchingAdmission = getLeadAdmission(lead, admissions);
   const historicalRef = (lead as any).historical_admission_reference || getLeadHistoricalAdmissionNumber(lead);
@@ -136,6 +148,56 @@ export function classifyLeadConversion(
         message: `Linked admission ${matchingAdmission.admission_number} is cancelled.`,
       };
     }
+
+    const paymentPool =
+      payments ||
+      [
+        ...(Array.isArray(store.studentPayments) ? store.studentPayments : []),
+        ...(Array.isArray(store.payments) ? store.payments : []),
+      ];
+    if (paymentPool.length > 0) {
+      const admId = matchingAdmission.id;
+      const admNumber = matchingAdmission.admission_number;
+      const admStudentId = (matchingAdmission as any).student_id;
+      const linkedPays = paymentPool
+        .filter((p: any) => {
+          if (!p) return false;
+          const cat = String(p.payment_category || 'COURSE_FEE').toUpperCase();
+          if (cat === 'SERVER_FEE' || cat === 'REJOINING_FEE') return false;
+          return (
+            (admId && (p.enrollment_id === admId || p.admission_id === admId)) ||
+            (admNumber && p.admission_number === admNumber) ||
+            (admStudentId && p.student_id === admStudentId)
+          );
+        })
+        .sort((a: any, b: any) => {
+          const ta = new Date(a.updated_at || a.rejected_at || a.created_at || a.payment_date || 0).getTime();
+          const tb = new Date(b.updated_at || b.rejected_at || b.created_at || b.payment_date || 0).getTime();
+          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        });
+      const latestPay = linkedPays[0];
+      const latestStatus = String(latestPay?.verification_status || latestPay?.status || '').toLowerCase();
+      const hasVerifiedCoursePay = linkedPays.some((p: any) => {
+        const s = String(p?.verification_status || p?.status || '').toLowerCase();
+        return s === 'verified' || s === 'approved' || s === 'success';
+      });
+      if (latestPay && latestStatus === 'rejected' && !hasVerifiedCoursePay) {
+        return {
+          status: 'payment_rejected',
+          matchingAdmission,
+          admissionNumber: matchingAdmission.admission_number,
+          historicalReference: historicalRef,
+          isIntegrityError: false,
+          latestPaymentStatus: 'Rejected',
+          rejectionReason: latestPay.rejection_reason || undefined,
+          rejectedPaymentId: latestPay.external_payment_id || latestPay.id,
+          message: latestPay.rejection_reason
+            ? `Payment rejected: ${latestPay.rejection_reason}`
+            : `Payment for ${matchingAdmission.admission_number} was rejected by Accounts.`,
+        };
+      }
+    }
+
     return {
       status: 'active',
       matchingAdmission,
@@ -322,10 +384,6 @@ const LEAD_LIST_COLUMNS = [
   'email',
   'interested_course_id',
   'current_status',
-  'education',
-  'experience_years',
-  'dob',
-  'address',
   'training_preference',
   'lead_source',
   'campaign',
@@ -339,7 +397,7 @@ const LEAD_LIST_COLUMNS = [
   'updated_at',
 ].join(',');
 
-const LEAD_ADMISSION_COLUMNS = 'id,lead_id,admission_number,email,course_id,status,tenant_id';
+const LEAD_ADMISSION_COLUMNS = 'id,lead_id,admission_number,email,phone,course_id,status,tenant_id';
 
 function sanitizePostgrestFilterValue(raw: string): string {
   return raw.replace(/[,()]/g, ' ').trim();
@@ -352,14 +410,14 @@ function resolveMatchingCourseIds(courseIdFilter: string): string[] {
   return matches.length > 0 ? Array.from(new Set([courseIdFilter, ...matches])) : [courseIdFilter];
 }
 
-function enrichLeadRows(leads: Lead[], admissions: Admission[]): Lead[] {
+function enrichLeadRows(leads: Lead[], admissions: Admission[], payments?: readonly any[]): Lead[] {
   store.reconcileAuthoritativeCourses();
   const reconciled = reconcileLeadsWithAdmissions(
     leads.map((l) => ({ ...l })),
     admissions
   );
   for (const lead of reconciled) {
-    (lead as any).conversion_info = classifyLeadConversion(lead, admissions);
+    (lead as any).conversion_info = classifyLeadConversion(lead, admissions, VERIFIED_HISTORICAL_ADMISSIONS, payments);
     const resolved = resolveLeadCourseFromMaster(lead.interested_course_id, store.courses);
     if (resolved.status === 'Valid') {
       lead.interested_course_id = resolved.course_id!;
@@ -511,11 +569,40 @@ export async function getLeadsPaginated(
     if (filters.search && filters.search.trim()) {
       const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
       if (safeSearch) {
-        q = q.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,lead_code.ilike.%${safeSearch}%`);
+        const orParts = [
+          `full_name.ilike.%${safeSearch}%`,
+          `email.ilike.%${safeSearch}%`,
+          `phone.ilike.%${safeSearch}%`,
+          `lead_code.ilike.%${safeSearch}%`,
+        ];
+        if (searchContactIds.length > 0) {
+          orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+        }
+        q = q.or(orParts.join(','));
       }
     }
     return q;
   };
+
+  let searchContactIds: string[] = [];
+  if (filters.search && filters.search.trim()) {
+    const safeSearch = sanitizePostgrestFilterValue(filters.search.trim());
+    if (safeSearch) {
+      try {
+        const { data: cSearchRows, error: cSearchErr } = await db
+          .from('contacts')
+          .select('id')
+          .or(
+            `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,whatsapp_number.ilike.%${safeSearch}%`
+          );
+        if (!cSearchErr && Array.isArray(cSearchRows)) {
+          searchContactIds = cSearchRows.map((r: any) => String(r.id || '')).filter(Boolean);
+        }
+      } catch {
+        searchContactIds = [];
+      }
+    }
+  }
 
   let rawLeads: Lead[] = [];
   let totalItems = 0;
@@ -626,9 +713,19 @@ export async function getLeadsPaginated(
   }
 
   let pageAdmissions: Admission[] = [];
+  let pagePayments: any[] = [];
   if (rawLeads.length > 0) {
     const pageLeadIds = rawLeads.map((l) => l.id).filter(Boolean);
-    const pageEmails = Array.from(new Set(rawLeads.map((l) => l.email).filter(Boolean)));
+    const pageEmails = Array.from(
+      new Set(
+        rawLeads
+          .flatMap((l) => (l.email ? [l.email.trim(), l.email.trim().toLowerCase()] : []))
+          .filter(Boolean)
+      )
+    );
+    const pagePhones = Array.from(
+      new Set(rawLeads.map((l) => (l.phone || '').trim()).filter(Boolean))
+    );
     const admQueries: PromiseLike<any>[] = [
       db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('lead_id', pageLeadIds),
     ];
@@ -637,7 +734,27 @@ export async function getLeadsPaginated(
         db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('email', pageEmails)
       );
     }
-    const admResults = await Promise.all(admQueries);
+    if (pagePhones.length > 0) {
+      admQueries.push(
+        db.from('admissions').select(LEAD_ADMISSION_COLUMNS).eq('tenant_id', scope.actor.tenant_id!).in('phone', pagePhones)
+      );
+    }
+    const pageContactIds = Array.from(
+      new Set(rawLeads.map((l: any) => l.contact_id).filter(Boolean) as string[])
+    );
+    const contactPromise =
+      pageContactIds.length > 0
+        ? db
+            .from('contacts')
+            .select(
+              'id,full_name,email,phone,whatsapp_number,country_code,whatsapp_country_code,dob,current_address,highest_qualification,total_work_experience'
+            )
+            .in('id', pageContactIds)
+        : Promise.resolve({ data: [], error: null });
+    const [admResults, contactRes] = await Promise.all([
+      Promise.all(admQueries),
+      contactPromise,
+    ]);
     const admMap = new Map<string, Admission>();
     for (const admRes of admResults) {
       if (admRes.error) throw new Error('CRM admissions lookup unavailable.');
@@ -646,10 +763,71 @@ export async function getLeadsPaginated(
       }
     }
     pageAdmissions = Array.from(admMap.values());
+
+    if (pageAdmissions.length > 0) {
+      const pageAdmIds = pageAdmissions.map((a) => a.id).filter(Boolean);
+      try {
+        const stuRes = await db
+          .from('students')
+          .select('id,admission_id')
+          .eq('tenant_id', scope.actor.tenant_id!)
+          .in('admission_id', pageAdmIds);
+        const stuRows = Array.isArray(stuRes?.data) ? stuRes.data : [];
+        const stuByAdmId = new Map<string, string>();
+        for (const s of stuRows) {
+          if (s?.admission_id && s?.id) stuByAdmId.set(String(s.admission_id), String(s.id));
+        }
+        pageAdmissions = pageAdmissions.map((a) =>
+          stuByAdmId.has(a.id) ? { ...a, student_id: stuByAdmId.get(a.id) } : a
+        );
+        const stuIds = Array.from(new Set(stuRows.map((s: any) => s.id).filter(Boolean)));
+        if (stuIds.length > 0) {
+          const payRes = await db
+            .from('payments')
+            .select(
+              'id,external_payment_id,student_id,status,verification_status,rejection_reason,payment_date,created_at,updated_at,payment_category'
+            )
+            .eq('tenant_id', scope.actor.tenant_id!)
+            .in('student_id', stuIds);
+          if (!payRes?.error && Array.isArray(payRes?.data)) {
+            pagePayments = payRes.data;
+          }
+        }
+      } catch {
+        // Non-fatal: keep lead conversion classification working even if payment status lookup fails
+      }
+    }
+
+    const contactById = new Map<string, any>(
+      (contactRes.data || []).filter((c: any) => c.id).map((c: any) => [String(c.id), c])
+    );
+    if (contactById.size > 0) {
+      rawLeads = rawLeads.map((l: any) => {
+        const c = l.contact_id ? contactById.get(String(l.contact_id)) : undefined;
+        if (!c) return l;
+        const parsedExp =
+          c.total_work_experience !== null && c.total_work_experience !== undefined && c.total_work_experience !== ''
+            ? Number(c.total_work_experience)
+            : NaN;
+        return {
+          ...l,
+          full_name: c.full_name || l.full_name,
+          email: c.email ?? l.email,
+          phone: c.phone ?? l.phone,
+          whatsapp_number: c.whatsapp_number ?? l.whatsapp_number,
+          country_code: c.country_code ?? l.country_code,
+          whatsapp_country_code: c.whatsapp_country_code ?? l.whatsapp_country_code,
+          dob: c.dob ?? l.dob,
+          address: c.current_address ?? l.address,
+          education: c.highest_qualification ?? l.education,
+          ...(Number.isFinite(parsedExp) ? { experience_years: parsedExp } : {}),
+        };
+      });
+    }
   }
 
   return {
-    leads: enrichLeadRows(rawLeads, pageAdmissions),
+    leads: enrichLeadRows(rawLeads, pageAdmissions, pagePayments),
     pagination: {
       page,
       pageSize,
@@ -891,14 +1069,20 @@ export async function createLead(
   }
 
   const creationPromise = (async (): Promise<Lead> => {
-    // 4. Duplicate mobile number check across the entire tenant
+    // 4. Duplicate mobile number check across the entire tenant.
+    // On the browser, skip local cachedLeads() so stale/deleted leads in browser memory
+    // never block recreating a deleted lead or return a deleted lead's ID; POST /api/crm/leads
+    // performs the authoritative server-side check against live Supabase.
     const allTenantLeads: Lead[] = typeof window === 'undefined'
       ? (isLiveSupabaseEnabled()
-          ? (((await createAdminClient().from('leads').select('id, tenant_id, full_name, phone, canonical_phone, country_code, stage, institute_id, institute_name').eq('tenant_id', targetTenant)).data as unknown as Lead[]) || store.leads)
+          ? (((await createAdminClient()
+              .from('leads')
+              .select('id, tenant_id, lead_code, full_name, email, phone, canonical_phone, country_code, whatsapp_number, whatsapp_country_code, interested_course_id, notes, counsellor_id, created_by, stage, institute_id, institute_name, external_lead_id, idempotency_key')
+              .eq('tenant_id', targetTenant)).data as unknown as Lead[]) || store.leads)
           : store.leads)
-      : (cachedLeads() || store.leads);
+      : [];
 
-    let duplicate = !data.allowDuplicate
+    let duplicate = typeof window === 'undefined' && !data.allowDuplicate
       ? findDuplicateLeadByPhone(
           allTenantLeads,
           normalizedPhone,
@@ -908,7 +1092,7 @@ export async function createLead(
         )
       : undefined;
 
-    if (!duplicate && !data.allowDuplicate && (data.external_lead_id || data.idempotency_key)) {
+    if (typeof window === 'undefined' && !duplicate && !data.allowDuplicate && (data.external_lead_id || data.idempotency_key)) {
       duplicate = allTenantLeads.find((l: any) =>
         l.tenant_id === targetTenant &&
         ((data.external_lead_id && l.external_lead_id === data.external_lead_id) ||
@@ -1003,11 +1187,8 @@ export async function createLead(
         throw new Error(result.error || 'Failed to create lead');
       }
       const createdLead: Lead = result.lead;
-      cacheLeads([...cachedLeads(), createdLead], token);
-      store.leads = [...cachedLeads()];
-      if (!store.leads.some((l) => l.id === createdLead.id)) {
-        store.leads.unshift(createdLead);
-      }
+      const remaining = cachedLeads().filter((l) => l.id !== createdLead.id);
+      store.leads = [createdLead, ...remaining];
       cacheLeads(store.leads, token);
       return createdLead;
     }
@@ -1034,8 +1215,27 @@ export async function createLead(
     };
 
   if (isLiveSupabaseEnabled()) {
+    const supabase = createAdminClient();
+    let createdContactId: string | null = null;
     try {
-      const supabase = createAdminClient();
+      // Resolve/create canonical contact ONCE per logical lead creation (outside retry loop)
+      createdContactId = await createContactRecord(supabase, newLead.tenant_id || 'default', {
+        full_name: newLead.full_name,
+        email: newLead.email || null,
+        phone: newLead.phone || null,
+        whatsapp_number: newLead.whatsapp_number || null,
+        country_code: newLead.country_code || null,
+        whatsapp_country_code: newLead.whatsapp_country_code || null,
+        dob: newLead.dob || null,
+        current_address: newLead.address || null,
+        highest_qualification: newLead.education || null,
+        total_work_experience:
+          newLead.experience_years !== undefined && newLead.experience_years !== null
+            ? String(newLead.experience_years)
+            : null,
+      });
+
+      let leadInserted = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const insertPayload: Record<string, any> = {
           id: newLead.id,
@@ -1052,44 +1252,75 @@ export async function createLead(
             ? (resolveCanonicalCourseUuid(newLead.interested_course_id) || newLead.interested_course_id)
             : null,
           current_status: newLead.current_status,
-          experience_years: newLead.experience_years,
           training_preference: newLead.training_preference,
           lead_source: newLead.lead_source,
           campaign: newLead.campaign,
           institute_id: newLead.institute_id ?? null,
           institute_name: newLead.institute_name ?? null,
           counsellor_id: isUUID(newLead.counsellor_id) ? newLead.counsellor_id : null,
-          consultant_id: isUUID(newLead.consultant_id) ? newLead.consultant_id : null,
-          consultant_name: newLead.consultant_name || null,
+          ...(isUUID(newLead.consultant_id)
+            ? {
+                consultant_id: newLead.consultant_id,
+                consultant_name: newLead.consultant_name || null,
+              }
+            : {}),
           demo_preference: newLead.demo_preference,
           demo_date: newLead.demo_date,
           follow_up_date: newLead.follow_up_date,
-          dob: newLead.dob || null,
-          address: newLead.address || null,
-          education: newLead.education || null,
           notes: newLead.notes,
           stage: newLead.stage,
           created_at: newLead.created_at,
           updated_at: newLead.updated_at,
         };
 
+        if (createdContactId) {
+          insertPayload.contact_id = createdContactId;
+        }
+
         const { error } = await supabase.from('leads').insert(insertPayload);
-        if (!error) break;
+        if (!error) {
+          leadInserted = true;
+          break;
+        }
+        let activeError = error;
         if (
           (error.code === '42703' || error.code === 'PGRST204') &&
           /consultant_id|consultant_name/i.test(error.message || '')
         ) {
           const { consultant_id: _cid, consultant_name: _cname, ...fallbackPayload } = insertPayload;
           const { error: retryErr } = await supabase.from('leads').insert(fallbackPayload);
-          if (!retryErr) break;
+          if (!retryErr) {
+            leadInserted = true;
+            break;
+          }
+          activeError = retryErr;
         }
-        if (error.code === '23505' && error.message.includes('leads_lead_code_key') && attempt < 2) {
+        if (activeError.code === '23505' && (activeError.message || '').includes('leads_lead_code_key') && attempt < 2) {
           newLead.lead_code = `LD-${new Date().getFullYear()}-${globalThis.crypto.randomUUID()}`;
           continue;
         }
-        throw new Error(`Database error creating lead: ${error.message}`);
+        throw new Error(`Database error creating lead: ${activeError.message}`);
+      }
+      if (!leadInserted) {
+        throw new Error('Database error creating lead: retry budget exhausted.');
       }
     } catch (err: any) {
+      // Safe compensating cleanup: only delete a contact created by this failed call
+      // if no lead/admission/student references it.
+      if (createdContactId) {
+        try {
+          const [{ count: lCnt }, { count: aCnt }, { count: sCnt }] = await Promise.all([
+            supabase.from('leads').select('id', { count: 'exact', head: true }).eq('contact_id', createdContactId),
+            supabase.from('admissions').select('id', { count: 'exact', head: true }).eq('contact_id', createdContactId),
+            supabase.from('students').select('id', { count: 'exact', head: true }).eq('contact_id', createdContactId),
+          ]);
+          if ((lCnt || 0) === 0 && (aCnt || 0) === 0 && (sCnt || 0) === 0) {
+            await supabase.from('contacts').delete().eq('id', createdContactId);
+          }
+        } catch (compErr: any) {
+          console.error('[crm-service] Contact compensation cleanup failed:', createdContactId, compErr?.message || compErr);
+        }
+      }
       throw new Error(`Failed to create lead in database: ${err.message}`);
     }
   }
@@ -1468,14 +1699,10 @@ export async function updateLeadDetails(
         notes: lead.notes,
         stage: lead.stage,
         demo_preference: Boolean(lead.demo_preference),
-        experience_years: typeof lead.experience_years === 'number' && !isNaN(lead.experience_years) ? lead.experience_years : null,
         updated_at: lead.updated_at,
       };
       if (updates.follow_up_date !== undefined) payload.follow_up_date = lead.follow_up_date || null;
       if (updates.demo_date !== undefined) payload.demo_date = lead.demo_date || null;
-      if (updates.dob !== undefined) payload.dob = lead.dob || null;
-      if (updates.address !== undefined) payload.address = lead.address || null;
-      if (updates.education !== undefined) payload.education = lead.education || null;
 
       let updateQuery = supabase.from('leads').update(payload).eq('id', leadId);
 
@@ -1506,34 +1733,88 @@ export async function updateLeadDetails(
       }
   }
 
-  // Propagate contact updates (phone, email, full_name) across linked admissions and students
+  // Propagate contact and course updates across linked admissions, students, and onboarding
   if (
     updates.phone !== undefined ||
     updates.email !== undefined ||
-    updates.full_name !== undefined
+    updates.full_name !== undefined ||
+    updates.whatsapp_number !== undefined ||
+    updates.dob !== undefined ||
+    updates.address !== undefined ||
+    updates.education !== undefined ||
+    updates.experience_years !== undefined ||
+    updates.interested_course_id !== undefined
   ) {
     const syncNow = new Date().toISOString();
+    const resolvedCourseId =
+      updates.interested_course_id !== undefined && lead.interested_course_id
+        ? resolveCanonicalCourseUuid(lead.interested_course_id) || lead.interested_course_id
+        : undefined;
+    const resolvedCourseName = resolvedCourseId
+      ? (store.courses || []).find((c) => c.id === resolvedCourseId)?.course_name
+      : undefined;
+
     const linkedAdmIds = new Set<string>();
     for (const adm of store.admissions || []) {
       if (adm.lead_id === leadId && (adm.tenant_id || 'default') === (scope.actor.tenant_id || 'default')) {
         if (updates.phone !== undefined) adm.phone = lead.phone;
         if (updates.email !== undefined) adm.email = lead.email;
         if (updates.full_name !== undefined) adm.student_name = lead.full_name;
+        if (resolvedCourseId) adm.course_id = resolvedCourseId;
         adm.updated_at = syncNow;
         linkedAdmIds.add(adm.id);
       }
     }
+    const linkedStudentIds = new Set<string>();
     for (const stu of store.students || []) {
       if (stu.admission_id && linkedAdmIds.has(stu.admission_id)) {
         if (updates.phone !== undefined) stu.phone = lead.phone;
         if (updates.email !== undefined) stu.email = lead.email;
         if (updates.full_name !== undefined) stu.full_name = lead.full_name;
+        if (resolvedCourseId) {
+          stu.course_id = resolvedCourseId;
+          if (resolvedCourseName) stu.course_name = resolvedCourseName;
+        }
         stu.updated_at = syncNow;
+        linkedStudentIds.add(stu.id);
+      }
+    }
+    if (linkedAdmIds.size > 0 || linkedStudentIds.size > 0) {
+      for (const sf of store.studentFees || []) {
+        if (
+          (sf.student_id && linkedStudentIds.has(sf.student_id)) ||
+          (sf.enrollment_id && linkedAdmIds.has(sf.enrollment_id))
+        ) {
+          if (updates.full_name !== undefined) sf.student_name = lead.full_name;
+          if (resolvedCourseId) {
+            sf.course_id = resolvedCourseId;
+            if (resolvedCourseName) sf.course_name = resolvedCourseName;
+          }
+          sf.updated_at = syncNow;
+        }
+      }
+      for (const sp of store.studentPayments || []) {
+        if (
+          (sp.student_id && linkedStudentIds.has(sp.student_id)) ||
+          (sp.enrollment_id && linkedAdmIds.has(sp.enrollment_id))
+        ) {
+          if (updates.full_name !== undefined) sp.student_name = lead.full_name;
+          if (updates.phone !== undefined) sp.student_phone = lead.phone;
+          sp.updated_at = syncNow;
+        }
       }
     }
     if (isLiveSupabaseEnabled()) {
       try {
         const adminDb = createAdminClient();
+        let dbCourseName = resolvedCourseName;
+        if (resolvedCourseId && !dbCourseName) {
+          const { data: courseRow } = await getCachedCourseRead(`course-name:${resolvedCourseId}`, () =>
+            adminDb.from('courses').select('course_name').eq('id', resolvedCourseId).maybeSingle()
+          );
+          if (courseRow?.course_name) dbCourseName = String(courseRow.course_name);
+        }
+
         const admPatch: Record<string, any> = { updated_at: syncNow };
         const stuPatch: Record<string, any> = { updated_at: syncNow };
         if (updates.phone !== undefined) {
@@ -1548,18 +1829,90 @@ export async function updateLeadDetails(
           admPatch.student_name = lead.full_name;
           stuPatch.full_name = lead.full_name;
         }
-        const { data: admRows } = await adminDb
-          .from('admissions')
-          .update(admPatch)
-          .eq('lead_id', leadId)
-          .eq('tenant_id', scope.actor.tenant_id || 'default')
-          .select('id');
+        if (resolvedCourseId) {
+          admPatch.course_id = resolvedCourseId;
+          stuPatch.course_id = resolvedCourseId;
+        }
+        const [{ data: admRows }] = await Promise.all([
+          adminDb
+            .from('admissions')
+            .update(admPatch)
+            .eq('lead_id', leadId)
+            .eq('tenant_id', scope.actor.tenant_id || 'default')
+            .select('id'),
+          updateCanonicalContact(adminDb, { leadId }, {
+            ...(updates.full_name !== undefined ? { full_name: lead.full_name } : {}),
+            ...(updates.email !== undefined ? { email: lead.email || null } : {}),
+            ...(updates.phone !== undefined ? { phone: lead.phone } : {}),
+            ...(updates.whatsapp_number !== undefined ? { whatsapp_number: lead.whatsapp_number || null } : {}),
+            ...(updates.dob !== undefined ? { dob: lead.dob || null } : {}),
+            ...(updates.address !== undefined ? { current_address: lead.address || null } : {}),
+            ...(updates.education !== undefined ? { highest_qualification: lead.education || null } : {}),
+            ...(updates.experience_years !== undefined
+              ? {
+                  total_work_experience:
+                    lead.experience_years !== undefined && lead.experience_years !== null
+                      ? String(lead.experience_years)
+                      : null,
+                }
+              : {}),
+          }),
+        ]);
         const admIdsToSync = (admRows || []).map((r: any) => r.id).filter(Boolean);
         if (admIdsToSync.length > 0) {
-          await adminDb
+          const { data: syncedStudents } = await adminDb
             .from('students')
             .update(stuPatch)
-            .in('admission_id', admIdsToSync);
+            .in('admission_id', admIdsToSync)
+            .select('id');
+          const syncedStudentIds = (syncedStudents || []).map((r: any) => r.id).filter(Boolean);
+          if (syncedStudentIds.length > 0) {
+            const now = new Date().toISOString();
+            const downstreamSyncs: PromiseLike<any>[] = [];
+            const profilePatch: Record<string, any> = {};
+            if (updates.full_name !== undefined) profilePatch.aadhar_full_name = lead.full_name;
+            if (Object.keys(profilePatch).length > 0) {
+              profilePatch.updated_at = now;
+              downstreamSyncs.push(
+                adminDb
+                  .from('student_dashboard_profiles')
+                  .update(profilePatch)
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            if (resolvedCourseId) {
+              const sapPatch: Record<string, any> = {
+                updated_at: now,
+                course_id: resolvedCourseId,
+              };
+              if (dbCourseName) sapPatch.course_name = dbCourseName;
+              downstreamSyncs.push(
+                adminDb
+                  .from('sap_server_allocations')
+                  .update(sapPatch)
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            if (resolvedCourseId) {
+              const onboardingPatch: Record<string, any> = {
+                course_id: resolvedCourseId,
+                updated_at: now,
+              };
+              if (dbCourseName) onboardingPatch.course_name = dbCourseName;
+              downstreamSyncs.push(
+                adminDb
+                  .from('onboarding_cases')
+                  .update(onboardingPatch)
+                  .in('student_id', syncedStudentIds)
+              );
+            }
+            if (downstreamSyncs.length > 0) {
+              await Promise.all(downstreamSyncs);
+              if (Object.keys(profilePatch).length > 0) {
+                invalidateStudentDashboardProfileCache();
+              }
+            }
+          }
         }
       } catch (err: any) {
         console.warn('[CRM updateLeadDetails] Contact propagation warning:', err?.message);

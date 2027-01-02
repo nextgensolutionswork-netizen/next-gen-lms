@@ -30,8 +30,9 @@ import { idempotencyService } from '@/lib/services/idempotency-service';
 import { emitSyncEvent } from '@/lib/services/sync-events';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
-import type { Admission, UserProfile } from '@/types';
+import { COURSE_PORTAL_COLUMNS, PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
+import type { Admission, Course, UserProfile } from '@/types';
 
 async function ensureStaffProfileLoaded(staffId: string | undefined | null, fallbackTenant: string) {
   if (!staffId || !isLiveSupabaseEnabled()) return;
@@ -233,11 +234,9 @@ export async function GET(request: NextRequest) {
           const allowedIds = scope.counsellorIds || [actor.id];
           q = q.in('counsellor_id', allowedIds);
         } else if (actor.role === 'student') {
+          // OBS-AUTH-002: Scope admissions strictly by authoritative student_id within tenant (no email.eq widening)
           const safeId = sanitizePostgrestFilterValue(actor.id);
-          const safeEmail = sanitizePostgrestFilterValue(actor.email || '');
-          q = safeEmail
-            ? q.or(`student_id.eq.${safeId},email.eq.${safeEmail}`)
-            : q.eq('student_id', safeId);
+          q = q.eq('student_id', safeId);
         } else if (actor.role === 'onboarding_team' && scope.onboardingStudentIds?.size) {
           q = q.in('id', Array.from(scope.onboardingStudentIds));
         }
@@ -276,13 +275,42 @@ export async function GET(request: NextRequest) {
         if (search) {
           const safeSearch = sanitizePostgrestFilterValue(search);
           if (safeSearch) {
-            q = q.or(
-              `student_name.ilike.%${safeSearch}%,admission_number.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,student_unique_id.ilike.%${safeSearch}%`
-            );
+            const orParts = [
+              `student_name.ilike.%${safeSearch}%`,
+              `admission_number.ilike.%${safeSearch}%`,
+              `email.ilike.%${safeSearch}%`,
+              `phone.ilike.%${safeSearch}%`,
+              `student_unique_id.ilike.%${safeSearch}%`,
+            ];
+            if (searchContactIds.length > 0) {
+              orParts.push(`contact_id.in.(${searchContactIds.join(',')})`);
+            }
+            q = q.or(orParts.join(','));
           }
         }
         return q;
       };
+
+      let searchContactIds: string[] = [];
+      if (search) {
+        const safeSearch = sanitizePostgrestFilterValue(search);
+        if (safeSearch) {
+          try {
+            const { data: cSearchRows, error: cSearchErr } = await db
+              .from('contacts')
+              .select('id')
+              .or(
+                `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,alternate_phone.ilike.%${safeSearch}%`
+              );
+            if (!cSearchErr && Array.isArray(cSearchRows)) {
+              searchContactIds = cSearchRows.map((r: any) => String(r.id || '')).filter(Boolean);
+            }
+          } catch {
+            // contacts table not yet provisioned on pre-20261219 schemas; fall through to direct admissions search
+            searchContactIds = [];
+          }
+        }
+      }
 
       if (isExport || (periodParam && periodParam !== 'all')) {
         const allRows: Admission[] = [];
@@ -333,30 +361,40 @@ export async function GET(request: NextRequest) {
         const batchIds = Array.from(
           new Set(admissions.map((a) => a.batch_id).filter(Boolean) as string[])
         );
+        const contactIds = Array.from(
+          new Set(admissions.map((a: any) => a.contact_id).filter(Boolean) as string[])
+        );
 
-        const [stuRes, faRes, payRes, spRes, profRes, courseRes, batchRes] = await Promise.all([
+        const [stuRes, faRes, payRes, spRes, profRes, courseRes, batchRes, contactRes] = await Promise.all([
           admIds.length > 0
             ? db.from('students').select('id,admission_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           admIds.length > 0
-            ? db.from('fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
+            ? db.from('student_fee_accounts').select('id,admission_id,student_id').in('admission_id', admIds)
             : Promise.resolve({ data: [], error: null }),
           studentIds.length > 0
             ? db.from('payments').select('id,student_id,fee_account_id,amount,payment_date,status,created_at,tenant_id').in('student_id', studentIds)
             : Promise.resolve({ data: [], error: null }),
-          studentIds.length > 0
-            ? db.from('student_payments').select('id,student_id,fee_id,enrollment_id,amount_paid,payment_date,status,verification_status,created_at,tenant_id').in('student_id', studentIds)
-            : Promise.resolve({ data: [], error: null }),
+          Promise.resolve({ data: [], error: null }),
           missingCounsellorIds.length > 0
             ? db.from('profiles').select('id,full_name').in('id', missingCounsellorIds)
             : Promise.resolve({ data: [], error: null }),
           courseIds.length > 0
-            ? db.from('courses').select('id,course_name').in('id', courseIds)
+            ? getCachedCourseRead(`course-names:${[...courseIds].sort().join(',')}`, () =>
+                db.from('courses').select('id,course_name').in('id', courseIds)
+              )
             : Promise.resolve({ data: [], error: null }),
           batchIds.length > 0
             ? db.from('batches').select('id,batch_name,mode').in('id', batchIds)
             : Promise.resolve({ data: [], error: null }),
+          contactIds.length > 0
+            ? db.from('contacts').select('id,full_name,email,phone,alternate_phone').in('id', contactIds)
+            : Promise.resolve({ data: [], error: null }),
         ]);
+
+        const contactById = new Map<string, any>(
+          (contactRes.data || []).filter((c: any) => c.id).map((c: any) => [String(c.id), c])
+        );
 
         const linkedStudents = stuRes.data || [];
         const linkedFeeAccounts = faRes.data || [];
@@ -381,9 +419,18 @@ export async function GET(request: NextRequest) {
             feeAccounts: linkedFeeAccounts as any[],
           });
           const linkedBatch = adm.batch_id ? batchById.get(adm.batch_id) : undefined;
+          const contact = adm.contact_id ? contactById.get(String(adm.contact_id)) : undefined;
           return stripSensitiveAdmissionFinancials(
             {
               ...adm,
+              ...(contact
+                ? {
+                    student_name: contact.full_name || adm.student_name,
+                    email: contact.email ?? adm.email,
+                    phone: contact.phone ?? adm.phone,
+                    alternate_phone: contact.alternate_phone ?? adm.alternate_phone,
+                  }
+                : {}),
               course_name:
                 adm.course_name?.trim() ||
                 (adm.course_id ? courseNameById.get(adm.course_id) : undefined) ||
@@ -556,7 +603,7 @@ export async function POST(request: NextRequest) {
       const [leadRes, courseRes] = await Promise.all([
         input.lead_id ? authorizedLead(input.lead_id, actor) : Promise.resolve(undefined),
         isLiveSupabaseEnabled()
-          ? createAdminClient().from('courses').select('id').eq('id', input.course_id).maybeSingle()
+          ? createAdminClient().from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', input.course_id).maybeSingle()
           : Promise.resolve({ data: { id: input.course_id }, error: null }),
       ]);
       authorizedLeadRecord = leadRes;
@@ -565,6 +612,16 @@ export async function POST(request: NextRequest) {
       }
       if (!courseRes.data) {
         throw new Error('Selected course is unavailable in the authoritative database. Admission cannot be saved without a valid course master record.');
+      }
+      if (isLiveSupabaseEnabled()) {
+        const authCourse = courseRes.data as unknown as Course;
+        if (!store.courses) store.courses = [];
+        const existingIdx = store.courses.findIndex((c) => c.id === authCourse.id);
+        if (existingIdx >= 0) {
+          store.courses[existingIdx] = { ...store.courses[existingIdx], ...authCourse };
+        } else {
+          store.courses.push(authCourse);
+        }
       }
 
       const phoneCheck = resolvePhoneWithCountry(input.country_code, input.phone, 'Phone number', true);

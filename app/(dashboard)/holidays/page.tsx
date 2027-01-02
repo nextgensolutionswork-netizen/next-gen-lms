@@ -157,7 +157,10 @@ export default function HolidayCalendarPage() {
   }, [isStudent, isApprover, year, month, instituteFilter, roleFilter, employeeFilter]);
 
   React.useEffect(() => {
-    loadCalendarData();
+    const timer = window.setTimeout(() => {
+      void loadCalendarData();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadCalendarData]);
 
   React.useEffect(() => {
@@ -176,8 +179,8 @@ export default function HolidayCalendarPage() {
   // Check holiday leave overlap impact when Super Admin picks a date in modal
   React.useEffect(() => {
     if (!isSuperAdmin || !formOpen || !formDate) {
-      setImpactWarning(null);
-      return;
+      const clearTimer = window.setTimeout(() => setImpactWarning(null), 0);
+      return () => window.clearTimeout(clearTimer);
     }
     const sp = new URLSearchParams({
       check_impact: 'true',

@@ -30,6 +30,9 @@ vi.mock('@/lib/supabase/db', async () => {
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from(table: string) {
+      if (table === 'revoked_auth_sessions') {
+        return { select: () => ({ in: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };
+      }
       if (table === 'sap_server_allocations') {
         const filters: Record<string, unknown> = {};
         let neqId: string | null = null;

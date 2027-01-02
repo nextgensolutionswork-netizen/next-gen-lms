@@ -3,12 +3,27 @@ import { store } from '@/lib/services/data-store';
 import { createLead, fixtureActor } from './helpers/crm-fixtures';
 import { resetLeadCache } from '@/lib/services/lead-cache';
 
-const mocks = vi.hoisted(() => ({ insert: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  insert: vi.fn(),
+  contactInsert: vi.fn(),
+  contactDelete: vi.fn(),
+  audit: vi.fn(),
+}));
 vi.mock('@/lib/supabase/db', () => ({ isLiveSupabaseEnabled: () => true, createClient: vi.fn(() => { throw new Error('Fallback client must not be used'); }) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: (table: string) => {
+  if (table === 'contacts') {
+    const cq: any = {
+      insert: (row: any) => {
+        mocks.contactInsert(row);
+        return { select: () => ({ single: () => Promise.resolve({ data: { id: 'contact-fixture-1' }, error: null }) }) };
+      },
+      delete: () => ({ eq: (col: string, val: string) => { mocks.contactDelete(col, val); return Promise.resolve({ error: null }); } }),
+    };
+    return cq;
+  }
   const q: any = { insert: mocks.insert, select: () => q, eq: () => q, in: () => q, order: () => q, range: () => q,
     single: () => Promise.resolve({ data: { id: 'fixture-admin', role: 'admin', tenant_id: 'default', is_active: true }, error: null }),
-    then: (resolve: any) => Promise.resolve({ data: [], error: null }).then(resolve) };
+    then: (resolve: any) => Promise.resolve({ data: [], error: null, count: 0 }).then(resolve) };
   return q;
 } }) }));
 vi.mock('@/lib/services/audit-service', () => ({ recordAuditLog: mocks.audit }));

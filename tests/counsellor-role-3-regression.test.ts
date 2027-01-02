@@ -43,11 +43,28 @@ function createMockAuthRequest(
     body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
   });
 
+  const userId = options.userId || (role === 'counsellor' ? 'usr-counsellor' : `usr-${role}-test`);
+  const userEmail = options.email || `${role}@next-generpsolutions.com`;
+  const userTenant = options.tenantId || 'default';
+  if (!store.users.some((u) => u.id === userId)) {
+    const now = new Date().toISOString();
+    store.users.push({
+      id: userId,
+      email: userEmail,
+      full_name: `Test ${role}`,
+      role,
+      tenant_id: userTenant,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
   const cookiePayload = JSON.stringify({
-    id: options.userId || `usr-${role}-test`,
-    email: options.email || `${role}@next-generpsolutions.com`,
+    id: userId,
+    email: userEmail,
     role,
-    tenant_id: options.tenantId || 'default',
+    tenant_id: userTenant,
     is_active: true,
     full_name: `Test ${role}`,
   });
@@ -62,7 +79,15 @@ describe('ROLE 3 COUNSELLOR — DEFECT REMEDIATION & REGRESSION SUITE', () => {
   beforeEach(() => {
     store.hydrateFromDisk();
     store.users = store.users.map(u => ({ ...u, tenant_id: u.tenant_id || 'default' }));
-    for (const id of ['lead-stage-001', 'lead-interaction-001']) store.leads.push({ id, created_by: '44444444-4444-4444-4444-444444444444', tenant_id: 'default', lead_code: 'TEST', full_name: 'Test', phone: '9876543210', email: 'test@example.com', stage: 'New', created_at: '', updated_at: '' });
+    const counsellorFixtureId = 'usr-counsellor';
+    for (const id of ['lead-stage-001', 'lead-interaction-001']) {
+      const existingLead = store.leads.find(l => l.id === id);
+      if (!existingLead) {
+        store.leads.push({ id, created_by: counsellorFixtureId, tenant_id: 'default', lead_code: 'TEST', full_name: 'Test', phone: '9876543210', email: 'test@example.com', stage: 'New', created_at: '', updated_at: '' });
+      } else {
+        existingLead.created_by = counsellorFixtureId;
+      }
+    }
     store.persistSync();
   });
 
@@ -260,7 +285,7 @@ describe('ROLE 3 COUNSELLOR — DEFECT REMEDIATION & REGRESSION SUITE', () => {
   // =========================================================================
   describe('BUG-CO-001: Audit Telemetry Ingestion (POST /api/audit-logs)', () => {
     it('accepts valid lead stage update audit telemetry from Counsellor (201 Created)', async () => {
-      const counsellorId = '44444444-4444-4444-4444-444444444444';
+      const counsellorId = 'usr-counsellor';
       const req = createMockAuthRequest(
         'http://localhost:3000/api/audit-logs',
         'POST',
@@ -299,7 +324,8 @@ describe('ROLE 3 COUNSELLOR — DEFECT REMEDIATION & REGRESSION SUITE', () => {
           entity_id: 'lead-interaction-001',
           details: { outcome: 'Demo Scheduled', date: '2026-11-20' },
           notes: 'Candidate confirmed interest in SAP SD demo session',
-        }
+        },
+        { userId: 'usr-counsellor' }
       );
 
       const res = await auditPost(req);
@@ -353,7 +379,7 @@ describe('ROLE 3 COUNSELLOR — DEFECT REMEDIATION & REGRESSION SUITE', () => {
           record_id: 'lead-test-forgery',
           user_id: 'usr-admin-director',
         },
-        { userId: 'usr-counsellor-actual' }
+        { userId: 'usr-counsellor' }
       );
 
       const res = await auditPost(req);
@@ -456,7 +482,7 @@ describe('ROLE 3 COUNSELLOR — DEFECT REMEDIATION & REGRESSION SUITE', () => {
     });
 
     it('Counsellor cannot verify their own recorded payment (separation of duties violation 403)', async () => {
-      const counsellorId = 'usr-counsellor-01';
+      const counsellorId = 'usr-counsellor';
       // Find a payment recorded by this counsellor
       const pendingPayment = store.studentPayments.find((p: any) => p.status === 'Pending' || p.status === 'Pending Approval') || {
         id: 'pay-pending-counsellor',

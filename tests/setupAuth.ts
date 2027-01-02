@@ -7,5 +7,8 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 Object.assign(process.env, {
   NODE_ENV: 'test',
   AUTH_COOKIE_SECRET: 'test-secret-123',
+  STORAGE_SIGNING_SECRET:
+    process.env.STORAGE_SIGNING_SECRET ||
+    'vitest-synthetic-storage-signing-secret-only-not-for-prod-0123456789',
 });
 console.log('setupAuth: setting AUTH_COOKIE_SECRET');

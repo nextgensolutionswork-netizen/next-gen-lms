@@ -1,4 +1,5 @@
 import { tenantId } from '@/lib/auth/tenant';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { Permission, UserRole, UserProfile, OnboardingCase } from '@/types';
 import { store } from '@/lib/services/data-store';
 import { matchesBatchId, matchesTrainerId } from '@/lib/services/academics-service';
@@ -555,7 +556,7 @@ export function getSafeRedirectUrl(
   }
 
   // 7. Sensitive Admin Settings, Security Audit Logs, and User RBAC Management
-  const adminOnlyPaths = ['/settings', '/audit-logs', '/users'];
+  const adminOnlyPaths = ['/settings', '/configurations', '/audit-logs', '/users'];
   if (adminOnlyPaths.some((p) => pathname === p || pathname.startsWith(p + '/'))) {
     if (safeRole === 'super_admin' || safeRole === 'admin') {
       return cleanTarget;
@@ -619,7 +620,7 @@ export function canAccessBatch(user: any, batchId: string): boolean {
     );
   }
   if (user.role === 'student') {
-    const student = store.students.find((s) => s.user_id === user.id || s.email === user.email);
+    const student = resolveOwnStudent(store.students, user);
     return student ? matchesBatchId(student.batch_id, batchId) : false;
   }
   return false;

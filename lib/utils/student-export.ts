@@ -17,3 +17,12 @@ export function formatStudentExportConsultant(
   }
   return 'N/A';
 }
+
+/**
+ * Formats the Sales Person display value consistently across Student Directory,
+ * student details, and CSV export.
+ */
+export function formatStudentSalesPerson(salesPersonName?: string | null): string {
+  const trimmed = (salesPersonName ?? '').trim();
+  return trimmed || '—';
+}

@@ -1,11 +1,15 @@
+import { evaluateDiscountPolicy } from './fee-config-service';
 import { authorizedLead } from './lead-security';
 import { VERIFIED_HISTORICAL_LEAD_MAP } from './crm-service';
 import { onTransactionCommit } from './payment-workflow-transaction';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createContactRecord, resolveContactId } from './contact-service';
 import { actualPaymentDate, normalizePaymentFields, validatePaymentEntry } from './payment-entry-rules';
 import { store, generateNextStudentCode } from './data-store';
+import { COURSE_PORTAL_COLUMNS } from '@/lib/db/projections';
 import {
   Admission,
+  Course,
   Student,
   StudentFeeAccount,
   Installment,
@@ -23,13 +27,17 @@ import { generateAdmissionNumber, generateStudentUniqueId } from '@/lib/utils/fo
 import { createClient, isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
 import { ensureOnboardingCaseForAdmission } from './onboarding-service';
 import { feeWorkflowService } from './fee-workflow-service';
-import { grantComplimentaryServerEntitlements } from './sap-entitlement-service';
+import {
+  grantComplimentaryServerEntitlements,
+  persistComplimentaryServerEntitlementsToSupabase,
+} from './sap-entitlement-service';
 import { tenantId } from '@/lib/auth/tenant';
 import type { StudentPaymentRecord } from '@/types';
 import { resolvePhoneWithCountry, validateAlternatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
 import { matchesCourseId } from '@/lib/services/academics-service';
 import { detectTrainingCategory } from '@/lib/utils/course-batch-display';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import {
   PERSONAL_TRAINING_DEFAULT_SENTINEL,
   isPersonalTrainingBatch,
@@ -415,14 +423,11 @@ export async function createAdmissionWorkflow(
     }
     return serverResult;
   }
-  if (input.lead_id && !store.users.some(u => u.id === performedByUserId || u.email === performedByUserId)) {
-    throw new Error('Unauthorized: Verified lead conversion actor required.');
-  }
-  const performingUser =
-    store.users.find((u) => u.id === performedByUserId || u.email === performedByUserId) ||
-    store.users.find((u) => ['counsellor', 'counsellor_lead', 'admin', 'super_admin'].includes(u.role) && u.is_active !== false) ||
-    store.users[0];
-  if (!performingUser || !performingUser.is_active || !['counsellor', 'counsellor_lead', 'admin', 'super_admin'].includes(performingUser.role)) {
+  // OBS-AUTH-002: Require exact unique authoritative actor ID; never fall back to arbitrary staff or store.users[0]
+  const actorId = typeof performedByUserId === 'string' ? performedByUserId.trim() : '';
+  const actorMatches = actorId ? store.users.filter((u) => u && u.id === actorId) : [];
+  const performingUser = actorMatches.length === 1 ? actorMatches[0] : undefined;
+  if (!performingUser || performingUser.is_active === false || !['counsellor', 'counsellor_lead', 'admin', 'super_admin'].includes(performingUser.role)) {
     throw new Error('Unauthorized admission registration.');
   }
   const admissionTenant = tenantId(performingUser);
@@ -550,7 +555,24 @@ export async function createAdmissionWorkflow(
 
   // Validate Course
   store.reconcileAuthoritativeCourses();
-  const course = store.courses.find((c) => c.id === input.course_id || matchesCourseId(c.id, input.course_id));
+  let course = store.courses.find((c) => c.id === input.course_id || matchesCourseId(c.id, input.course_id));
+  if (!course && isLiveSupabaseEnabled()) {
+    try {
+      const { data: liveCourse } = await createAdminClient()
+        .from('courses')
+        .select(COURSE_PORTAL_COLUMNS)
+        .eq('id', input.course_id)
+        .maybeSingle();
+      if (liveCourse?.id) {
+        course = liveCourse as unknown as Course;
+        const idx = store.courses.findIndex((c) => c.id === course!.id);
+        if (idx >= 0) store.courses[idx] = { ...store.courses[idx], ...course };
+        else store.courses.push(course);
+      }
+    } catch (courseErr) {
+      console.warn('[admission-service] Failed to hydrate course from Supabase:', courseErr);
+    }
+  }
   if (!course) {
     throw new Error(`Invalid Course: Selected course "${input.course_id}" does not exist.`);
   }
@@ -595,6 +617,23 @@ export async function createAdmissionWorkflow(
   const studentUniqueId = generateStudentUniqueId(studentSequence);
 
   const net_payable = Math.max(0, input.course_fee - discount);
+  const discountEval = evaluateDiscountPolicy({
+    course,
+    courseFee: input.course_fee,
+    discount,
+    actorRole: performingUser.role,
+  });
+  if (discountEval.isSuperAdminOverride && !(input.discount_reason || '').trim()) {
+    throw new Error('Override reason is mandatory when Admin or Super Admin applies a discount exceeding normal course limits.');
+  }
+  const isPrivilegedDiscountActor = performingUser.role === 'super_admin' || performingUser.role === 'admin';
+  if (!isPrivilegedDiscountActor && discountEval.exceedsCourseLimit) {
+    throw new Error(
+      `Discount exceeds the Sales limit for this course (max discount: ₹${discountEval.maxSalesDiscount.toLocaleString('en-IN')}, min fee: ₹${discountEval.minNetFee.toLocaleString('en-IN')}). Please contact Admin or Super Admin for higher discounts.`
+    );
+  }
+  const withinCourseSalesLimit = !discountEval.exceedsCourseLimit;
+  const requiresSuperAdminDiscountApproval = false;
 
   if (input.collect_initial_payment && (!input.initial_payment_amount || input.initial_payment_amount <= 0)) throw new Error('Amount to Collect must be greater than zero.');
   // B08: Shared Strict Payment Validation for Initial Payments
@@ -612,6 +651,9 @@ export async function createAdmissionWorkflow(
       const parsedPaymentDate = new Date(`${input.payment_date}T00:00:00.000Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(input.payment_date) || !Number.isFinite(parsedPaymentDate.getTime())) {
         throw new Error('Please enter a valid initial payment date.');
+      }
+      if (input.payment_date > actualPaymentDate()) {
+        throw new Error('Payment date cannot be in the future.');
       }
     }
   }
@@ -674,7 +716,7 @@ export async function createAdmissionWorkflow(
             start_time: '06:00',
             end_time: '22:00',
             days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-            maximum_capacity: 100,
+            maximum_capacity: 10000,
             current_enrolled: 0,
             status: 'Active',
             created_at: nowIso,
@@ -695,7 +737,7 @@ export async function createAdmissionWorkflow(
       throw new Error(`Course-Batch Mismatch: Selected batch "${batch.batch_name}" belongs to course "${batch.course_id}", not "${input.course_id}".`);
     }
     const maxCapacity = batch.maximum_capacity ?? 25;
-    if ((batch.current_enrolled || 0) >= maxCapacity) {
+    if (!isPersonalTrainingBatch(batch) && (batch.current_enrolled || 0) >= maxCapacity) {
       throw new Error(`Batch capacity reached: Selected batch "${batch.batch_name}" is full (${batch.current_enrolled}/${maxCapacity} enrolled).`);
     }
     batch.current_enrolled = (batch.current_enrolled || 0) + 1;
@@ -877,7 +919,20 @@ export async function createAdmissionWorkflow(
 
   // 3. Automatically Create Student Record with RFC-4122 UUID
   const newStudentId = crypto.randomUUID();
-  const studentCode = generateNextStudentCode(store.students, course?.course_code);
+  let studentCodePool: readonly Pick<Student, 'student_code'>[] = store.students;
+  if (isLiveSupabaseEnabled()) {
+    try {
+      const { data: liveCodes } = await createAdminClient()
+        .from('students')
+        .select('student_code');
+      if (Array.isArray(liveCodes) && liveCodes.length > 0) {
+        studentCodePool = [...store.students, ...(liveCodes as Pick<Student, 'student_code'>[])];
+      }
+    } catch {
+      // Fallback to store.students if live query fails
+    }
+  }
+  const studentCode = generateNextStudentCode(studentCodePool, course?.course_code);
   const newStudent: Student = {
     onboarding_required: true,
     tenant_id: admissionTenant,
@@ -930,7 +985,8 @@ export async function createAdmissionWorkflow(
   newAdmission.student_id = newStudent.id;
   store.students.unshift(newStudent);
 
-  // Sync Assigned Consultant to Student Dashboard Profile (store + Supabase)
+  // Sync Assigned Consultant to Student Dashboard Profile (store + Supabase).
+  // Contact/demographic fields live canonically in public.contacts.
   const consultantDashboardProfile = assignedConsultant
     ? {
         id: crypto.randomUUID(),
@@ -943,28 +999,7 @@ export async function createAdmissionWorkflow(
         shift_plan: null,
         current_topic: null,
         aadhar_full_name: newStudent.full_name,
-        dob: newAdmission.dob || null,
-        gender: (newAdmission.gender as any) || null,
-        mobile_number: newStudent.phone || null,
-        alternate_mobile_number: newStudent.alternate_phone || null,
         whatsapp_same_as_mobile: true,
-        whatsapp_number: newStudent.phone || null,
-        email: newStudent.email || null,
-        current_city: newStudent.city || null,
-        state: newStudent.state || null,
-        native_place: null,
-        current_address: newStudent.address || null,
-        highest_qualification: newAdmission.education || null,
-        year_of_passing: null,
-        percentage_or_cgpa: null,
-        current_employment_status: newAdmission.current_employment_status || null,
-        total_work_experience:
-          newAdmission.experience_years !== undefined && newAdmission.experience_years !== null
-            ? String(newAdmission.experience_years)
-            : null,
-        current_or_last_company: null,
-        domain_experience: null,
-        career_gap_duration: null,
         planned_start_date: null,
         planned_end_date: null,
         actual_start_date: null,
@@ -990,6 +1025,8 @@ export async function createAdmissionWorkflow(
             .upsert(profilePayload, { onConflict: 'student_id' });
           if (sdpErr) {
             console.warn('[admission-service] Failed to persist assigned consultant profile on commit:', sdpErr.message);
+          } else {
+            invalidateStudentDashboardProfileCache();
           }
         } catch (err) {
           console.warn('[admission-service] Assigned consultant profile persistence error:', err);
@@ -1017,7 +1054,7 @@ export async function createAdmissionWorkflow(
     paid_amount: 0,
     outstanding_amount: net_payable,
     payment_plan: input.payment_plan || 'Full Payment',
-    status: 'Unpaid',
+    status: net_payable === 0 ? 'Paid' : 'Unpaid',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -1068,7 +1105,8 @@ export async function createAdmissionWorkflow(
     discount_amount: discountAmount,
     discount_percentage: discountPct,
     discount_reason: input.discount_reason || 'Admission Discount',
-    discount_approval_level: discountPct > 10 ? 'Management' : 'Accountant',
+    discount_approval_level:
+      requiresSuperAdminDiscountApproval || discountPct > 10 ? 'Management' : 'Accountant',
     tax_gst_amount: taxGstAmount,
     additional_charges: Number(input.charges || 0),
     final_payable: net_payable,
@@ -1080,26 +1118,61 @@ export async function createAdmissionWorkflow(
     counsellor_id: counsellor.id,
     counsellor_name: counsellor.full_name || 'Counsellor Staff',
     counsellor_notes: `Admission confirmed: ${newAdmission.admission_number}`,
-    approval_status: 'Approved',
+    approval_status: requiresSuperAdminDiscountApproval ? 'Pending Accountant Approval' : 'Approved',
     submitted_by: counsellor.id,
     submitted_by_name: counsellor.full_name || 'Counsellor Staff',
     submitted_at: nowStr,
-    approved_by: approverUser.id,
-    approved_by_name: approverUser.full_name || 'Accounts Department',
-    approved_at: nowStr,
+    approved_by: requiresSuperAdminDiscountApproval ? undefined : approverUser.id,
+    approved_by_name: requiresSuperAdminDiscountApproval ? undefined : approverUser.full_name || 'Accounts Department',
+    approved_at: requiresSuperAdminDiscountApproval ? undefined : nowStr,
     approved_fee: courseFee,
     approved_discount: discountAmount,
     approved_tax: taxGstAmount,
     approved_total: net_payable,
-    approval_notes: 'Auto-approved on admission workflow with Accounts authorization',
+    approval_notes: discountEval.isSuperAdminOverride
+      ? `Super Admin Override: ${(input.discount_reason || '').trim()}`
+      : requiresSuperAdminDiscountApproval
+      ? 'Discount exceeds course Sales limit; routed to Super Admin / Management approval.'
+      : !discountEval.exceedsCourseLimit && discountAmount > 0
+      ? 'Auto-approved within configured Sales discount limit.'
+      : 'Auto-approved on admission workflow with Accounts authorization',
     version: 1,
-    is_payable: true,
+    is_payable: !requiresSuperAdminDiscountApproval,
     created_at: nowStr,
     updated_at: nowStr,
   };
 
   if (!store.studentFees) store.studentFees = [];
   store.studentFees.unshift(newStudentFee);
+
+  if (discountAmount > 0) {
+    recordAuditLog({
+      module: 'ADMISSIONS',
+      action: 'ADMISSION_DISCOUNT_APPLIED',
+      record_id: newAdmission.id,
+      user_id: performingUser.id,
+      user_name: performingUser.full_name || performingUser.email || 'Staff',
+      user_role: performingUser.role,
+      tenant_id: admissionTenant,
+      new_value: {
+        admission_id: newAdmission.id,
+        admission_number: newAdmission.admission_number,
+        course_id: input.course_id,
+        course_name: course?.course_name,
+        is_recording_course: discountEval.isRecordingCourse,
+        original_fee: courseFee,
+        discount_amount: discountAmount,
+        final_fee: net_payable,
+        discount_reason: input.discount_reason || null,
+        sales_user_id: counsellor.id,
+        actor_user_id: performingUser.id,
+        super_admin_override: discountEval.isSuperAdminOverride,
+        within_sales_limit: withinCourseSalesLimit,
+        approval_status: newStudentFee.approval_status,
+        timestamp: nowStr,
+      },
+    });
+  }
 
   // B06: Generate Installments if payment plan specifies installments
   const newInstallments: Installment[] =
@@ -1196,6 +1269,19 @@ export async function createAdmissionWorkflow(
   // Grant complimentary SAP ECC (3m, ₹0) and SAP S/4HANA (1m, ₹0) server entitlements idempotently
   if (newAdmission.status === 'Confirmed') {
     grantComplimentaryServerEntitlements(newAdmission, newStudent, performingUser.id);
+    if (isLiveSupabaseEnabled() && transactional) {
+      const admSnapshot = { ...newAdmission };
+      const stuSnapshot = { ...newStudent };
+      const actorIdSnapshot = performingUser.id;
+      onTransactionCommit(async () => {
+        await persistComplimentaryServerEntitlementsToSupabase(
+          createAdminClient(),
+          admSnapshot,
+          stuSnapshot,
+          actorIdSnapshot
+        );
+      });
+    }
   }
 
   // Persist state to disk (ensures no data loss on restarts/cold starts)
@@ -1206,20 +1292,38 @@ export async function createAdmissionWorkflow(
     try {
       const supabase = createClient();
 
+      let contactId = await resolveContactId(supabase, {
+        leadId: newAdmission.lead_id || null,
+      });
+      if (!contactId) {
+        contactId = await createContactRecord(supabase, newAdmission.tenant_id || 'default', {
+          full_name: newAdmission.student_name,
+          email: newAdmission.email || null,
+          phone: newAdmission.phone || null,
+          alternate_phone: newAdmission.alternate_phone || null,
+          dob: newAdmission.dob || null,
+          gender: newAdmission.gender || null,
+          current_address: newAdmission.address || null,
+          current_city: newAdmission.city || null,
+          state: newAdmission.state || null,
+          highest_qualification: newAdmission.education || null,
+          current_employment_status: newAdmission.current_employment_status || null,
+          total_work_experience:
+            newAdmission.experience_years !== undefined && newAdmission.experience_years !== null
+              ? String(newAdmission.experience_years)
+              : null,
+          photo_url: newAdmission.photo_url || null,
+        });
+      }
+
     // 1. Direct insert to admissions table
     const { error: admErr } = await supabase.from('admissions').insert({
       id: newAdmission.id,
+      contact_id: contactId,
       admission_number: newAdmission.admission_number,
       student_name: newAdmission.student_name,
       phone: newAdmission.phone,
       email: newAdmission.email,
-      dob: newAdmission.dob,
-      gender: newAdmission.gender,
-      address: newAdmission.address,
-      city: newAdmission.city,
-      education: newAdmission.education,
-      experience_years: newAdmission.experience_years,
-      current_employment_status: newAdmission.current_employment_status,
       course_id: newAdmission.course_id,
       training_mode: newAdmission.training_mode,
       batch_id: newAdmission.batch_id,
@@ -1241,6 +1345,7 @@ export async function createAdmissionWorkflow(
     // 2. Direct insert to students table
     const { error: stuErr } = await supabase.from('students').insert({
       id: newStudent.id,
+      contact_id: contactId,
       user_id: newStudent.user_id,
       admission_id: newAdmission.id,
       student_code: newStudent.student_code,
@@ -1248,7 +1353,6 @@ export async function createAdmissionWorkflow(
       full_name: newStudent.full_name,
       email: newStudent.email,
       phone: newStudent.phone,
-      address: newStudent.address,
       course_id: newStudent.course_id,
       batch_id: newStudent.batch_id,
       trainer_id: newStudent.trainer_id,
@@ -1285,6 +1389,7 @@ export async function createAdmissionWorkflow(
       await supabase
         .from('student_dashboard_profiles')
         .upsert(consultantDashboardProfile, { onConflict: 'student_id' });
+      invalidateStudentDashboardProfileCache();
     }
 
     // 4. Direct update to leads table if converted ONLY after admission succeeded
@@ -1297,6 +1402,15 @@ export async function createAdmissionWorkflow(
           updated_at: new Date().toISOString(),
         })
         .eq('id', input.lead_id);
+    }
+
+    if (newAdmission.status === 'Confirmed') {
+      await persistComplimentaryServerEntitlementsToSupabase(
+        supabase,
+        newAdmission,
+        newStudent,
+        performingUser.id
+      );
     }
     } catch (err) {
       console.warn('Supabase direct admission insert warning, preserved in local persistent storage:', err);

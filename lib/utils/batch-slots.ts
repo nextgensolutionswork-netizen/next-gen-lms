@@ -56,7 +56,7 @@ export function resolvePersonalTrainingBatchForCourse(
       isPersonalTrainingBatch(b) &&
       (!instituteId || !(b as any).institute_id || (b as any).institute_id === instituteId)
   );
-  return candidates.find((b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 100)) || candidates[0];
+  return candidates.find((b) => (b.current_enrolled || 0) < (b.maximum_capacity ?? 10000)) || candidates[0];
 }
 
 export const PERSONAL_TRAINING_AVAILABILITY_NOTE =

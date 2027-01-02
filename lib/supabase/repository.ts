@@ -1,5 +1,6 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import {
   ADMISSION_DETAIL_COLUMNS,
   BATCH_COLUMNS,
@@ -94,13 +95,6 @@ export class AdmissionsRepository {
           student_name: admission.student_name,
           phone: admission.phone,
           email: admission.email,
-          dob: admission.dob,
-          gender: admission.gender,
-          address: admission.address,
-          city: admission.city,
-          education: admission.education,
-          experience_years: admission.experience_years,
-          current_employment_status: admission.current_employment_status,
           course_id: admission.course_id,
           training_mode: admission.training_mode,
           batch_id: admission.batch_id,
@@ -201,7 +195,9 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select(COURSE_PORTAL_COLUMNS).order('created_at', { ascending: false });
+        const { data, error } = await getCachedCourseRead<{ data: Course[] | null; error: { message: string } | null }>('course-list:created-desc', () =>
+          db.from('courses').select(COURSE_PORTAL_COLUMNS).order('created_at', { ascending: false })
+        );
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -218,7 +214,9 @@ export class CoursesRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        const { data, error } = await db.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', id).maybeSingle();
+        const { data, error } = await getCachedCourseRead<{ data: Course | null; error: { message: string } | null }>(`course-by-id:${id}`, () =>
+          db.from('courses').select(COURSE_PORTAL_COLUMNS).eq('id', id).maybeSingle()
+        );
         if (error) {
           throw new Error(`CoursesRepository Postgres error: ${error.message}`);
         }
@@ -472,7 +470,13 @@ export class OnboardingRepository {
     if (isLiveSupabaseEnabled()) {
       try {
         const db = getDb();
-        await db.from('onboarding_cases').upsert(onbCase);
+        const {
+          student_name: _sn,
+          student_email: _se,
+          student_phone: _sp,
+          ...dbOnbCase
+        } = onbCase as any;
+        await db.from('onboarding_cases').upsert(dbOnbCase);
       } catch (err) {
         console.warn('OnboardingRepository.save Postgres error:', err);
       }
@@ -493,4 +497,3 @@ export const attendanceRepo = new AttendanceRepository();
 export const financeRepo = new FinanceRepository();
 export const crmRepo = new CRMRepository();
 export const onboardingRepo = new OnboardingRepository();
-

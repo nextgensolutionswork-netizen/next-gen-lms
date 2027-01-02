@@ -184,6 +184,7 @@ export function Modal({
   const titleId = React.useId();
   const descId = React.useId();
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  const backdropMouseDownRef = React.useRef(false);
 
   const mounted = React.useSyncExternalStore(
     () => () => {},
@@ -209,10 +210,14 @@ export function Modal({
   const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150 overscroll-contain"
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
           onClose();
         }
+        backdropMouseDownRef.current = false;
       }}
     >
       <div

@@ -6,6 +6,7 @@ import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { clearPaymentTransactionHydrationCache } from '@/lib/services/payment-workflow-transaction';
 import { clearDashboardEnhancementsCache } from '@/lib/services/dashboard-cache';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import { realtimeHub } from '@/lib/services/realtime-service';
 import { idempotencyService } from '@/lib/services/idempotency-service';
 import type { UserProfile } from '@/types';
@@ -633,12 +634,32 @@ export async function executeSuperAdminDeletion(
     const allUuids = uniqueIds.every((id) => UUID_REGEX.test(id));
 
     // Clean up owned dependent records & detach independent links to prevent orphans
+    // Decision A: Restore detach-only behavior for lead deletion — NEVER cascade-delete
+    // linked admissions, students, payments, receipts, fee accounts, or onboarding cases.
     if (moduleKey === 'leads' && allUuids) {
-      await Promise.all([
-        admin.from('lead_followups').delete().in('lead_id', uniqueIds),
-        admin.from('admissions').update({ lead_id: null }).in('lead_id', uniqueIds),
-        admin.from('students').update({ lead_id: null }).in('lead_id', uniqueIds),
-      ]);
+      const { error: followupsErr } = await admin
+        .from('lead_followups')
+        .delete()
+        .in('lead_id', uniqueIds);
+      if (followupsErr) {
+        throw new Error(`Failed to delete lead followups: ${followupsErr.message}`);
+      }
+
+      const { error: admDetachErr } = await admin
+        .from('admissions')
+        .update({ lead_id: null })
+        .in('lead_id', uniqueIds);
+      if (admDetachErr) {
+        throw new Error(`Failed to detach linked admissions before deleting lead: ${admDetachErr.message}`);
+      }
+
+      const { error: stuDetachErr } = await admin
+        .from('students')
+        .update({ lead_id: null })
+        .in('lead_id', uniqueIds);
+      if (stuDetachErr && stuDetachErr.code !== '42703' && stuDetachErr.code !== 'PGRST204') {
+        throw new Error(`Failed to detach linked students before deleting lead: ${stuDetachErr.message}`);
+      }
     } else if (moduleKey === 'students' || moduleKey === 'admissions') {
       const fkColumn = moduleKey === 'students' ? 'student_id' : 'admission_id';
       const { error: obErr } = await admin
@@ -654,7 +675,6 @@ export async function executeSuperAdminDeletion(
         await Promise.all([
           admin.from('sap_server_allocations').delete().in('student_id', uniqueIds),
           admin.from('student_dashboard_profiles').delete().in('student_id', uniqueIds),
-          admin.from('batch_students').delete().in('student_id', uniqueIds),
           admin.from('module_mock_interviews').delete().in('student_id', uniqueIds),
           admin.from('student_doubts').delete().in('student_id', uniqueIds),
           admin.from('student_access_rejoin_cases').delete().in('student_id', uniqueIds),
@@ -841,6 +861,7 @@ export async function executeSuperAdminDeletion(
 
   clearPaymentTransactionHydrationCache();
   clearDashboardEnhancementsCache();
+  invalidateStudentDashboardProfileCache();
   const syncEvt = realtimeHub.publish('global-sync', 'record_deleted', {
     moduleKey,
     tableName: spec.tableName,

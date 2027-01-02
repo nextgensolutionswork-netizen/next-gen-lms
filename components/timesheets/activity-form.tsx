@@ -171,11 +171,11 @@ export function ActivityForm({
 
   // Tick elapsed timer display (excluding paused intervals)
   React.useEffect(() => {
-    if (!activeTimer?.started_at) {
-      setElapsedSeconds(0);
-      return;
-    }
     const update = () => {
+      if (!activeTimer?.started_at) {
+        setElapsedSeconds(0);
+        return;
+      }
       const startMs = Date.parse(activeTimer.started_at);
       const endMs =
         activeTimer.is_paused && activeTimer.paused_at
@@ -184,10 +184,15 @@ export function ActivityForm({
       const pausedMs = (activeTimer.accumulated_paused_seconds || 0) * 1000;
       setElapsedSeconds(Math.max(0, Math.floor((endMs - startMs - pausedMs) / 1000)));
     };
-    update();
-    if (activeTimer.is_paused) return;
+    const initTimer = window.setTimeout(update, 0);
+    if (!activeTimer?.started_at || activeTimer.is_paused) {
+      return () => window.clearTimeout(initTimer);
+    }
     const id = setInterval(update, 1000);
-    return () => clearInterval(id);
+    return () => {
+      window.clearTimeout(initTimer);
+      clearInterval(id);
+    };
   }, [activeTimer]);
 
   // Load student & course lookups

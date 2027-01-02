@@ -217,7 +217,10 @@ export default function StudentDetailsPage() {
   }, [studentRecordId]);
 
   React.useEffect(() => {
-    void loadRevokeStatus();
+    const timer = window.setTimeout(() => {
+      void loadRevokeStatus();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadRevokeStatus]);
   const [hbActionMsg, setHbActionMsg] = React.useState<string | null>(null);
   const authorizedBankAccounts = React.useMemo(() => getAuthorizedBankAccounts(role), [role]);
@@ -258,6 +261,22 @@ export default function StudentDetailsPage() {
     };
   }, [data?.student?.id]);
 
+  // BUG-CO-002: Invariant hook execution - calculate financials above all early returns
+  // and effects that read authoritativeFinancialsMemo.
+  const authoritativeFinancialsMemo = React.useMemo(() => {
+    if (!data?.student) return null;
+    return calculateAuthoritativeStudentFinancials({
+      student: data.student,
+      admission: data.admission,
+      feeAccount: data.feeAccount,
+      studentFees: data.studentFees || [],
+      payments: data.payments || [],
+      studentPayments: data.studentPayments || [],
+      receipts: data.receipts || [],
+      studentLedger: data.studentLedger || [],
+    });
+  }, [data]);
+
   const autoOpenedPaymentRef = React.useRef(false);
   React.useEffect(() => {
     if (autoOpenedPaymentRef.current) return;
@@ -271,45 +290,51 @@ export default function StudentDetailsPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('recordPayment') === '1') {
       autoOpenedPaymentRef.current = true;
-      setPayError(null);
-      setPaySuccessMsg(null);
-      const feeCategoryParam = params.get('feeCategory');
-      if (feeCategoryParam === 'SERVER_FEE') {
-        setPayFeeId('SERVER_FEE');
-        const requestedType = params.get('serverType') as SapServerTypeCode | null;
-        const nextType: SapServerTypeCode =
-          requestedType && SAP_SERVER_PRICING[requestedType] ? requestedType : 'SAP_ECC';
-        setPayServerType(nextType);
-        const defMonths = SAP_SERVER_PRICING[nextType].defaultValidityMonths;
-        setPayServerMonths(defMonths);
-        setPayAmount(calculateServerFeeAmount(nextType, defMonths));
-      } else {
-        const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
-        setPayFeeId(targetFeeId);
-        const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
-        setPayAmount(due > 0 ? due : 5000);
-      }
-      setPayDate(new Date().toISOString().slice(0, 10));
-      setPayNextDueDate('');
-      setPayTxnRef('');
-      setPayBankUpiRef('');
-      setPayProofUrl('');
-      setPayNotes('');
-      setPayBankProfileId('');
-      setPayBankName('');
-      setPayBankAccountName('');
-      setPayBankAccountId('');
-      setPayBankUpiDetails('');
-      setIsPaymentModalOpen(true);
+      const timer = window.setTimeout(() => {
+        setPayError(null);
+        setPaySuccessMsg(null);
+        const feeCategoryParam = params.get('feeCategory');
+        if (feeCategoryParam === 'SERVER_FEE') {
+          setPayFeeId('SERVER_FEE');
+          const requestedType = params.get('serverType') as SapServerTypeCode | null;
+          const nextType: SapServerTypeCode =
+            requestedType && SAP_SERVER_PRICING[requestedType] ? requestedType : 'SAP_ECC';
+          setPayServerType(nextType);
+          const defMonths = SAP_SERVER_PRICING[nextType].defaultValidityMonths;
+          setPayServerMonths(defMonths);
+          setPayAmount(calculateServerFeeAmount(nextType, defMonths));
+        } else {
+          const targetFeeId = data.studentFees?.[0]?.id || (data.feeAccount ? `fee-${data.feeAccount.id}` : '');
+          setPayFeeId(targetFeeId);
+          const due = authoritativeFinancialsMemo?.outstandingDue ?? 0;
+          setPayAmount(due > 0 ? due : 5000);
+        }
+        setPayDate(new Date().toISOString().slice(0, 10));
+        setPayNextDueDate('');
+        setPayTxnRef('');
+        setPayBankUpiRef('');
+        setPayProofUrl('');
+        setPayNotes('');
+        setPayBankProfileId('');
+        setPayBankName('');
+        setPayBankAccountName('');
+        setPayBankAccountId('');
+        setPayBankUpiDetails('');
+        setIsPaymentModalOpen(true);
+      }, 0);
+      return () => window.clearTimeout(timer);
     } else if (params.get('editDiscount') === '1' && role === 'super_admin') {
       autoOpenedPaymentRef.current = true;
       const currentDiscount = Number(
         data.admission?.discount ?? data.feeAccount?.discount ?? data.studentFees?.[0]?.discount_amount ?? 0
       );
-      setEditDiscountAmount(currentDiscount);
-      setEditDiscountReason(data.studentFees?.[0]?.discount_reason || '');
-      setEditDiscountError(null);
-      setIsDiscountModalOpen(true);
+      const timer = window.setTimeout(() => {
+        setEditDiscountAmount(currentDiscount);
+        setEditDiscountReason(data.studentFees?.[0]?.discount_reason || '');
+        setEditDiscountError(null);
+        setIsDiscountModalOpen(true);
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.student?.id, role]);
@@ -325,22 +350,6 @@ export default function StudentDetailsPage() {
   const [isEditPhotoUploading, setIsEditPhotoUploading] = React.useState(false);
   const [editProfileSaving, setEditProfileSaving] = React.useState(false);
   const [editProfileSuccess, setEditProfileSuccess] = React.useState<string | null>(null);
-
-  // BUG-CO-002: Invariant hook execution - calculate financials above all early returns
-  // to avoid React hook mismatch crashes during loading/error/auth transitions.
-  const authoritativeFinancialsMemo = React.useMemo(() => {
-    if (!data?.student) return null;
-    return calculateAuthoritativeStudentFinancials({
-      student: data.student,
-      admission: data.admission,
-      feeAccount: data.feeAccount,
-      studentFees: data.studentFees || [],
-      payments: data.payments || [],
-      studentPayments: data.studentPayments || [],
-      receipts: data.receipts || [],
-      studentLedger: data.studentLedger || [],
-    });
-  }, [data]);
 
   if (!authLoading && !user) return <AppErrorState title="Authentication Required" message="Please sign in to view this student profile." />;
   if (loadStatus === 'loading') return <DetailPageSkeleton />;

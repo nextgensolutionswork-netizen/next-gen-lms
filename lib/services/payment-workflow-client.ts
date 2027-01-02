@@ -108,7 +108,16 @@ export const paymentWorkflowClient = {
     if (pending.has(signature)) return pending.get(signature)!;
     const key = keys.get(signature) || crypto.randomUUID();
     keys.set(signature, key);
-    const task = request({ action: 'record', input: { ...input, idempotency_key: key } }).then((data) => { keys.delete(signature); return data.payment; }).finally(() => pending.delete(signature));
+    const task = request({ action: 'record', input: { ...input, idempotency_key: key } })
+      .then((data) => {
+        keys.delete(signature);
+        return data.payment;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
+      })
+      .finally(() => pending.delete(signature));
     pending.set(signature, task);
     return task;
   },
@@ -121,6 +130,10 @@ export const paymentWorkflowClient = {
       .then((data) => {
         keys.delete(signature);
         return data.payment as StudentPaymentRecord;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
       })
       .finally(() => pending.delete(signature));
     pending.set(signature, task);
@@ -139,6 +152,10 @@ export const paymentWorkflowClient = {
           payment.email_delivery = data.emailDelivery;
         }
         return payment;
+      })
+      .catch((err) => {
+        keys.delete(signature);
+        throw err;
       })
       .finally(() => pending.delete(signature));
     pending.set(signature, task);
@@ -167,7 +184,7 @@ export const paymentWorkflowClient = {
   async voidReceipt(receiptId: string, reason: string, amount?: number) {
     return (await request({ action: 'void_receipt', receiptId, reason, amount })).result;
   },
-  async createAdmission(input: CreateAdmissionInput) {
+  createAdmission(input: CreateAdmissionInput) {
     const signature = JSON.stringify({
       email: input.email,
       course_id: input.course_id,
@@ -181,24 +198,43 @@ export const paymentWorkflowClient = {
       payment_mode: input.payment_mode,
       transaction_reference: input.transaction_reference,
     });
-    const key = input.idempotency_key || keys.get(signature) || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `adm-key-${Date.now()}`);
+    const pendingKey = `adm:${signature}`;
+    if (pending.has(pendingKey)) return pending.get(pendingKey)!;
+    const key =
+      input.idempotency_key ||
+      keys.get(signature) ||
+      (typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `adm-key-${Date.now()}`);
     keys.set(signature, key);
-    let data: any;
-    try {
-      data = await request({ ...input, lean: true, idempotency_key: key }, '/api/admissions');
-    } catch (err) {
-      keys.delete(signature);
-      throw err;
-    }
-    keys.delete(signature);
-    const res = data.result;
-    if (res) {
-      if (res.admission) store.admissions = upsertById(store.admissions, res.admission);
-      if (res.student) store.students = upsertById(store.students, res.student);
-      if (res.studentFee) store.studentFees = upsertById(store.studentFees, res.studentFee);
-      if (res.studentPayment) store.studentPayments = upsertById(store.studentPayments, res.studentPayment);
-      if (res.receipt) store.receipts = upsertById(store.receipts, res.receipt);
-    }
-    return res;
+    const task = request({ ...input, lean: true, idempotency_key: key }, '/api/admissions')
+      .then((data: any) => {
+        keys.delete(signature);
+        const res = data.result;
+        if (res) {
+          if (res.admission) store.admissions = upsertById(store.admissions, res.admission);
+          if (res.student) store.students = upsertById(store.students, res.student);
+          if (res.studentFee) store.studentFees = upsertById(store.studentFees, res.studentFee);
+          if (res.studentPayment) store.studentPayments = upsertById(store.studentPayments, res.studentPayment);
+          if (res.receipt) store.receipts = upsertById(store.receipts, res.receipt);
+        }
+        return res;
+      })
+      .catch((err: any) => {
+        const status = Number(err?.status || 0);
+        const msg = String(err?.message || '');
+        const isDeterministicValidationError =
+          (status === 400 || status === 401 || status === 403 || status === 422) &&
+          !/timeout|temporar|unavailable|currently processing/i.test(msg);
+        if (isDeterministicValidationError) {
+          keys.delete(signature);
+        }
+        throw err;
+      })
+      .finally(() => {
+        pending.delete(pendingKey);
+      });
+    pending.set(pendingKey, task);
+    return task;
   },
 };

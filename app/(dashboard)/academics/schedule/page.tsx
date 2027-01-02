@@ -60,8 +60,19 @@ export default function SchedulePage() {
 
   // Identify current student profile
   const currentStudent = React.useMemo(() => {
-    if (!isStudent) return null;
-    return store.students.find((s) => s.user_id === user?.id || s.email === user?.email) || null;
+    if (!isStudent || !user) return null;
+    return (
+      store.students.find((s) => s.user_id === user.id) ||
+      store.students.find((s) => s.id === user.id && (!s.user_id || s.user_id === user.id)) ||
+      (user.email
+        ? (() => {
+            const norm = user.email.trim().toLowerCase();
+            const unlinked = store.students.filter((s) => !s.user_id && s.email?.trim().toLowerCase() === norm);
+            return unlinked.length === 1 ? unlinked[0] : null;
+          })()
+        : null) ||
+      null
+    );
   }, [isStudent, user]);
 
   // Batches accessible to the current user for scheduling and filtering

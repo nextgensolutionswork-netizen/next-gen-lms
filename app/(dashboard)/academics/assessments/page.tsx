@@ -56,10 +56,21 @@ export default function AssessmentsPage() {
   const isTrainer = role === 'trainer';
   const canManage = hasPermission('assessments:write') || role === 'trainer' || role === 'admin' || role === 'super_admin';
 
-  // Current student resolution
+  // Current student resolution (OBS-AUTH-002: ID-first, no store.students[0] fallback)
   const currentStudent = React.useMemo(() => {
-    if (!isStudent) return null;
-    return store.students.find((s) => s.user_id === user?.id || s.email === user?.email) || store.students[0];
+    if (!isStudent || !user) return null;
+    return (
+      store.students.find((s) => s.user_id === user.id) ||
+      store.students.find((s) => s.id === user.id && (!s.user_id || s.user_id === user.id)) ||
+      (user.email
+        ? (() => {
+            const norm = user.email.trim().toLowerCase();
+            const unlinked = store.students.filter((s) => !s.user_id && s.email?.trim().toLowerCase() === norm);
+            return unlinked.length === 1 ? unlinked[0] : null;
+          })()
+        : null) ||
+      null
+    );
   }, [isStudent, user]);
 
   // Filter quizzes visible to user

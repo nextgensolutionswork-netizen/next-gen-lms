@@ -66,7 +66,10 @@ export function GlobalSyncListener({ userId }: { userId?: string }) {
  */
 export function useGlobalRecordDeletedSync(onDeleted: (detail: GlobalRecordDeletedDetail) => void) {
   const callbackRef = React.useRef(onDeleted);
-  callbackRef.current = onDeleted;
+
+  React.useEffect(() => {
+    callbackRef.current = onDeleted;
+  }, [onDeleted]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;

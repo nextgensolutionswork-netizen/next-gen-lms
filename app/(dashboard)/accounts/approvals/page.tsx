@@ -437,7 +437,9 @@ export default function FeeApprovalsPage() {
       approvalsAbortRef.current?.abort();
       const controller = new AbortController();
       approvalsAbortRef.current = controller;
-      setIsFilteringPayments(true);
+      const loadTimer = window.setTimeout(() => {
+        if (!controller.signal.aborted) setIsFilteringPayments(true);
+      }, 0);
       fetchFilteredPaymentsPayload(controller.signal)
         .then((data) => {
           if (!controller.signal.aborted) {
@@ -450,12 +452,14 @@ export default function FeeApprovalsPage() {
           }
         })
         .finally(() => {
+          window.clearTimeout(loadTimer);
           if (!controller.signal.aborted) {
             setIsLoading(false);
             setIsFilteringPayments(false);
           }
         });
       return () => {
+        window.clearTimeout(loadTimer);
         controller.abort();
       };
     } else if (fees.length === 0) {

@@ -6,6 +6,7 @@ import {
   AUTH_SIG_COOKIE_NAME,
   getAuthCookieSecret,
   generateAuthCookieSignature,
+  getAuthCookieOptions,
 } from '@/lib/security/auth-cookie';
 import { validateCsrfOrigin } from '@/lib/security/rate-limiter';
 
@@ -87,7 +88,10 @@ export async function POST(request: NextRequest) {
 
   const user = verification.user;
 
-  // 4. Construct HMAC-Signed Authentication Session
+  // 4. Construct HMAC-Signed Authentication Session (MST-018: include iat, exp, jti)
+  const issuedAtSec = Math.floor(Date.now() / 1000);
+  const expiresAtSec = issuedAtSec + 604800; // Matches AUTH_COOKIE_MAX_AGE_SECONDS (7 days)
+  const sessionId = crypto.randomUUID();
   const cookiePayload = encodeURIComponent(
     JSON.stringify({
       id: user.id,
@@ -101,6 +105,9 @@ export async function POST(request: NextRequest) {
       avatar_url: user.avatar_url,
       assigned_course_ids: user.assigned_course_ids,
       created_at: user.created_at,
+      iat: issuedAtSec,
+      exp: expiresAtSec,
+      jti: sessionId,
     })
   );
 
@@ -120,26 +127,18 @@ export async function POST(request: NextRequest) {
     response = NextResponse.redirect(new URL(destination, request.url), { status: 303 });
   }
 
-  const isProduction = process.env.NODE_ENV === 'production';
+  const cookieOptions = getAuthCookieOptions();
 
   response.cookies.set({
     name: AUTH_COOKIE_NAME,
     value: cookiePayload,
-    path: '/',
-    maxAge: 604800, // 7 days
-    sameSite: 'lax',
-    secure: isProduction,
-    httpOnly: false, // Accessible to client-side auth context
+    ...cookieOptions,
   });
 
   response.cookies.set({
     name: AUTH_SIG_COOKIE_NAME,
     value: cookieSignature,
-    path: '/',
-    maxAge: 604800,
-    sameSite: 'lax',
-    secure: isProduction,
-    httpOnly: true, // Prevents JavaScript tampering with the HMAC signature
+    ...cookieOptions,
   });
 
   return response;

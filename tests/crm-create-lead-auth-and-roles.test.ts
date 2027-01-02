@@ -62,6 +62,9 @@ describe('CRM Create Lead — Auth Identity Mapping & Role Regression', () => {
     vi.spyOn(dbModule, 'isLiveSupabaseEnabled').mockReturnValue(true);
     const mockAdmin = {
       from: vi.fn((table: string) => {
+        if (table === 'revoked_auth_sessions') {
+          return { select: () => ({ in: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };
+        }
         if (table === 'profiles') {
           return {
             select: () => ({

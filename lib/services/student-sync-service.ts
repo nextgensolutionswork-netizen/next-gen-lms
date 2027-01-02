@@ -16,7 +16,10 @@ import {
   validateAlternatePhoneNumber,
 } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
+import { updateCanonicalContact } from '@/lib/services/contact-service';
+import { invalidateProfileCache } from '@/lib/auth/payment-session';
 import type { Admission, Lead, Student, UserProfile } from '@/types';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 
 export class StudentSyncError extends Error {
   public readonly statusCode: number;
@@ -445,20 +448,35 @@ export async function syncLinkedStudentContact(
   if (failed?.error) {
     throw new StudentSyncError(500, `Linked contact synchronization failed: ${failed.error.message}`, 'DB_SYNC_FAILED');
   }
+  if (dbStudent?.user_id && Object.keys(profilePatch).length > 1) {
+    invalidateProfileCache(dbStudent.user_id as string);
+  }
 
   if (dbStudent?.id) {
+    await updateCanonicalContact(
+      admin,
+      {
+        studentId: dbStudent.id as string,
+        admissionId: dbAdmission?.id as string | undefined,
+        leadId: dbLead?.id as string | undefined,
+      },
+      {
+        ...(normalizedName !== undefined ? { full_name: normalizedName } : {}),
+        ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
+        ...(normalizedAltPhone !== undefined ? { alternate_phone: normalizedAltPhone || null } : {}),
+        ...(normalizedWhatsapp !== undefined ? { whatsapp_number: normalizedWhatsapp || null } : {}),
+        ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
+      }
+    );
     const dashPatch: Record<string, unknown> = {};
     if (normalizedName !== undefined) dashPatch.aadhar_full_name = normalizedName;
-    if (normalizedPhone !== undefined) dashPatch.mobile_number = normalizedPhone;
-    if (normalizedAltPhone !== undefined) dashPatch.alternate_mobile_number = normalizedAltPhone || null;
-    if (normalizedWhatsapp !== undefined) dashPatch.whatsapp_number = normalizedWhatsapp || null;
-    if (normalizedEmail !== undefined) dashPatch.email = normalizedEmail;
     if (Object.keys(dashPatch).length > 0) {
       dashPatch.updated_at = modificationDate;
       await admin
         .from('student_dashboard_profiles')
         .update(dashPatch)
         .eq('student_id', dbStudent.id as string);
+      invalidateStudentDashboardProfileCache();
     }
   }
 

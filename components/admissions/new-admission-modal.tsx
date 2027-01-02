@@ -233,21 +233,6 @@ function NewAdmissionModalInner({
   const [courseId, setCourseId] = React.useState(defaultCourseId);
 
   React.useEffect(() => {
-    if (!initialLead) return;
-    const parsedP = parseStoredPhone(initialLead.phone || '', initialLead.country_code || '+91');
-    setName(initialLead.full_name || '');
-    setPhone(parsedP.nationalNumber || initialLead.phone || '');
-    setPhoneCountryCode(initialLead.country_code || parsedP.dialCode || '+91');
-    setEmail(initialLead.email || '');
-    setDob(initialLead.dob || '');
-    setAddress(initialLead.address || '');
-    if (initialLead.interested_course_id) setCourseId(initialLead.interested_course_id);
-    if (initialLead.counsellor_id) setCounsellorId(initialLead.counsellor_id);
-    if (initialLead.counsellor_name) setCounsellorName(initialLead.counsellor_name);
-    setConvertedLeadId(initialLead.id);
-  }, [initialLead]);
-
-  React.useEffect(() => {
     let isMounted = true;
     async function syncAuthoritativeCourses() {
       try {
@@ -381,6 +366,24 @@ function NewAdmissionModalInner({
   const [discountReasonError, setDiscountReasonError] = React.useState('');
   const [convertedLeadId, setConvertedLeadId] = React.useState<string | undefined>(() => initialLead?.id);
 
+  React.useEffect(() => {
+    if (!initialLead) return;
+    const timer = window.setTimeout(() => {
+      const parsedP = parseStoredPhone(initialLead.phone || '', initialLead.country_code || '+91');
+      setName(initialLead.full_name || '');
+      setPhone(parsedP.nationalNumber || initialLead.phone || '');
+      setPhoneCountryCode(initialLead.country_code || parsedP.dialCode || '+91');
+      setEmail(initialLead.email || '');
+      setDob(initialLead.dob || '');
+      setAddress(initialLead.address || '');
+      if (initialLead.interested_course_id) setCourseId(initialLead.interested_course_id);
+      if (initialLead.counsellor_id) setCounsellorId(initialLead.counsellor_id);
+      if (initialLead.counsellor_name) setCounsellorName(initialLead.counsellor_name);
+      setConvertedLeadId(initialLead.id);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialLead]);
+
   // Edit / Training Type Conversion State
   const [editLoading, setEditLoading] = React.useState(isEditMode);
   const [editLoadError, setEditLoadError] = React.useState<string | null>(null);
@@ -401,8 +404,12 @@ function NewAdmissionModalInner({
   React.useEffect(() => {
     if (!isEditMode || !initialAdmissionId) return;
     let active = true;
-    setEditLoading(true);
-    setEditLoadError(null);
+    const loadTimer = window.setTimeout(() => {
+      if (active) {
+        setEditLoading(true);
+        setEditLoadError(null);
+      }
+    }, 0);
     fetch(`/api/admissions/${encodeURIComponent(initialAdmissionId)}`, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -480,10 +487,12 @@ function NewAdmissionModalInner({
         if (active) setEditLoadError(err?.message || 'Unable to load admission details.');
       })
       .finally(() => {
+        window.clearTimeout(loadTimer);
         if (active) setEditLoading(false);
       });
     return () => {
       active = false;
+      window.clearTimeout(loadTimer);
     };
   }, [isEditMode, initialAdmissionId]);
 
@@ -1072,7 +1081,6 @@ function NewAdmissionModalInner({
       setConvertedLeadId(undefined);
       await onSuccess?.(result);
     } catch (err: any) {
-      toast.error('Error creating admission', err.message || 'Unknown error');
       setCourseError(err.message || 'Unable to create admission.');
       if (typeof err?.message === 'string' && /course/i.test(err.message)) {
         setCourseId('');

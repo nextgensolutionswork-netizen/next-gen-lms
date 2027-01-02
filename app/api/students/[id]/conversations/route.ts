@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { authorizeStudentSubResource } from '@/lib/auth/student-record-access';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
@@ -21,48 +22,17 @@ const CONVERSATION_ROLES = [
   'student',
 ] as const;
 
+const MAX_MESSAGE_LENGTH = 5000;
+
 export interface StudentConversationMessage {
   id: string;
   student_id: string;
+  tenant_id?: string;
   sender_id?: string | null;
   sender_name: string;
   sender_role?: string;
   message: string;
   created_at: string;
-}
-
-async function resolveOwnStudentId(actor: any): Promise<string | null> {
-  const normalizedEmail = actor.email?.trim().toLowerCase();
-  const found = (store.students || []).find(
-    (s) =>
-      s.user_id === actor.id ||
-      s.id === actor.student_id ||
-      (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
-  );
-  if (found?.id) return found.id;
-
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const admin = createAdminClient();
-      const { data: byUserId } = await admin
-        .from('students')
-        .select('id')
-        .eq('user_id', actor.id)
-        .maybeSingle();
-      if (byUserId?.id) return byUserId.id;
-
-      if (normalizedEmail) {
-        const { data: byEmail } = await admin
-          .from('students')
-          .select('id')
-          .ilike('email', normalizedEmail)
-          .maybeSingle();
-        if (byEmail?.id) return byEmail.id;
-      }
-    } catch {}
-  }
-
-  return null;
 }
 
 export async function GET(
@@ -76,15 +46,14 @@ export async function GET(
     if (auth.errorResponse) return auth.errorResponse;
 
     const { id } = await params;
-    if (auth.user.role === 'student') {
-      const ownId = await resolveOwnStudentId(auth.user);
-      if (!ownId || ownId !== id) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only view your own conversation.' },
-          { status: 403 }
-        );
-      }
-    }
+    const access = await authorizeStudentSubResource(
+      auth.user,
+      id,
+      'view this conversation'
+    );
+    if (!access.ok) return access.errorResponse;
+
+    const { studentId, tenant } = access;
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
@@ -92,34 +61,51 @@ export async function GET(
         .from('audit_logs')
         .select('id, user_id, user_email, record_id, payload, created_at')
         .eq('module', 'STUDENT_CONVERSATION')
-        .eq('record_id', id)
+        .eq('record_id', studentId)
         .order('created_at', { ascending: true });
 
       if (error) {
-        throw new Error(error.message || 'Failed to load conversation.');
+        return NextResponse.json(
+          { success: false, error: 'Failed to load conversation.' },
+          { status: 500, headers: { 'Cache-Control': 'no-store' } }
+        );
       }
 
-      const messages: StudentConversationMessage[] = (data || []).map((row: any) => {
-        const p = row.payload || {};
-        return {
-          id: p.id || row.id,
-          student_id: id,
-          sender_id: p.sender_id || row.user_id || null,
-          sender_name: p.sender_name || row.user_email || 'User',
-          sender_role: p.sender_role || undefined,
-          message: p.message || '',
-          created_at: p.created_at || row.created_at,
-        };
-      });
+      const messages: StudentConversationMessage[] = (data || [])
+        .filter((row: any) => {
+          const entryTenant = row?.payload?.tenant_id;
+          return !entryTenant || entryTenant === tenant;
+        })
+        .map((row: any) => {
+          const p = row.payload || {};
+          return {
+            id: p.id || row.id,
+            student_id: studentId,
+            tenant_id: p.tenant_id || tenant,
+            sender_id: p.sender_id || row.user_id || null,
+            sender_name: p.sender_name || row.user_email || 'User',
+            sender_role: p.sender_role || undefined,
+            message: p.message || '',
+            created_at: p.created_at || row.created_at,
+          };
+        });
 
-      return NextResponse.json({ success: true, messages });
+      return NextResponse.json(
+        { success: true, messages },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     const messages: StudentConversationMessage[] = (store.auditLogs || [])
-      .filter((a: any) => a.module === 'STUDENT_CONVERSATION' && a.record_id === id)
+      .filter((a: any) => {
+        if (a.module !== 'STUDENT_CONVERSATION' || a.record_id !== studentId) return false;
+        const entryTenant = a.new_value?.tenant_id;
+        return !entryTenant || entryTenant === tenant;
+      })
       .map((a: any) => ({
         id: a.new_value?.id || a.id,
-        student_id: id,
+        student_id: studentId,
+        tenant_id: a.new_value?.tenant_id || tenant,
         sender_id: a.user_id || null,
         sender_name: a.user_name || 'User',
         sender_role: a.user_role || undefined,
@@ -128,11 +114,14 @@ export async function GET(
       }))
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
-    return NextResponse.json({ success: true, messages });
-  } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load conversation.' },
-      { status: 500 }
+      { success: true, messages },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Failed to load conversation.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
@@ -148,22 +137,44 @@ export async function POST(
     if (auth.errorResponse) return auth.errorResponse;
 
     const { id } = await params;
-    if (auth.user.role === 'student') {
-      const ownId = await resolveOwnStudentId(auth.user);
-      if (!ownId || ownId !== id) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only post in your own conversation.' },
-          { status: 403 }
-        );
-      }
+    const access = await authorizeStudentSubResource(
+      auth.user,
+      id,
+      'post in this conversation'
+    );
+    if (!access.ok) return access.errorResponse;
+
+    const { studentId, tenant } = access;
+
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request body.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
-    const body = await req.json();
-    const messageText = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { success: false, error: 'Request body must be a JSON object.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const messageText = typeof body.message === 'string' ? body.message.trim() : '';
     if (!messageText) {
       return NextResponse.json(
         { success: false, error: 'Message cannot be empty.' },
-        { status: 400 }
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    if (messageText.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json(
+        { success: false, error: `Message must not exceed ${MAX_MESSAGE_LENGTH} characters.` },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -171,7 +182,8 @@ export async function POST(
     const msgId = crypto.randomUUID();
     const record: StudentConversationMessage = {
       id: msgId,
-      student_id: id,
+      student_id: studentId,
+      tenant_id: tenant,
       sender_id: auth.user.id,
       sender_name: auth.user.full_name || auth.user.email || 'User',
       sender_role: auth.user.role,
@@ -187,13 +199,16 @@ export async function POST(
         user_email: auth.user.email || auth.user.full_name || 'user@next-generpsolutions.com',
         module: 'STUDENT_CONVERSATION',
         action: 'CONVERSATION_MESSAGE_ADDED',
-        record_id: id,
+        record_id: studentId,
         payload: record,
         created_at: now,
       });
 
       if (error) {
-        throw new Error(error.message || 'Failed to send message.');
+        return NextResponse.json(
+          { success: false, error: 'Failed to send message.' },
+          { status: 500, headers: { 'Cache-Control': 'no-store' } }
+        );
       }
     } else {
       store.auditLogs = [
@@ -204,7 +219,7 @@ export async function POST(
           user_role: auth.user.role,
           action: 'CONVERSATION_MESSAGE_ADDED',
           module: 'STUDENT_CONVERSATION',
-          record_id: id,
+          record_id: studentId,
           new_value: record,
           created_at: now,
         } as any,
@@ -213,11 +228,14 @@ export async function POST(
       store.persistSync();
     }
 
-    return NextResponse.json({ success: true, message: record });
-  } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to send message.' },
-      { status: 500 }
+      { success: true, message: record },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch {
+    return NextResponse.json(
+      { success: false, error: 'Failed to send message.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

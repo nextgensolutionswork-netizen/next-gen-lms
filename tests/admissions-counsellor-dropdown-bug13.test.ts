@@ -254,7 +254,7 @@ describe('BUG-13: Admissions Counsellor Dropdown & Authorization Verification', 
         admission_date: new Date().toISOString().slice(0, 10),
         payment_plan: 'Full Payment',
       },
-      '44444444-4444-4444-4444-444444444444',
+      'usr-counsellor',
       true
     );
 

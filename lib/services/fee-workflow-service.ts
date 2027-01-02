@@ -1054,18 +1054,27 @@ export class FeeWorkflowService {
     const paymentDate = input.payment_date || actualPaymentDate();
     const pendingCourseAmount = isAddonCategory
       ? 0
-      : (store.studentPayments || [])
-          .filter(
-            (p) =>
-              tenantId(p) === tenantId(recorder) &&
-              p.fee_id === fee.id &&
-              !isNonCourseAddonPayment(p) &&
-              isPaymentPending({ status: p.status, verification_status: p.verification_status })
-          )
-          .reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+      : Number(
+          (store.studentPayments || [])
+            .filter(
+              (p) =>
+                tenantId(p) === tenantId(recorder) &&
+                p.fee_id === fee.id &&
+                !isNonCourseAddonPayment(p) &&
+                isPaymentPending({ status: p.status, verification_status: p.verification_status })
+            )
+            .reduce((sum, p) => sum + Number(p.amount_paid || 0), 0)
+            .toFixed(2)
+        );
+    const availableAfterPending = Number((fee.outstanding_amount - pendingCourseAmount).toFixed(2));
+    if (!isAddonCategory && amountPaid > availableAfterPending) {
+      throw new Error(
+        `Payment exceeds the remaining balance after pending approvals. (Payment: ₹${amountPaid.toLocaleString('en-IN')}, Outstanding: ₹${Number(fee.outstanding_amount || 0).toLocaleString('en-IN')}, Pending Approval: ₹${pendingCourseAmount.toLocaleString('en-IN')}, Available to Record: ₹${Math.max(0, availableAfterPending).toLocaleString('en-IN')})`
+      );
+    }
     const remainingAfterPayment = Math.max(
       0,
-      Number((fee.outstanding_amount - pendingCourseAmount - amountPaid).toFixed(2))
+      Number((availableAfterPending - amountPaid).toFixed(2))
     );
     const validatedNextDueDate =
       !isAddonCategory && 'next_due_date' in input

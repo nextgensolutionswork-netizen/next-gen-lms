@@ -37,7 +37,9 @@ export function StudentFollowUpNotesCard({ studentId, mode = 'staff' }: StudentF
 
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
+    const loadTimer = window.setTimeout(() => {
+      if (active) setLoading(true);
+    }, 0);
     fetch(`/api/students/${encodeURIComponent(studentId)}/follow-ups`, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -50,10 +52,12 @@ export function StudentFollowUpNotesCard({ studentId, mode = 'staff' }: StudentF
       })
       .catch(() => {})
       .finally(() => {
+        window.clearTimeout(loadTimer);
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      window.clearTimeout(loadTimer);
     };
   }, [studentId]);
 

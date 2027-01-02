@@ -49,11 +49,7 @@ export async function GET(request: NextRequest) {
     };
 
     const cases = await getOnboardingCases(user, filters);
-    let kpis = undefined;
-
-    if (includeKpis) {
-      kpis = await getOnboardingKpis(user);
-    }
+    const kpis = includeKpis ? await getOnboardingKpis(user, cases) : undefined;
 
     return NextResponse.json(
       {

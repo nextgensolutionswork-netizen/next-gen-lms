@@ -135,6 +135,12 @@ const TENANT_SCOPED_TOPIC_PREFIXES = [
   'notifications',
   'user:',
   'student:',
+  'tenant:',
+  'finance:',
+  'expenses:',
+  'audit:',
+  'system:',
+  'bulk_import',
 ];
 
 /**
@@ -152,8 +158,16 @@ export function canDeliverRealtimeEvent(
   const userTenant = subscriber.tenant_id || 'default';
   const userInstitute = subscriber.institute_id || null;
   const payload = (event.payload || {}) as Record<string, unknown>;
+  const topicLower = topic.toLowerCase();
 
-  const requiresTenant = TENANT_SCOPED_TOPIC_PREFIXES.some((p) => topic === p || topic.startsWith(p));
+  if (topicLower.startsWith('tenant:')) {
+    const targetTenant = topic.slice('tenant:'.length).trim().toLowerCase();
+    if (!targetTenant || targetTenant !== userTenant.toLowerCase()) {
+      return false;
+    }
+  }
+
+  const requiresTenant = TENANT_SCOPED_TOPIC_PREFIXES.some((p) => topicLower === p || topicLower.startsWith(p));
   const payloadTenant = typeof payload.tenant_id === 'string' && payload.tenant_id.trim() ? payload.tenant_id.trim() : null;
 
   if (payloadTenant && payloadTenant !== userTenant) {
@@ -169,14 +183,14 @@ export function canDeliverRealtimeEvent(
     return false;
   }
 
-  if (!isAdmin && (topic === 'notifications' || topic.startsWith('notifications:') || topic.startsWith('user:'))) {
+  if (!isAdmin && (topicLower === 'notifications' || topicLower.startsWith('notifications:') || topicLower.startsWith('user:'))) {
     const payloadUserId = typeof payload.user_id === 'string' && payload.user_id.trim() ? payload.user_id.trim() : null;
     if (!payloadUserId || payloadUserId !== subscriber.id) {
       return false;
     }
   }
 
-  if (subscriber.role === 'consultant' && (topic === 'doubts' || topic.startsWith('doubt:'))) {
+  if (subscriber.role === 'consultant' && (topicLower === 'doubts' || topicLower.startsWith('doubt:'))) {
     const assignedToId =
       typeof payload.assigned_to_id === 'string' && payload.assigned_to_id.trim() ? payload.assigned_to_id.trim() : null;
     if (!assignedToId || assignedToId !== subscriber.id) {
@@ -184,7 +198,7 @@ export function canDeliverRealtimeEvent(
     }
   }
 
-  if (subscriber.role === 'student' && topic.startsWith('student:')) {
+  if (subscriber.role === 'student' && topicLower.startsWith('student:')) {
     const studentId = topic.slice('student:'.length);
     if (!studentId || studentId !== subscriber.id) {
       return false;

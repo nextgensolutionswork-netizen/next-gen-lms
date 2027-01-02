@@ -82,9 +82,9 @@ export function WantsToRejoinModal({
   const [confirmingRejoin, setConfirmingRejoin] = React.useState(false);
 
   React.useEffect(() => {
-    if (instituteId && instituteId !== 'All') {
-      setInstFilter(instituteId);
-    }
+    if (!instituteId || instituteId === 'All') return;
+    const timer = window.setTimeout(() => setInstFilter(instituteId), 0);
+    return () => window.clearTimeout(timer);
   }, [instituteId]);
 
   const loadCases = React.useCallback(async () => {
@@ -119,7 +119,10 @@ export function WantsToRejoinModal({
   }, [open, tab, search, instFilter, courseFilter, salesFilter, statusFilter, plannedDateFilter]);
 
   React.useEffect(() => {
-    void loadCases();
+    const timer = window.setTimeout(() => {
+      void loadCases();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadCases]);
 
   const instituteOptions = React.useMemo(() => {

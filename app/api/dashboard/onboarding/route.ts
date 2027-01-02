@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
 import { listExternalSapServers } from '@/lib/services/external-sap-server-service';
 import { normalizeOnboardingChecklist } from '@/lib/services/onboarding-service';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type { OnboardingCase, OnboardingChecklistKey, SapServerAllocation } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -80,14 +81,44 @@ export async function GET(req: NextRequest) {
           .from('sap_server_allocations')
           .select(SAP_ALLOCATION_LIST_COLUMNS)
           .eq('tenant_id', actorTenant),
-        db
-          .from('courses')
-          .select('id, course_name')
-          .order('course_name', { ascending: true }),
+        getCachedCourseRead('course-list:name-asc', () =>
+          db.from('courses').select('id, course_name').order('course_name', { ascending: true })
+        ),
       ]);
       cases = (caseRes.data || []) as unknown as OnboardingCase[];
       allocations = (allocRes.data || []) as unknown as SapServerAllocation[];
       coursesList = (courseRes.data || []) as Array<{ id: string; course_name: string }>;
+      const caseStudentIds = Array.from(new Set(cases.map((c) => c.student_id).filter(Boolean)));
+      if (caseStudentIds.length > 0) {
+        const { data: stuRows } = await db
+          .from('students')
+          .select('id, full_name, contact_id')
+          .in('id', caseStudentIds);
+        const stuList = Array.isArray(stuRows) ? stuRows : [];
+        const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+        const contactIds = Array.from(
+          new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+        ) as string[];
+        const contactNameById = new Map<string, string>();
+        if (contactIds.length > 0) {
+          const { data: cRows } = await db
+            .from('contacts')
+            .select('id, full_name')
+            .in('id', contactIds);
+          for (const ct of cRows || []) {
+            if (ct?.id && ct?.full_name) contactNameById.set(String(ct.id), String(ct.full_name));
+          }
+        }
+        cases = cases.map((c) => {
+          const stu = c.student_id ? stuById.get(String(c.student_id)) : undefined;
+          const liveName =
+            (stu?.contact_id ? contactNameById.get(String(stu.contact_id)) : undefined) ||
+            stu?.full_name ||
+            c.student_name ||
+            'Student';
+          return { ...c, student_name: liveName };
+        });
+      }
     } else {
       cases = (store.onboardingCases || []).filter(
         (c) => (c.tenant_id || 'default') === actorTenant

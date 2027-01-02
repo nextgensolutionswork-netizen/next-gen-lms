@@ -124,6 +124,13 @@ export function ConsultantStudentPlanCard({
     };
   }, [studentId, courseId, instituteId]);
 
+  const courseNameRef = React.useRef(courseName);
+  const courseIdRef = React.useRef(courseId);
+  React.useEffect(() => {
+    courseNameRef.current = courseName;
+    courseIdRef.current = courseId;
+  }, [courseName, courseId]);
+
   React.useEffect(() => {
     let active = true;
     fetch(`/api/students/${encodeURIComponent(studentId)}/dashboard-profile`, {
@@ -138,7 +145,7 @@ export function ConsultantStudentPlanCard({
               data.profile.topic_schedule || [],
               data.profile.course_duration,
               data.profile.planned_start_date,
-              courseName || courseId
+              courseNameRef.current || courseIdRef.current
             ),
           });
           savedStartDateRef.current = data.profile.planned_start_date || '';

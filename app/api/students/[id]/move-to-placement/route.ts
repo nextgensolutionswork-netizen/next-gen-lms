@@ -40,12 +40,13 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
   let existingEnrollment: PlacementEnrollment | null = null;
   let existingProfile: PlacementProfile | null = null;
   let consultantStudentStatus: string | null = null;
+  let courseName = '';
 
   if (isLiveSupabaseEnabled()) {
     const db = createAdminClient();
     const { data: stuData, error: stuErr } = await db
       .from('students')
-      .select('id, full_name, student_code, admission_number, email, phone, course_id, course_name, batch_id, institute_id, institute_name, placement_status, tenant_id')
+      .select('id, full_name, student_code, admission_number, email, phone, course_id, batch_id, institute_id, institute_name, placement_status, tenant_id')
       .eq('id', studentId)
       .eq('tenant_id', actorTenant)
       .maybeSingle();
@@ -54,7 +55,10 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
     student = (stuData as Student) || null;
     if (!student) return null;
 
-    const [modRes, intRes, enrRes, ppRes, dashRes] = await Promise.all([
+    const [courseRes, modRes, intRes, enrRes, ppRes, dashRes] = await Promise.all([
+      student.course_id
+        ? db.from('courses').select('id, course_name').eq('id', student.course_id).maybeSingle()
+        : Promise.resolve({ data: null }),
       db.from('course_modules').select('id, course_id, title').eq('course_id', student.course_id),
       db
         .from('module_mock_interviews')
@@ -80,6 +84,7 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
         .maybeSingle(),
     ]);
 
+    courseName = typeof courseRes.data?.course_name === 'string' ? courseRes.data.course_name : '';
     modules = (modRes.data || []) as CourseModule[];
     interviews = (intRes.data || []) as ModuleMockInterview[];
     existingEnrollment = (enrRes.data as PlacementEnrollment) || null;
@@ -92,6 +97,8 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
       ) || null;
     if (!student) return null;
 
+    const course = (store.courses || []).find((c) => c.id === student!.course_id);
+    courseName = course?.course_name || student.course_name || '';
     modules = (store.modules || []).filter((m) => m.course_id === student!.course_id);
     interviews = (store.moduleMockInterviews || []).filter(
       (i) => (i.tenant_id || 'default') === actorTenant && i.student_id === studentId
@@ -108,6 +115,7 @@ async function loadStudentTransferContext(studentId: string, actor: UserProfile)
 
   return {
     student,
+    courseName,
     modules,
     interviews,
     existingEnrollment,
@@ -261,8 +269,8 @@ export async function POST(
         mobile_number: ctx.student.phone || '',
         whatsapp_number: ctx.student.phone || '',
         course_id: ctx.student.course_id,
-        course_name: ctx.student.course_name || '',
-        sap_module: ctx.student.course_name || 'SAP',
+        course_name: ctx.courseName,
+        sap_module: ctx.courseName || 'SAP',
         batch_id: ctx.student.batch_id || undefined,
         enrollment_status: 'Under Review',
         is_placement_eligible: true,

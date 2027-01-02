@@ -169,16 +169,30 @@ export function ExternalSapServerModal({
     };
   }, [phone, existingRecords]);
 
+  const applyServerFeeForPlan = React.useCallback(
+    (nextType: SapServerTypeCode, nextMonths: number) => {
+      const nextFee = calculateServerFeeAmount(nextType, nextMonths);
+      setServerFee(String(nextFee));
+      const chg = includeCardCharges ? Math.round(nextFee * 0.02) : 0;
+      setAmountPaid(String(nextFee + chg));
+    },
+    [includeCardCharges]
+  );
+
   React.useEffect(() => {
     const rawDigits = phone.replace(/\D/g, '');
     if (!isOpen || localMatch || rawDigits.length < 10) {
-      setRemoteMatch(null);
-      setCheckingPhone(false);
-      return;
+      const resetTimer = window.setTimeout(() => {
+        setRemoteMatch(null);
+        setCheckingPhone(false);
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
     }
 
     let cancelled = false;
-    setCheckingPhone(true);
+    const loadingTimer = window.setTimeout(() => {
+      if (!cancelled) setCheckingPhone(true);
+    }, 0);
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
@@ -198,6 +212,7 @@ export function ExternalSapServerModal({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(loadingTimer);
       clearTimeout(timer);
     };
   }, [isOpen, phone, localMatch]);
@@ -212,25 +227,28 @@ export function ExternalSapServerModal({
     if (lastMatchedRecordIdRef.current === existingMatch.id) return;
     lastMatchedRecordIdRef.current = existingMatch.id;
 
-    if (existingMatch.student_name) setStudentName(existingMatch.student_name);
-    if (existingMatch.email) setEmail(existingMatch.email);
-    if (existingMatch.system_id) {
-      setServerType(existingMatch.server_type);
-      setSystemId(existingMatch.system_id);
-      if (existingMatch.client_number) setSapClient(existingMatch.client_number);
-      applyServerFeeForPlan(existingMatch.server_type, validityMonths);
-    }
-    if (existingMatch.sap_user_id) setSapUserId(existingMatch.sap_user_id);
+    const timer = window.setTimeout(() => {
+      if (existingMatch.student_name) setStudentName(existingMatch.student_name);
+      if (existingMatch.email) setEmail(existingMatch.email);
+      if (existingMatch.system_id) {
+        setServerType(existingMatch.server_type);
+        setSystemId(existingMatch.system_id);
+        if (existingMatch.client_number) setSapClient(existingMatch.client_number);
+        applyServerFeeForPlan(existingMatch.server_type, validityMonths);
+      }
+      if (existingMatch.sap_user_id) setSapUserId(existingMatch.sap_user_id);
 
-    const today = getTodayInInstituteTimezone();
-    let renewalStart = today;
-    if (existingMatch.valid_to && existingMatch.valid_to >= today) {
-      const dt = new Date(`${existingMatch.valid_to}T00:00:00Z`);
-      dt.setUTCDate(dt.getUTCDate() + 1);
-      renewalStart = dt.toISOString().slice(0, 10);
-    }
-    setStartDate(renewalStart);
-  }, [existingMatch, validityMonths]);
+      const today = getTodayInInstituteTimezone();
+      let renewalStart = today;
+      if (existingMatch.valid_to && existingMatch.valid_to >= today) {
+        const dt = new Date(`${existingMatch.valid_to}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() + 1);
+        renewalStart = dt.toISOString().slice(0, 10);
+      }
+      setStartDate(renewalStart);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [existingMatch, validityMonths, applyServerFeeForPlan]);
 
   const authorizedBankAccounts = React.useMemo(
     () => getAuthorizedBankAccounts(userRole || 'onboarding_team', { includePending: false }),
@@ -263,16 +281,17 @@ export function ExternalSapServerModal({
     const firstSys = initialSystems[0] || systems[0] || null;
     const defaultFee = calculateServerFeeAmount('SAP_S4HANA', 1);
 
-    setStudentName('');
-    setCountryCode(DEFAULT_COUNTRY.dialCode);
-    setPhone('');
-    setPhoneError(null);
-    setEmail('');
-    setServerType('SAP_S4HANA');
-    setSystemId(firstSys?.id || '');
-    setSapClient(firstSys?.default_client || '800');
-    setServerHost('183.82.125.202');
-    setInstanceNumber(firstSys?.instance_number || '');
+    const resetTimer = window.setTimeout(() => {
+      setStudentName('');
+      setCountryCode(DEFAULT_COUNTRY.dialCode);
+      setPhone('');
+      setPhoneError(null);
+      setEmail('');
+      setServerType('SAP_S4HANA');
+      setSystemId(firstSys?.id || '');
+      setSapClient(firstSys?.default_client || '800');
+      setServerHost('183.82.125.202');
+      setInstanceNumber(firstSys?.instance_number || '');
     setSid('A4H');
     setSapUserId('');
     setSapPassword('sap123');
@@ -292,17 +311,13 @@ export function ExternalSapServerModal({
     setBankAccountId('');
     setBankUpiDetails('');
     setProofUrl('');
-    setNotes('');
-    setSubmitError(null);
+      setNotes('');
+      setSubmitError(null);
+    }, 0);
+    return () => window.clearTimeout(resetTimer);
   }, [isOpen, systems]);
 
   // Update system list & default fee when serverType or validityMonths changes
-  const applyServerFeeForPlan = (nextType: SapServerTypeCode, nextMonths: number) => {
-    const nextFee = calculateServerFeeAmount(nextType, nextMonths);
-    setServerFee(String(nextFee));
-    const chg = includeCardCharges ? Math.round(nextFee * 0.02) : 0;
-    setAmountPaid(String(nextFee + chg));
-  };
 
   const handleServerTypeChange = (nextType: SapServerTypeCode, nextMonths: number = validityMonths) => {
     setServerType(nextType);

@@ -12,6 +12,7 @@ import {
 } from '@/lib/services/admission-calculation-service';
 import { DashboardPeriod, unifyDualLedgerPayments } from '@/lib/utils/dashboard-metrics';
 import { getCachedCrmSummary, setCachedCrmSummary } from '@/lib/services/crm-summary-cache';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 
 const POSTGREST_PAGE_SIZE = 1000;
 
@@ -102,10 +103,12 @@ export async function GET(request: NextRequest) {
           .order('id', { ascending: true })
           .range(from, to)
       );
-      const coursesPromise = db
-        .from('courses')
-        .select('id,course_name,course_code,price,status,category')
-        .order('course_name', { ascending: true });
+      const coursesPromise = getCachedCourseRead('crm-summary-course-catalog', () =>
+        db
+          .from('courses')
+          .select('id,course_name,course_code,price,status,category')
+          .order('course_name', { ascending: true })
+      );
       const [result, leadsResult, admResult, payResult, coursesResult] = await Promise.all([
         q,
         leadsPromise,

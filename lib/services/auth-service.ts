@@ -5,29 +5,29 @@ import { UserProfile, UserRole } from '@/types';
 let activeUserId = 'usr-superadmin';
 
 export async function getCurrentUser(): Promise<UserProfile> {
-  const user = store.users.find((u) => u.id === activeUserId);
+  const user = store.users.find((u) => u && u.id === activeUserId && u.is_active !== false);
   if (!user) {
-    return store.users[0]; // fallback to super admin
+    throw new Error('Unauthorized: No active authenticated user found.');
   }
   return user;
 }
 
 export async function setActiveUser(userId: string): Promise<UserProfile> {
-  const user = store.users.find((u) => u.id === userId);
-  if (user) {
-    activeUserId = user.id;
-    return user;
+  const matches = store.users.filter((u) => u && u.id === userId && u.is_active !== false);
+  if (matches.length !== 1) {
+    throw new Error('Unauthorized: Active target user not found or ambiguous.');
   }
-  return store.users[0];
+  activeUserId = matches[0].id;
+  return matches[0];
 }
 
 export async function setActiveRole(role: UserRole): Promise<UserProfile> {
-  const user = store.users.find((u) => u.role === role);
-  if (user) {
-    activeUserId = user.id;
-    return user;
+  const user = store.users.find((u) => u && u.role === role && u.is_active !== false);
+  if (!user) {
+    throw new Error(`Unauthorized: No active user found for role '${role}'.`);
   }
-  return store.users[0];
+  activeUserId = user.id;
+  return user;
 }
 
 export async function getAllUsers(): Promise<UserProfile[]> {
@@ -74,12 +74,41 @@ export async function setUserActiveStatus(
   return updateUser(userId, { is_active: isActive });
 }
 
-export async function generatePasswordResetLink(userId: string): Promise<{ resetToken: string; resetLink: string; user: UserProfile } | null> {
+const TRUSTED_RESET_ORIGINS = new Set([
+  'https://lms.next-generpsolutions.com',
+  'https://next-gen-lms-omega.vercel.app',
+]);
+
+function generateSecureResetToken(): string {
+  const bytes = new Uint8Array(32); // 256 bits of CSPRNG entropy
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('Cryptographically secure random generator is unavailable.');
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64url = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `rst_${base64url}`;
+}
+
+/**
+ * @deprecated OBS-MST030-01: Authoritative password resets must use Supabase Auth
+ * recovery or `POST /api/users/reset-password`. This legacy helper now uses a
+ * 256-bit CSPRNG token and allowlisted recovery origin.
+ */
+export async function generatePasswordResetLink(
+  userId: string
+): Promise<{ resetToken: string; resetLink: string; user: UserProfile } | null> {
   const user = store.users.find((u) => u.id === userId);
   if (!user) return null;
-  const resetToken = `rst_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://lms.next-generpsolutions.com';
-  const resetLink = `${baseUrl}/login?reset_token=${resetToken}&email=${encodeURIComponent(user.email)}`;
+  const resetToken = generateSecureResetToken();
+  const candidateOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const baseUrl = TRUSTED_RESET_ORIGINS.has(candidateOrigin)
+    ? candidateOrigin
+    : 'https://lms.next-generpsolutions.com';
+  const resetLink = `${baseUrl}/login?reset_token=${encodeURIComponent(resetToken)}&email=${encodeURIComponent(user.email)}`;
   return { resetToken, resetLink, user };
 }
 

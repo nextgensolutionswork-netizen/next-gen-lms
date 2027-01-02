@@ -10,6 +10,7 @@ import {
   extractModuleLabel,
   getAuthorizedConsultantStudentIds,
   normalizeTicketRecord,
+  resolveTicketTenantMap,
 } from '@/lib/services/ticketing-service';
 import type { StudentDoubt } from '@/types';
 
@@ -104,8 +105,14 @@ export async function GET(req: NextRequest) {
       if (countOnly) {
         // Fast path for count_only: fetch only count columns first (no nested doubt_messages join).
         const rawTickets = await loadScopedRows(DOUBT_COUNT_COLUMNS);
+        const tenantMap = await resolveTicketTenantMap(rawTickets.map((t) => t.student_id));
         const scopedRaw = rawTickets.filter((t) =>
-          canActorAccessTicket(auth.user, t, authorizedStudentIds)
+          canActorAccessTicket(
+            auth.user,
+            t,
+            authorizedStudentIds,
+            (t as any).tenant_id || tenantMap.get(String(t.student_id)) || null
+          )
         );
 
         // Only query doubt_messages for active tickets that already have consultant_read_at set;
@@ -153,14 +160,30 @@ export async function GET(req: NextRequest) {
       } else {
         const selectProjection = `${DOUBT_LIST_COLUMNS}, messages:doubt_messages(${DOUBT_MESSAGE_COLUMNS})`;
         const rawTickets = await loadScopedRows(selectProjection);
+        const tenantMap = await resolveTicketTenantMap(rawTickets.map((t) => t.student_id));
         allScopedTickets = rawTickets
           .map(normalizeTicketRecord)
-          .filter((t) => canActorAccessTicket(auth.user, t, authorizedStudentIds));
+          .filter((t) =>
+            canActorAccessTicket(
+              auth.user,
+              t,
+              authorizedStudentIds,
+              (t as any).tenant_id || tenantMap.get(String(t.student_id)) || null
+            )
+          );
       }
     } else {
-      allScopedTickets = (store.doubts || [])
-        .map(normalizeTicketRecord)
-        .filter((t) => canActorAccessTicket(auth.user, t, authorizedStudentIds))
+      const normalized = (store.doubts || []).map(normalizeTicketRecord);
+      const tenantMap = await resolveTicketTenantMap(normalized.map((t) => t.student_id));
+      allScopedTickets = normalized
+        .filter((t) =>
+          canActorAccessTicket(
+            auth.user,
+            t,
+            authorizedStudentIds,
+            (t as any).tenant_id || tenantMap.get(String(t.student_id)) || null
+          )
+        )
         .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
     }
 

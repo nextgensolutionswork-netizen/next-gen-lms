@@ -24,7 +24,6 @@ import {
   sendResendEmail,
   buildStudentWelcomeEmailHtml,
   buildStudentWelcomeEmailSubject,
-  DEFAULT_STUDENT_TEMP_PASSWORD,
   PRODUCTION_STUDENT_LOGIN_URL,
 } from './notification-service';
 import { resolveInstituteEmailBrand } from '@/lib/constants/branding';
@@ -32,6 +31,7 @@ import { onTransactionCommit } from './payment-workflow-transaction';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { emitSyncEvent } from './sync-events';
+import { getCachedDashboardConsultants } from './student-dashboard-profile-cache';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,10 +45,7 @@ export async function persistOnboardingCaseToSupabase(caseRecord: OnboardingCase
     case_number: caseRecord.case_number,
     admission_id: caseRecord.admission_id,
     admission_number: caseRecord.admission_number,
-    student_id: caseRecord.student_id,
-    student_name: caseRecord.student_name,
-    student_email: caseRecord.student_email,
-    student_phone: caseRecord.student_phone,
+    student_id: caseRecord.student_id && UUID_RE.test(caseRecord.student_id) ? caseRecord.student_id : null,
     course_id: caseRecord.course_id && UUID_RE.test(caseRecord.course_id) ? caseRecord.course_id : null,
     course_name: caseRecord.course_name || 'SAP Course',
     batch_id: caseRecord.batch_id && UUID_RE.test(caseRecord.batch_id) ? caseRecord.batch_id : null,
@@ -282,7 +279,8 @@ function buildOnboardingFinancialClearance(
 }
 
 async function loadDashboardConsultantMap(
-  studentIds: string[]
+  studentIds: string[],
+  activeTenant: string
 ): Promise<Map<string, { consultant_id: string | null; consultant_name: string | null }>> {
   const map = new Map<string, { consultant_id: string | null; consultant_name: string | null }>();
   const wanted = new Set(studentIds.filter(Boolean));
@@ -300,12 +298,24 @@ async function loadDashboardConsultantMap(
   if (isLiveSupabaseEnabled()) {
     try {
       const db = createAdminClient();
-      const { data } = await db
-        .from('student_dashboard_profiles')
-        .select('student_id, consultant_id, consultant_name')
-        .in('student_id', Array.from(wanted));
+      const ids = Array.from(wanted).sort();
+      const rows = await getCachedDashboardConsultants(
+        `${activeTenant}:${ids.join(',')}`,
+        async () => {
+          const { data, error } = await db
+            .from('student_dashboard_profiles')
+            .select('student_id, consultant_id, consultant_name')
+            .in('student_id', ids);
+          if (error) throw new Error(`Failed to load dashboard consultant assignments: ${error.message}`);
+          return (data || []) as Array<{
+            student_id: string;
+            consultant_id: string | null;
+            consultant_name: string | null;
+          }>;
+        }
+      );
 
-      for (const row of data || []) {
+      for (const row of rows) {
         if (row?.student_id && (row.consultant_id || row.consultant_name)) {
           map.set(row.student_id, {
             consultant_id: row.consultant_id || null,
@@ -407,6 +417,20 @@ export async function getOnboardingCases(
     return [];
   }
 
+  const studentsById = new Map((store.students || []).map((s) => [s.id, s]));
+  const admissionsById = new Map((store.admissions || []).map((a) => [a.id, a]));
+  const hydrateCaseContact = (c: OnboardingCase): OnboardingCase => {
+    const stu = c.student_id ? studentsById.get(c.student_id) : undefined;
+    const adm = c.admission_id ? admissionsById.get(c.admission_id) : undefined;
+    return {
+      ...c,
+      student_name: stu?.full_name || adm?.student_name || c.student_name || 'Student',
+      student_email: stu?.email ?? adm?.email ?? c.student_email ?? '',
+      student_phone: stu?.phone ?? adm?.phone ?? c.student_phone ?? '',
+    };
+  };
+  cases = cases.map(hydrateCaseContact);
+
   if (filters?.search?.trim()) {
     const q = filters.search.toLowerCase().trim();
     cases = cases.filter(
@@ -456,7 +480,8 @@ export async function getOnboardingCases(
   const defaultOnboardingStaff = activeOnboardingStaff[0];
   const dedupedCases = Array.from(dedupedByKey.values());
   const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
-    dedupedCases.map((c) => c.student_id).filter(Boolean)
+    dedupedCases.map((c) => c.student_id).filter(Boolean),
+    activeTenant
   );
 
   return dedupedCases
@@ -506,7 +531,8 @@ export async function getOnboardingCaseById(
     store.users.filter((u) => u?.id && u?.full_name).map((u) => [u.id, u.full_name])
   );
   const dashboardConsultantByStudentId = await loadDashboardConsultantMap(
-    caseRecord.student_id ? [caseRecord.student_id] : []
+    caseRecord.student_id ? [caseRecord.student_id] : [],
+    activeTenant
   );
   const consultant = resolveCaseConsultant(
     caseRecord,
@@ -515,8 +541,17 @@ export async function getOnboardingCaseById(
     dashboardConsultantByStudentId
   );
   const checklist = normalizeOnboardingChecklist(caseRecord.checklist);
+  const stu = caseRecord.student_id
+    ? (store.students || []).find((s) => s.id === caseRecord.student_id)
+    : undefined;
+  const adm = caseRecord.admission_id
+    ? (store.admissions || []).find((a) => a.id === caseRecord.admission_id)
+    : undefined;
   return {
     ...caseRecord,
+    student_name: stu?.full_name || adm?.student_name || caseRecord.student_name || 'Student',
+    student_email: stu?.email ?? adm?.email ?? caseRecord.student_email ?? '',
+    student_phone: stu?.phone ?? adm?.phone ?? caseRecord.student_phone ?? '',
     consultant_id: consultant.consultant_id,
     consultant_name: consultant.consultant_name,
     counsellor_name: consultant.counsellor_name,
@@ -528,17 +563,20 @@ export async function getOnboardingCaseById(
 /**
  * Computes dashboard KPIs scoped to the requesting user.
  */
-export async function getOnboardingKpis(user: UserProfile): Promise<OnboardingKpis> {
-  const cases = await getOnboardingCases(user);
+export async function getOnboardingKpis(
+  user: UserProfile,
+  cases?: OnboardingCase[]
+): Promise<OnboardingKpis> {
+  const onboardingCases = cases || await getOnboardingCases(user);
   const now = new Date();
 
   return {
-    total: cases.length,
-    pending: cases.filter((c) => c.status === 'pending').length,
-    inProgress: cases.filter((c) => c.status === 'in_progress').length,
-    completed: cases.filter((c) => c.status === 'completed').length,
-    blocked: cases.filter((c) => c.status === 'blocked').length,
-    overdue: cases.filter(
+    total: onboardingCases.length,
+    pending: onboardingCases.filter((c) => c.status === 'pending').length,
+    inProgress: onboardingCases.filter((c) => c.status === 'in_progress').length,
+    completed: onboardingCases.filter((c) => c.status === 'completed').length,
+    blocked: onboardingCases.filter((c) => c.status === 'blocked').length,
+    overdue: onboardingCases.filter(
       (c) => c.status !== 'completed' && c.due_date && new Date(c.due_date) < now
     ).length,
   };
@@ -1064,13 +1102,16 @@ export async function provisionStudentLmsAccount(
   }
 
   // B04: Live Supabase Auth User Provisioning
+  // OBS-MST030-02: Shared default student passwords are completely retired; every newly
+  // created account receives a unique CSPRNG password (never disclosed in emails/API/logs),
+  // even if a legacy default-password environment variable is set.
   let isNewlyCreatedAuthAccount = false;
-  let provisionedDefaultPassword: string | undefined = undefined;
-  const allowDefaultStudentPassword = process.env.ENABLE_DEFAULT_STUDENT_PASSWORD !== 'false';
+  const provisionedDefaultPassword: string | undefined = undefined;
 
   if (isLiveSupabaseEnabled()) {
     try {
       const { createAdminClient } = await import('@/lib/supabase/admin');
+      const { generateTemporaryPassword } = await import('@/lib/security/password');
       const adminClient = createAdminClient();
       const { data: userList } = await adminClient.auth.admin.listUsers();
       const existingAuth = userList?.users?.find(
@@ -1078,15 +1119,16 @@ export async function provisionStudentLmsAccount(
       );
       let authId = existingAuth?.id;
       if (!authId) {
+        const uniquePassword = generateTemporaryPassword();
         const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
           email: normalizedStudentEmail,
-          ...(allowDefaultStudentPassword ? { password: DEFAULT_STUDENT_TEMP_PASSWORD } : {}),
+          password: uniquePassword,
           email_confirm: true,
           user_metadata: {
             full_name: caseRecord.student_name,
             role: 'student',
             tenant_id: tenantId(caseRecord),
-            ...(allowDefaultStudentPassword ? { must_change_password: true } : {}),
+            must_change_password: true,
           },
         });
         if (createErr || !created?.user) {
@@ -1094,9 +1136,6 @@ export async function provisionStudentLmsAccount(
         }
         authId = created.user.id;
         isNewlyCreatedAuthAccount = true;
-        if (allowDefaultStudentPassword) {
-          provisionedDefaultPassword = DEFAULT_STUDENT_TEMP_PASSWORD;
-        }
       }
       if (authId) {
         studentUser.id = authId;
@@ -1109,6 +1148,7 @@ export async function provisionStudentLmsAccount(
           role: 'student',
           tenant_id: tenantId(caseRecord),
           is_active: true,
+          ...(isNewlyCreatedAuthAccount ? { must_change_password: true } : {}),
           phone: caseRecord.student_phone,
           updated_at: new Date().toISOString(),
         });
@@ -2015,4 +2055,3 @@ export async function backfillLegacyAdmissions(
         : `No new legacy admissions needed backfilling (${casesSkipped} admissions already have onboarding cases).`,
   };
 }
-

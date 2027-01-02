@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { tenantId } from '@/lib/auth/tenant';
 import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { invalidateStudentDashboardProfileCache } from '@/lib/services/student-dashboard-profile-cache';
 import { isCourseRestrictedRole, normalizeCourseScopeIds } from '@/lib/auth/rbac';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -10,6 +12,7 @@ import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { UserProfile, UserRole } from '@/types';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
 import { validateEmailAddress } from '@/lib/utils/email-validation';
+import { generateTemporaryPassword } from '@/lib/security/password';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,25 +24,44 @@ export async function GET(req: NextRequest) {
     });
     if (auth.errorResponse) return auth.errorResponse;
 
+    const actorTenant = tenantId(auth.user);
+    const isSuperAdmin = auth.user.role === 'super_admin';
+
     if (isLiveSupabaseEnabled()) {
       try {
         const adminClient = createAdminClient();
-        const { data: profiles, error } = await adminClient
+        let query = adminClient
           .from('profiles')
           .select(PROFILE_AUTH_COLUMNS)
           .order('created_at', { ascending: false });
 
-        if (!error && profiles && profiles.length > 0) {
-          store.users = profiles as UserProfile[];
+        if (!isSuperAdmin) {
+          query = query.eq('tenant_id', actorTenant);
+        }
+
+        const { data: profiles, error } = await query;
+
+        if (!error && profiles) {
+          if (isSuperAdmin && profiles.length > 0) {
+            store.users = profiles as UserProfile[];
+          }
+          return NextResponse.json({
+            success: true,
+            users: profiles as UserProfile[],
+          });
         }
       } catch (err: any) {
         console.warn('[Users API] Supabase query warning, serving local store:', err?.message);
       }
     }
 
+    const visibleUsers = isSuperAdmin
+      ? store.users || []
+      : (store.users || []).filter((u) => tenantId(u) === actorTenant);
+
     return NextResponse.json({
       success: true,
-      users: store.users || [],
+      users: visibleUsers,
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -152,7 +174,7 @@ export async function POST(req: NextRequest) {
     }
 
     let authUserId = `usr-${Date.now()}`;
-    let generatedPassword: string | undefined = undefined;
+    let passwordResetRequired = false;
     const trimmedPassword = typeof password === 'string' ? password.trim() : '';
     if (trimmedPassword && trimmedPassword.length < 8) {
       return NextResponse.json(
@@ -161,10 +183,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const assignedTenant =
+      auth.user.role === 'super_admin' && typeof body.tenant_id === 'string' && body.tenant_id.trim()
+        ? body.tenant_id.trim()
+        : tenantId(auth.user);
+
     // 1. Supabase Auth Admin creation if live database is enabled
     if (isLiveSupabaseEnabled()) {
+      const adminClient = createAdminClient();
+      let createdAuthUserId: string | null = null;
       try {
-        const adminClient = createAdminClient();
         const userMetadata = {
           full_name: full_name.trim(),
           role: effectiveRole,
@@ -191,9 +219,10 @@ export async function POST(req: NextRequest) {
           createdUser = inviteRes.data?.user || null;
           authError = inviteRes.error;
 
-          // Fallback to direct confirmed user creation when Supabase invite email fails (e.g. SMTP rate limit)
+          // Fallback to direct confirmed user creation when Supabase invite email fails (e.g. SMTP rate limit).
+          // MST-030 (USR-003): Use CSPRNG high-entropy password and NEVER disclose it in plaintext.
           if (authError && !/already\s+(been\s+)?registered|exists/i.test(authError.message)) {
-            const fallbackPassword = `TempPass@${Math.floor(100000 + Math.random() * 900000)}`;
+            const fallbackPassword = generateTemporaryPassword();
             const createRes = await adminClient.auth.admin.createUser({
               email: normalizedEmail,
               password: fallbackPassword,
@@ -203,56 +232,69 @@ export async function POST(req: NextRequest) {
             if (!createRes.error && createRes.data?.user) {
               createdUser = createRes.data.user;
               authError = null;
-              generatedPassword = fallbackPassword;
+              passwordResetRequired = true;
             } else if (createRes.error) {
               authError = createRes.error;
             }
           }
         }
 
-        if (authError) {
-          console.warn('[Users API] Supabase createUser error:', authError.message);
+        if (authError || !createdUser) {
+          console.warn('[Users API] Supabase createUser error:', authError?.message || 'No user returned');
           return NextResponse.json(
-            { success: false, error: `Supabase Auth error: ${authError.message}` },
-            { status: 400 }
+            { success: false, error: `Supabase Auth error: ${authError?.message || 'User identity was not created.'}` },
+            { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
           );
         }
 
-        if (createdUser) {
-          authUserId = createdUser.id;
-          const { error: profileUpsertError } = await adminClient.from('profiles').upsert({
-            id: authUserId,
-            email: normalizedEmail,
-            full_name: full_name.trim(),
-            role: effectiveRole,
-            phone: normalizedPhone || null,
-            tenant_id: auth.user.tenant_id || 'default',
-            assigned_course_ids: normalizedCourseIds,
-            is_active: true,
-            updated_at: new Date().toISOString(),
-          });
-          if (profileUpsertError) {
-            return NextResponse.json(
-              { success: false, error: `Failed to provision user profile: ${profileUpsertError.message}` },
-              { status: 500 }
-            );
+        createdAuthUserId = createdUser.id;
+        authUserId = createdUser.id;
+        const { error: profileUpsertError } = await adminClient.from('profiles').upsert({
+          id: authUserId,
+          email: normalizedEmail,
+          full_name: full_name.trim(),
+          role: effectiveRole,
+          phone: normalizedPhone || null,
+          tenant_id: assignedTenant,
+          assigned_course_ids: normalizedCourseIds,
+          is_active: true,
+          updated_at: new Date().toISOString(),
+        });
+        if (profileUpsertError) {
+          // MST-031: Compensate orphaned Auth account when profile upsert fails.
+          try {
+            await adminClient.auth.admin.deleteUser(createdAuthUserId);
+          } catch (cleanupErr: any) {
+            console.warn('[Users API] Compensating deleteUser failed after profile upsert error:', cleanupErr?.message);
           }
+          return NextResponse.json(
+            { success: false, error: `Failed to provision user profile: ${profileUpsertError.message}` },
+            { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+          );
         }
       } catch (err: any) {
+        if (createdAuthUserId) {
+          try {
+            await adminClient.auth.admin.deleteUser(createdAuthUserId);
+          } catch (cleanupErr: any) {
+            console.warn('[Users API] Compensating deleteUser failed after provision exception:', cleanupErr?.message);
+          }
+        }
         console.error('[Users API] Supabase provision exception:', err);
         return NextResponse.json(
-          { success: false, error: `Failed to provision user identity: ${err?.message}` },
-          { status: 500 }
+          { success: false, error: `Failed to provision user identity: ${err?.message || 'Unknown error'}` },
+          { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
         );
       }
     }
 
-    // 2. Commit to store
+    // 2. Commit to store (MST-008: always stamp tenant_id from authenticated actor for non-super_admin)
     const newUser: UserProfile = {
       id: authUserId,
       email: email.trim().toLowerCase(),
       full_name: full_name.trim(),
       role: effectiveRole,
+      tenant_id: assignedTenant,
       phone: normalizedPhone || undefined,
       is_active: true,
       assigned_course_ids: normalizedCourseIds,
@@ -274,11 +316,14 @@ export async function POST(req: NextRequest) {
       new_value: newUser,
     });
 
-    return NextResponse.json({
-      success: true,
-      user: newUser,
-      ...(generatedPassword ? { generated_password: generatedPassword } : {}),
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        user: newUser,
+        ...(passwordResetRequired ? { password_reset_required: true } : {}),
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Failed to create user' },
@@ -326,6 +371,16 @@ export async function PATCH(req: NextRequest) {
     }
 
     const targetUser = store.users[idx];
+    const actorTenant = tenantId(auth.user);
+    const targetTenant = tenantId(targetUser);
+
+    // MST-008: Non-Super-Admin cannot modify users belonging to another tenant
+    if (auth.user.role !== 'super_admin' && targetTenant !== actorTenant) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Administrators cannot modify user accounts in another tenant.' },
+        { status: 403 }
+      );
+    }
 
     // Defense 1: Non-Super-Admin cannot modify, edit, or deactivate a Super Admin account
     if (auth.user.role !== 'super_admin' && targetUser.role === 'super_admin') {
@@ -412,8 +467,18 @@ export async function PATCH(req: NextRequest) {
 
     // 1. Supabase Auth + profiles + user_course_scopes update if live
     if (isLiveSupabaseEnabled()) {
+      const adminClient = createAdminClient();
+      const rollbackAuthUpdates: Record<string, unknown> = {
+        ...(email ? { email: oldUser.email } : {}),
+        user_metadata: {
+          full_name: oldUser.full_name,
+          role: oldUser.role,
+          phone: oldUser.phone,
+          assigned_course_ids: oldUser.assigned_course_ids,
+        },
+      };
+      let authUpdated = false;
       try {
-        const adminClient = createAdminClient();
         const authUpdates: any = {};
         if (email) authUpdates.email = email.trim().toLowerCase();
         authUpdates.user_metadata = {
@@ -422,9 +487,17 @@ export async function PATCH(req: NextRequest) {
           phone: updatedUser.phone,
           assigned_course_ids: updatedUser.assigned_course_ids,
         };
-        await adminClient.auth.admin.updateUserById(id, authUpdates);
+        const authUpdateRes = await adminClient.auth.admin.updateUserById(id, authUpdates);
+        if (authUpdateRes?.error) {
+          console.warn('[Users API] Supabase updateUserById error:', authUpdateRes.error.message);
+          return NextResponse.json(
+            { success: false, error: `Failed to update user identity: ${authUpdateRes.error.message}` },
+            { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+          );
+        }
+        authUpdated = true;
 
-        await adminClient.from('profiles').update({
+        let profileUpdate = adminClient.from('profiles').update({
           email: updatedUser.email,
           full_name: updatedUser.full_name,
           role: updatedUser.role,
@@ -433,6 +506,52 @@ export async function PATCH(req: NextRequest) {
           assigned_course_ids: updatedUser.assigned_course_ids,
           updated_at: updatedUser.updated_at,
         }).eq('id', id);
+        if (auth.user.role !== 'super_admin') {
+          profileUpdate = profileUpdate.eq('tenant_id', actorTenant);
+        }
+        const profileUpdateRes = await profileUpdate;
+        if (profileUpdateRes?.error) {
+          // MST-031: Compensate Auth identity update when profile write fails.
+          try {
+            await adminClient.auth.admin.updateUserById(id, rollbackAuthUpdates);
+          } catch (rollbackErr: any) {
+            console.warn('[Users API] Compensating auth rollback failed after profile update error:', rollbackErr?.message);
+          }
+          console.warn('[Users API] Supabase profiles update error:', profileUpdateRes.error.message);
+          return NextResponse.json(
+            { success: false, error: `Failed to update user profile: ${profileUpdateRes.error.message}` },
+            { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+          );
+        }
+        const updatedRows = profileUpdateRes?.data as unknown;
+        if (Array.isArray(updatedRows) && updatedRows.length === 0) {
+          try {
+            await adminClient.auth.admin.updateUserById(id, rollbackAuthUpdates);
+          } catch (rollbackErr: any) {
+            console.warn('[Users API] Compensating auth rollback failed after empty profile update:', rollbackErr?.message);
+          }
+          return NextResponse.json(
+            { success: false, error: 'User profile record not found or not authorized to update.' },
+            { status: 404, headers: { 'Cache-Control': 'private, no-store' } }
+          );
+        }
+
+        // Propagate staff name changes across denormalized records (non-fatal)
+        if (updatedUser.full_name && updatedUser.full_name !== oldUser.full_name) {
+          const newName = updatedUser.full_name;
+          try {
+            await Promise.allSettled([
+              adminClient.from('leads').update({ counsellor_name: newName }).eq('counsellor_id', id),
+              adminClient.from('admissions').update({ counsellor_name: newName }).eq('counsellor_id', id),
+              adminClient.from('onboarding_cases').update({ assigned_staff_name: newName }).eq('assigned_staff_id', id),
+              adminClient.from('student_dashboard_profiles').update({ consultant_name: newName }).eq('consultant_id', id),
+              adminClient.from('mock_interview_slots').update({ consultant_name: newName }).eq('consultant_id', id),
+            ]);
+            invalidateStudentDashboardProfileCache();
+          } catch (propErr: any) {
+            console.warn('[users PATCH] Non-fatal staff name propagation failed:', propErr?.message || propErr);
+          }
+        }
 
         if (assigned_course_ids !== undefined) {
           try {
@@ -452,7 +571,18 @@ export async function PATCH(req: NextRequest) {
           }
         }
       } catch (err: any) {
-        console.warn('[Users API] Supabase updateUser warning:', err?.message);
+        if (authUpdated) {
+          try {
+            await adminClient.auth.admin.updateUserById(id, rollbackAuthUpdates);
+          } catch (rollbackErr: any) {
+            console.warn('[Users API] Compensating auth rollback failed after update exception:', rollbackErr?.message);
+          }
+        }
+        console.error('[Users API] Supabase updateUser exception:', err?.message);
+        return NextResponse.json(
+          { success: false, error: `Failed to update user: ${err?.message || 'Unknown error'}` },
+          { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+        );
       }
     }
 
@@ -495,10 +625,13 @@ export async function PATCH(req: NextRequest) {
       new_value: updatedUser,
     });
 
-    return NextResponse.json({
-      success: true,
-      user: updatedUser,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        user: updatedUser,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Failed to update user' },

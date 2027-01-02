@@ -51,11 +51,11 @@ export async function GET(req: NextRequest) {
         if (isLiveSupabaseEnabled()) {
           const db = createAdminClient();
           const { data } = await db
-            .from('student_fees')
-            .select('outstanding_amount')
+            .from('student_fee_accounts')
+            .select('outstanding_balance')
             .eq('tenant_id', actorTenant);
           return (data || []).reduce(
-            (sum: number, row: any) => sum + Math.max(0, Number(row.outstanding_amount || 0)),
+            (sum: number, row: any) => sum + Math.max(0, Number(row.outstanding_balance || 0)),
             0
           );
         }

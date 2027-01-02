@@ -4,6 +4,7 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { resolveLocalUserIdentity } from '@/lib/auth/payment-session';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient as createBrowserClient } from '@supabase/supabase-js';
@@ -294,9 +295,8 @@ export async function POST(req: NextRequest) {
     const isActorUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor.id);
     let resolvedActorUuid: string | null = isActorUuid ? actor.id : null;
     if (!resolvedActorUuid) {
-      const matched = (store.users || []).find(
-        (u) => u.id === actor.id || (u.email && u.email.toLowerCase() === actor.email?.toLowerCase())
-      );
+      // OBS-AUTH-002: Deterministic authoritative ID lookup only
+      const matched = resolveLocalUserIdentity(store.users || [], actor.id, undefined);
       if (matched?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matched.id)) {
         resolvedActorUuid = matched.id;
       }

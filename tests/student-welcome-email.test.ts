@@ -2,7 +2,6 @@ import { describe, expect, it, afterEach } from 'vitest';
 import {
   buildStudentWelcomeEmailHtml,
   buildStudentWelcomeEmailSubject,
-  DEFAULT_STUDENT_TEMP_PASSWORD,
   PRODUCTION_STUDENT_LOGIN_URL,
 } from '@/lib/services/notification-service';
 import {
@@ -63,12 +62,12 @@ describe('Student Welcome Email Redesign & Default Login Credentials', () => {
       admissionNumber: 'ADM-TEC-01',
       instituteBrand: tecopad,
       isNewAccount: true,
-      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+      defaultPassword: 'SyntheticTestOnly!99',
     });
     expect(tecopadHtml).toContain('>TECOPAD<');
     expect(tecopadHtml).not.toContain('NEXT-GEN ERP SOLUTIONS');
     expect(tecopadHtml).not.toContain(MY_ERP_HUB_POWERED_BY);
-    expect(tecopadHtml).toContain('Nextgen@123');
+    expect(tecopadHtml).toContain('SyntheticTestOnly!99');
 
     const myErpHtml = buildStudentWelcomeEmailHtml({
       studentName: 'Rohan',
@@ -77,7 +76,7 @@ describe('Student Welcome Email Redesign & Default Login Credentials', () => {
       admissionNumber: 'ADM-MYE-01',
       instituteBrand: myErp,
       isNewAccount: true,
-      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+      defaultPassword: 'SyntheticTestOnly!99',
     });
     expect(myErpHtml).toContain('>MY ERP HUB<');
     expect(myErpHtml).toContain(MY_ERP_HUB_POWERED_BY);
@@ -96,7 +95,7 @@ describe('Student Welcome Email Redesign & Default Login Credentials', () => {
       coordinatorName: 'Onboarding Team',
       portalUrl: PRODUCTION_STUDENT_LOGIN_URL,
       isNewAccount: true,
-      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+      defaultPassword: 'SyntheticTestOnly!99',
     });
 
     // Required content
@@ -108,7 +107,7 @@ describe('Student Welcome Email Redesign & Default Login Credentials', () => {
     expect(html).toContain('User ID / Email:');
     expect(html).toContain('aarav.sharma@example.com');
     expect(html).toContain('Default Password:');
-    expect(html).toContain('Nextgen@123');
+    expect(html).toContain('SyntheticTestOnly!99');
     expect(html).toContain('change this default password immediately after your first login');
     expect(html).toContain('LMS Student Portal Access:');
     expect(html).toContain('Log In to Student Portal');
@@ -131,12 +130,12 @@ describe('Student Welcome Email Redesign & Default Login Credentials', () => {
       courseName: 'SAP FICO Direct Placement',
       admissionNumber: 'ADM-2026-0099',
       isNewAccount: false,
-      defaultPassword: DEFAULT_STUDENT_TEMP_PASSWORD,
+      defaultPassword: 'SyntheticTestOnly!99',
     });
 
     expect(html).toContain('STUDENT LOGIN CREDENTIALS');
     expect(html).toContain('priya.patel@example.com');
-    expect(html).not.toContain('Nextgen@123');
+    expect(html).not.toContain('SyntheticTestOnly!99');
     expect(html).not.toContain('Default Password:');
     expect(html).toContain('Forgot Password');
   });

@@ -68,10 +68,7 @@ export default function StudentFeesPage() {
   const canManageDiscontinuation =
     role === 'accountant' || role === 'admin' || role === 'super_admin';
 
-  const [feeAccounts, setFeeAccounts] = React.useState<StudentFeeAccount[]>(() => {
-    store.reconcileDualLedgers();
-    return store.feeAccounts || [];
-  });
+  const [feeAccounts, setFeeAccounts] = React.useState<StudentFeeAccount[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -83,8 +80,15 @@ export default function StudentFeesPage() {
       params.get('studentId') ||
       params.get('feeAccountId') ||
       '';
-    if (initialSearch) setSearch(initialSearch);
-    hasHydratedUrlRef.current = true;
+    if (!initialSearch) {
+      hasHydratedUrlRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      hasHydratedUrlRef.current = true;
+      setSearch(initialSearch);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   React.useEffect(() => {
     if (!hasHydratedUrlRef.current) return;
@@ -215,15 +219,19 @@ export default function StudentFeesPage() {
     );
   }
 
-  const totalOutstanding = (store.feeAccounts || []).reduce(
-    (sum, f) => sum + safeAmount(f.outstanding_amount),
-    0
-  );
-  const totalCollected = (store.feeAccounts || []).reduce(
-    (sum, f) => sum + safeAmount(f.paid_amount),
-    0
-  );
-  const activeCount = (store.feeAccounts || []).length;
+  const totalOutstanding = isLoading
+    ? 0
+    : (store.feeAccounts || []).reduce(
+        (sum, f) => sum + safeAmount(f.outstanding_amount),
+        0
+      );
+  const totalCollected = isLoading
+    ? 0
+    : (store.feeAccounts || []).reduce(
+        (sum, f) => sum + safeAmount(f.paid_amount),
+        0
+      );
+  const activeCount = isLoading ? 0 : (store.feeAccounts || []).length;
 
   const handleExport = () => {
     exportToCSV('student_fee_ledger', feeAccounts);

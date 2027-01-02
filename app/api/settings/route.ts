@@ -3,22 +3,108 @@ import { store } from '@/lib/services/data-store';
 import { AuditLog } from '@/types';
 import { getAuthenticatedUserFromRequest } from '@/lib/auth/server-session';
 import { AUTH_COOKIE_NAME } from '@/lib/security/auth-cookie';
-import { isLiveSupabaseEnabled, getDb } from '@/lib/supabase/db';
+import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' };
+
+const BASE_SETTINGS_FIELDS = [
+  'id',
+  'institute_name',
+  'institute_logo',
+  'logo_url',
+  'tagline',
+  'institute_address',
+  'address',
+  'phone',
+  'email',
+  'website',
+  'currency',
+  'default_currency',
+  'academic_year',
+  'admission_prefix',
+  'receipt_prefix',
+  'invoice_prefix',
+  'student_code_prefix',
+  'invoice_terms',
+  'authorized_signatory_name',
+  'authorized_signatory_designation',
+  'timezone',
+  'date_format',
+  'updated_at',
+] as const;
+
+const FINANCE_SETTINGS_FIELDS = [
+  'gst_number',
+  'tax_enabled',
+  'tax_rate',
+  'bank_name',
+  'bank_account_name',
+  'bank_account_no',
+  'bank_account_number',
+  'bank_ifsc',
+  'bank_branch',
+  'upi_id',
+] as const;
+
+const ADMIN_SETTINGS_FIELDS = [
+  'maintenance_mode',
+  'enable_notifications',
+  'sms_alerts_enabled',
+  'email_alerts_enabled',
+  'enable_email_notifications',
+  'enable_sms_notifications',
+  'enable_whatsapp_notifications',
+] as const;
+
+const FINANCE_SETTINGS_ROLES = new Set(['super_admin', 'admin', 'accountant']);
+const ADMIN_SETTINGS_ROLES = new Set(['super_admin', 'admin']);
+
+/**
+ * MST-032 (CFG-001, CFG-002): Scope settings responses by authenticated role
+ * and always exclude authorized_bank_accounts (served via /api/settings/bank-accounts).
+ */
+function sanitizeSettingsForRole(settings: Record<string, any>, role: string): Record<string, any> {
+  const result: Record<string, any> = {};
+  for (const key of BASE_SETTINGS_FIELDS) {
+    if (key in settings) {
+      result[key] = settings[key];
+    }
+  }
+  if (FINANCE_SETTINGS_ROLES.has(role)) {
+    for (const key of FINANCE_SETTINGS_FIELDS) {
+      if (key in settings) {
+        result[key] = settings[key];
+      }
+    }
+  }
+  if (ADMIN_SETTINGS_ROLES.has(role)) {
+    for (const key of ADMIN_SETTINGS_FIELDS) {
+      if (key in settings) {
+        result[key] = settings[key];
+      }
+    }
+  }
+  return result;
+}
 
 export async function GET(req: NextRequest) {
   const authUser = await getAuthenticatedUserFromRequest(req);
   if (!authUser) {
     return NextResponse.json(
       { success: false, error: 'Unauthorized: Authentication is required to view settings.' },
-      { status: 401 }
+      { status: 401, headers: NO_STORE_HEADERS }
     );
   }
   store.hydrateFromDisk();
-  return NextResponse.json({
-    success: true,
-    settings: store.settings,
-  });
+  return NextResponse.json(
+    {
+      success: true,
+      settings: sanitizeSettingsForRole(store.settings as Record<string, any>, authUser.role),
+    },
+    { headers: NO_STORE_HEADERS }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -50,10 +136,10 @@ export async function POST(req: NextRequest) {
     const effectiveUserName = authUser.full_name;
 
     const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { success: false, error: 'Invalid settings payload' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -119,7 +205,7 @@ export async function POST(req: NextRequest) {
       store.settings.bank_account_number ||
       '';
 
-    store.settings = {
+    const nextSettings = {
       ...store.settings,
       ...safeUpdates,
       bank_account_no: bankAccountNo,
@@ -127,12 +213,58 @@ export async function POST(req: NextRequest) {
       updated_at: new Date().toISOString(),
     };
 
-    // Record audit log
+    // If live Supabase is enabled, persist authoritatively using server-side admin client
+    // (caller is already authenticated and authorized as active super_admin/admin above).
+    // Only send columns that exist on public.system_settings.
+    if (isLiveSupabaseEnabled()) {
+      try {
+        const db = createAdminClient();
+        const SYSTEM_SETTINGS_UUID = '11111111-1111-1111-1111-111111111111';
+        const targetId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nextSettings.id || '')
+          ? nextSettings.id
+          : SYSTEM_SETTINGS_UUID;
+
+        const { error: dbError } = await db.from('system_settings').upsert({
+          id: targetId,
+          institute_name: nextSettings.institute_name,
+          tagline: nextSettings.tagline || '',
+          address: nextSettings.address,
+          phone: nextSettings.phone,
+          email: nextSettings.email,
+          gst_number: nextSettings.gst_number || '',
+          default_currency: nextSettings.default_currency || 'INR',
+          academic_year: nextSettings.academic_year || '2026-2027',
+          receipt_prefix: nextSettings.receipt_prefix || 'REC',
+          invoice_prefix: nextSettings.invoice_prefix || 'INV',
+          timezone: nextSettings.timezone || 'Asia/Kolkata',
+          enable_email_notifications: nextSettings.enable_email_notifications ?? true,
+          enable_sms_notifications: nextSettings.enable_sms_notifications ?? false,
+          updated_at: nextSettings.updated_at,
+        });
+        if (dbError) {
+          console.warn('[Settings API] Supabase system_settings upsert error:', dbError.message);
+          return NextResponse.json(
+            { success: false, error: 'Failed to persist system settings.' },
+            { status: 500, headers: NO_STORE_HEADERS }
+          );
+        }
+      } catch (dbErr: any) {
+        console.warn('[Settings API] Supabase system_settings upsert exception:', dbErr?.message);
+        return NextResponse.json(
+          { success: false, error: 'Failed to persist system settings.' },
+          { status: 500, headers: NO_STORE_HEADERS }
+        );
+      }
+    }
+
+    store.settings = nextSettings;
+
+    // Record audit log using authoritative authenticated actor only.
     const auditEntry: AuditLog = {
       id: `aud-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      user_id: effectiveUserId || body.updated_by || 'usr-admin',
-      user_name: effectiveUserName || body.updated_by_name || 'Administrator',
-      user_role: effectiveRole || 'admin',
+      user_id: effectiveUserId,
+      user_name: effectiveUserName || 'Administrator',
+      user_role: effectiveRole,
       action: 'SETTINGS_UPDATED',
       module: 'SETTINGS',
       record_id: store.settings.id || 'sys-01',
@@ -148,44 +280,14 @@ export async function POST(req: NextRequest) {
     store.persistSync();
     store.persist();
 
-    // If live Supabase is enabled, sync to system_settings table as well
-    if (isLiveSupabaseEnabled()) {
-      try {
-        const db = getDb();
-        const SYSTEM_SETTINGS_UUID = '11111111-1111-1111-1111-111111111111';
-        const targetId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(store.settings.id || '')
-          ? store.settings.id
-          : SYSTEM_SETTINGS_UUID;
-
-        await db.from('system_settings').upsert({
-          id: targetId,
-          institute_name: store.settings.institute_name,
-          logo_url: store.settings.logo_url || null,
-          tagline: store.settings.tagline || '',
-          address: store.settings.address,
-          phone: store.settings.phone,
-          email: store.settings.email,
-          gst_number: store.settings.gst_number || '',
-          default_currency: store.settings.default_currency || 'INR',
-          academic_year: store.settings.academic_year || '2026-2027',
-          receipt_prefix: store.settings.receipt_prefix || 'REC',
-          invoice_prefix: store.settings.invoice_prefix || 'INV',
-          timezone: store.settings.timezone || 'Asia/Kolkata',
-          enable_email_notifications: store.settings.enable_email_notifications ?? true,
-          enable_sms_notifications: store.settings.enable_sms_notifications ?? false,
-          enable_whatsapp_notifications: store.settings.enable_whatsapp_notifications ?? true,
-          updated_at: new Date().toISOString(),
-        });
-      } catch (dbErr) {
-        console.warn('[Settings API] Supabase system_settings upsert warning:', dbErr);
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: 'System settings successfully updated and persisted to disk',
-      settings: store.settings,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'System settings successfully updated and persisted to disk',
+        settings: sanitizeSettingsForRole(store.settings as Record<string, any>, authUser.role),
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Failed to update settings' },

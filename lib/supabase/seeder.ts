@@ -1,5 +1,6 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
+import { invalidateCourseReadCache } from '@/lib/services/course-read-cache';
 
 export interface SeedSyncResult {
   success: boolean;
@@ -64,7 +65,10 @@ export async function syncStoreToSupabase(): Promise<SeedSyncResult> {
     }));
     const { error: errCourses } = await db.from('courses').upsert(courseRows, { onConflict: 'course_code' });
     if (errCourses) errors.push(`courses: ${errCourses.message}`);
-    else syncedTables.push({ table: 'courses', count: courseRows.length });
+    else {
+      invalidateCourseReadCache();
+      syncedTables.push({ table: 'courses', count: courseRows.length });
+    }
 
     // 4. SAP Server Systems
     const sysRows = store.sapSystems.map((s) => ({

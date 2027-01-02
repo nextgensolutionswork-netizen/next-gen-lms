@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
 import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled, isProductionEnvironment } from '@/lib/supabase/db';
@@ -137,7 +138,9 @@ export async function GET(req: NextRequest) {
         .eq('is_active', true)
         .eq('tenant_id', currentTenant)
         .order('full_name', { ascending: true }),
-      adminClient.from('courses').select('id, course_name'),
+      getCachedCourseRead('course-list:id-name', () =>
+        adminClient.from('courses').select('id, course_name')
+      ),
     ]);
 
     if (profilesError) {

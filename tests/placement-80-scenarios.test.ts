@@ -937,6 +937,10 @@ describe('Role 6: Placement Coordinator — Complete 80-Scenario Matrix', () => 
     });
 
     it('SC-PL-78: Trainer role is blocked from creating job openings via API', async () => {
+      if (!store.users.some((u) => u.id === trainerUser.id)) {
+        const now = new Date().toISOString();
+        store.users.push({ ...trainerUser, created_at: now, updated_at: now });
+      }
       const req = createMockRequest('http://localhost:3000/api/placement/jobs', trainerUser, 'POST', {
         company_name: 'Unauthorized Inc',
         job_title: 'SAP Lead',

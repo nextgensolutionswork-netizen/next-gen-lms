@@ -114,21 +114,30 @@ export async function POST(request: NextRequest) {
           error = retry.error;
         }
 
-        if (!error && data) {
-          const url = `/api/storage/${bucket}/${data.path}`;
-
-          return NextResponse.json({
-            success: true,
-            url,
-            path: data.path,
-            fileName: file.name,
-            size: file.size,
-            mimeType,
-            isMock: false,
-          });
+        if (error || !data?.path) {
+          console.error(`Admin Supabase upload to [${bucket}] failed:`, error?.message || 'no object path returned');
+          return NextResponse.json(
+            { success: false, error: 'Storage upload failed. Please try again.' },
+            { status: 502 }
+          );
         }
+
+        const url = `/api/storage/${bucket}/${data.path}`;
+        return NextResponse.json({
+          success: true,
+          url,
+          path: data.path,
+          fileName: file.name,
+          size: file.size,
+          mimeType,
+          isMock: false,
+        });
       } catch (err: any) {
-        console.warn(`Admin Supabase upload to [${bucket}] failed, falling back to local storage:`, err?.message || err);
+        console.error(`Admin Supabase upload to [${bucket}] threw an error:`, err?.message || err);
+        return NextResponse.json(
+          { success: false, error: 'Storage upload failed. Please try again.' },
+          { status: 502 }
+        );
       }
     }
 

@@ -27,6 +27,7 @@ import type {
   LeadSummaryItem,
   ModuleEnrollmentSlice,
   OutstandingStudentRow,
+  RejectedAdmissionRow,
 } from '@/lib/services/dashboard-enhancements-service';
 import type { DrilldownConfig } from './dashboard-drilldown-modal';
 
@@ -106,8 +107,11 @@ export function useDashboardEnhancements(
   }, [userId, period, startDate, endDate]);
 
   React.useEffect(() => {
-    void reload();
+    const timer = window.setTimeout(() => {
+      void reload();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       abortRef.current?.abort();
     };
   }, [reload]);
@@ -146,16 +150,33 @@ export function DashboardEnhancementsSection({
   const periodLabel = ENHANCEMENT_PERIOD_LABELS[period] || 'This month';
   const internalState = useDashboardEnhancements(externalState ? undefined : userId);
   const { data, loading, error, reload, summaryMode } = externalState || internalState;
-  const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
+  const [drilldown, setDrilldown] = React.useState<(DrilldownConfig & { getRows?: (d: typeof data) => any[] }) | null>(null);
   const [isWantsToRejoinOpen, setIsWantsToRejoinOpen] = React.useState(false);
   const fullHydratedRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (drilldown && summaryMode && !fullHydratedRef.current) {
+    fullHydratedRef.current = false;
+  }, [period]);
+
+  React.useEffect(() => {
+    if (!summaryMode) {
+      fullHydratedRef.current = true;
+    } else if (drilldown && !fullHydratedRef.current) {
       fullHydratedRef.current = true;
       void reload(true);
     }
   }, [drilldown, summaryMode, reload]);
+
+  const activeDrilldown = React.useMemo<DrilldownConfig | null>(() => {
+    if (!drilldown) return null;
+    const liveRows = drilldown.getRows && data ? drilldown.getRows(data) : drilldown.rows;
+    const loadingSuffix = summaryMode ? ' — loading full list...' : '';
+    return {
+      ...drilldown,
+      rows: liveRows,
+      subtitle: drilldown.subtitle ? `${drilldown.subtitle}${loadingSuffix}` : loadingSuffix ? 'Loading full list...' : undefined,
+    };
+  }, [drilldown, data, summaryMode]);
   const [rejoinTarget, setRejoinTarget] = React.useState<HardBalanceCaseRow | null>(null);
   const [rejoinDateInput, setRejoinDateInput] = React.useState('');
   const [hbActionBusy, setHbActionBusy] = React.useState(false);
@@ -166,6 +187,7 @@ export function DashboardEnhancementsSection({
       title: `Fee Follow-ups — ${box.label}`,
       subtitle: `Due date: ${formatDate(box.date)} • ${box.count} student(s) • Total ${formatINR(box.totalAmount)}`,
       rows: box.items,
+      getRows: (d) => d?.feeFollowupDays.find((b) => b.key === box.key)?.items || box.items,
       searchPlaceholder: 'Search student or course...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.followup_status}`,
       emptyMessage: `No fee follow-ups due on ${formatDate(box.date)}.`,
@@ -196,11 +218,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openEnrollmentDrilldown = (title: string, subtitle: string, rows: CourseCategoryEnrollmentRow[]) => {
+  const openEnrollmentDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: CourseCategoryEnrollmentRow[],
+    getRows?: (d: typeof data) => CourseCategoryEnrollmentRow[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or sales member...',
       getSearchText: (r) => `${r.student_name} ${r.course} ${r.assigned_sales_member}`,
       emptyMessage: 'No enrollments found for this selection.',
@@ -236,11 +264,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openLeadsDrilldown = (title: string, subtitle: string, rows: LeadSummaryItem[]) => {
+  const openLeadsDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: LeadSummaryItem[],
+    getRows?: (d: typeof data) => LeadSummaryItem[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search lead name, phone, course, or counsellor...',
       getSearchText: (r) => `${r.lead_code} ${r.full_name} ${r.phone} ${r.course_name} ${r.stage} ${r.counsellor_name}`,
       emptyMessage: 'No leads found.',
@@ -260,6 +294,7 @@ export function DashboardEnhancementsSection({
       title: 'This Month Collection (Approved Payments)',
       subtitle: `${rows.length} approved payment(s) in the current month`,
       rows,
+      getRows: (d) => d?.financialSummary.thisMonthCollectionItems || rows,
       searchPlaceholder: 'Search student, receipt #, or payment mode...',
       getSearchText: (r) => `${r.receipt_number} ${r.student_name} ${r.course_name} ${r.payment_mode}`,
       emptyMessage: 'No approved payments recorded this month.',
@@ -287,11 +322,17 @@ export function DashboardEnhancementsSection({
     });
   };
 
-  const openOutstandingDrilldown = (title: string, subtitle: string, rows: OutstandingStudentRow[]) => {
+  const openOutstandingDrilldown = (
+    title: string,
+    subtitle: string,
+    rows: OutstandingStudentRow[],
+    getRows?: (d: typeof data) => OutstandingStudentRow[]
+  ) => {
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or phone...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.phone}`,
       emptyMessage: 'No outstanding balances found.',
@@ -374,13 +415,15 @@ export function DashboardEnhancementsSection({
     title: string,
     subtitle: string,
     rows: HardBalanceCaseRow[],
-    allowActions = true
+    allowActions = true,
+    getRows?: (d: typeof data) => HardBalanceCaseRow[]
   ) => {
     setHbActionError(null);
     setDrilldown({
       title,
       subtitle,
       rows,
+      getRows,
       searchPlaceholder: 'Search student, course, or status...',
       getSearchText: (r) => `${r.student_name} ${r.course_name} ${r.status} ${r.phone}`,
       emptyMessage: 'No cases in this category.',
@@ -491,7 +534,8 @@ export function DashboardEnhancementsSection({
           openOutstandingDrilldown(
             'This Month Outstanding Fee',
             'Pending balances for enrollments made during the current month',
-            data.financialSummary.thisMonthOutstandingItems
+            data.financialSummary.thisMonthOutstandingItems,
+            (d) => d?.financialSummary.thisMonthOutstandingItems || []
           )
         }
         className="text-left p-4 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors shadow-xs h-full flex flex-col justify-between"
@@ -509,7 +553,8 @@ export function DashboardEnhancementsSection({
           openOutstandingDrilldown(
             'Total Outstanding Fee',
             'Pending balances across all enrollments including previous months',
-            data.financialSummary.totalOutstandingItems
+            data.financialSummary.totalOutstandingItems,
+            (d) => d?.financialSummary.totalOutstandingItems || []
           )
         }
         className="text-left p-4 rounded-xl border border-rose-200 bg-rose-50/50 hover:bg-rose-50 transition-colors shadow-xs h-full flex flex-col justify-between"
@@ -589,7 +634,8 @@ export function DashboardEnhancementsSection({
                     openEnrollmentDrilldown(
                       `Total Admissions (${periodLabel})`,
                       `${data.leadSummary.thisMonthEnrollmentsCount} confirmed admission(s) (${periodLabel.toLowerCase()})`,
-                      data.leadSummary.thisMonthEnrollments
+                      data.leadSummary.thisMonthEnrollments,
+                      (d) => d?.leadSummary.thisMonthEnrollments || []
                     )
                   }
                   className="text-left p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 transition-colors flex flex-col justify-between"
@@ -605,7 +651,8 @@ export function DashboardEnhancementsSection({
                     openLeadsDrilldown(
                       'Pending to Convert',
                       `${data.leadSummary.pendingToConvertCount} lead(s) pending conversion`,
-                      data.leadSummary.pendingToConvert
+                      data.leadSummary.pendingToConvert,
+                      (d) => d?.leadSummary.pendingToConvert || []
                     )
                   }
                   className="text-left p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors flex flex-col justify-between"
@@ -623,6 +670,126 @@ export function DashboardEnhancementsSection({
 
       {showBottom && (
         <>
+          {/* Dedicated Rejected Admissions / Returned Payments Section */}
+          {data.rejectedAdmissions && (
+            <Card className="border-l-4 border-l-rose-500">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-rose-600" />
+                    <span>Rejected Admissions &amp; Returned Payments</span>
+                    <Badge variant={data.rejectedAdmissions.count > 0 ? 'destructive' : 'secondary'}>
+                      {data.rejectedAdmissions.count}
+                    </Badge>
+                  </CardTitle>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {data.rejectedAdmissions.count > 0
+                      ? `${formatINR(data.rejectedAdmissions.totalAmount)} returned by Accounts for correction & resubmission`
+                      : 'All submitted admissions and payments are clear of rejections.'}
+                  </p>
+                </div>
+                {data.rejectedAdmissions.count > data.rejectedAdmissions.items.length && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() =>
+                      setDrilldown({
+                        title: 'Rejected Admissions & Returned Payments',
+                        subtitle: `${data.rejectedAdmissions!.count} returned entry(s) totaling ${formatINR(data.rejectedAdmissions!.totalAmount)}`,
+                        rows: data.rejectedAdmissions!.items,
+                        getRows: (d) => d?.rejectedAdmissions?.items || [],
+                        searchPlaceholder: 'Search student, admission #, course, reason, or sales rep...',
+                        getSearchText: (r: RejectedAdmissionRow) =>
+                          `${r.student_name} ${r.admission_number} ${r.course_name} ${r.rejection_reason} ${r.counsellor_name}`,
+                        emptyMessage: 'No rejected admissions or returned payments.',
+                        columns: [
+                          {
+                            key: 'student_name',
+                            label: 'Student',
+                            render: (r: RejectedAdmissionRow) => (
+                              <Link
+                                href={`/students/${encodeURIComponent(r.admission_number !== '—' ? r.admission_number : r.student_id)}?recordPayment=1`}
+                                className="font-semibold text-[#0A6ED1] hover:underline"
+                              >
+                                {r.student_name}
+                              </Link>
+                            ),
+                          },
+                          { key: 'admission_number', label: 'Admission #', render: (r: RejectedAdmissionRow) => <span className="font-mono text-xs">{r.admission_number}</span> },
+                          { key: 'course_name', label: 'Course', render: (r: RejectedAdmissionRow) => r.course_name },
+                          {
+                            key: 'amount',
+                            label: 'Amount',
+                            align: 'right',
+                            render: (r: RejectedAdmissionRow) => <span className="font-semibold text-rose-700">{formatINR(r.amount)}</span>,
+                          },
+                          { key: 'counsellor_name', label: 'Sales Rep', render: (r: RejectedAdmissionRow) => r.counsellor_name },
+                          { key: 'rejection_reason', label: 'Rejection Reason', render: (r: RejectedAdmissionRow) => <span className="text-rose-700 text-[11px]">{r.rejection_reason}</span> },
+                        ],
+                      })
+                    }
+                  >
+                    View all ({data.rejectedAdmissions.count})
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="p-0">
+                {data.rejectedAdmissions.items.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    No rejected admissions or returned payments right now.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-[340px]">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-rose-50/70 text-rose-900 uppercase border-b border-rose-100 font-semibold sticky top-0">
+                        <tr>
+                          <th className="px-4 py-2.5">Student</th>
+                          <th className="px-4 py-2.5">Admission #</th>
+                          <th className="px-4 py-2.5">Course</th>
+                          <th className="px-4 py-2.5 text-right">Amount</th>
+                          <th className="px-4 py-2.5">Sales Rep</th>
+                          <th className="px-4 py-2.5">Reason</th>
+                          <th className="px-4 py-2.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.rejectedAdmissions.items.map((row) => {
+                          const targetHref = isSalesRole
+                            ? `/students/${encodeURIComponent(row.admission_number !== '—' ? row.admission_number : row.student_id)}?recordPayment=1`
+                            : `/accounts/approvals?desk=payments&status=Rejected&paymentId=${encodeURIComponent(row.payment_id)}`;
+                          return (
+                            <tr key={row.payment_id} className="hover:bg-rose-50/30">
+                              <td className="px-4 py-2.5 font-semibold text-slate-900">{row.student_name}</td>
+                              <td className="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">{row.admission_number}</td>
+                              <td className="px-4 py-2.5 text-slate-600 truncate max-w-[160px]">{row.course_name}</td>
+                              <td className="px-4 py-2.5 text-right font-semibold text-rose-700 tabular-nums whitespace-nowrap">
+                                {formatINR(row.amount)}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{row.counsellor_name}</td>
+                              <td className="px-4 py-2.5 text-rose-700 max-w-[240px] truncate" title={row.rejection_reason}>
+                                {row.rejection_reason}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                <Link
+                                  href={targetHref}
+                                  className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                >
+                                  {isSalesRole ? 'Fix Payment' : 'Review'}
+                                </Link>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {courseReconciliationSlot && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               {courseReconciliationSlot}
@@ -693,7 +860,9 @@ export function DashboardEnhancementsSection({
                   openHardBalanceDrilldown(
                     'Hard Balance — Active Cases',
                     `${data.hardBalance.activeCount} active hard balance case(s)`,
-                    data.hardBalance.activeItems
+                    data.hardBalance.activeItems,
+                    true,
+                    (d) => d?.hardBalance.activeItems || []
                   )
                 }
                 className="w-full text-left px-4 py-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition-colors flex items-center justify-between gap-3"
@@ -738,7 +907,8 @@ export function DashboardEnhancementsSection({
                     'Hard Balance — Closed',
                     `${data.hardBalance.closedCount} closed / discontinued case(s)`,
                     data.hardBalance.closedItems,
-                    false
+                    false,
+                    (d) => d?.hardBalance.closedItems || []
                   )
                 }
                 className="w-full text-left px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between gap-3"
@@ -773,7 +943,8 @@ export function DashboardEnhancementsSection({
                     openEnrollmentDrilldown(
                       `${slice.module} Enrollments`,
                       `${slice.count} enrollment(s) (${slice.percentage}% of total)`,
-                      slice.items
+                      slice.items,
+                      (d) => d?.salesVisualizations.moduleWiseEnrollments.find((s) => s.module === slice.module)?.items || slice.items
                     )
                   }
                 />
@@ -849,8 +1020,8 @@ export function DashboardEnhancementsSection({
         </>
       )}
 
-      {Boolean(drilldown) && (
-        <DashboardDrilldownModal config={drilldown} onClose={() => setDrilldown(null)} />
+      {Boolean(activeDrilldown) && (
+        <DashboardDrilldownModal config={activeDrilldown} onClose={() => setDrilldown(null)} />
       )}
 
       {rejoinTarget && (

@@ -40,6 +40,9 @@ async function makeAuthRequest(url: string, user: UserProfile): Promise<NextRequ
 function makeMockSupabaseClient(tables: Record<string, any[]>, queryLog: Array<{ table: string; selectCols: string }>) {
   return {
     from: (table: string) => {
+      if (table === 'revoked_auth_sessions') {
+        return { select: () => ({ in: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };
+      }
       const state: {
         filters: Array<{ type: string; col?: string; val?: any }>;
         selectCols: string;

@@ -235,6 +235,9 @@ export default function AdmissionsPage() {
       'Discount (INR)': adm.discount,
       'Net Payable (INR)': adm.net_payable,
       'Admission Date': formatDate(adm.admission_date),
+      'Admission Date (First Fee Date)': (adm as any).effective_admission_date
+        ? formatDate((adm as any).effective_admission_date)
+        : '—',
       'Status': adm.status,
     }));
     exportToCSV(`admissions_registry_${new Date().toISOString().slice(0, 10)}`, exportData);
@@ -644,6 +647,7 @@ export default function AdmissionsPage() {
                   <th className="px-3.5 py-2.5 min-w-[130px]">Counsellor Name</th>
                   <th className="px-3.5 py-2.5 min-w-[130px]">Fee Structure</th>
                   <th className="px-3.5 py-2.5 min-w-[95px]">Date</th>
+                  <th className="px-3.5 py-2.5 min-w-[130px]">Admission Date (First Fee Date)</th>
                   <th className="px-3.5 py-2.5 min-w-[100px]">Status</th>
                   <th className="px-3.5 py-2.5 min-w-[130px] text-right">Actions</th>
                 </tr>
@@ -655,15 +659,15 @@ export default function AdmissionsPage() {
                 {viewState === 'initial_loading' ? (
                   <>
                     <tr className="sr-only">
-                      <td colSpan={7} role="status" aria-live="polite">
+                      <td colSpan={8} role="status" aria-live="polite">
                         Loading student admissions...
                       </td>
                     </tr>
-                    <TableSkeleton columns={7} rows={12} rowClassName="h-[58px]" cellClassName="px-3.5 py-2.5" />
+                    <TableSkeleton columns={8} rows={12} rowClassName="h-[58px]" cellClassName="px-3.5 py-2.5" />
                   </>
                 ) : viewState === 'error' ? (
                   <tr>
-                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
                       <AlertCircle className="h-8 w-8 mx-auto text-rose-400 mb-2" />
                       <p className="font-semibold text-slate-700">Unable to load admissions</p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
@@ -683,7 +687,7 @@ export default function AdmissionsPage() {
                   </tr>
                 ) : viewState === 'filtered_empty' ? (
                   <tr>
-                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
                       <Search className="h-8 w-8 mx-auto text-slate-400 mb-2 opacity-50" />
                       <p className="font-semibold text-slate-700">No matching admissions</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
@@ -705,7 +709,7 @@ export default function AdmissionsPage() {
                   </tr>
                 ) : viewState === 'confirmed_empty' ? (
                   <tr>
-                    <td colSpan={7} className="px-3.5 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-3.5 py-8 text-center text-slate-500">
                       <UserCheck className="h-8 w-8 mx-auto text-slate-400 mb-2 opacity-50" />
                       <p className="font-semibold text-slate-700">No admissions yet</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
@@ -871,6 +875,11 @@ export default function AdmissionsPage() {
                         )}
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">{formatDate(adm.admission_date)}</td>
+                      <td className="px-3.5 py-2.5 text-slate-700 font-medium whitespace-nowrap">
+                        {(adm as any).effective_admission_date
+                          ? formatDate((adm as any).effective_admission_date)
+                          : '—'}
+                      </td>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         {(() => {
                           const admPayments = (store.studentPayments || [])
@@ -955,7 +964,7 @@ export default function AdmissionsPage() {
                               </Link>
                             );
                           })()}
-                          <Link className="text-blue-700 text-xs underline" href={`/accounts/statements/${encodeURIComponent(profileId)}`}>Fee statement</Link>
+                          <Link className="text-blue-700 text-xs underline" href={`/accounts/invoices/${encodeURIComponent(profileId)}`}>Invoice</Link>
                           <Button
                             type="button"
                             variant="outline"

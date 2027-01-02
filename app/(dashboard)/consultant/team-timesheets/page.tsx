@@ -69,7 +69,10 @@ export default function TeamTimesheetsPage() {
   }, [isManager, statusFilter, toast]);
 
   React.useEffect(() => {
-    loadSubmissions();
+    const timer = window.setTimeout(() => {
+      void loadSubmissions();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadSubmissions]);
 
   const handleReview = async (

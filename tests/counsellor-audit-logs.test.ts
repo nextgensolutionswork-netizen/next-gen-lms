@@ -23,11 +23,27 @@ function createMockAuthRequest(
   });
 
   if (role) {
+    const userId = options.userId || (role === 'counsellor' ? 'usr-counsellor-01' : `usr-${role}-test`);
+    const userEmail = options.email || (role === 'counsellor' ? 'audit.fixture@example.invalid' : `${role}@next-generpsolutions.com`);
+    const userTenant = options.tenantId || 'default';
+    if (!store.users.some((u) => u.id === userId)) {
+      const now = new Date().toISOString();
+      store.users.push({
+        id: userId,
+        email: userEmail,
+        full_name: `Test ${role}`,
+        role,
+        tenant_id: userTenant,
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+      });
+    }
     const cookiePayload = JSON.stringify({
-      id: options.userId || `usr-${role}-test`,
-      email: options.email || (role === 'counsellor' ? 'audit.fixture@example.invalid' : `${role}@next-generpsolutions.com`),
+      id: userId,
+      email: userEmail,
       role,
-      tenant_id: options.tenantId || 'default',
+      tenant_id: userTenant,
       is_active: true,
       full_name: `Test ${role}`,
     });
@@ -43,8 +59,13 @@ describe('BUG-CO-001: Audit Telemetry Ingestion (POST /api/audit-logs)', () => {
   beforeEach(() => {
     store.hydrateFromDisk();
     const actorId = 'usr-counsellor-01';
+    store.users = store.users.filter((u) => u.id !== actorId);
     store.users.unshift({ id: actorId, full_name: 'Audit fixture counsellor', email: 'audit.fixture@example.invalid', role: 'counsellor', is_active: true, tenant_id: 'default', created_at: '', updated_at: '' });
-    for (const id of ['lead-test-001','lead-test-002','lead-idem-01']) store.leads.push({ id, created_by: actorId, tenant_id: 'default', lead_code: id, full_name: 'Fixture', phone: '9876543210', email: 'fixture@local.invalid', stage: 'New', created_at: '', updated_at: '' });
+    for (const id of ['lead-test-001','lead-test-002','lead-idem-01']) {
+      if (!store.leads.some((l) => l.id === id)) {
+        store.leads.push({ id, created_by: actorId, tenant_id: 'default', lead_code: id, full_name: 'Fixture', phone: '9876543210', email: 'fixture@local.invalid', stage: 'New', created_at: '', updated_at: '' });
+      }
+    }
     store.persistSync();
     if (!store.auditLogs) store.auditLogs = [];
   });
@@ -157,7 +178,7 @@ describe('BUG-CO-001: Audit Telemetry Ingestion (POST /api/audit-logs)', () => {
         record_id: 'lead-test-003',
         user_id: 'usr-superadmin-target', // Forged actor
       },
-      { userId: 'usr-counsellor-actual' }
+      { userId: 'usr-counsellor-01' }
     );
 
     const res = await POST(req);

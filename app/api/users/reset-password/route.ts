@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { invalidateProfileCache } from '@/lib/auth/payment-session';
+import { revokeAuthSessionPersistent } from '@/lib/security/auth-cookie';
+import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PROFILE_AUTH_COLUMNS } from '@/lib/db/projections';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import type { UserProfile } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,11 +38,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const targetUser = (store.users || []).find((u) => u.id === user_id);
+    let targetUser: UserProfile | undefined = (store.users || []).find((u) => u.id === user_id);
+    if (!targetUser && isLiveSupabaseEnabled()) {
+      const { data: dbProfile } = await createAdminClient()
+        .from('profiles')
+        .select(PROFILE_AUTH_COLUMNS)
+        .eq('id', user_id)
+        .maybeSingle();
+      if (dbProfile) targetUser = dbProfile as UserProfile;
+    }
     if (!targetUser) {
       return NextResponse.json(
         { success: false, error: 'Target user record not found.' },
         { status: 404 }
+      );
+    }
+
+    // MST-008: Non-Super-Admin cannot reset passwords for users belonging to another tenant
+    if (auth.user.role !== 'super_admin' && tenantId(targetUser) !== tenantId(auth.user)) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Administrators cannot reset passwords for user accounts in another tenant.' },
+        { status: 403 }
       );
     }
 
@@ -73,9 +94,34 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Update store timestamp
+    // 3. Clear mandatory password change state, update store timestamp, and invalidate cached profile + existing sessions
+    if (isLiveSupabaseEnabled()) {
+      const { error: clearFlagErr } = await createAdminClient()
+        .from('profiles')
+        .update({ must_change_password: false, updated_at: new Date().toISOString() })
+        .eq('id', user_id);
+      if (clearFlagErr) {
+        return NextResponse.json(
+          { success: false, error: 'Password updated, but activation state could not be cleared.' },
+          { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+      }
+    }
+    targetUser.must_change_password = false;
     targetUser.updated_at = new Date().toISOString();
     store.persistSync();
+    invalidateProfileCache(user_id, targetUser.email);
+    try {
+      await revokeAuthSessionPersistent([`pwreset:${user_id}`], {
+        userId: user_id,
+        reason: 'password_reset',
+      });
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Password updated, but session invalidation failed. Retry reset to invalidate active sessions.' },
+        { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
 
     // 4. Record tamper-evident audit trail
     await recordAuditLog({
@@ -92,10 +138,13 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({
-      success: true,
-      message: `Password successfully updated for ${targetUser.email}`,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: `Password successfully updated for ${targetUser.email}`,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Internal error processing password reset' },

@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 import { POST as logoutPost } from '@/app/api/auth/logout/route';
 import { GET as crmHistoryGet } from '@/app/api/crm/history/route';
 import { DELETE as adminDelete } from '@/app/api/admin/delete/route';
-import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, getAuthCookieSecret } from '@/lib/security/auth-cookie';
+import { generateAuthCookieSignature, AUTH_COOKIE_NAME, AUTH_SIG_COOKIE_NAME, getAuthCookieSecret, clearRevokedAuthSessionsForTest } from '@/lib/security/auth-cookie';
 import { proxy } from '@/proxy';
 import { store } from '@/lib/services/data-store';
 
@@ -24,6 +24,9 @@ async function makeSuperAdminCookies() {
 }
 
 describe('Phase 1 Super Admin Remediation Regression Suite', () => {
+  beforeEach(() => {
+    clearRevokedAuthSessionsForTest();
+  });
   it('DEF-SA-002: POST /api/auth/logout clears custom auth cookies AND sb-* Supabase cookies', async () => {
     const cookieHeader = `${await makeSuperAdminCookies()}; sb-tgohtdzwehhjfahtgovq-auth-token=fake-token; sb-tgohtdzwehhjfahtgovq-auth-token.0=chunk0`;
     const req = new NextRequest('http://localhost:3000/api/auth/logout', {

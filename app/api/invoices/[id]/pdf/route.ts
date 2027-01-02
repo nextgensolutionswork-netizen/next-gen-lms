@@ -1,4 +1,5 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
@@ -34,17 +35,12 @@ export async function GET(
       );
     }
 
-    // Role-based authorization
-    const ownStudent = store.students.find(
-      (s) =>
-        (s.id === invoice.student_id || s.user_id === invoice.student_id) &&
-        (s.user_id === actor.id || s.id === actor.id || s.email?.toLowerCase() === actor.email?.toLowerCase())
-    );
+    // Role-based authorization (OBS-AUTH-002: authoritative tenant-scoped ownership)
+    const ownStudent = resolveOwnStudent(store.students, actor);
     const isOwnInvoice =
       actor.role === 'student' &&
       (invoice.student_id === actor.id ||
-        invoice.student_email?.toLowerCase() === actor.email?.toLowerCase() ||
-        Boolean(ownStudent));
+        Boolean(ownStudent && (invoice.student_id === ownStudent.id || (ownStudent.user_id && invoice.student_id === ownStudent.user_id))));
 
     const isStaff = ['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role);
 

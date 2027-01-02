@@ -100,7 +100,10 @@ export default function AdminLeaveReportsPage() {
   ]);
 
   React.useEffect(() => {
-    loadReports();
+    const timer = window.setTimeout(() => {
+      void loadReports();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadReports]);
 
   React.useEffect(() => {

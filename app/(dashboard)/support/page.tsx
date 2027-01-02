@@ -48,8 +48,13 @@ import { useAuth } from '@/components/providers/auth-provider';
 
 export default function SupportDeskPage() {
   const { user, role, hasPermission } = useAuth();
-  const [doubts, setDoubts] = React.useState<StudentDoubt[]>(store.doubts || []);
-  const [selectedDoubt, setSelectedDoubt] = React.useState<StudentDoubt | null>((store.doubts && store.doubts[0]) || null);
+  const isHydrated = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const [doubts, setDoubts] = React.useState<StudentDoubt[]>([]);
+  const [selectedDoubt, setSelectedDoubt] = React.useState<StudentDoubt | null>(null);
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<string>('All');
   const [assignedFilter, setAssignedFilter] = React.useState<'All' | 'Mine' | 'Unassigned'>('All');
@@ -89,6 +94,7 @@ export default function SupportDeskPage() {
 
   // Trainer batch & student context scoping
   const trainerBatches = React.useMemo(() => {
+    if (!isHydrated) return [];
     if (role !== 'trainer') return store.batches || [];
     const userFullName = user?.full_name?.toLowerCase().trim();
     const userEmail = user?.email?.toLowerCase().trim();
@@ -118,7 +124,7 @@ export default function SupportDeskPage() {
       }
       return false;
     });
-  }, [role, user]);
+  }, [isHydrated, role, user]);
 
   const trainerBatchIds = React.useMemo(() => {
     return new Set(trainerBatches.map((b) => b.id));
@@ -453,7 +459,9 @@ export default function SupportDeskPage() {
             <UserCheck className="h-4 w-4 text-[#0A6ED1]" />
             <span className="text-slate-600">Active Staff:</span>
             <strong className="text-slate-900">
-              {activeUser.full_name} ({getRoleLabel(activeUser.role)})
+              {isHydrated
+                ? `${activeUser.full_name} (${getRoleLabel(activeUser.role)})`
+                : 'Loading...'}
             </strong>
           </div>
         </div>

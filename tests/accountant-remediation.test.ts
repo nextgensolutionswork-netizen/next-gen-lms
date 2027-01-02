@@ -26,7 +26,7 @@ function createAuthCookieHeaders(user: { id: string; email: string; role: string
 
 describe('Role 4 Accounts / Accountant Remediation Verification', () => {
   const accountantUser = {
-    id: 'usr-03',
+    id: 'usr-accounts',
     email: 'accounts@next-generpsolutions.com',
     role: 'accountant',
     is_active: true,

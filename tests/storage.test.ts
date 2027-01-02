@@ -15,6 +15,7 @@ import { NextRequest } from 'next/server';
 import { POST as uploadRouteHandler } from '@/app/api/upload/route';
 import { POST as createSignedUrlHandler } from '@/app/api/storage/signed-url/route';
 import { GET as getSignedFileHandler } from '@/app/api/storage/signed/route';
+import { generateAuthCookieSignatureSync } from '@/lib/security/auth-cookie';
 
 describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', () => {
   beforeEach(() => {
@@ -265,7 +266,7 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
       const path = 'std-001/resume.pdf';
       const expires = Math.floor(Date.now() / 1000) + 3600;
       const crypto = require('crypto');
-      const secret = process.env.STORAGE_SIGNING_SECRET || 'erp_lms_secure_storage_token_2026';
+      const secret = process.env.STORAGE_SIGNING_SECRET!;
       const sig = crypto.createHmac('sha256', secret).update(`resumes:${path}:${expires}`).digest('hex');
 
       const isValid = verifySignedUrlToken('resumes', path, expires, sig);
@@ -285,7 +286,7 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
       const path = 'std-001/resume.pdf';
       const expiredTime = Math.floor(Date.now() / 1000) - 5; // expired 5 seconds ago
       const crypto = require('crypto');
-      const secret = process.env.STORAGE_SIGNING_SECRET || 'erp_lms_secure_storage_token_2026';
+      const secret = process.env.STORAGE_SIGNING_SECRET!;
       const sig = crypto.createHmac('sha256', secret).update(`resumes:${path}:${expiredTime}`).digest('hex');
 
       const isValid = verifySignedUrlToken('resumes', path, expiredTime, sig);
@@ -295,9 +296,21 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
 
   describe('API Routes for Signed URLs (/api/storage/signed-url and /api/storage/signed)', () => {
     it('creates signed URL via POST /api/storage/signed-url', async () => {
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          id: 'usr-admin',
+          email: 'admin@next-generpsolutions.com',
+          role: 'admin',
+          tenant_id: 'default',
+          is_active: true,
+        })
+      );
       const req = new NextRequest('http://localhost:3000/api/storage/signed-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `next_gen_auth_user=${payload}; next_gen_auth_user_sig=${generateAuthCookieSignatureSync(payload)}`,
+        },
         body: JSON.stringify({
           bucket: 'assignments',
           path: 'batch-01/assignment-spec.pdf',
@@ -314,9 +327,21 @@ describe('9. Storage & File Upload Tests (Resumes, Screenshots, Assignments)', (
     });
 
     it('rejects request with missing bucket or path', async () => {
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          id: 'usr-admin',
+          email: 'admin@next-generpsolutions.com',
+          role: 'admin',
+          tenant_id: 'default',
+          is_active: true,
+        })
+      );
       const req = new NextRequest('http://localhost:3000/api/storage/signed-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `next_gen_auth_user=${payload}; next_gen_auth_user_sig=${generateAuthCookieSignatureSync(payload)}`,
+        },
         body: JSON.stringify({
           bucket: 'assignments',
         }),

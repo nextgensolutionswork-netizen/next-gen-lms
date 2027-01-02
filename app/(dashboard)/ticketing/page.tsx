@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Image from 'next/image';
 import {
   Ticket,
   RefreshCw,
@@ -197,7 +198,10 @@ export default function ConsultantTicketingPage() {
   );
 
   React.useEffect(() => {
-    fetchTickets();
+    const timer = window.setTimeout(() => {
+      void fetchTickets();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchTickets]);
 
   const openTicketDetail = React.useCallback(
@@ -794,10 +798,13 @@ export default function ConsultantTicketingPage() {
                               rel="noopener noreferrer"
                               className="block max-w-xs"
                             >
-                              <img
+                              <Image
                                 src={msg.attachment_url}
                                 alt="Ticket attachment"
-                                className="rounded-lg border border-slate-200 max-h-40 object-contain bg-white"
+                                width={320}
+                                height={160}
+                                unoptimized
+                                className="rounded-lg border border-slate-200 max-h-40 w-auto object-contain bg-white"
                               />
                             </a>
                           )}

@@ -81,6 +81,7 @@ export async function GET(
     if (auth.errorResponse) return auth.errorResponse;
 
     const { id } = await params;
+    const actorTenant = tenantId(auth.user);
     if (auth.user.role === 'student') {
       const ownId = await resolveOwnStudentId(auth.user);
       if (!ownId || ownId !== id) {
@@ -89,14 +90,36 @@ export async function GET(
           { status: 403 }
         );
       }
+    } else if (auth.user.role !== 'super_admin') {
+      const localStudent = (store.students || []).find((s) => s.id === id);
+      if (localStudent && (localStudent.tenant_id || 'default') !== actorTenant) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Cross-tenant dashboard profile access is denied.' },
+          { status: 403 }
+        );
+      }
+      if (!localStudent && isLiveSupabaseEnabled()) {
+        const { data: stuRow } = await createAdminClient()
+          .from('students')
+          .select('id, tenant_id')
+          .eq('id', id)
+          .maybeSingle();
+        if (stuRow && (stuRow.tenant_id || 'default') !== actorTenant) {
+          return NextResponse.json(
+            { success: false, error: 'Forbidden: Cross-tenant dashboard profile access is denied.' },
+            { status: 403 }
+          );
+        }
+      }
     }
 
-    const profile = await getStudentDashboardProfile(id, tenantId(auth.user));
+    const profile = await getStudentDashboardProfile(id, actorTenant);
     return NextResponse.json({ success: true, profile });
   } catch (err: any) {
+    const msg = err?.message || 'Failed to load student dashboard profile.';
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load student dashboard profile.' },
-      { status: 500 }
+      { success: false, error: msg },
+      { status: /Forbidden/i.test(msg) ? 403 : 500 }
     );
   }
 }
@@ -126,9 +149,11 @@ export async function PATCH(
     const profile = await upsertStudentDashboardProfile(id, body, auth.user);
     return NextResponse.json({ success: true, profile });
   } catch (err: any) {
+    const msg = err?.message || 'Failed to update student dashboard profile.';
+    const status = /Forbidden/i.test(msg) ? 403 : /not found/i.test(msg) ? 404 : 500;
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to update student dashboard profile.' },
-      { status: 500 }
+      { success: false, error: msg },
+      { status }
     );
   }
 }

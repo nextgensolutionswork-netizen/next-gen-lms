@@ -47,7 +47,10 @@ export default function MonthlyTimesheetSummaryPage() {
   }, [monthYm, toast]);
 
   React.useEffect(() => {
-    loadMonthly();
+    const timer = window.setTimeout(() => {
+      void loadMonthly();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadMonthly]);
 
   const handleExport = () => {

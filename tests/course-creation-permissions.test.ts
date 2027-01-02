@@ -48,9 +48,7 @@ function createAuthRequest(
 
   if (user) {
     // Ensure user exists in store.users for test execution in non-live mode
-    const existingInStore = store.users.find(
-      (u) => u.id === user.id || (u.email && u.email.toLowerCase() === user.email.toLowerCase())
-    );
+    const existingInStore = store.users.find((u) => u.id === user.id);
     if (!existingInStore) {
       store.users.push({
         id: user.id,

@@ -7,6 +7,10 @@ import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import {
   AUTH_COOKIE_NAME,
   AUTH_SIG_COOKIE_NAME,
+  getSessionRevocationKey,
+  isAuthSessionExpired,
+  isAuthSessionRevokedPersistent,
+  isUserSessionInvalidatedByPasswordResetPersistent,
   verifyAuthCookieSignature,
 } from '@/lib/security/auth-cookie';
 import type { UserProfile, UserRole } from '@/types';
@@ -30,10 +34,17 @@ function isUserRole(role: unknown): role is UserRole {
 }
 
 const PROFILE_COLUMNS =
-  'id, email, full_name, role, avatar_url, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids, branch_id, created_at, updated_at';
+  'id, email, full_name, role, avatar_url, is_active, must_change_password, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids, branch_id, created_at, updated_at';
 
 function sanitizeUserProfile(raw: any): UserProfile | null {
-  if (!raw || !raw.id || !raw.email || !isUserRole(raw.role) || raw.is_active === false) {
+  if (
+    !raw ||
+    !raw.id ||
+    !raw.email ||
+    !isUserRole(raw.role) ||
+    raw.is_active === false ||
+    raw.must_change_password === true
+  ) {
     return null;
   }
   return {
@@ -94,6 +105,18 @@ export const getServerAuthenticatedUser = cache(async (): Promise<UserProfile | 
             ? parsed.payload
             : parsed;
         const targetId = payload?.id ? String(payload.id) : '';
+        // MST-018 & OBS-MST030-01: Reject expired, revoked, or pre-password-reset sessions
+        if (
+          isAuthSessionExpired(payload) ||
+          (await isAuthSessionRevokedPersistent([
+            getSessionRevocationKey(payload, sigCookie),
+            getSessionRevocationKey(null, sigCookie),
+          ])) ||
+          (targetId &&
+            (await isUserSessionInvalidatedByPasswordResetPersistent(targetId, payload?.iat)))
+        ) {
+          return null;
+        }
         const targetEmail = payload?.email ? String(payload.email).toLowerCase() : '';
 
         if (isLiveSupabaseEnabled()) {

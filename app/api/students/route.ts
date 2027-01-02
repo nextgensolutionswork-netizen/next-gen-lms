@@ -8,6 +8,7 @@ import {
   synchronizeStudentFromAdmission,
 } from '@/lib/auth/admission-access';
 import { store } from '@/lib/services/data-store';
+import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Admission, Student, UserProfile } from '@/types';
@@ -281,11 +282,9 @@ export async function GET(request: NextRequest) {
       const applyRoleAndScope = (query: any) => {
         let q = query.eq('tenant_id', scope.tenant);
         if (actor.role === 'student') {
+          // OBS-AUTH-002: Scope students strictly by authoritative user_id/id within tenant (no email.eq widening)
           const safeId = sanitizePostgrestFilterValue(actor.id);
-          const safeEmail = sanitizePostgrestFilterValue(actor.email || '');
-          q = safeEmail
-            ? q.or(`user_id.eq.${safeId},id.eq.${safeId},email.eq.${safeEmail}`)
-            : q.or(`user_id.eq.${safeId},id.eq.${safeId}`);
+          q = q.or(`user_id.eq.${safeId},id.eq.${safeId}`);
         } else if ((actor.role === 'counsellor' || actor.role === 'counsellor_lead') && counsellorAdmissionIds) {
           q = q.in('admission_id', counsellorAdmissionIds);
         } else if (actor.role === 'consultant') {
@@ -608,7 +607,7 @@ export async function GET(request: NextRequest) {
           const dbCourse = effectiveCourseId ? dbCoursesById.get(effectiveCourseId) : undefined;
           const fallbackCourse = effectiveCourseId ? coursesById.get(effectiveCourseId) : undefined;
           const course = (dbCourse || fallbackCourse) as typeof fallbackCourse;
-          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course, counsellorNameById);
           const dash = dashByStudentId.get(s.id);
           const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
           const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;
@@ -635,13 +634,21 @@ export async function GET(request: NextRequest) {
           .map((p) => [p.student_id, p])
       );
 
+      const counsellorNameById = new Map<string, string>();
+      const actorTenant = tenantId(actor);
+      for (const u of store.users || []) {
+        if (u?.id && u?.full_name && tenantId(u) === actorTenant) {
+          counsellorNameById.set(String(u.id), u.full_name.trim());
+        }
+      }
+
       let scoped = (store.students || [])
         .map((s) => {
           const linkedAdmission =
             admissionsById.get(s.admission_id) ||
             (s.admission_number ? admissionsByNumber.get(s.admission_number) : undefined);
           const course = coursesById.get(linkedAdmission?.course_id || s.course_id);
-          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course);
+          const synced = synchronizeStudentFromAdmission(s, linkedAdmission, course, counsellorNameById);
           const dash = dashByStudentId.get(s.id);
           const dashTs = dash?.updated_at ? new Date(dash.updated_at).getTime() : 0;
           const stuTs = synced.updated_at ? new Date(synced.updated_at).getTime() : 0;

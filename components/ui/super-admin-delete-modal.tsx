@@ -50,13 +50,15 @@ export function SuperAdminDeleteModal({
 
   React.useEffect(() => {
     if (!open) {
-      setReason('');
-      setConfirmed(false);
-      setConfirmText('');
-      setError(null);
-      setImpactPreview(null);
       idempotencyKeyRef.current = '';
-      return;
+      const resetTimer = window.setTimeout(() => {
+        setReason('');
+        setConfirmed(false);
+        setConfirmText('');
+        setError(null);
+        setImpactPreview(null);
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
     }
     if (role !== 'super_admin') return;
     if (!idempotencyKeyRef.current) {
@@ -67,7 +69,7 @@ export function SuperAdminDeleteModal({
     }
 
     const idsParam = targets.map((t) => t.id).filter(Boolean).join(',');
-    setLoadingPreview(true);
+    const loadTimer = window.setTimeout(() => setLoadingPreview(true), 0);
     fetch(
       `/api/admin/delete?moduleKey=${encodeURIComponent(moduleKey)}${
         idsParam ? `&ids=${encodeURIComponent(idsParam)}` : ''
@@ -87,7 +89,11 @@ export function SuperAdminDeleteModal({
         }
       })
       .catch(() => {})
-      .finally(() => setLoadingPreview(false));
+      .finally(() => {
+        window.clearTimeout(loadTimer);
+        setLoadingPreview(false);
+      });
+    return () => window.clearTimeout(loadTimer);
   }, [open, moduleKey, role, targets]);
 
   if (role !== 'super_admin') {

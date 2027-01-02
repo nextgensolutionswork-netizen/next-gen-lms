@@ -115,6 +115,20 @@ export interface ModuleEnrollmentSlice {
   items: CourseCategoryEnrollmentRow[];
 }
 
+export interface RejectedAdmissionRow {
+  payment_id: string;
+  admission_id: string;
+  admission_number: string;
+  student_id: string;
+  student_name: string;
+  course_name: string;
+  amount: number;
+  payment_date: string;
+  rejected_at: string;
+  rejection_reason: string;
+  counsellor_name: string;
+}
+
 export interface DashboardEnhancementsPayload {
   asOfDate: string;
   feeFollowupDays: FeeFollowupDayBox[];
@@ -150,6 +164,11 @@ export interface DashboardEnhancementsPayload {
     totalEnrollments: number;
     moduleWiseEnrollments: ModuleEnrollmentSlice[];
     below5000Outstanding: OutstandingStudentRow[];
+  };
+  rejectedAdmissions?: {
+    count: number;
+    totalAmount: number;
+    items: RejectedAdmissionRow[];
   };
 }
 
@@ -620,6 +639,71 @@ export function computeDashboardEnhancements(input: {
     }))
     .sort((a, b) => b.count - a.count);
 
+  // Rejected Admissions / Returned Payments (role-scoped via input.admissions/students/payments)
+  const rejAdmissionById = new Map<string, Admission>();
+  const rejAdmissionByNumber = new Map<string, Admission>();
+  const rejAdmissionByStudentId = new Map<string, Admission>();
+  for (const adm of input.admissions || []) {
+    if (adm?.id) rejAdmissionById.set(adm.id, adm);
+    if (adm?.admission_number) rejAdmissionByNumber.set(adm.admission_number, adm);
+    if (adm?.student_id) rejAdmissionByStudentId.set(adm.student_id, adm);
+  }
+  const rejStudentById = new Map<string, Student>();
+  for (const s of input.students || []) {
+    if (s?.id) {
+      rejStudentById.set(s.id, s);
+      if (s.admission_id && rejAdmissionById.has(s.admission_id) && !rejAdmissionByStudentId.has(s.id)) {
+        rejAdmissionByStudentId.set(s.id, rejAdmissionById.get(s.admission_id)!);
+      }
+    }
+  }
+
+  const seenRejectedIds = new Set<string>();
+  const rejectedItems: RejectedAdmissionRow[] = [];
+  const rawPayPool = [...(input.studentPayments || []), ...(input.payments || [])];
+  for (const p of rawPayPool) {
+    if (!p) continue;
+    const statusStr = String(p.status || '').toLowerCase();
+    const verStr = String(p.verification_status || '').toLowerCase();
+    const isRejected = statusStr === 'rejected' || verStr === 'rejected';
+    if (!isRejected) continue;
+    const dedupKey = String(p.external_payment_id || p.id || '');
+    if (!dedupKey || seenRejectedIds.has(dedupKey)) continue;
+    seenRejectedIds.add(dedupKey);
+
+    const linkedAdm =
+      (p.enrollment_id && rejAdmissionById.get(p.enrollment_id)) ||
+      (p.admission_id && rejAdmissionById.get(p.admission_id)) ||
+      (p.admission_number && rejAdmissionByNumber.get(p.admission_number)) ||
+      (p.student_id && rejAdmissionByStudentId.get(p.student_id)) ||
+      undefined;
+    const linkedStu = p.student_id ? rejStudentById.get(p.student_id) : undefined;
+    const courseId = linkedAdm?.course_id || linkedStu?.course_id;
+    const course = courseId ? courseMap.get(courseId) : undefined;
+
+    rejectedItems.push({
+      payment_id: String(p.external_payment_id || p.id),
+      admission_id: linkedAdm?.id || String(p.enrollment_id || p.student_id || ''),
+      admission_number: linkedAdm?.admission_number || p.admission_number || linkedStu?.admission_number || '—',
+      student_id: String(p.student_id || linkedAdm?.student_id || ''),
+      student_name: linkedStu?.full_name || linkedAdm?.student_name || p.student_name || 'Student',
+      course_name: course?.course_name || linkedAdm?.course_name || linkedStu?.course_name || p.course_name || '—',
+      amount: safeNum(p.amount_paid ?? p.amount),
+      payment_date: String(p.payment_date || p.created_at || '').slice(0, 10),
+      rejected_at: String(p.rejected_at || p.updated_at || p.payment_date || p.created_at || ''),
+      rejection_reason: String(p.rejection_reason || p.verification_notes || p.remarks || 'Rejected by Accounts'),
+      counsellor_name: linkedAdm?.counsellor_name || p.counsellor_name || 'Unassigned',
+    });
+  }
+  rejectedItems.sort((a, b) => {
+    const ta = new Date(a.rejected_at || a.payment_date || 0).getTime();
+    const tb = new Date(b.rejected_at || b.payment_date || 0).getTime();
+    return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+  });
+  const rejectedTotalAmount = Number(
+    rejectedItems.reduce((sum, item) => sum + safeNum(item.amount), 0).toFixed(2)
+  );
+
   return {
     asOfDate: todayYmd,
     feeFollowupDays,
@@ -655,6 +739,11 @@ export function computeDashboardEnhancements(input: {
       totalEnrollments,
       moduleWiseEnrollments,
       below5000Outstanding,
+    },
+    rejectedAdmissions: {
+      count: rejectedItems.length,
+      totalAmount: rejectedTotalAmount,
+      items: rejectedItems,
     },
   };
 }

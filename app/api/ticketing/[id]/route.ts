@@ -12,6 +12,7 @@ import {
   createInAppNotification,
   getAuthorizedConsultantStudentIds,
   normalizeTicketRecord,
+  resolveTicketTenantMap,
 } from '@/lib/services/ticketing-service';
 import type {
   DoubtMessage,
@@ -75,11 +76,14 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Ticket not found.' }, { status: 404 });
     }
 
+    const tenantMap = await resolveTicketTenantMap([ticket.student_id]);
+    const ticketTenant =
+      (ticket as any).tenant_id || tenantMap.get(String(ticket.student_id)) || null;
     const authorizedStudentIds = await getAuthorizedConsultantStudentIds(auth.user);
-    if (!canActorAccessTicket(auth.user, ticket, authorizedStudentIds)) {
+    if (!canActorAccessTicket(auth.user, ticket, authorizedStudentIds, ticketTenant)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: You are not authorized to access this ticket.' },
-        { status: 403 }
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
 
@@ -124,15 +128,32 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Ticket not found.' }, { status: 404 });
     }
 
+    const tenantMap = await resolveTicketTenantMap([existing.student_id]);
+    const existingTenant =
+      (existing as any).tenant_id || tenantMap.get(String(existing.student_id)) || null;
     const authorizedStudentIds = await getAuthorizedConsultantStudentIds(auth.user);
-    if (!canActorAccessTicket(auth.user, existing, authorizedStudentIds)) {
+    if (!canActorAccessTicket(auth.user, existing, authorizedStudentIds, existingTenant)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: You are not authorized to update this ticket.' },
-        { status: 403 }
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
 
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request body.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { success: false, error: 'Request body must be a JSON object.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
     const action = body?.action as 'reply' | 'update_status' | 'mark_read' | undefined;
     const now = new Date().toISOString();
     const actorName = auth.user.full_name || auth.user.email || 'Consultant';

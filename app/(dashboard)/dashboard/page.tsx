@@ -141,8 +141,11 @@ export default function DashboardPage() {
   }, [user, isRestrictedExecRole, filterPeriod, customDateRange, filterCourse, filterInstitute]);
 
   React.useEffect(() => {
-    loadDashboardData();
+    const timer = window.setTimeout(() => {
+      loadDashboardData();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
   }, [loadDashboardData]);

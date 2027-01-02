@@ -305,7 +305,12 @@ export function buildCertificateEmailHtml(data: {
 }
 
 export const PRODUCTION_STUDENT_LOGIN_URL = 'https://next-gen-lms-omega.vercel.app/login';
-export const DEFAULT_STUDENT_TEMP_PASSWORD = 'Nextgen@123';
+/**
+ * @deprecated OBS-MST030-02: Shared default student passwords have been removed.
+ * Live provisioning generates unique CSPRNG passwords via `generateTemporaryPassword()`
+ * and never discloses plaintext credentials via email.
+ */
+export const DEFAULT_STUDENT_TEMP_PASSWORD = '';
 
 export function buildStudentWelcomeEmailSubject(
   courseName?: string | null,

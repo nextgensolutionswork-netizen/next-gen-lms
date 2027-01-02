@@ -1,4 +1,5 @@
 import { store } from './data-store';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import {
   PlacementProfile,
   JobOpening,
@@ -725,9 +726,7 @@ export async function withdrawJobApplication(
   const student = (store.students || []).find(
     (s) => s.id === application.student_id || s.user_id === application.student_id
   );
-  const actorStudent = (store.students || []).find(
-    (s) => s.id === actorUserId || s.user_id === actorUserId || (s.email && s.email.toLowerCase() === actor?.email?.toLowerCase())
-  );
+  const actorStudent = resolveOwnStudent(store.students, actor || { id: actorUserId });
 
   // Check if actor is the owner student: either actorUserId directly matches student_id,
   // or the actor's student record matches the application's student record.
@@ -797,6 +796,52 @@ export async function withdrawJobApplication(
 // PLACEMENT ENROLLMENT, STATUS LIFECYCLE & ELIGIBILITY RULES ENGINE
 // ============================================================================
 
+async function hydratePlacementEnrollmentContacts(
+  supabase: any,
+  rows: PlacementEnrollment[]
+): Promise<PlacementEnrollment[]> {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const studentIds = Array.from(new Set(rows.map((r) => r.student_id).filter(Boolean)));
+  if (studentIds.length === 0) return rows;
+  try {
+    const { data: stuRows } = await supabase
+      .from('students')
+      .select('id, full_name, email, phone, contact_id')
+      .in('id', studentIds);
+    const stuList = Array.isArray(stuRows) ? stuRows : [];
+    const stuById = new Map<string, any>(stuList.map((s: any) => [String(s.id), s]));
+    const contactIds = Array.from(
+      new Set(stuList.map((s: any) => s.contact_id).filter(Boolean))
+    ) as string[];
+    const contactById = new Map<string, any>();
+    if (contactIds.length > 0) {
+      const { data: cRows } = await supabase
+        .from('contacts')
+        .select('id, full_name, email, phone, whatsapp_number, highest_qualification, percentage_or_cgpa')
+        .in('id', contactIds);
+      for (const c of cRows || []) {
+        if (c?.id) contactById.set(String(c.id), c);
+      }
+    }
+    return rows.map((row) => {
+      const stu = row.student_id ? stuById.get(String(row.student_id)) : undefined;
+      const contact = stu?.contact_id ? contactById.get(String(stu.contact_id)) : undefined;
+      return {
+        ...row,
+        student_name: contact?.full_name || stu?.full_name || row.student_name || 'Student',
+        email: contact?.email ?? stu?.email ?? row.email ?? '',
+        mobile_number: contact?.phone ?? stu?.phone ?? row.mobile_number ?? '',
+        whatsapp_number: contact?.whatsapp_number ?? contact?.phone ?? stu?.phone ?? row.whatsapp_number ?? '',
+        highest_qualification: contact?.highest_qualification ?? row.highest_qualification ?? '',
+        percentage_or_cgpa: contact?.percentage_or_cgpa ?? row.percentage_or_cgpa ?? '',
+      };
+    });
+  } catch (err) {
+    console.warn('[placement-service] Failed to hydrate enrollment contact fields:', err);
+    return rows;
+  }
+}
+
 export async function getPlacementEnrollments(
   filters?: {
     status?: PlacementEnrollmentStatus | 'all';
@@ -814,7 +859,10 @@ export async function getPlacementEnrollments(
         throw new Error(`Failed to retrieve authoritative placement enrollments: ${error.message || error}`);
       }
       if (Array.isArray(data)) {
-        store.placementEnrollments = data as PlacementEnrollment[];
+        store.placementEnrollments = await hydratePlacementEnrollmentContacts(
+          supabase,
+          data as PlacementEnrollment[]
+        );
       }
     } catch (err: any) {
       if (isProductionEnvironment() || isLiveSupabaseEnabled()) {
@@ -840,7 +888,7 @@ export async function getPlacementEnrollments(
     const q = filters.search.trim().toLowerCase();
     list = list.filter(
       (e) =>
-        e.student_name.toLowerCase().includes(q) ||
+        (e.student_name || '').toLowerCase().includes(q) ||
         e.student_code?.toLowerCase().includes(q) ||
         e.admission_number?.toLowerCase().includes(q) ||
         e.email?.toLowerCase().includes(q) ||
@@ -1193,7 +1241,8 @@ export async function evaluatePlacementEligibility(studentId: string): Promise<E
  */
 export async function createPlacementEnrollment(
   input: Partial<PlacementEnrollment>,
-  studentUserId: string
+  studentUserId: string,
+  callerRole?: string
 ): Promise<PlacementEnrollment> {
   const student = (store.students || []).find((s) => s.id === input.student_id);
   if (!student) throw new Error('Student record not found in LMS');
@@ -1224,8 +1273,14 @@ export async function createPlacementEnrollment(
 
   const enrollmentId = `pe-${Date.now()}`;
   const now = new Date().toISOString();
+  // MST-006: Students can never self-grant eligibility overrides
+  const allowOverride = callerRole !== 'student' && Boolean(input.eligibility_overridden);
+  const effectiveOverrideReason = allowOverride ? input.override_reason : undefined;
+  const effectiveOverriddenBy = allowOverride ? input.overridden_by : undefined;
+  const effectiveOverriddenAt = allowOverride ? (input.overridden_at || now) : undefined;
+
   const prereqAudit = evaluateEnrollmentPrerequisites(student.id);
-  const initialEligibilityReasons = input.eligibility_overridden
+  const initialEligibilityReasons = allowOverride
     ? []
     : prereqAudit.all_passed
     ? ['Prerequisites verified (Attendance & Fees Cleared). Pending document and interview review.']
@@ -1252,11 +1307,11 @@ export async function createPlacementEnrollment(
     trainer_name: student.trainer_name,
 
     enrollment_status: 'Application Submitted',
-    is_placement_eligible: Boolean(input.eligibility_overridden),
-    eligibility_overridden: input.eligibility_overridden,
-    override_reason: input.override_reason,
-    overridden_by: input.overridden_by,
-    overridden_at: input.overridden_at || (input.eligibility_overridden ? now : undefined),
+    is_placement_eligible: allowOverride,
+    eligibility_overridden: allowOverride ? true : false,
+    override_reason: effectiveOverrideReason,
+    overridden_by: effectiveOverriddenBy,
+    overridden_at: effectiveOverriddenAt,
     eligibility_reasons: initialEligibilityReasons,
 
     current_status: input.current_status || 'Fresher',
@@ -1343,11 +1398,8 @@ export async function createPlacementEnrollment(
           id: newEnrollment.id,
           tenant_id: (newEnrollment as any).tenant_id || 'default-tenant',
           student_id: student.id,
-          student_name: newEnrollment.student_name,
           admission_number: newEnrollment.admission_number,
           student_code: newEnrollment.student_code,
-          email: newEnrollment.email,
-          mobile_number: newEnrollment.mobile_number,
           sap_module: newEnrollment.sap_module,
           enrollment_status: newEnrollment.enrollment_status,
           is_placement_eligible: newEnrollment.is_placement_eligible,
@@ -1567,7 +1619,10 @@ export async function overridePlacementEligibility(
       const supabase = await getPlacementDbClient();
       const { data } = await supabase.from('placement_enrollments').select(PLACEMENT_ENROLLMENT_COLUMNS).eq('id', enrollmentId).maybeSingle();
       if (data) {
-        enrollment = data as PlacementEnrollment;
+        const [hydrated] = await hydratePlacementEnrollmentContacts(supabase, [
+          data as PlacementEnrollment,
+        ]);
+        enrollment = hydrated;
         store.placementEnrollments.push(enrollment);
       }
     } catch (err) {

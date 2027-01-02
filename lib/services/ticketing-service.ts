@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { resolveConsultantStudentIds } from '@/lib/auth/admission-access';
+import { tenantId } from '@/lib/auth/tenant';
 import { store } from '@/lib/services/data-store';
 import type {
   DoubtCategory,
@@ -59,6 +60,7 @@ export interface TicketSummaryCounts {
  * student_dashboard_profiles.consultant_id matches actor.id.
  */
 export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Promise<Set<string>> {
+  const actorTenant = tenantId(actor);
   if (actor.role !== 'consultant') {
     return resolveConsultantStudentIds(actor);
   }
@@ -68,12 +70,14 @@ export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Pro
     try {
       // Single query replaces redundant resolveConsultantStudentIds() + duplicate
       // student_dashboard_profiles lookup: ticketing grants access to ALL students
-      // assigned to this consultant regardless of onboarding_cases completion status.
+      // assigned to this consultant within the consultant's tenant regardless of
+      // onboarding_cases completion status.
       const db = createAdminClient();
       const { data } = await db
         .from('student_dashboard_profiles')
         .select('student_id')
-        .eq('consultant_id', actor.id);
+        .eq('consultant_id', actor.id)
+        .eq('tenant_id', actorTenant);
       if (Array.isArray(data)) {
         for (const row of data) {
           if (row?.student_id) ids.add(String(row.student_id));
@@ -87,7 +91,11 @@ export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Pro
   }
 
   for (const profile of store.studentDashboardProfiles || []) {
-    if (profile.consultant_id === actor.id && profile.student_id) {
+    if (
+      profile.consultant_id === actor.id &&
+      tenantId(profile) === actorTenant &&
+      profile.student_id
+    ) {
       ids.add(String(profile.student_id));
     }
   }
@@ -95,11 +103,82 @@ export async function getAuthorizedConsultantStudentIds(actor: UserProfile): Pro
   return ids;
 }
 
+/**
+ * Resolves authoritative tenant IDs for a set of student IDs (local store first,
+ * then live Supabase in chunks). Returns a map of `student_id -> tenant_id`.
+ */
+export async function resolveTicketTenantMap(
+  studentIds: Array<string | null | undefined>
+): Promise<Map<string, string>> {
+  const uniqueIds = Array.from(
+    new Set(studentIds.filter((s): s is string => typeof s === 'string' && s.trim().length > 0))
+  );
+  const map = new Map<string, string>();
+  if (uniqueIds.length === 0) return map;
+
+  const missing: string[] = [];
+  for (const sid of uniqueIds) {
+    const localStudent = (store.students || []).find((s) => s && s.id === sid);
+    if (localStudent) {
+      map.set(sid, tenantId(localStudent));
+    } else {
+      missing.push(sid);
+    }
+  }
+
+  if (missing.length > 0 && isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const CHUNK = 100;
+    for (let i = 0; i < missing.length; i += CHUNK) {
+      const chunk = missing.slice(i, i + CHUNK);
+      const { data, error } = await db
+        .from('students')
+        .select('id, tenant_id')
+        .in('id', chunk);
+      if (error) {
+        throw new Error('Failed to verify ticket tenant ownership.');
+      }
+      for (const row of data || []) {
+        if (row?.id) {
+          map.set(String(row.id), tenantId({ tenant_id: row.tenant_id || undefined }));
+        }
+      }
+    }
+  }
+
+  return map;
+}
+
 export function canActorAccessTicket(
   actor: UserProfile,
-  ticket: Pick<StudentDoubt, 'student_id' | 'assigned_to_id'>,
-  authorizedStudentIds: Set<string>
+  ticket: Pick<StudentDoubt, 'student_id' | 'assigned_to_id'> & { tenant_id?: string },
+  authorizedStudentIds: Set<string>,
+  ticketTenant?: string | null
 ): boolean {
+  if (!actor || actor.is_active === false) {
+    return false;
+  }
+
+  const actorTenant = tenantId(actor);
+
+  // Resolve tenant from explicit argument, ticket record, or local store student record
+  let resolvedTenant: string | null | undefined = ticketTenant;
+  if (resolvedTenant === undefined) {
+    if (ticket.tenant_id) {
+      resolvedTenant = tenantId({ tenant_id: ticket.tenant_id });
+    } else if (ticket.student_id) {
+      const localStudent = (store.students || []).find((s) => s && s.id === ticket.student_id);
+      if (localStudent) {
+        resolvedTenant = tenantId(localStudent);
+      }
+    }
+  }
+
+  // Fail closed when tenant is explicitly unresolved (null) or belongs to another tenant
+  if (resolvedTenant === null || (resolvedTenant !== undefined && resolvedTenant !== actorTenant)) {
+    return false;
+  }
+
   if (actor.role === 'super_admin' || actor.role === 'admin') {
     return true;
   }

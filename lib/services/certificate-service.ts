@@ -9,6 +9,20 @@ import {
 } from './notification-service';
 import { generateAndSaveCertificatePdf } from './pdf-service';
 
+export function isCertificateInvalidated(
+  cert: Partial<Certificate> | null | undefined
+): boolean {
+  if (!cert) return true;
+  return Boolean(
+    cert.is_valid === false ||
+      cert.status === 'Revoked' ||
+      cert.status === 'Fraudulent' ||
+      cert.status === 'Suspended' ||
+      Boolean(cert.revoked_at) ||
+      Boolean(cert.revocation_reason)
+  );
+}
+
 export async function getCertificates(): Promise<Certificate[]> {
   return [...(store.certificates || [])];
 }

@@ -52,7 +52,9 @@ const STAFF_ONLY_FIELDS = [
 ] as const;
 
 function buildDefaultProfile(studentId: string, tenant: string): StudentDashboardProfile {
-  const student = (store.students || []).find((s) => s.id === studentId);
+  const student = (store.students || []).find(
+    (s) => s.id === studentId && (s.tenant_id || 'default') === tenant
+  );
   const admission = student
     ? (store.admissions || []).find(
         (a) => a.id === student.admission_id || a.admission_number === student.admission_number
@@ -114,6 +116,7 @@ export async function getStudentDashboardProfile(
         .from('student_dashboard_profiles')
         .select(STUDENT_DASHBOARD_PROFILE_COLUMNS)
         .eq('student_id', studentId)
+        .eq('tenant_id', tenant)
         .maybeSingle();
 
       if (!error && data) {
@@ -129,7 +132,9 @@ export async function getStudentDashboardProfile(
     }
   }
 
-  const local = (store.studentDashboardProfiles || []).find((p) => p.student_id === studentId);
+  const local = (store.studentDashboardProfiles || []).find(
+    (p) => p.student_id === studentId && (p.tenant_id || 'default') === tenant
+  );
   if (local) return local;
   return buildDefaultProfile(studentId, tenant);
 }
@@ -140,7 +145,44 @@ export async function upsertStudentDashboardProfile(
   actor: UserProfile
 ): Promise<StudentDashboardProfile> {
   const tenant = tenantId(actor);
-  const existing = await getStudentDashboardProfile(studentId, tenant);
+  const isSuperAdmin = actor.role === 'super_admin';
+
+  // MST-007: Enforce strict tenant boundary BEFORE reading or mutating any student/dashboard record
+  let targetTenant = tenant;
+  if (isLiveSupabaseEnabled()) {
+    const db = createAdminClient();
+    const { data: targetStudent, error: targetStudentErr } = await db
+      .from('students')
+      .select('id, tenant_id')
+      .eq('id', studentId)
+      .maybeSingle();
+
+    if (targetStudentErr) {
+      throw new Error('Failed to verify target student tenant scope.');
+    }
+    if (!targetStudent) {
+      throw new Error('Student record not found.');
+    }
+    const studentTenant = targetStudent.tenant_id || 'default';
+    if (!isSuperAdmin && studentTenant !== tenant) {
+      throw new Error('Forbidden: Cross-tenant dashboard profile mutation is denied.');
+    }
+    targetTenant = studentTenant;
+  } else {
+    const localStudent = (store.students || []).find((s) => s.id === studentId);
+    if (localStudent) {
+      const studentTenant = localStudent.tenant_id || 'default';
+      if (!isSuperAdmin && studentTenant !== tenant) {
+        throw new Error('Forbidden: Cross-tenant dashboard profile mutation is denied.');
+      }
+      targetTenant = studentTenant;
+    }
+  }
+
+  const existing = await getStudentDashboardProfile(studentId, targetTenant);
+  if (!isSuperAdmin && existing.tenant_id && existing.tenant_id !== tenant) {
+    throw new Error('Forbidden: Cross-tenant dashboard profile mutation is denied.');
+  }
   const isStudentActor = actor.role === 'student';
   const isSalesActor = actor.role === 'counsellor' || actor.role === 'counsellor_lead';
   const now = new Date().toISOString();
@@ -271,7 +313,7 @@ export async function upsertStudentDashboardProfile(
     ...existing,
     ...sanitizedPatch,
     student_id: studentId,
-    tenant_id: tenant,
+    tenant_id: targetTenant,
     updated_at: now,
   };
 
@@ -332,7 +374,7 @@ export async function upsertStudentDashboardProfile(
 
     if (Object.keys(studentContactPatch).length > 0) {
       studentContactPatch.updated_at = now;
-      await db.from('students').update(studentContactPatch).eq('id', studentId);
+      await db.from('students').update(studentContactPatch).eq('id', studentId).eq('tenant_id', targetTenant);
       const localIdx = (store.students || []).findIndex((s) => s.id === studentId);
       if (localIdx !== -1) {
         store.students[localIdx] = {

@@ -38,6 +38,7 @@ export default function CertificateVerifyPage() {
     cert &&
       (cert.is_valid === false ||
         cert.status === 'Revoked' ||
+        cert.status === 'Fraudulent' ||
         cert.status === 'Suspended' ||
         Boolean(cert.revoked_at) ||
         Boolean(cert.revocation_reason))
@@ -99,7 +100,7 @@ export default function CertificateVerifyPage() {
             </div>
             <h2 className="text-xl font-bold text-slate-900">Certificate Not Found</h2>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              The certificate ID &quot;{id}&quot; does not match any valid issued credentials in the Next-Gen ERP Solutions database.
+              No matching issued credential was found in the Next-Gen ERP Solutions database.
             </p>
           </div>
         ) : (
@@ -127,18 +128,11 @@ export default function CertificateVerifyPage() {
                     STATUS: {cert.status === 'Fraudulent' ? 'FRAUDULENT / INVALID' : (cert.status ? cert.status.toUpperCase() : 'REVOKED')}
                   </span>
                 </div>
-                {(cert.revocation_reason || cert.revoked_at) && (
-                  <div className="pt-2 border-t border-rose-500/50 text-xs text-rose-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    {cert.revocation_reason && (
-                      <p>
-                        Reason: <strong className="text-white">{cert.revocation_reason}</strong>
-                      </p>
-                    )}
-                    {cert.revoked_at && (
-                      <p>
-                        Revocation Date: <strong className="text-white">{formatDate(cert.revoked_at)}</strong>
-                      </p>
-                    )}
+                {cert.revoked_at && (
+                  <div className="pt-2 border-t border-rose-500/50 text-xs text-rose-100 flex flex-col sm:flex-row sm:items-center justify-end gap-1">
+                    <p>
+                      Revocation Date: <strong className="text-white">{formatDate(cert.revoked_at)}</strong>
+                    </p>
                   </div>
                 )}
               </div>

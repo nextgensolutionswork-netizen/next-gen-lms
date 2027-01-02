@@ -1,5 +1,6 @@
 import { getDb, isLiveSupabaseEnabled, isProductionEnvironment } from './db';
 import { store } from '@/lib/services/data-store';
+import { getCachedCourseRead, invalidateCourseReadCache } from '@/lib/services/course-read-cache';
 import { persistentStorage } from '@/lib/services/persistent-storage-adapter';
 import {
   ADMISSION_DETAIL_COLUMNS,
@@ -90,7 +91,6 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealthReport> {
       'batches',
       'payments',
       'leads',
-      'attendance_records',
       'student_doubts',
     ];
 
@@ -171,6 +171,7 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
       if (error) {
         errors.push(`courses (${c.id}): ${error.message}`);
       } else {
+        invalidateCourseReadCache();
         totalSynced++;
       }
     }
@@ -221,7 +222,6 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
         full_name: s.full_name,
         email: s.email,
         phone: s.phone,
-        address: s.address,
         course_id: s.course_id,
         batch_id: s.batch_id,
         trainer_id: s.trainer_id,
@@ -246,31 +246,7 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
   }
 
   // Lead mutations are persisted through the authenticated CRM API, never snapshot upserts.
-
-  // 5. Attendance Records
-  try {
-    for (const a of store.attendanceRecords) {
-      const { error } = await db.from('attendance_records').upsert({
-        id: a.id,
-        student_id: a.student_id,
-        session_id: a.session_id,
-        batch_id: a.batch_id,
-        attendance_date: a.attendance_date,
-        status: a.status,
-        notes: a.notes,
-        marked_by: a.marked_by,
-        marked_at: a.marked_at,
-      });
-      if (error) {
-        errors.push(`attendance_records (${a.id}): ${error.message}`);
-      } else {
-        totalSynced++;
-      }
-    }
-    syncedTables.push('attendance_records');
-  } catch (err: any) {
-    errors.push(`attendance_records: ${err.message}`);
-  }
+  // attendance_records table was removed in Phase 3 cleanup (20261219_phase3_drop_unused_zero_row_tables.sql).
 
   // 6. Admissions
   try {
@@ -281,16 +257,8 @@ export async function syncLocalToPostgres(): Promise<SyncResult> {
         student_name: adm.student_name,
         phone: adm.phone,
         email: adm.email,
-        dob: adm.dob,
-        gender: adm.gender,
-        address: adm.address,
-        city: adm.city,
-        state: (adm as any).state || null,
         state_code: (adm as any).state_code || null,
         gstin: (adm as any).gstin || null,
-        education: adm.education,
-        experience_years: adm.experience_years,
-        current_employment_status: adm.current_employment_status,
         course_id: adm.course_id,
         training_mode: adm.training_mode,
         batch_id: adm.batch_id,
@@ -469,7 +437,10 @@ export async function syncPostgresToLocal(): Promise<SyncResult> {
 
   try {
     // 4. Pull Courses
-    const { data: courses, error: cErr } = await db.from('courses').select(COURSE_PORTAL_COLUMNS);
+    const { data: courses, error: cErr } = await getCachedCourseRead<{
+      data: typeof store.courses | null;
+      error: { message: string } | null;
+    }>('course-list:all', () => db.from('courses').select(COURSE_PORTAL_COLUMNS));
     if (cErr) {
       errors.push(`courses pull: ${cErr.message}`);
     } else if (courses) {

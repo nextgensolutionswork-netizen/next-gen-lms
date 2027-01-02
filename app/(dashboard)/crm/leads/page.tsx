@@ -188,6 +188,7 @@ export default function LeadsPage() {
   const [instituteError, setInstituteError] = React.useState<string>('');
   const [summary, setSummary] = React.useState<any>(null);
   const visibleSummary = summary?.owner === user?.id ? summary : null;
+  const [courses, setCourses] = React.useState<Course[]>(store.courses);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -377,7 +378,6 @@ export default function LeadsPage() {
   const [whatsappNumber, setWhatsappNumber] = React.useState('');
   const [whatsappError, setWhatsappError] = React.useState('');
 
-  const [courses, setCourses] = React.useState<Course[]>(store.courses);
   const publishedCourses = React.useMemo(() => {
     return (courses || store.courses || []).filter((c) => !c.status || c.status === 'Published');
   }, [courses]);
@@ -387,13 +387,15 @@ export default function LeadsPage() {
   const [convertCourseFee, setConvertCourseFee] = React.useState<number>(courses[0]?.price || store.courses?.[0]?.price || 0);
 
   React.useEffect(() => {
-    if (courses.length > 0) {
+    if (courses.length === 0) return;
+    const timer = window.setTimeout(() => {
       if (!courseId && courses[0]?.id) setCourseId(courses[0].id);
       if (!convertCourseId && courses[0]?.id) {
         setConvertCourseId(courses[0].id);
         setConvertCourseFee(courses[0].price ?? 0);
       }
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [courses, courseId, convertCourseId]);
 
   const [email, setEmail] = React.useState('');
@@ -760,7 +762,7 @@ export default function LeadsPage() {
         }
       }, 300);
     },
-    [leads]
+    [leads, setPhoneDuplicateWarning]
   );
 
   // Phone input handler for Create Lead

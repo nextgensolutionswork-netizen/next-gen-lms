@@ -96,7 +96,10 @@ export function ManagementConsultantPerformance() {
   }, [preset, customFrom, customTo, consultantFilter, courseFilter, studentFilter, activityFilter, statusFilter]);
 
   React.useEffect(() => {
-    loadAnalytics();
+    const timer = window.setTimeout(() => {
+      void loadAnalytics();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadAnalytics]);
 
   const handleExportCsv = () => {

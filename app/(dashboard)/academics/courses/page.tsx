@@ -229,9 +229,11 @@ export default function CoursesPage() {
 
   React.useEffect(() => {
     if (!selectedCourse) {
-      setModules([]);
-      setLessons([]);
-      return;
+      const clearTimer = window.setTimeout(() => {
+        setModules([]);
+        setLessons([]);
+      }, 0);
+      return () => window.clearTimeout(clearTimer);
     }
     let active = true;
     getModulesForCourse(selectedCourse.id)
@@ -244,9 +246,12 @@ export default function CoursesPage() {
     const cLessons = store.lessons
       .filter((l) => l.course_id === selectedCourse.id)
       .sort((a, b) => a.order_index - b.order_index);
-    setLessons(cLessons);
+    const lessonTimer = window.setTimeout(() => {
+      if (active) setLessons(cLessons);
+    }, 0);
     return () => {
       active = false;
+      window.clearTimeout(lessonTimer);
     };
   }, [selectedCourse, refreshCurriculum]);
 
@@ -256,10 +261,26 @@ export default function CoursesPage() {
     refreshCurriculum();
   };
 
-  const openAddCourseModal = () => {
+  const resetAddCourseForm = () => {
+    setCourseName('');
+    setCourseCode('');
+    setDescription('');
+    setDurationWeeks(10);
+    setCategory('SAP Functional');
+    setPrice(45000);
+    setSyllabusUrl('');
     setCourseFormError(null);
     setIsSubmittingCourse(false);
+  };
+
+  const openAddCourseModal = () => {
+    resetAddCourseForm();
     setIsAddCourseModal(true);
+  };
+
+  const closeAddCourseModal = () => {
+    setIsAddCourseModal(false);
+    resetAddCourseForm();
   };
 
   // refreshCurriculum is called upon data reload or curriculum edit actions
@@ -360,10 +381,7 @@ export default function CoursesPage() {
       });
       setSelectedCourseId(newCourse.id);
       setIsAddCourseModal(false);
-      setCourseName('');
-      setCourseCode('');
-      setDescription('');
-      setSyllabusUrl('');
+      resetAddCourseForm();
       refreshData();
     } catch (err: any) {
       console.error('Failed to create course:', err);
@@ -1194,7 +1212,7 @@ export default function CoursesPage() {
       {/* CREATE COURSE MODAL */}
       <Modal
         isOpen={isAddCourseModal}
-        onClose={() => setIsAddCourseModal(false)}
+        onClose={closeAddCourseModal}
         title="Add New SAP Course"
         description="Create enterprise curriculum structure for SAP modules."
       >
@@ -1307,7 +1325,7 @@ export default function CoursesPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsAddCourseModal(false)}
+              onClick={closeAddCourseModal}
             >
               Cancel
             </Button>

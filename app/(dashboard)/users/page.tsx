@@ -36,7 +36,6 @@ import { store } from '@/lib/services/data-store';
 import { getCourses } from '@/lib/services/academics-service';
 import { isCourseRestrictedRole } from '@/lib/auth/rbac';
 import { UserProfile, UserRole, Course } from '@/types';
-import { generatePasswordResetLink } from '@/lib/services/auth-service';
 import { dispatchMultiChannelNotification } from '@/lib/services/notification-service';
 import { formatDate } from '@/lib/utils/formatters';
 import { getCanonicalPhoneDigits, validatePhoneNumber, parseStoredPhone } from '@/lib/utils/phone-validation';
@@ -242,9 +241,10 @@ export default function UsersPage() {
       if (data.user && !store.users.some((u) => u.id === data.user.id)) {
         store.users.push(data.user);
       }
-      const effectivePwd = trimmedPwd || data.generated_password;
-      if (effectivePwd) {
-        setCreateSuccessMsg(`User created for ${email.trim().toLowerCase()} with password: ${effectivePwd}`);
+      if (data.password_reset_required) {
+        setCreateSuccessMsg(
+          `User created for ${email.trim().toLowerCase()}. Invite email could not be sent; initiate a password reset before first login.`
+        );
       } else {
         setCreateSuccessMsg(`User created for ${email.trim().toLowerCase()}.`);
       }
@@ -402,11 +402,24 @@ export default function UsersPage() {
       return;
     }
     setResettingUser(u);
-    const token = `rst_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lms.next-generpsolutions.com';
-    const link = `${origin}/login?reset_token=${token}&email=${encodeURIComponent(u.email)}`;
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const token = `rst_${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    const allowedOrigins = new Set([
+      'https://lms.next-generpsolutions.com',
+      'https://next-gen-lms-omega.vercel.app',
+    ]);
+    const candidateOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const origin = allowedOrigins.has(candidateOrigin)
+      ? candidateOrigin
+      : 'https://lms.next-generpsolutions.com';
+    const link = `${origin}/login?reset_token=${encodeURIComponent(token)}&email=${encodeURIComponent(u.email)}`;
     setResetLink(link);
-    setNewPassword('TempPass@' + Math.floor(1000 + Math.random() * 9000));
+    setNewPassword('');
     setResetSuccess(false);
     setDispatchSuccessMsg(null);
     setCopied(false);

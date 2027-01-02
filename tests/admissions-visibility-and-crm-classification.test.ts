@@ -127,6 +127,7 @@ function makeSupabaseMock(options: { admError?: string } = {}) {
       },
       or: () => makeChain(rows, errorMessage),
       order: () => makeChain(rows, errorMessage),
+      limit: () => makeChain(rows, errorMessage),
       range: () => makeChain(rows, errorMessage),
       maybeSingle: async () => ({
         data: errorMessage ? null : rows[0] || null,
@@ -144,6 +145,9 @@ function makeSupabaseMock(options: { admError?: string } = {}) {
   return {
     from: vi.fn((table: string) => ({
       select: () => {
+        if (table === 'revoked_auth_sessions') {
+          return { in: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) };
+        }
         if (table === 'profiles') return makeChain(PROD_PROFILES);
         if (table === 'fee_workflow_state') return makeChain([{ tenant_id: 'default', revision: 17, snapshot: staleSnapshot }]);
         if (table === 'admissions') return makeChain(PROD_ADMISSIONS, options.admError);

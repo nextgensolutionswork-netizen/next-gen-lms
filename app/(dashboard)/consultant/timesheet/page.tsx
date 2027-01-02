@@ -114,9 +114,9 @@ export default function MyTimesheetPage() {
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const qp = new URLSearchParams(window.location.search).get('date');
-    if (qp && isValidYmd(qp)) {
-      setReportingDate(qp);
-    }
+    if (!qp || !isValidYmd(qp)) return;
+    const timer = window.setTimeout(() => setReportingDate(qp), 0);
+    return () => window.clearTimeout(timer);
   }, []);
   const [loading, setLoading] = React.useState(true);
   const [storageBlockedError, setStorageBlockedError] = React.useState<string | null>(null);
@@ -177,17 +177,17 @@ export default function MyTimesheetPage() {
   }, []);
 
   React.useEffect(() => {
-    loadSummary();
-    loadActiveTimer();
+    const timer = window.setTimeout(() => {
+      void loadSummary();
+      void loadActiveTimer();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadSummary, loadActiveTimer]);
 
   // Live timer clock excluding paused intervals
   React.useEffect(() => {
-    if (!activeTimer?.started_at) {
-      setElapsedSeconds(0);
-      return;
-    }
     const calcElapsed = () => {
+      if (!activeTimer?.started_at) return 0;
       const startMs = Date.parse(activeTimer.started_at);
       const endMs =
         activeTimer.is_paused && activeTimer.paused_at
@@ -196,10 +196,15 @@ export default function MyTimesheetPage() {
       const pausedMs = (activeTimer.accumulated_paused_seconds || 0) * 1000;
       return Math.max(0, Math.floor((endMs - startMs - pausedMs) / 1000));
     };
-    setElapsedSeconds(calcElapsed());
-    if (activeTimer.is_paused) return;
+    const initTimer = window.setTimeout(() => setElapsedSeconds(calcElapsed()), 0);
+    if (!activeTimer?.started_at || activeTimer.is_paused) {
+      return () => window.clearTimeout(initTimer);
+    }
     const id = setInterval(() => setElapsedSeconds(calcElapsed()), 1000);
-    return () => clearInterval(id);
+    return () => {
+      window.clearTimeout(initTimer);
+      clearInterval(id);
+    };
   }, [activeTimer]);
 
   const handleTimerAction = async (action: 'START' | 'PAUSE' | 'RESUME' | 'STOP') => {
@@ -300,7 +305,7 @@ export default function MyTimesheetPage() {
   };
 
   const cards = summary?.cards;
-  const todayEntries = summary?.today.entries || [];
+  const todayEntries = React.useMemo(() => summary?.today.entries || [], [summary?.today.entries]);
   const draftEntries = todayEntries.filter((e) => e.status === 'DRAFT');
   const savedEntries = todayEntries.filter((e) => e.status === 'SAVED');
 
@@ -313,7 +318,16 @@ export default function MyTimesheetPage() {
   const strokeWidth = 26;
   const radius = (donutSize - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  let cumulativeDash = 0;
+  const donutSegments = TIMESHEET_ACTIVITY_CATEGORIES.reduce<
+    Array<{ type: (typeof TIMESHEET_ACTIVITY_CATEGORIES)[number]['type']; dashLen: number; dashOffset: number }>
+  >((acc, cat) => {
+    const mins = breakdownMap.get(cat.type) || 0;
+    if (mins <= 0 || totalLoggedMinutes <= 0) return acc;
+    const dashLen = (mins / totalLoggedMinutes) * circumference;
+    const prevEnd = acc.length > 0 ? Math.abs(acc[acc.length - 1].dashOffset) + acc[acc.length - 1].dashLen : 0;
+    acc.push({ type: cat.type, dashLen, dashOffset: -prevEnd });
+    return acc;
+  }, []);
 
   // Chronological timeline entries
   const chronologicalEntries = React.useMemo(
@@ -512,26 +526,19 @@ export default function MyTimesheetPage() {
                       stroke="#f1f5f9"
                       strokeWidth={strokeWidth}
                     />
-                    {TIMESHEET_ACTIVITY_CATEGORIES.map((cat) => {
-                      const mins = breakdownMap.get(cat.type) || 0;
-                      if (mins <= 0) return null;
-                      const dashLen = (mins / totalLoggedMinutes) * circumference;
-                      const dashOffset = -cumulativeDash;
-                      cumulativeDash += dashLen;
-                      return (
-                        <circle
-                          key={cat.type}
-                          cx={donutSize / 2}
-                          cy={donutSize / 2}
-                          r={radius}
-                          fill="none"
-                          stroke={CATEGORY_COLORS[cat.type]}
-                          strokeWidth={strokeWidth}
-                          strokeDasharray={`${dashLen} ${circumference}`}
-                          strokeDashoffset={dashOffset}
-                        />
-                      );
-                    })}
+                    {donutSegments.map((seg) => (
+                      <circle
+                        key={seg.type}
+                        cx={donutSize / 2}
+                        cy={donutSize / 2}
+                        r={radius}
+                        fill="none"
+                        stroke={CATEGORY_COLORS[seg.type]}
+                        strokeWidth={strokeWidth}
+                        strokeDasharray={`${seg.dashLen} ${circumference}`}
+                        strokeDashoffset={seg.dashOffset}
+                      />
+                    ))}
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-lg font-bold text-slate-900">

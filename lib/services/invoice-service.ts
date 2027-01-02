@@ -177,7 +177,11 @@ export function buildInvoiceDataFromFee(
     payments: paymentsList,
     amount_due: amountDue,
     hsn_summary: hsnSummary,
-    authorized_signatory_name: store.settings?.authorized_signatory_name || 'Chief Accountant',
+    authorized_signatory_name:
+      store.settings?.authorized_signatory_name &&
+      store.settings.authorized_signatory_name.trim() !== 'Dr. Rajesh Kumar'
+        ? store.settings.authorized_signatory_name
+        : store.settings?.institute_name || OFFICIAL_INSTITUTE_NAME,
     authorized_signatory_title: 'Authorized signatory',
     institute_name: store.settings?.institute_name || OFFICIAL_INSTITUTE_NAME,
     institute_address: resolveInstituteAddress(store.settings?.address),
@@ -298,7 +302,11 @@ export function buildInvoiceDataFromFeeAccount(
     payments: verifiedPayments,
     amount_due: amountDue,
     hsn_summary: hsnSummary,
-    authorized_signatory_name: store.settings?.authorized_signatory_name || 'Chief Accountant',
+    authorized_signatory_name:
+      store.settings?.authorized_signatory_name &&
+      store.settings.authorized_signatory_name.trim() !== 'Dr. Rajesh Kumar'
+        ? store.settings.authorized_signatory_name
+        : store.settings?.institute_name || OFFICIAL_INSTITUTE_NAME,
     authorized_signatory_title: 'Authorized signatory',
     institute_name: store.settings?.institute_name || OFFICIAL_INSTITUTE_NAME,
     institute_address: resolveInstituteAddress(store.settings?.address),

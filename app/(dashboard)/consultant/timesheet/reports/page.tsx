@@ -42,7 +42,10 @@ export default function TimesheetReportsPage() {
   }, [date, toast]);
 
   React.useEffect(() => {
-    loadReports();
+    const timer = window.setTimeout(() => {
+      void loadReports();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadReports]);
 
   const handleExport = () => {

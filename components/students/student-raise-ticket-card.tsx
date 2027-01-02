@@ -139,8 +139,11 @@ export function StudentRaiseTicketCard({ studentId, modules = [] }: StudentRaise
   );
 
   React.useEffect(() => {
-    setLoading(true);
-    fetchTickets();
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      fetchTickets();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchTickets]);
 
   const handleCreateTicket = async (e: React.FormEvent) => {

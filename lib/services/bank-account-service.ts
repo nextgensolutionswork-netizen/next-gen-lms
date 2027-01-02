@@ -1,11 +1,33 @@
 import { store } from '@/lib/services/data-store';
-import { AuthorizedBankAccount, AuditLog } from '@/types';
+import { AuthorizedBankAccount, AuditLog, UserProfile } from '@/types';
+import { canActorAccessInstitute } from '@/lib/auth/rbac';
+import { tenantId } from '@/lib/auth/tenant';
 import {
   REFERENCE_20_BANK_ACCOUNTS,
   isObsoleteBankPreset,
   formatBankAccountPresetLabel,
   maskSensitiveAccountNumber,
 } from '@/lib/constants/bank-accounts';
+
+type BankActorScope = Pick<
+  UserProfile,
+  'id' | 'full_name' | 'role' | 'tenant_id' | 'institute_id' | 'allowed_institutes' | 'tenant_wide_access' | 'is_active'
+>;
+
+function assertCanAccessBankPreset(account: AuthorizedBankAccount & { tenant_id?: string | null }, actor?: BankActorScope): void {
+  if (!actor) return;
+  if (actor.is_active === false) {
+    throw new Error('Forbidden: Inactive accounts cannot manage bank account presets.');
+  }
+  if (actor.role === 'super_admin') return;
+  const recordTenant = (account.tenant_id || '').trim();
+  if (recordTenant && recordTenant !== tenantId(actor)) {
+    throw new Error('Forbidden: Cross-tenant bank account preset operation denied.');
+  }
+  if (account.institute_id && !canActorAccessInstitute(actor as UserProfile, account.institute_id)) {
+    throw new Error('Forbidden: Cross-institute bank account preset operation denied.');
+  }
+}
 
 export class BankAccountService {
   /**
@@ -169,14 +191,18 @@ export class BankAccountService {
       };
     });
 
-    // Retain non-obsolete archived accounts for historical record integrity
-    const archivedPreserved = currentList.filter(
-      (acc) =>
-        acc.is_archived &&
-        !referenceAccountsList.some((r) => r.id === acc.id)
+    // MST-009: Preserve ALL non-reference records (custom active, pending, and archived)
+    // while deduplicating against reference accounts by id and normalized account number.
+    const refIds = new Set(referenceAccountsList.map((r) => r.id));
+    const refNumbers = new Set(
+      referenceAccountsList.map((r) => (r.account_number || '').replace(/\s+/g, ''))
     );
+    const preservedNonReference = currentList.filter((acc) => {
+      const cleanNum = (acc.account_number || '').replace(/\s+/g, '');
+      return !refIds.has(acc.id) && !(cleanNum && refNumbers.has(cleanNum));
+    });
 
-    store.settings.authorized_bank_accounts = [...referenceAccountsList, ...archivedPreserved];
+    store.settings.authorized_bank_accounts = [...referenceAccountsList, ...preservedNonReference];
 
     // Ensure institute settings active fields point to the first replacement account
     store.settings.bank_name = referenceAccountsList[0].bank_name;
@@ -218,7 +244,8 @@ export class BankAccountService {
   public verifyBankAccount(
     accountId: string,
     actorUserId: string,
-    actorUserName?: string
+    actorUserName?: string,
+    actor?: BankActorScope
   ): AuthorizedBankAccount {
     if (!store.settings?.authorized_bank_accounts) {
       throw new Error('No bank account presets configured.');
@@ -228,6 +255,13 @@ export class BankAccountService {
     if (!account) {
       throw new Error(`Bank account preset "${accountId}" not found.`);
     }
+    assertCanAccessBankPreset(account, actor);
+
+    // MST-034 (CFG-006): Capture immutable prior state BEFORE mutating the account.
+    const previousStatus =
+      account.verification_status ||
+      (account.is_archived ? 'archived' : account.is_verified ? 'verified' : 'pending');
+    const actorRole = actor?.role || 'admin';
 
     account.is_verified = true;
     account.is_active = true;
@@ -238,13 +272,15 @@ export class BankAccountService {
 
     this.logAudit(
       actorUserId,
-      actorUserName || 'Administrator',
-      'admin',
+      actorUserName || actor?.full_name || 'Administrator',
+      actorRole,
       'BANK_PRESET_VERIFIED',
       'SETTINGS',
       accountId,
-      { previousStatus: account.verification_status },
-      { newStatus: 'verified', account_holder_name: account.account_holder_name }
+      { previousStatus },
+      { newStatus: 'verified', account_holder_name: account.account_holder_name },
+      account.tenant_id || actor?.tenant_id,
+      account.institute_id || actor?.institute_id
     );
 
     store.persistSync();
@@ -254,20 +290,35 @@ export class BankAccountService {
   /**
    * Verifies and activates all 20 replacement accounts in a single batch (Super Admin).
    */
-  public verifyAllBankAccounts(actorUserId: string, actorUserName?: string): number {
+  public verifyAllBankAccounts(
+    actorUserId: string,
+    actorUserName?: string,
+    actor?: BankActorScope
+  ): number {
     if (!store.settings?.authorized_bank_accounts) {
       return 0;
     }
 
     let count = 0;
+    const transitions: Array<{ id: string; previousStatus: string; newStatus: string }> = [];
     store.settings.authorized_bank_accounts.forEach((acc) => {
+      if (actor && actor.role !== 'super_admin') {
+        const recordTenant = ((acc as any).tenant_id || '').trim();
+        if (recordTenant && recordTenant !== tenantId(actor)) return;
+        if (acc.institute_id && !canActorAccessInstitute(actor as UserProfile, acc.institute_id)) return;
+      }
       if (!acc.is_archived && (!acc.is_verified || acc.verification_status !== 'verified')) {
+        // MST-034 (CFG-006): Capture each account's own prior status independently before mutation.
+        const previousStatus =
+          acc.verification_status ||
+          (acc.is_verified ? 'verified' : 'pending');
         acc.is_verified = true;
         acc.is_active = true;
         acc.verification_status = 'verified';
         acc.verified_at = new Date().toISOString();
         acc.verified_by = actorUserId;
         acc.updated_at = new Date().toISOString();
+        transitions.push({ id: acc.id, previousStatus, newStatus: 'verified' });
         count++;
       }
     });
@@ -275,13 +326,15 @@ export class BankAccountService {
     if (count > 0) {
       this.logAudit(
         actorUserId,
-        actorUserName || 'Super Administrator',
-        'super_admin',
+        actorUserName || actor?.full_name || 'Super Administrator',
+        actor?.role || 'super_admin',
         'ALL_BANK_PRESETS_VERIFIED',
         'SETTINGS',
         store.settings.id || 'sys-01',
-        {},
-        { verifiedCount: count }
+        { transitions: transitions.map((t) => ({ id: t.id, previousStatus: t.previousStatus })) },
+        { verifiedCount: count, transitions },
+        actor?.tenant_id,
+        actor?.institute_id
       );
       store.persistSync();
     }
@@ -295,7 +348,8 @@ export class BankAccountService {
   public setAccountPending(
     accountId: string,
     actorUserId: string,
-    actorUserName?: string
+    actorUserName?: string,
+    actor?: BankActorScope
   ): AuthorizedBankAccount {
     if (!store.settings?.authorized_bank_accounts) {
       throw new Error('No bank account presets configured.');
@@ -305,6 +359,13 @@ export class BankAccountService {
     if (!account) {
       throw new Error(`Bank account preset "${accountId}" not found.`);
     }
+    assertCanAccessBankPreset(account, actor);
+
+    // MST-034 (CFG-006): Capture immutable prior status BEFORE mutation.
+    const previousStatus =
+      account.verification_status ||
+      (account.is_archived ? 'archived' : account.is_verified ? 'verified' : 'pending');
+    const actorRole = actor?.role || 'admin';
 
     account.is_verified = false;
     account.is_active = false;
@@ -313,13 +374,15 @@ export class BankAccountService {
 
     this.logAudit(
       actorUserId,
-      actorUserName || 'Administrator',
-      'admin',
+      actorUserName || actor?.full_name || 'Administrator',
+      actorRole,
       'BANK_PRESET_PENDING',
       'SETTINGS',
       accountId,
-      { previousStatus: 'verified' },
-      { newStatus: 'pending', account_holder_name: account.account_holder_name }
+      { previousStatus },
+      { newStatus: 'pending', account_holder_name: account.account_holder_name },
+      account.tenant_id || actor?.tenant_id,
+      account.institute_id || actor?.institute_id
     );
 
     store.persistSync();
@@ -332,7 +395,8 @@ export class BankAccountService {
   public archiveBankAccount(
     accountId: string,
     actorUserId: string,
-    actorUserName?: string
+    actorUserName?: string,
+    actor?: BankActorScope
   ): AuthorizedBankAccount {
     if (!store.settings?.authorized_bank_accounts) {
       throw new Error('No bank account presets configured.');
@@ -342,6 +406,14 @@ export class BankAccountService {
     if (!account) {
       throw new Error(`Bank account preset "${accountId}" not found.`);
     }
+    assertCanAccessBankPreset(account, actor);
+
+    // MST-034 (CFG-006): Capture immutable prior status/state BEFORE mutation.
+    const previousStatus =
+      account.verification_status ||
+      (account.is_archived ? 'archived' : account.is_verified ? 'verified' : 'pending');
+    const previousState = account.is_archived ? 'archived' : account.is_active ? 'active' : 'inactive';
+    const actorRole = actor?.role || 'admin';
 
     account.is_archived = true;
     account.is_active = false;
@@ -352,13 +424,15 @@ export class BankAccountService {
 
     this.logAudit(
       actorUserId,
-      actorUserName || 'Administrator',
-      'admin',
+      actorUserName || actor?.full_name || 'Administrator',
+      actorRole,
       'BANK_PRESET_ARCHIVED',
       'SETTINGS',
       accountId,
-      { previousState: 'active' },
-      { newState: 'archived', account_holder_name: account.account_holder_name }
+      { previousState, previousStatus },
+      { newState: 'archived', newStatus: 'archived', account_holder_name: account.account_holder_name },
+      account.tenant_id || actor?.tenant_id,
+      account.institute_id || actor?.institute_id
     );
 
     store.persistSync();
@@ -394,13 +468,17 @@ export class BankAccountService {
     module: string,
     recordId: string,
     oldValue: any,
-    newValue: any
+    newValue: any,
+    tenantIdValue?: string,
+    instituteIdValue?: string
   ): void {
-    const entry: AuditLog = {
+    const entry: AuditLog & { institute_id?: string } = {
       id: `aud-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       user_id: userId,
       user_name: userName,
       user_role: role,
+      ...(tenantIdValue ? { tenant_id: tenantIdValue } : {}),
+      ...(instituteIdValue ? { institute_id: instituteIdValue } : {}),
       action,
       module,
       record_id: recordId,

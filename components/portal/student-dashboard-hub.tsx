@@ -167,10 +167,23 @@ export function StudentDashboardHub({
     };
   }, [canEditConsultantFields, student.id, student.course_id, student.institute_id]);
 
+  const courseNameRef = React.useRef(courseName);
+  const courseIdRef = React.useRef(student.course_id);
+  const onConsultantStatusChangeRef = React.useRef(onConsultantStatusChange);
+  React.useEffect(() => {
+    courseNameRef.current = courseName;
+    courseIdRef.current = student.course_id;
+    onConsultantStatusChangeRef.current = onConsultantStatusChange;
+  }, [courseName, student.course_id, onConsultantStatusChange]);
+
   React.useEffect(() => {
     let active = true;
-    setLoading(true);
-    setLoadError(null);
+    const loadTimer = window.setTimeout(() => {
+      if (active) {
+        setLoading(true);
+        setLoadError(null);
+      }
+    }, 0);
     fetch(`/api/students/${encodeURIComponent(student.id)}/dashboard-profile`, {
       cache: 'no-store',
       credentials: 'same-origin',
@@ -185,10 +198,10 @@ export function StudentDashboardHub({
               data.profile.topic_schedule || [],
               data.profile.course_duration,
               data.profile.planned_start_date,
-              courseName || student.course_id
+              courseNameRef.current || courseIdRef.current
             ),
           });
-          onConsultantStatusChange?.(data.profile.consultant_student_status || null);
+          onConsultantStatusChangeRef.current?.(data.profile.consultant_student_status || null);
         } else {
           setLoadError(data?.error || 'Unable to load Student Dashboard profile.');
         }
@@ -197,10 +210,12 @@ export function StudentDashboardHub({
         if (active) setLoadError(err?.message || 'Unable to load Student Dashboard profile.');
       })
       .finally(() => {
+        window.clearTimeout(loadTimer);
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      window.clearTimeout(loadTimer);
     };
   }, [student.id]);
 

@@ -6,7 +6,7 @@
  */
 
 export const PROFILE_AUTH_COLUMNS =
-  'id, email, full_name, role, phone, avatar_url, is_active, branch_id, assigned_course_ids, created_at, updated_at, tenant_id, institute_id, allowed_institutes, tenant_wide_access' as const;
+  'id, email, full_name, role, phone, avatar_url, is_active, must_change_password, branch_id, assigned_course_ids, created_at, updated_at, tenant_id, institute_id, allowed_institutes, tenant_wide_access' as const;
 
 export const PROFILE_SUMMARY_COLUMNS =
   'id, email, full_name, role, phone, is_active, tenant_id, institute_id, allowed_institutes, tenant_wide_access, assigned_course_ids' as const;
@@ -24,7 +24,7 @@ export const STUDENT_DASHBOARD_SUMMARY_COLUMNS =
   'id, course_id, status' as const;
 
 export const STUDENT_DETAIL_COLUMNS =
-  'id, user_id, admission_id, student_code, admission_number, full_name, email, phone, alternate_phone, profile_photo, photo_url, address, state, state_code, gstin, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
+  'id, contact_id, user_id, admission_id, student_code, admission_number, full_name, email, phone, alternate_phone, profile_photo, photo_url, state_code, gstin, course_id, batch_id, trainer_id, joining_date, status, total_fee, paid_amount, outstanding_amount, attendance_percentage, course_progress, placement_status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
 
 export const ADMISSION_WORKFLOW_COLUMNS =
   'id, admission_number, student_name, phone, email, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, institute_id, institute_name' as const;
@@ -33,7 +33,7 @@ export const ADMISSION_PORTAL_COLUMNS =
   'id, admission_number, student_name, phone, email, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, status, created_at, updated_at, tenant_id, student_unique_id, institute_id, institute_name' as const;
 
 export const ADMISSION_DETAIL_COLUMNS =
-  'id, admission_number, student_name, phone, email, dob, gender, address, city, state, state_code, gstin, education, experience_years, current_employment_status, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, photo_url, our_bank_name, our_bank_account_name, our_bank_account_id, our_upi_details, institute_id, institute_name' as const;
+  'id, contact_id, admission_number, student_name, phone, email, state_code, gstin, course_id, training_mode, batch_id, trainer_id, admission_date, course_fee, discount, discount_reason, net_payable, payment_plan, counsellor_id, counsellor_name, training_category, lead_id, status, created_at, updated_at, tenant_id, student_unique_id, alternate_phone, photo_url, our_bank_name, our_bank_account_name, our_bank_account_id, our_upi_details, institute_id, institute_name' as const;
 
 export const COURSE_PORTAL_COLUMNS =
   'id, course_name, course_code, description, duration_weeks, category, trainer_id, thumbnail_url, price, status, syllabus_url, created_at, updated_at' as const;
@@ -42,13 +42,13 @@ export const COURSE_SUMMARY_COLUMNS =
   'id, course_name, course_code, duration_weeks, category, trainer_id, price, status' as const;
 
 export const ONBOARDING_CASE_WORKFLOW_COLUMNS =
-  'id, case_number, admission_id, admission_number, student_id, student_name, student_email, student_phone, course_id, course_name, batch_id, batch_name, trainer_id, trainer_name, assigned_staff_id, assigned_staff_name, assigned_at, status, blocked_reason, orientation_date, orientation_mode, lms_account_created, lms_account_activated_at, portal_access_confirmed, academic_handover_confirmed, completed_at, completed_by, due_date, created_at, updated_at, tenant_id, institute_id, institute_name, lms_id, training_type, admission_date, counsellor_id, counsellor_name, consultant_id, consultant_name, sap_package, completion_percentage' as const;
+  'id, case_number, admission_id, admission_number, student_id, course_id, course_name, batch_id, batch_name, trainer_id, trainer_name, assigned_staff_id, assigned_staff_name, assigned_at, status, blocked_reason, orientation_date, orientation_mode, lms_account_created, lms_account_activated_at, portal_access_confirmed, academic_handover_confirmed, completed_at, completed_by, due_date, created_at, updated_at, tenant_id, institute_id, institute_name, lms_id, training_type, admission_date, counsellor_id, counsellor_name, consultant_id, consultant_name, sap_package, completion_percentage' as const;
 
 export const ONBOARDING_CASE_DETAIL_COLUMNS =
   `${ONBOARDING_CASE_WORKFLOW_COLUMNS}, checklist, documents, notes` as const;
 
 export const SAP_ALLOCATION_LIST_COLUMNS =
-  'id, student_id, student_name, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, valid_from, valid_to, status, allocated_by, created_at, updated_at, enrollment_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, tenant_id, institute_id, institute_name, provisioning_status, sap_provisioned_at, provisioning_reference' as const;
+  'id, student_id, admission_number, course_id, course_name, system_id, system_name, server_host, sid, instance_number, client_number, sap_user_id, valid_from, valid_to, status, allocated_by, created_at, updated_at, enrollment_id, server_type, is_complimentary, entitlement_amount, entitlement_months, entitlement_key, complimentary_consumed, activated_at, tenant_id, institute_id, institute_name, provisioning_status, sap_provisioned_at, provisioning_reference' as const;
 
 export const SAP_ALLOCATION_DETAIL_COLUMNS =
   `${SAP_ALLOCATION_LIST_COLUMNS}, sap_password, applied_payment_ids` as const;

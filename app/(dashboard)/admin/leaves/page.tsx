@@ -116,7 +116,10 @@ export default function AdminLeaveApprovalsPage() {
   ]);
 
   React.useEffect(() => {
-    loadData();
+    const timer = window.setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadData]);
 
   React.useEffect(() => {

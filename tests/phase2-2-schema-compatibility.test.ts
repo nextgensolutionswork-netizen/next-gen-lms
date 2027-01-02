@@ -34,15 +34,19 @@ const LIVE_SCHEMA_COLUMNS: Record<string, Set<string>> = {
   leads: new Set(['id', 'lead_code', 'full_name', 'phone', 'email', 'interested_course_id', 'current_status', 'experience_years', 'training_preference', 'lead_source', 'campaign', 'counsellor_id', 'demo_preference', 'demo_date', 'follow_up_date', 'notes', 'stage', 'created_at', 'updated_at', 'country_code', 'whatsapp_country_code', 'whatsapp_number', 'tenant_id', 'created_by', 'canonical_phone', 'external_lead_id', 'idempotency_key', 'institute_id', 'institute_name', 'dob', 'address', 'education']),
   sap_server_allocations: new Set(['id', 'student_id', 'student_name', 'admission_number', 'course_id', 'course_name', 'system_id', 'system_name', 'server_host', 'sid', 'instance_number', 'client_number', 'sap_user_id', 'sap_password', 'valid_from', 'valid_to', 'status', 'allocated_by', 'created_at', 'updated_at', 'enrollment_id', 'server_type', 'is_complimentary', 'entitlement_amount', 'entitlement_months', 'entitlement_key', 'complimentary_consumed', 'activated_at', 'applied_payment_ids', 'tenant_id', 'institute_id', 'institute_name', 'provisioning_status', 'sap_provisioned_at', 'provisioning_reference']),
   onboarding_cases: new Set(['id', 'case_number', 'admission_id', 'admission_number', 'student_id', 'student_name', 'student_email', 'student_phone', 'course_id', 'course_name', 'batch_id', 'batch_name', 'trainer_id', 'trainer_name', 'assigned_staff_id', 'assigned_staff_name', 'assigned_at', 'status', 'blocked_reason', 'checklist', 'documents', 'orientation_date', 'orientation_mode', 'lms_account_created', 'lms_account_activated_at', 'portal_access_confirmed', 'academic_handover_confirmed', 'completed_at', 'completed_by', 'notes', 'due_date', 'created_at', 'updated_at', 'tenant_id', 'institute_id', 'institute_name', 'lms_id', 'training_type', 'admission_date', 'counsellor_id', 'counsellor_name', 'consultant_id', 'consultant_name', 'sap_package', 'completion_percentage']),
-  profiles: new Set(['id', 'email', 'full_name', 'role', 'phone', 'avatar_url', 'is_active', 'branch_id', 'assigned_course_ids', 'created_at', 'updated_at', 'tenant_id', 'institute_id', 'allowed_institutes', 'tenant_wide_access']),
+  profiles: new Set(['id', 'email', 'full_name', 'role', 'phone', 'avatar_url', 'is_active', 'must_change_password', 'branch_id', 'assigned_course_ids', 'created_at', 'updated_at', 'tenant_id', 'institute_id', 'allowed_institutes', 'tenant_wide_access']),
   student_dashboard_profiles: new Set(['id', 'tenant_id', 'student_id', 'course_duration', 'consultant_id', 'consultant_name', 'support_time_slot', 'shift_plan', 'current_topic', 'aadhar_full_name', 'dob', 'gender', 'mobile_number', 'alternate_mobile_number', 'whatsapp_same_as_mobile', 'whatsapp_number', 'email', 'current_city', 'state', 'native_place', 'current_address', 'highest_qualification', 'year_of_passing', 'percentage_or_cgpa', 'current_employment_status', 'total_work_experience', 'current_or_last_company', 'domain_experience', 'career_gap_duration', 'planned_start_date', 'planned_end_date', 'actual_start_date', 'actual_end_date', 'topic_schedule', 'created_at', 'updated_at', 'consultant_student_status']),
   crm_teams: new Set(['id', 'tenant_id', 'name', 'leader_id']),
   fee_workflow_state: new Set(['tenant_id', 'revision', 'snapshot', 'updated_at']),
+  student_fee_accounts: new Set(['id', 'admission_id', 'student_id', 'tenant_id', 'institute_id']),
 };
 
 function makeStrictSchemaDb(tables: Record<string, any[]>) {
   return {
     from: (table: string) => {
+      if (table === 'revoked_auth_sessions') {
+        return { select: () => ({ in: () => ({ gt: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };
+      }
       let schemaError: any = null;
       const validCols = LIVE_SCHEMA_COLUMNS[table];
 

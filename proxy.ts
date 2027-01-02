@@ -167,9 +167,15 @@ export async function proxy(request: NextRequest) {
   }
 
   // 5. Fallback to live Supabase Auth only when no valid signed cookie was found
-  //    (skip redundant middleware Supabase round-trips on /api/* routes except gated LMS endpoints)
+  //    (skip redundant middleware Supabase round-trips on /api/* routes except gated LMS endpoints,
+  //    and on non-API GET/HEAD prefetch requests so link prefetching never triggers Auth/DB lookups)
   const isLmsGatedApi = pathname.startsWith('/api/conference') || pathname.startsWith('/api/attendance');
-  if (!userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
+  const isPrefetchRequest =
+    !pathname.startsWith('/api/') &&
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    (request.headers.get('next-router-prefetch') === '1' ||
+      request.headers.get('purpose') === 'prefetch');
+  if (!isPrefetchRequest && !userId && !userEmail && isActiveUser && isSupabaseLive && (!pathname.startsWith('/api/') || isLmsGatedApi)) {
     try {
       let supabase = createProxySupabaseClient(supabaseAnonKey);
       let { data: { user }, error } = await supabase.auth.getUser();
@@ -232,7 +238,7 @@ export async function proxy(request: NextRequest) {
       pathname === '/api/auth/session' ||
       pathname === '/api/database/health' ||
       (pathname.startsWith('/api/certificates/') && pathname.endsWith('/pdf')) ||
-      pathname.startsWith('/api/storage/signed');
+      pathname === '/api/storage/signed';
 
     // B. Signed / Authenticated External Webhooks (delegated to handler HMAC & token checks)
     const isWebhookApi = pathname.startsWith('/api/webhooks/');
@@ -317,7 +323,7 @@ export async function proxy(request: NextRequest) {
 
   // 12. Staff boundary: sensitive admin settings, audit logs, and users directory restricted strictly to super_admin and admin
   if (isAuthenticated && !['super_admin', 'admin'].includes(userRole || '')) {
-    const restrictedToAdmins = ['/settings', '/audit-logs', '/audit', '/users', '/todos'];
+    const restrictedToAdmins = ['/settings', '/configurations', '/audit-logs', '/audit', '/users', '/todos'];
     if (restrictedToAdmins.some((p) => pathname.startsWith(p))) {
       const fallback =
         {
@@ -569,8 +575,11 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
-     * - public folder static files (images, svg, etc.)
+     * - common static asset extensions (images, fonts, css, js, source maps)
+     *
+     * Note: /api/* is intentionally kept matched because several API routes rely on
+     * proxy.ts for their 401 auth gate and student_lms_access check.
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|woff|woff2|ttf|otf|eot|css|js|mjs|map)$).*)',
   ],
 };

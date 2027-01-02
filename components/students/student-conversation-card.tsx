@@ -101,7 +101,10 @@ export function StudentConversationCard({
   );
 
   React.useEffect(() => {
-    void fetchMessages(true);
+    const timer = window.setTimeout(() => {
+      void fetchMessages(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchMessages]);
 
   React.useEffect(() => {

@@ -119,7 +119,10 @@ export default function MyLeavesPage() {
   }, [isStudent, page, pageSize, statusFilter, toast]);
 
   React.useEffect(() => {
-    loadLeaves();
+    const timer = window.setTimeout(() => {
+      void loadLeaves();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadLeaves]);
 
   React.useEffect(() => {

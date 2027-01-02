@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { store } from '@/lib/services/data-store';
 import { STUDENT_DASHBOARD_SUMMARY_COLUMNS } from '@/lib/db/projections';
 import { getInstitutes } from '@/lib/services/institute-service';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import type {
   MockInterviewSlot,
   ModuleMockInterview,
@@ -149,10 +150,9 @@ export async function GET(req: NextRequest) {
             .select('status, slot_date, booked_student_id')
             .eq('tenant_id', actorTenant)
             .eq('consultant_id', actor.id),
-          db
-            .from('courses')
-            .select('id, course_name')
-            .order('course_name', { ascending: true }),
+          getCachedCourseRead('course-list:name-asc', () =>
+            db.from('courses').select('id, course_name').order('course_name', { ascending: true })
+          ),
         ]);
         slots = (slotRows || []) as MockInterviewSlot[];
         coursesList = (courseRows || []) as Array<{ id: string; course_name: string }>;
@@ -202,10 +202,9 @@ export async function GET(req: NextRequest) {
           ticketQuery = ticketQuery.in('student_id', assignedIds);
         }
 
-        const courseQuery = db
-          .from('courses')
-          .select('id, course_name')
-          .order('course_name', { ascending: true });
+        const courseQuery = getCachedCourseRead('course-list:name-asc', () =>
+          db.from('courses').select('id, course_name').order('course_name', { ascending: true })
+        );
 
         const [stuRes, profRes, slotRes, intRes, tickRes, courseRes] = await Promise.all([
           stuQuery,

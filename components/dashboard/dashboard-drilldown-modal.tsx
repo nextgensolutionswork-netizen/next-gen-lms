@@ -31,7 +31,8 @@ export function DashboardDrilldownModal({ config, onClose }: DashboardDrilldownM
   const [query, setQuery] = React.useState('');
 
   React.useEffect(() => {
-    setQuery('');
+    const timer = window.setTimeout(() => setQuery(''), 0);
+    return () => window.clearTimeout(timer);
   }, [config]);
 
   const filteredRows = React.useMemo(() => {

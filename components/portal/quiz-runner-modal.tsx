@@ -87,14 +87,21 @@ export function QuizRunnerModal({
         });
         if (res.ok) {
           const data = await res.json();
-          if (data.success && data.evaluation && data.attempt) {
+          if (data.success && data.evaluation && (data.attempt || data.preview === true)) {
             setEvaluation(data.evaluation);
-            setAttempt(data.attempt);
+            setAttempt(data.attempt ?? null);
             setIsSubmitted(true);
             setShowConfirmSubmit(false);
             onQuizCompleted();
             return;
           }
+        } else {
+          // Do not fall back to local attempt recording when the server rejects the request
+          submissionStarted.current = false;
+          setShowConfirmSubmit(false);
+          const data = await res.json().catch(() => null);
+          console.warn('Quiz submission rejected by server:', data?.error || res.status);
+          return;
         }
       }
     } catch (err) {

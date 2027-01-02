@@ -521,11 +521,27 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
     it('handles manual sync POST /api/attendance/sync-meeting and GET logs', async () => {
       const session = store.classSessions[0];
       const student1 = store.students[0];
+      const admin = store.users.find((u) => u.role === 'admin' || u.role === 'super_admin') || store.users[0];
+      const nowSec = Math.floor(Date.now() / 1000);
+      const { generateAuthCookieSignatureSync } = await import('@/lib/security/auth-cookie');
+      const authPayload = encodeURIComponent(
+        JSON.stringify({
+          id: admin.id,
+          email: admin.email,
+          role: admin.role,
+          tenant_id: admin.tenant_id || 'default',
+          is_active: true,
+          iat: nowSec,
+          exp: nowSec + 3600,
+          jti: `mtg-sync-${Date.now()}`,
+        })
+      );
+      const cookie = `next_gen_auth_user=${authPayload}; next_gen_auth_user_sig=${generateAuthCookieSignatureSync(authPayload)}`;
 
       // POST to sync
       const postReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({
           meetingId: session.meeting_id || 'xyz-fico-sap',
           provider: 'Google Meet',
@@ -547,7 +563,9 @@ describe('11. Zoom / Google Meet Automated Webhook Attendance Tracking Tests', (
       expect(postJson.data.synced_records_count).toBeGreaterThan(0);
 
       // GET meeting logs
-      const getReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting');
+      const getReq = new NextRequest('http://localhost:3000/api/attendance/sync-meeting', {
+        headers: { cookie },
+      });
       const getRes = await syncMeetingGetRoute(getReq);
       expect(getRes.status).toBe(200);
       const getJson = await getRes.json();

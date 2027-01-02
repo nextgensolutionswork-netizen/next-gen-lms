@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getCachedCourseRead } from '@/lib/services/course-read-cache';
 import { randomUUID } from 'crypto';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { authorizeStudentSubResource } from '@/lib/auth/student-record-access';
+import { tenantId } from '@/lib/auth/tenant';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { DOUBT_DETAIL_COLUMNS, DOUBT_MESSAGE_COLUMNS } from '@/lib/db/projections';
@@ -71,38 +74,86 @@ function getNextAscendingTicketNumber(existingNumbers: Array<string | null | und
   return `TIC-${maxNum + 1}`;
 }
 
-async function resolveOwnStudentId(actor: any): Promise<string | null> {
-  const normalizedEmail = actor.email?.trim().toLowerCase();
-  const found = (store.students || []).find(
-    (s) =>
-      s.user_id === actor.id ||
-      s.id === actor.student_id ||
-      (normalizedEmail && s.email?.trim().toLowerCase() === normalizedEmail)
-  );
-  if (found?.id) return found.id;
+async function authorizeStudentTicketEndpoint(
+  actor: any,
+  rawId: string,
+  actionLabel: string
+): Promise<{ ok: true; studentId: string } | { ok: false; errorResponse: NextResponse }> {
+  // Consultants have an additional ticketing-specific assignment path via
+  // student_dashboard_profiles.consultant_id (independent of onboarding completion).
+  if (actor.role === 'consultant') {
+    const trimmed = String(rawId || '').trim();
+    if (!/^[a-zA-Z0-9._-]{1,64}$/.test(trimmed)) {
+      return {
+        ok: false,
+        errorResponse: NextResponse.json(
+          { success: false, error: 'Invalid student identifier.' },
+          { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+        ),
+      };
+    }
 
-  if (isLiveSupabaseEnabled()) {
-    try {
-      const admin = createAdminClient();
-      const { data: byUserId } = await admin
-        .from('students')
-        .select('id')
-        .eq('user_id', actor.id)
-        .maybeSingle();
-      if (byUserId?.id) return byUserId.id;
-
-      if (normalizedEmail) {
-        const { data: byEmail } = await admin
-          .from('students')
-          .select('id')
-          .ilike('email', normalizedEmail)
-          .maybeSingle();
-        if (byEmail?.id) return byEmail.id;
+    const actorTenant = tenantId(actor);
+    let targetStudent = (store.students || []).find((s) => s && s.id === trimmed);
+    if (!targetStudent && isLiveSupabaseEnabled()) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+        return {
+          ok: false,
+          errorResponse: NextResponse.json(
+            { success: false, error: `Forbidden: You are not authorized to ${actionLabel}.` },
+            { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
+          ),
+        };
       }
-    } catch {}
+      const db = createAdminClient();
+      const { data, error } = await db
+        .from('students')
+        .select('id, tenant_id')
+        .eq('id', trimmed)
+        .maybeSingle();
+      if (error) {
+        return {
+          ok: false,
+          errorResponse: NextResponse.json(
+            { success: false, error: 'Failed to verify student scope.' },
+            { status: 500, headers: { 'Cache-Control': 'private, no-store' } }
+          ),
+        };
+      }
+      if (data) targetStudent = data as any;
+    }
+
+    if (!targetStudent || tenantId(targetStudent) !== actorTenant) {
+      return {
+        ok: false,
+        errorResponse: NextResponse.json(
+          { success: false, error: `Forbidden: You are not authorized to ${actionLabel}.` },
+          { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
+        ),
+      };
+    }
+
+    const allowedIds = await getAuthorizedConsultantStudentIds(actor);
+    if (!allowedIds.has(targetStudent.id)) {
+      return {
+        ok: false,
+        errorResponse: NextResponse.json(
+          { success: false, error: `Forbidden: You are not authorized to ${actionLabel}.` },
+          { status: 403, headers: { 'Cache-Control': 'private, no-store' } }
+        ),
+      };
+    }
+    return { ok: true, studentId: targetStudent.id };
   }
 
-  return null;
+  // All other roles (student, admin, super_admin, counsellor, counsellor_lead,
+  // trainer, placement_coordinator, onboarding_team, support, accountant) use
+  // the shared MST-026 hardened helper with strict tenant + ownership + assignment scope.
+  const access = await authorizeStudentSubResource(actor, rawId, actionLabel);
+  if (!access.ok) {
+    return { ok: false, errorResponse: access.errorResponse };
+  }
+  return { ok: true, studentId: access.studentId };
 }
 
 export async function GET(
@@ -115,24 +166,14 @@ export async function GET(
     });
     if (auth.errorResponse) return auth.errorResponse;
 
-    const { id } = await params;
-    if (auth.user.role === 'student') {
-      const ownId = await resolveOwnStudentId(auth.user);
-      if (!ownId || ownId !== id) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only view your own tickets.' },
-          { status: 403 }
-        );
-      }
-    } else if (auth.user.role === 'consultant') {
-      const allowedIds = await getAuthorizedConsultantStudentIds(auth.user);
-      if (!allowedIds.has(id)) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only view tickets for your assigned students.' },
-          { status: 403 }
-        );
-      }
-    }
+    const { id: rawId } = await params;
+    const access = await authorizeStudentTicketEndpoint(
+      auth.user,
+      rawId,
+      'view these tickets'
+    );
+    if (!access.ok) return access.errorResponse;
+    const id = access.studentId;
 
     if (isLiveSupabaseEnabled()) {
       const db = createAdminClient();
@@ -146,8 +187,24 @@ export async function GET(
         throw new Error(error.message || 'Failed to load tickets.');
       }
 
+      const { data: stuRow } = await db
+        .from('students')
+        .select('id, full_name, contact_id')
+        .eq('id', id)
+        .maybeSingle();
+      let liveStudentName = stuRow?.full_name || 'Student';
+      if (stuRow?.contact_id) {
+        const { data: contactRow } = await db
+          .from('contacts')
+          .select('full_name')
+          .eq('id', stuRow.contact_id)
+          .maybeSingle();
+        if (contactRow?.full_name) liveStudentName = contactRow.full_name;
+      }
+
       const tickets = ((data || []) as StudentDoubt[]).map((t) => ({
         ...t,
+        student_name: liveStudentName,
         messages: [...(t.messages || [])].sort(
           (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
         ),
@@ -179,26 +236,30 @@ export async function POST(
     });
     if (auth.errorResponse) return auth.errorResponse;
 
-    const { id } = await params;
-    if (auth.user.role === 'student') {
-      const ownId = await resolveOwnStudentId(auth.user);
-      if (!ownId || ownId !== id) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only raise tickets for your own profile.' },
-          { status: 403 }
-        );
-      }
-    } else if (auth.user.role === 'consultant') {
-      const allowedIds = await getAuthorizedConsultantStudentIds(auth.user);
-      if (!allowedIds.has(id)) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only act on tickets for your assigned students.' },
-          { status: 403 }
-        );
-      }
-    }
+    const { id: rawId } = await params;
+    const access = await authorizeStudentTicketEndpoint(
+      auth.user,
+      rawId,
+      'act on tickets for this student'
+    );
+    if (!access.ok) return access.errorResponse;
+    const id = access.studentId;
 
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request body.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { success: false, error: 'Request body must be a JSON object.' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
     const action =
       body?.action === 'reply'
         ? 'reply'
@@ -522,11 +583,9 @@ export async function POST(
 
       let courseName = 'SAP Professional Program';
       if (studentRow.course_id) {
-        const { data: courseRow } = await db
-          .from('courses')
-          .select('course_name')
-          .eq('id', studentRow.course_id)
-          .maybeSingle();
+        const { data: courseRow } = await getCachedCourseRead(`course-name:${studentRow.course_id}`, () =>
+          db.from('courses').select('course_name').eq('id', studentRow.course_id).maybeSingle()
+        );
         if (courseRow?.course_name) courseName = courseRow.course_name;
       }
 
@@ -591,7 +650,6 @@ export async function POST(
         id: doubtId,
         ticket_number: ticketNumber,
         student_id: studentRow.id,
-        student_name: studentRow.full_name,
         admission_number: studentRow.admission_number || 'N/A',
         course_id: studentRow.course_id || null,
         course_name: courseName,
@@ -640,6 +698,7 @@ export async function POST(
 
       const ticket: StudentDoubt = {
         ...newTicketPayload,
+        student_name: studentRow.full_name,
         course_id: newTicketPayload.course_id || '',
         batch_id: newTicketPayload.batch_id || undefined,
         batch_name: newTicketPayload.batch_name || undefined,

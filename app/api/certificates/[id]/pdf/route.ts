@@ -1,50 +1,80 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { store } from '@/lib/services/data-store';
 import { generateCertificatePdfBuffer } from '@/lib/services/pdf-service';
+import { isCertificateInvalidated } from '@/lib/services/certificate-service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  Expires: '0',
+  'X-Content-Type-Options': 'nosniff',
+};
+
+function normalizeLookupId(raw: string | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const trimmed = decoded.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  if (/[\x00-\x1f\x7f/\\]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function sanitizeFilename(value: string): string {
+  const safe = value.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 100);
+  return safe || 'certificate';
+}
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const rawId = (await params)?.id;
-    if (!rawId) {
+    store.hydrateFromDisk();
+
+    const lookupId = normalizeLookupId((await params)?.id);
+    if (!lookupId) {
       return NextResponse.json(
-        { success: false, error: 'Certificate ID or verification code is required' },
-        { status: 400 }
+        { success: false, error: 'Valid certificate ID or verification code is required' },
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
+    const normalizedLower = lookupId.toLowerCase();
+    // MST-020: Never match by internal student_id; only match certificate serial or ID
     const cert = store.certificates.find(
       (c) =>
-        c.id === rawId ||
-        c.certificate_id.toLowerCase() === rawId.toLowerCase() ||
-        c.student_id === rawId
+        c.id === lookupId ||
+        c.certificate_id.toLowerCase() === normalizedLower
     );
 
     if (!cert) {
       return NextResponse.json(
         {
           success: false,
-          error: `Verified certificate '${rawId}' not found in institutional ledger`,
+          error: 'Certificate not found',
         },
-        { status: 404 }
+        { status: 404, headers: NO_STORE_HEADERS }
       );
     }
 
-    // G18: Block download if certificate has been revoked, suspended, or flagged as fraudulent
-    if (!cert.is_valid || cert.status === 'Revoked' || cert.status === 'Fraudulent' || cert.status === 'Suspended') {
+    // MST-020 / G18: Block download if certificate is revoked, suspended, or fraudulent
+    // Never expose internal revocation_reason on public unauthenticated lookup
+    if (isCertificateInvalidated(cert)) {
       return NextResponse.json(
         {
           success: false,
-          error: `Certificate '${cert.certificate_id}' has been ${cert.status || 'revoked'} and is invalid. Official PDF download is permanently disabled.`,
-          revocation_reason: cert.revocation_reason,
-          status: cert.status,
+          error: 'This certificate is no longer valid. Official PDF download is disabled.',
+          status: cert.status || 'Revoked',
         },
-        { status: 410 }
+        { status: 410, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -53,7 +83,7 @@ export async function GET(
     const { searchParams } = new URL(request.url);
     const isDownload = searchParams.get('download') === 'true';
     const dispositionType = isDownload ? 'attachment' : 'inline';
-    const filename = `certificate-${cert.certificate_id}.pdf`;
+    const filename = `certificate-${sanitizeFilename(cert.certificate_id)}.pdf`;
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,
@@ -61,7 +91,7 @@ export async function GET(
         'Content-Type': 'application/pdf',
         'Content-Disposition': `${dispositionType}; filename="${filename}"`,
         'Content-Length': String(pdfBuffer.length),
-        'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+        ...NO_STORE_HEADERS,
       },
     });
   } catch (error: any) {
@@ -69,9 +99,9 @@ export async function GET(
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Failed to generate certificate PDF',
+        error: 'Failed to generate certificate PDF',
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateApiRequest } from '@/lib/auth/server-session';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import {
   getAuthoritativeJobApplications,
   applyForJob,
@@ -34,11 +35,9 @@ export async function GET(request: NextRequest) {
     const tenantId = auth.user.tenant_id || searchParams.get('tenant_id') || undefined;
     let studentId = searchParams.get('student_id') || undefined;
 
-    // Student role can ONLY view their own applications
+    // Student role can ONLY view their own applications (OBS-AUTH-002)
     if (auth.user.role === 'student') {
-      const student = (store.students || []).find(
-        (s) => s.id === auth.user.id || s.user_id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
-      );
+      const student = resolveOwnStudent(store.students, auth.user);
       studentId = student?.id || auth.user.id;
     }
 
@@ -109,9 +108,7 @@ export async function POST(request: NextRequest) {
 
     let targetStudentId = body.student_id;
     if (auth.user.role === 'student') {
-      const student = (store.students || []).find(
-        (s) => s.id === auth.user.id || s.user_id === auth.user.id || (s.email && s.email.toLowerCase() === auth.user.email?.toLowerCase())
-      );
+      const student = resolveOwnStudent(store.students, auth.user);
       targetStudentId = student?.id || auth.user.id;
     }
 

@@ -46,11 +46,14 @@ export default function PendingChecklistRemovalPage() {
   }, []);
 
   React.useEffect(() => {
-    if (!authLoading && canAccess) {
-      void loadPendingRemovals(false);
-    } else if (!authLoading) {
-      setLoading(false);
-    }
+    const timer = window.setTimeout(() => {
+      if (!authLoading && canAccess) {
+        void loadPendingRemovals(false);
+      } else if (!authLoading) {
+        setLoading(false);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [authLoading, canAccess, loadPendingRemovals]);
 
   const handleRemoveChecklist = async (rc: StudentAccessRejoinCase) => {

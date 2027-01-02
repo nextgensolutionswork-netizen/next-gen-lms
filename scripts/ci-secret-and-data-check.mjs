@@ -12,6 +12,7 @@ const SECRET_PATTERNS = [
   { name: 'postgres_uri_with_pw', re: /postgres(?:ql)?:\/\/[^:\s'"]+:[^@\s'"]+@/ },
   { name: 'aws_access_key', re: /AKIA[0-9A-Z]{16}/ },
   { name: 'private_key_block', re: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+  { name: 'hardcoded_sql_crypt_password', re: /crypt\s*\(\s*'[^']+'\s*,\s*gen_salt\s*\(/i },
 ];
 
 // Temporary Phase 0 containment allowlist (do NOT expand; clear after Phase 1 removal)

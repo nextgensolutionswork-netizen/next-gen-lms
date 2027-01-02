@@ -1,7 +1,13 @@
 import { store } from '@/lib/services/data-store';
 import { DEFAULT_INSTITUTES } from '@/lib/constants/institutes';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { canActorAccessInstitute } from '@/lib/auth/rbac';
 import type { InstituteBrand, UserProfile } from '@/types';
+
+type InstituteActor = Pick<
+  UserProfile,
+  'id' | 'full_name' | 'role' | 'tenant_id' | 'institute_id' | 'allowed_institutes' | 'tenant_wide_access' | 'is_active'
+>;
 
 function ensureInstitutesSeeded(): InstituteBrand[] {
   if (!Array.isArray(store.institutes) || store.institutes.length === 0) {
@@ -51,7 +57,7 @@ export function resolveActiveInstitute(input: {
 }
 
 export async function createInstituteBrand(
-  actor: Pick<UserProfile, 'id' | 'full_name' | 'role'>,
+  actor: InstituteActor,
   input: {
     name: string;
     code?: string;
@@ -61,8 +67,11 @@ export async function createInstituteBrand(
     address?: string;
   }
 ): Promise<InstituteBrand> {
-  if (!['super_admin', 'admin'].includes(actor.role)) {
+  if (actor.is_active === false || !['super_admin', 'admin'].includes(actor.role)) {
     throw new Error('Forbidden: Only Super Admin or Admin can manage Institute Master.');
+  }
+  if (actor.role !== 'super_admin' && !actor.tenant_wide_access) {
+    throw new Error('Forbidden: Creating new institute brands requires tenant-wide administrative access.');
   }
   const name = (input.name || '').trim();
   if (!name) {
@@ -105,7 +114,7 @@ export async function createInstituteBrand(
 }
 
 export async function updateInstituteBrand(
-  actor: Pick<UserProfile, 'id' | 'full_name' | 'role'>,
+  actor: InstituteActor,
   id: string,
   updates: {
     name?: string;
@@ -117,8 +126,11 @@ export async function updateInstituteBrand(
     address?: string;
   }
 ): Promise<InstituteBrand> {
-  if (!['super_admin', 'admin'].includes(actor.role)) {
+  if (actor.is_active === false || !['super_admin', 'admin'].includes(actor.role)) {
     throw new Error('Forbidden: Only Super Admin or Admin can manage Institute Master.');
+  }
+  if (actor.role !== 'super_admin' && !canActorAccessInstitute(actor as UserProfile, id)) {
+    throw new Error('Forbidden: Cross-institute management operation denied.');
   }
   const list = ensureInstitutesSeeded();
   const inst = list.find((i) => i.id === id);

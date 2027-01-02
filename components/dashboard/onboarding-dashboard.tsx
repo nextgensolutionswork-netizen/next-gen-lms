@@ -171,7 +171,10 @@ export function OnboardingDashboard() {
   );
 
   React.useEffect(() => {
-    void loadData(false);
+    const timer = window.setTimeout(() => {
+      void loadData(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadData]);
 
   const todayFormatted = React.useMemo(() => {

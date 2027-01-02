@@ -287,7 +287,14 @@ export function verifyRazorpayWebhookSignature(
 ): boolean {
   if (!rawBody || !receivedSignature) return false;
 
-  const webhookSecret = secretOverride || getGatewayConfig().razorpayWebhookSecret;
+  // MST-010: Never fall back to hardcoded webhook secret in production
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  const configuredSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
+  if (!secretOverride && isProd && !configuredSecret) {
+    return false;
+  }
+
+  const webhookSecret = secretOverride || configuredSecret || getGatewayConfig().razorpayWebhookSecret;
 
   const expectedSignature = crypto
     .createHmac('sha256', webhookSecret)

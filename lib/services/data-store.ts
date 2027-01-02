@@ -545,9 +545,11 @@ class InstituteDataStore {
       const legacyP = this.payments.find(
         (p) => p.id === sp.id || p.id === `pay-${sp.id}` || `spr-${p.id}` === sp.id || (sp.receipt_number && p.receipt_number === sp.receipt_number)
       );
-      const paymentStatus: 'Success' | 'Pending' | 'Failed' =
+      const paymentStatus: 'Success' | 'Pending' | 'Failed' | 'Refunded' =
         sp.verification_status === 'Verified'
           ? 'Success'
+          : (sp.status as string) === 'Voided' || legacyP?.status === 'Refunded'
+          ? 'Refunded'
           : sp.verification_status === 'Rejected'
           ? 'Failed'
           : 'Pending';
@@ -610,19 +612,59 @@ class InstituteDataStore {
       }
     }
 
-    // 5. Ensure Student Profile balances match verified course payments (exclude Server Fee / Rejoining Fee)
+    // 5. Ensure Student Profile balances match net verified course payments
+    //    (exclude Server Fee / Rejoining Fee, subtract partial receipt reversals
+    //    on still-Success payments, and subtract processed refunds).
+    const isAddonCategory = (rec: { payment_category?: string; fee_category?: string } | undefined): boolean => {
+      const cat = String(rec?.payment_category || rec?.fee_category || '').trim().toUpperCase();
+      return cat === 'SERVER_FEE' || cat === 'SERVER FEE' || cat === 'REJOINING_FEE' || cat === 'REJOINING FEE';
+    };
+
     for (const student of this.students || []) {
-      const studentPaid = this.payments
-        .filter((p) => {
-          if (p.student_id !== student.id || p.status !== 'Success') return false;
-          const cat = String(p.payment_category || p.fee_category || '').trim().toUpperCase();
-          return cat !== 'SERVER_FEE' && cat !== 'SERVER FEE' && cat !== 'REJOINING_FEE' && cat !== 'REJOINING FEE';
+      const studentTenant = student.tenant_id || 'default';
+      const studentSuccessCoursePayments = (this.payments || []).filter((p) => {
+        if (p.student_id !== student.id || p.status !== 'Success') return false;
+        if ((p.tenant_id || 'default') !== studentTenant) return false;
+        return !isAddonCategory(p);
+      });
+      const grossPaid = studentSuccessCoursePayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      // Subtract partial credit-note reversals whose underlying payment is still 'Success'
+      // (full reversals mark the payment Refunded/Failed so they are already excluded above).
+      const partialReversals = (this.receipts || [])
+        .filter((r) => {
+          if (r.student_id !== student.id) return false;
+          if ((r.tenant_id || 'default') !== studentTenant) return false;
+          if (Number(r.reversed_amount || 0) <= 0) return false;
+          if (isAddonCategory(r as any)) return false;
+          return studentSuccessCoursePayments.some(
+            (p) => p.id === r.payment_id || (r.receipt_number && p.receipt_number === r.receipt_number)
+          );
         })
-        .reduce((sum, p) => sum + p.amount, 0);
-      const studentFeeAcc = this.feeAccounts.find((fa) => fa.student_id === student.id);
+        .reduce((sum, r) => {
+          const cap = Number(r.original_amount ?? r.payment_amount ?? 0);
+          const rev = Math.max(0, Number(r.reversed_amount || 0));
+          return sum + (cap > 0 ? Math.min(rev, cap) : rev);
+        }, 0);
+
+      // Subtract processed refund requests for this student in the same tenant.
+      const processedRefunds = (this.studentRefunds || [])
+        .filter(
+          (ref) =>
+            ref.student_id === student.id &&
+            (((ref as { tenant_id?: string }).tenant_id) || 'default') === studentTenant &&
+            ref.status === 'Processed' &&
+            Number(ref.refund_amount || 0) > 0
+        )
+        .reduce((sum, ref) => sum + Number(ref.refund_amount || 0), 0);
+
+      const netStudentPaid = Math.max(0, Number((grossPaid - partialReversals - processedRefunds).toFixed(2)));
+      const studentFeeAcc = (this.feeAccounts || []).find(
+        (fa) => fa.student_id === student.id && (fa.tenant_id || 'default') === studentTenant
+      );
       if (studentFeeAcc) {
-        student.paid_amount = studentPaid;
-        student.outstanding_amount = Math.max(0, studentFeeAcc.net_payable - studentPaid);
+        student.paid_amount = netStudentPaid;
+        student.outstanding_amount = Math.max(0, Number((studentFeeAcc.net_payable - netStudentPaid).toFixed(2)));
       }
     }
   }
@@ -638,7 +680,16 @@ class InstituteDataStore {
 
     for (const s of this.students) {
       if (s.id) existingStudentMapById.set(s.id.toLowerCase(), s);
-      if (s.admission_id) existingStudentMapByAdmId.set(s.admission_id.toLowerCase(), s);
+      if (s.admission_id) {
+        const key = s.admission_id.toLowerCase();
+        const prior = existingStudentMapByAdmId.get(key);
+        if (prior && prior.id.toLowerCase() !== s.id.toLowerCase()) {
+          throw new Error(
+            `Conflict: Multiple student records (${prior.id}, ${s.id}) reference the same admission (${s.admission_id}).`
+          );
+        }
+        existingStudentMapByAdmId.set(key, s);
+      }
       if (s.admission_number) existingStudentMapByAdmNum.set(s.admission_number.toLowerCase(), s);
       if (s.student_unique_id) existingStudentMapByUniqueId.set(s.student_unique_id.toLowerCase(), s);
     }
@@ -646,10 +697,29 @@ class InstituteDataStore {
     for (const adm of this.admissions) {
       if (!adm || adm.status === 'Cancelled') continue;
 
-      let student = (adm.student_id ? existingStudentMapById.get(adm.student_id.toLowerCase()) : undefined)
-        || existingStudentMapByAdmId.get(adm.id.toLowerCase())
+      const byAdmId = existingStudentMapByAdmId.get(adm.id.toLowerCase());
+      const byExplicitStudentId = adm.student_id ? existingStudentMapById.get(adm.student_id.toLowerCase()) : undefined;
+
+      if (byAdmId && byExplicitStudentId && byAdmId.id.toLowerCase() !== byExplicitStudentId.id.toLowerCase()) {
+        throw new Error(
+          `Conflict: Admission ${adm.id} references student ${byExplicitStudentId.id}, but student ${byAdmId.id} is already linked to that admission.`
+        );
+      }
+
+      let student = byAdmId
+        || byExplicitStudentId
         || (adm.admission_number ? existingStudentMapByAdmNum.get(adm.admission_number.toLowerCase()) : undefined)
         || (adm.student_unique_id ? existingStudentMapByUniqueId.get(adm.student_unique_id.toLowerCase()) : undefined);
+
+      if (
+        student &&
+        student.admission_id &&
+        student.admission_id.toLowerCase() !== adm.id.toLowerCase()
+      ) {
+        throw new Error(
+          `Conflict: Student ${student.id} is already linked to admission ${student.admission_id} and cannot be reassigned to ${adm.id}.`
+        );
+      }
 
       if (!student) {
         student = this.students.find(
@@ -895,8 +965,8 @@ class InstituteDataStore {
     admission_prefix: 'ADM',
     student_code_prefix: 'STU',
     invoice_terms: 'Full payment required before course completion certificate is generated.',
-    authorized_signatory_name: 'Dr. Rajesh Kumar',
-    authorized_signatory_designation: 'Managing Director & Academic Dean',
+    authorized_signatory_name: 'Next-Gen ERP Solutions',
+    authorized_signatory_designation: 'Authorized Signatory',
     timezone: 'Asia/Kolkata',
     enable_email_notifications: true,
     enable_sms_notifications: false,
@@ -2173,36 +2243,7 @@ class InstituteDataStore {
     },
   ];
 
-  public vendors: Vendor[] = [
-    {
-      id: 'ven-01',
-      vendor_name: 'Amazon Web Services India Pvt Ltd',
-      contact_person: 'AWS Cloud Account Rep',
-      phone: '+91 80 4000 1234',
-      email: 'aws-billing@amazon.com',
-      address: 'Bengaluru, Karnataka',
-      gst_number: '29AABCA1234F1Z1',
-      bank_name: 'Citibank N.A.',
-      bank_account_number: 'SYNTHETIC-TEST-ACCOUNT',
-      bank_ifsc: 'CITI0000002',
-      total_paid: 24500,
-      created_at: '2026-01-01T00:00:00Z',
-    },
-    {
-      id: 'ven-02',
-      vendor_name: 'Silicon Towers Facilities Management',
-      contact_person: 'K. Ramesh',
-      phone: '+91 94400 11223',
-      email: 'facilities@silicontowers.com',
-      address: 'Hitec City, Hyderabad',
-      gst_number: '36AAAFS5566G1Z2',
-      bank_name: 'State Bank of India',
-      bank_account_number: 'SYNTHETIC-TEST-ACCOUNT',
-      bank_ifsc: 'SBIN0004123',
-      total_paid: 150000,
-      created_at: '2026-01-01T00:00:00Z',
-    },
-  ];
+  public vendors: Vendor[] = [];
 
   public expense_categories: string[] = [...DEFAULT_EXPENSE_CATEGORIES];
 

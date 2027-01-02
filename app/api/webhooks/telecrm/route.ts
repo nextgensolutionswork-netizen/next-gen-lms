@@ -3,8 +3,54 @@ import { createLead } from '@/lib/services/crm-service';
 import { store } from '@/lib/services/data-store';
 import { recordAuditLog } from '@/lib/services/audit-service';
 import { validatePhoneNumber } from '@/lib/utils/phone-validation';
-import { UserProfile, Lead } from '@/types';
+import { isProductionEnvironment } from '@/lib/supabase/db';
+import { tenantId } from '@/lib/auth/tenant';
+import { UserProfile } from '@/types';
 import crypto from 'crypto';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+const FORBIDDEN_CREDENTIAL_QUERY_PARAMS = ['secret', 'token', 'api_key', 'apikey', 'key', 'auth'];
+const VALID_TENANT_ID_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+
+/**
+ * MST-024 (INT-002): Resolve the authoritative bound tenant for TeleCRM ingestion.
+ * - Production-like environments require explicit valid TELECRM_TENANT_ID (fail closed 503).
+ * - Non-production environments fall back to 'default' only when TELECRM_TENANT_ID is unset.
+ */
+function resolveBoundTelecrmTenant(): { ok: true; tenantId: string } | { ok: false; status: number; reason: string } {
+  const configured = process.env.TELECRM_TENANT_ID?.trim();
+  if (configured) {
+    if (!VALID_TENANT_ID_RE.test(configured)) {
+      return {
+        ok: false,
+        status: 503,
+        reason: 'Server configuration error: TELECRM_TENANT_ID has an invalid format',
+      };
+    }
+    return { ok: true, tenantId: configured };
+  }
+  if (isProductionEnvironment()) {
+    return {
+      ok: false,
+      status: 503,
+      reason: 'Server configuration error: TELECRM_TENANT_ID is not configured in this environment',
+    };
+  }
+  return { ok: true, tenantId: 'default' };
+}
+
+function redactSensitiveText(value: unknown): string {
+  const str = typeof value === 'string' ? value : String(value ?? '');
+  return str
+    .replace(/([?&](?:secret|token|api_key|apikey|key|auth)=)[^&\s]*/gi, '$1[REDACTED]')
+    .replace(/(Bearer\s+)\S+/gi, '$1[REDACTED]');
+}
+
+function maskPhoneForLog(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (digits.length <= 4) return '[REDACTED]';
+  return `***${digits.slice(-4)}`;
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,37 +71,59 @@ const TELECRM_SYSTEM_INTEGRATION_ACTOR: UserProfile = {
 };
 
 /**
- * Validates TeleCRM webhook authorization using shared secret or bearer token.
- * Supports:
- * - Header: 'x-telecrm-secret'
- * - Header: 'x-webhook-secret'
- * - Header: 'Authorization: Bearer <secret>'
- * - Query param: '?secret=...' or '?token=...'
+ * Validates TeleCRM webhook authorization using approved HTTP headers ONLY.
+ * Supported headers:
+ * - 'x-telecrm-secret'
+ * - 'x-webhook-secret'
+ * - 'Authorization: Bearer <secret>'
+ *
+ * MST-023 (INT-001): Query-string credentials (?secret=, ?token=, etc.) are
+ * strictly prohibited and rejected so secrets cannot leak into access logs.
  */
-function verifyTelecrmWebhookSecret(request: NextRequest): { isValid: boolean; reason?: string } {
+function verifyTelecrmWebhookSecret(request: NextRequest): {
+  isValid: boolean;
+  status?: number;
+  reason?: string;
+  queryCredentialRejected?: boolean;
+} {
+  const lowerKeys = Array.from(request.nextUrl.searchParams.keys()).map((k) => k.toLowerCase());
+  const forbiddenParam = FORBIDDEN_CREDENTIAL_QUERY_PARAMS.find((p) => lowerKeys.includes(p));
+  if (forbiddenParam) {
+    return {
+      isValid: false,
+      status: 400,
+      queryCredentialRejected: true,
+      reason: 'Webhook credentials must not be passed in URL query parameters. Use approved HTTP headers.',
+    };
+  }
+
   const configuredSecret =
     process.env.TELECRM_WEBHOOK_SECRET ||
-    (process.env.NODE_ENV !== 'production' ? 'telecrm_webhook_dev_secret' : undefined);
+    (!isProductionEnvironment() ? 'telecrm_webhook_dev_secret' : undefined);
 
   if (!configuredSecret) {
     return {
       isValid: false,
+      status: 503,
       reason: 'Server configuration error: TELECRM_WEBHOOK_SECRET is not configured in this environment',
     };
   }
 
+  const authHeader = request.headers.get('authorization');
+  const bearerToken =
+    authHeader && /^Bearer\s+/i.test(authHeader)
+      ? authHeader.replace(/^Bearer\s+/i, '').trim()
+      : null;
+
   const incomingSecret =
     request.headers.get('x-telecrm-secret') ||
     request.headers.get('x-webhook-secret') ||
-    (request.headers.get('authorization')?.startsWith('Bearer ')
-      ? request.headers.get('authorization')!.slice(7).trim()
-      : null) ||
-    request.nextUrl.searchParams.get('secret') ||
-    request.nextUrl.searchParams.get('token');
+    bearerToken;
 
   if (!incomingSecret) {
     return {
       isValid: false,
+      status: 401,
       reason: 'Missing webhook authentication credentials. Provide x-telecrm-secret or Authorization header.',
     };
   }
@@ -67,6 +135,7 @@ function verifyTelecrmWebhookSecret(request: NextRequest): { isValid: boolean; r
   if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
     return {
       isValid: false,
+      status: 401,
       reason: 'Invalid webhook authentication secret',
     };
   }
@@ -91,7 +160,8 @@ export async function POST(request: NextRequest) {
         module: 'CRM',
         record_id: 'telecrm-webhook',
         new_value: {
-          error: authCheck.reason,
+          error: redactSensitiveText(authCheck.reason),
+          query_credential_rejected: Boolean(authCheck.queryCredentialRejected),
           ip: request.headers.get('x-forwarded-for') || 'unknown',
           path: '/api/webhooks/telecrm',
         },
@@ -99,20 +169,64 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json(
         { success: false, error: authCheck.reason || 'Unauthorized' },
-        { status: 401 }
+        { status: authCheck.status || 401, headers: NO_STORE_HEADERS }
       );
     }
 
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { success: false, error: 'Invalid JSON payload received from TeleCRM webhook' },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
+    // 2. MST-024 (INT-002): Bind integration identity to authoritative server-configured tenant
+    const tenantCheck = resolveBoundTelecrmTenant();
+    if (!tenantCheck.ok) {
+      await recordAuditLog({
+        user_id: TELECRM_SYSTEM_INTEGRATION_ACTOR.id,
+        user_name: TELECRM_SYSTEM_INTEGRATION_ACTOR.full_name,
+        user_role: 'system' as any,
+        action: 'INTEGRATION_ERROR',
+        module: 'CRM',
+        record_id: 'telecrm-webhook',
+        new_value: { error: redactSensitiveText(tenantCheck.reason) },
+      });
+      return NextResponse.json(
+        { success: false, error: tenantCheck.reason },
+        { status: tenantCheck.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const boundTenant = tenantCheck.tenantId;
+
     // Extract lead fields supporting both nested and flat TeleCRM webhook schemas
     const rawLead = body.lead || body.data || body;
+
+    // Reject client-supplied tenant mismatch (never allow cross-tenant injection via body or header)
+    const claimedTenant =
+      (typeof request.headers.get('x-tenant-id') === 'string' && request.headers.get('x-tenant-id')!.trim()) ||
+      (typeof rawLead?.tenant_id === 'string' && rawLead.tenant_id.trim()) ||
+      (typeof body.tenant_id === 'string' && body.tenant_id.trim()) ||
+      null;
+    if (claimedTenant && claimedTenant !== boundTenant) {
+      await recordAuditLog({
+        user_id: TELECRM_SYSTEM_INTEGRATION_ACTOR.id,
+        user_name: TELECRM_SYSTEM_INTEGRATION_ACTOR.full_name,
+        user_role: 'system' as any,
+        action: 'SECURITY_ALERT',
+        module: 'CRM',
+        record_id: 'telecrm-webhook',
+        new_value: {
+          error: 'Tenant mismatch rejected for TeleCRM webhook',
+          bound_tenant: boundTenant,
+        },
+      });
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Webhook payload tenant does not match bound integration tenant.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
     const fullName = rawLead.full_name || rawLead.name || rawLead.lead_name || 'TeleCRM Prospect';
     const rawPhone = rawLead.phone || rawLead.mobile || rawLead.contact_number || rawLead.phone_number;
     const email = rawLead.email || undefined;
@@ -140,7 +254,10 @@ export async function POST(request: NextRequest) {
         action: 'INTEGRATION_ERROR',
         module: 'CRM',
         record_id: externalLeadId || 'telecrm-unknown',
-        new_value: { error: phoneValidation.error, rawPhone },
+        new_value: {
+          error: redactSensitiveText(phoneValidation.error),
+          phone_masked: maskPhoneForLog(rawPhone),
+        },
       });
       return NextResponse.json(
         { success: false, error: phoneValidation.error || 'Invalid mobile phone number format' },
@@ -148,17 +265,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Match course against Course Master (never assign an arbitrary default course)
+    // Match course against Course Master strictly within bound tenant
     let matchedCourseId: string | undefined;
+    const tenantCourses = (store.courses || []).filter(
+      (c) => tenantId(c as { tenant_id?: string }) === boundTenant
+    );
     if (courseId) {
-      const byId = (store.courses || []).find(
+      const byId = tenantCourses.find(
         (c) => c.id === courseId || c.course_code.toLowerCase() === String(courseId).toLowerCase()
       );
       if (byId) matchedCourseId = byId.id;
     }
     if (!matchedCourseId && courseName) {
       const q = String(courseName).trim().toLowerCase();
-      const matched = (store.courses || []).find(
+      const matched = tenantCourses.find(
         (c) =>
           c.course_name.toLowerCase() === q ||
           c.course_code.toLowerCase() === q ||
@@ -167,16 +287,22 @@ export async function POST(request: NextRequest) {
       if (matched) matchedCourseId = matched.id;
     }
 
-    // Assign to active counsellor or counsellor lead
+    // Assign to active counsellor or counsellor lead STRICTLY within bound tenant
     const activeCounsellors = (store.users || []).filter(
-      (u) => (u.role === 'counsellor' || u.role === 'counsellor_lead') && u.is_active !== false
+      (u) =>
+        tenantId(u) === boundTenant &&
+        (u.role === 'counsellor' || u.role === 'counsellor_lead') &&
+        u.is_active !== false
     );
     const assignedCounsellor = rawLead.counsellor_id
       ? activeCounsellors.find((c) => c.id === rawLead.counsellor_id) || activeCounsellors[0]
       : activeCounsellors[0];
 
-    // Dedicated system actor: NEVER impersonates human administrators
-    const systemActor: UserProfile = TELECRM_SYSTEM_INTEGRATION_ACTOR;
+    // Dedicated system actor bound strictly to the resolved integration tenant
+    const systemActor: UserProfile = {
+      ...TELECRM_SYSTEM_INTEGRATION_ACTOR,
+      tenant_id: boundTenant,
+    };
 
     const leadData: any = {
       full_name: fullName,
@@ -191,7 +317,7 @@ export async function POST(request: NextRequest) {
       lead_source: 'Other',
       campaign: 'TeleCRM Integration',
       stage: 'New',
-      tenant_id: systemActor.tenant_id || 'default',
+      tenant_id: boundTenant,
       external_lead_id: externalLeadId || undefined,
       idempotency_key: idempotencyKey || undefined,
       rejectOnDuplicate: false, // Idempotent deduplication preserves existing lead
@@ -209,7 +335,8 @@ export async function POST(request: NextRequest) {
         : 'Lead created successfully',
     });
   } catch (err: any) {
-    console.error('[TeleCRM Webhook Error]', err);
+    const safeErr = redactSensitiveText(err?.message || 'TeleCRM webhook ingestion failed');
+    console.error('[TeleCRM Webhook Error]', safeErr);
     await recordAuditLog({
       user_id: TELECRM_SYSTEM_INTEGRATION_ACTOR.id,
       user_name: TELECRM_SYSTEM_INTEGRATION_ACTOR.full_name,
@@ -217,11 +344,11 @@ export async function POST(request: NextRequest) {
       action: 'INTEGRATION_ERROR',
       module: 'CRM',
       record_id: 'telecrm-webhook',
-      new_value: { error: err.message },
+      new_value: { error: safeErr },
     });
     return NextResponse.json(
-      { success: false, error: err.message || 'TeleCRM webhook ingestion failed' },
-      { status: 500 }
+      { success: false, error: 'TeleCRM webhook ingestion failed' },
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

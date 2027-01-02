@@ -117,8 +117,19 @@ export function resolveUserProfile(
       try {
         const parts = auth.split('.');
         const payload = JSON.parse(fromBase64Url(parts[1]));
-        const sub = payload.sub || payload.userId;
-        const matched = store.users.find((u) => u.id === sub || u.email === payload.email);
+        const sub = typeof (payload.sub || payload.userId) === 'string' ? (payload.sub || payload.userId).trim() : '';
+        const payloadEmail = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+        const matched = sub
+          ? (() => {
+              const idMatches = store.users.filter((u) => u && u.id === sub);
+              return idMatches.length === 1 ? idMatches[0] : undefined;
+            })()
+          : payloadEmail
+            ? (() => {
+                const emailMatches = store.users.filter((u) => u && u.email?.trim().toLowerCase() === payloadEmail);
+                return emailMatches.length === 1 ? emailMatches[0] : undefined;
+              })()
+            : undefined;
         if (matched) return matched;
         return {
           id: sub || 'unknown',
@@ -132,8 +143,20 @@ export function resolveUserProfile(
       } catch {}
     }
 
-    // It's a userId or email
-    const user = store.users.find((u) => u.id === auth || u.email.toLowerCase() === auth.toLowerCase());
+    // It's a userId or email (OBS-AUTH-002: authoritative ID first, unique email only if no ID matches)
+    const authTrim = auth.trim();
+    const authLower = authTrim.toLowerCase();
+    const idMatches = store.users.filter((u) => u && u.id === authTrim);
+    if (idMatches.length > 1) {
+      return null;
+    }
+    const user =
+      idMatches.length === 1
+        ? idMatches[0]
+        : (() => {
+            const emailMatches = store.users.filter((u) => u && u.email?.trim().toLowerCase() === authLower);
+            return emailMatches.length === 1 ? emailMatches[0] : undefined;
+          })();
     if (user) {
       return {
         ...user,

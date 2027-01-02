@@ -10,6 +10,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isLiveSupabaseEnabled } from '@/lib/supabase/db';
 import { Course } from '@/types';
 import { recordAuditLog } from '@/lib/services/audit-service';
+import { invalidateCourseReadCache } from '@/lib/services/course-read-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -194,11 +195,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           { status: 404 }
         );
       }
+
+      if (updatedPayload.course_name && updatedPayload.course_name !== course.course_name) {
+        const nextCourseName = updatedPayload.course_name;
+        await Promise.allSettled([
+          supabase.from('students').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
+          supabase.from('admissions').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
+          supabase.from('onboarding_cases').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
+          supabase.from('student_fee_accounts').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
+          supabase.from('batches').update({ course_name: nextCourseName }).eq('course_id', canonicalId),
+          supabase.from('leads').update({ interested_course_name: nextCourseName }).eq('interested_course_id', canonicalId),
+        ]);
+      }
     }
 
     // 6. Synchronize Store
     Object.assign(course, updatedPayload);
     store.persist();
+    invalidateCourseReadCache();
 
     // 7. Audit Log
     try {
@@ -298,6 +312,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     // 4. Synchronize Store
+    invalidateCourseReadCache();
     store.courses.splice(index, 1);
     store.modules = store.modules.filter((m) => !matchesCourseId(m.course_id, targetCourse.id));
     store.lessons = store.lessons.filter((l) => !matchesCourseId(l.course_id, targetCourse.id));

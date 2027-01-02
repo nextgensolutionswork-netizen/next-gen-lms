@@ -66,8 +66,15 @@ export default function SettingsPage() {
       admission_prefix: base.admission_prefix || 'ADM',
       student_code_prefix: base.student_code_prefix || 'STU',
       invoice_terms: base.invoice_terms || 'Full payment required before course completion certificate is generated.',
-      authorized_signatory_name: base.authorized_signatory_name || 'Dr. Rajesh Kumar',
-      authorized_signatory_designation: base.authorized_signatory_designation || 'Managing Director & Academic Dean',
+      authorized_signatory_name:
+        base.authorized_signatory_name && base.authorized_signatory_name !== 'Dr. Rajesh Kumar'
+          ? base.authorized_signatory_name
+          : base.institute_name || 'Next-Gen ERP Solutions',
+      authorized_signatory_designation:
+        base.authorized_signatory_designation &&
+        base.authorized_signatory_designation !== 'Managing Director & Academic Dean'
+          ? base.authorized_signatory_designation
+          : 'Authorized Signatory',
       bank_account_name: base.bank_account_name || 'Katari Charitha',
       bank_name: base.bank_name || 'HDFC Bank',
       bank_account_no: base.bank_account_no || base.bank_account_number || '50100 76776 1140',
@@ -682,14 +689,14 @@ export default function SettingsPage() {
             <div className="grid grid-cols-2 gap-3">
               <Input
                 label="Authorized Signatory Name"
-                placeholder="e.g. Dr. Rajesh Kumar"
+                placeholder="e.g. Next-Gen ERP Solutions"
                 value={settings.authorized_signatory_name || ''}
                 onChange={(e) => setSettings({ ...settings, authorized_signatory_name: e.target.value })}
                 disabled={!canManageSettings}
               />
               <Input
                 label="Signatory Designation"
-                placeholder="e.g. Managing Director & Academic Dean"
+                placeholder="e.g. Authorized Signatory"
                 value={settings.authorized_signatory_designation || ''}
                 onChange={(e) => setSettings({ ...settings, authorized_signatory_designation: e.target.value })}
                 disabled={!canManageSettings}

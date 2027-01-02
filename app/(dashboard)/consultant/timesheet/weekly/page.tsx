@@ -38,7 +38,10 @@ export default function WeeklyTimesheetSummaryPage() {
   }, [date, toast]);
 
   React.useEffect(() => {
-    loadWeekly();
+    const timer = window.setTimeout(() => {
+      void loadWeekly();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadWeekly]);
 
   const handleExport = () => {

@@ -137,7 +137,7 @@ describe('Notifications API Performance & Isolation', () => {
     expect(routeSrc).not.toContain('paymentTransaction');
     expect(headerSrc).toContain('NotificationBell');
     expect(bellSrc).toContain('/api/workflow/notifications?limit=20');
-    expect(bellSrc).toContain('60000');
+    expect(bellSrc).not.toMatch(/setInterval\(/);
     expect(sidebarSrc).toContain('prefetch={false}');
   });
 });

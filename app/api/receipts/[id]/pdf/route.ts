@@ -1,4 +1,5 @@
 import { authenticatePaymentRequest } from '@/lib/auth/payment-session';
+import { resolveOwnStudent } from '@/lib/auth/student-ownership';
 import { paymentTransaction } from '@/lib/services/payment-workflow-transaction';
 import { tenantId } from '@/lib/auth/tenant';
 import { NextRequest, NextResponse } from 'next/server';
@@ -96,16 +97,12 @@ export async function GET(
       );
     }
 
-    const ownStudent = store.students.find(
-      (s) =>
-        s.id === receipt.student_id &&
-        (s.user_id === actor.id || s.id === actor.id || s.email?.toLowerCase() === actor.email?.toLowerCase())
-    );
+    // OBS-AUTH-002: Authoritative tenant-scoped student ownership
+    const ownStudent = resolveOwnStudent(store.students, actor);
     const isOwnReceipt =
       actor.role === 'student' &&
       (receipt.student_id === actor.id ||
-        receipt.student_email?.toLowerCase() === actor.email?.toLowerCase() ||
-        Boolean(ownStudent));
+        Boolean(ownStudent && receipt.student_id === ownStudent.id));
 
     const isStaff = ['counsellor', 'accountant', 'admin', 'super_admin'].includes(actor.role);
 

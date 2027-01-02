@@ -159,8 +159,11 @@ export default function ConsultantPlacementPage() {
   }, [authLoading, user, canAccess, debouncedSearch, courseFilter, trainingModeFilter, placementStatusFilter]);
 
   React.useEffect(() => {
-    void loadData();
+    const timer = window.setTimeout(() => {
+      void loadData();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
   }, [loadData]);

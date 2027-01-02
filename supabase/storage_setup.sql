@@ -72,6 +72,43 @@ VALUES
     ]
   ),
   (
+    'payment-proofs',
+    'payment-proofs',
+    false, -- MST-002 Hardening: Payment proofs are strictly private and server-managed
+    10485760, -- 10MB
+    ARRAY[
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'application/pdf'
+    ]
+  ),
+  (
+    'student-photos',
+    'student-photos',
+    false, -- MST-002 Hardening: Student photos are strictly private and server-managed
+    2097152, -- 2MB
+    ARRAY[
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp'
+    ]
+  ),
+  (
+    'documents',
+    'documents',
+    false, -- MST-002 Hardening: Onboarding verification documents (IDs/marksheets) must never be public
+    20971520, -- 20MB
+    ARRAY[
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/jpg',
+      'image/webp'
+    ]
+  ),
+  (
     'avatars',
     'avatars',
     true, -- Public read permitted for display avatars
@@ -93,6 +130,8 @@ DROP POLICY IF EXISTS "LMS Public Read Policy" ON storage.objects;
 DROP POLICY IF EXISTS "LMS Upload Policy" ON storage.objects;
 DROP POLICY IF EXISTS "LMS Update Policy" ON storage.objects;
 DROP POLICY IF EXISTS "LMS Delete Policy" ON storage.objects;
+DROP POLICY IF EXISTS "Public can view active storage objects" ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated users can upload storage objects" ON storage.objects;
 
 -- 3. SELECT (Read) Policies
 CREATE POLICY "Public Avatars Read Policy"

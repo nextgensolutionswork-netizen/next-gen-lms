@@ -49,6 +49,16 @@ describe('Student Revoke Access & Rejoining Workflow', () => {
   beforeEach(() => {
     store.studentAccessRejoinCases = [];
     store.studentRejoinFollowups = [];
+    // Assign seeded students to salesUser so legacy workflow test exercises an authorized counsellor
+    for (const s of store.students) {
+      if (s.id === 'stu-01' || s.id === store.students[1]?.id) {
+        s.counsellor_id = salesUser.id;
+        const adm = store.admissions.find(
+          (a) => a.id === s.admission_id || a.admission_number === s.admission_number
+        );
+        if (adm) adm.counsellor_id = salesUser.id;
+      }
+    }
     const stu = store.students.find((s) => s.id === 'stu-01');
     if (stu) {
       stu.portal_access_status = 'Active';

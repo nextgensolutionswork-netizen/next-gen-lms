@@ -19,6 +19,12 @@ export type AuthResult = AuthResultSuccess | AuthResultError;
 export interface AuthenticateOptions {
   allowedRoles?: UserRole[];
   requiredPermission?: Permission;
+  /**
+   * Explicitly allow an active `super_admin` to bypass `allowedRoles` and
+   * `requiredPermission` checks. Defaults to `false` so route-level role and
+   * permission policies are always enforced unless explicitly opted in.
+   */
+  allowSuperAdminBypass?: boolean;
 }
 
 /**
@@ -69,20 +75,24 @@ export async function authenticateApiRequest(
     };
   }
 
-  // 3. Super Admin bypasses role & permission restrictions
-  if (user.role === 'super_admin') {
-    return { user, errorResponse: null };
-  }
+  // 3. Enforce explicit role & permission scope (no implicit global super-admin bypass).
+  // Callers that intentionally allow super_admin to bypass allowedRoles or
+  // requiredPermission checks must explicitly pass `allowSuperAdminBypass: true`.
+  const allowSuperAdminBypass = options.allowSuperAdminBypass === true;
 
   // 4. Role-based access check
-  if (options.allowedRoles && options.allowedRoles.length > 0) {
+  if (
+    options.allowedRoles &&
+    options.allowedRoles.length > 0 &&
+    !(allowSuperAdminBypass && user.role === 'super_admin')
+  ) {
     if (!options.allowedRoles.includes(user.role)) {
       return {
         user: null,
         errorResponse: NextResponse.json(
           {
             success: false,
-            error: `Forbidden: Role '${user.role}' is not authorized to access this onboarding endpoint.`,
+            error: `Forbidden: Role '${user.role}' is not authorized to access this endpoint.`,
           },
           { status: 403 }
         ),
@@ -91,7 +101,10 @@ export async function authenticateApiRequest(
   }
 
   // 5. Permission check
-  if (options.requiredPermission) {
+  if (
+    options.requiredPermission &&
+    !(allowSuperAdminBypass && user.role === 'super_admin')
+  ) {
     if (!hasPermission(user, options.requiredPermission)) {
       return {
         user: null,

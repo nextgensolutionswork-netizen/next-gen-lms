@@ -230,8 +230,11 @@ export function ConsultantDashboard() {
   );
 
   React.useEffect(() => {
-    void loadData(false);
+    const timer = window.setTimeout(() => {
+      void loadData(false);
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
   }, [loadData]);
